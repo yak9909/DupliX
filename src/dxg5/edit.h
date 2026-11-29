@@ -57,10 +57,12 @@ int FreeMacro(const Graph& g, bool isInt);
 uint32_t UsedMacros(const Graph& g);
 uint32_t UsedIntMacros(const Graph& g);
 uint32_t UsedLayers(const Graph& g);
+// Bits of the macros that have a Macro / Int Macro node in this graph (wired or not): the panel lists them.
+uint32_t MacroNodeBits(const Graph& g, bool isInt);
 // Is this output a field (a value per element)?
 bool IsField(const Graph& g, uint32_t node, int output);
 
-// The macros no node reads that have a name (the Macros panel folds them under "unused": design v5 4.4).
+// The macros no node reads and no Macro node stands for that have a name (the Macros panel folds them under "unused": design v5 4.4).
 std::vector<int> UnusedNamedMacros(const Graph& g, bool isInt);
 // Why Expose cannot pick a macro ("" when it can).
 std::string ExposeRefusal(const Graph& g, bool isInt);

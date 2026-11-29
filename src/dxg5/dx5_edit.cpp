@@ -174,6 +174,19 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y)
 {
     if (!DefFor(g, type)) return 0;
     if (type == "output" && g.OutputNode()) return 0;
+    if (type == "macro" || type == "int_macro") {
+        // a new Macro node takes a free macro and names it, so the macros panel lists it (the user, 11/30: an added
+        // Macro had no number and no name, and was nowhere in the list)
+        const bool isInt = type == "int_macro";
+        const int k = FreeMacro(g, isInt);
+        if (k < 0) return 0;
+        MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
+        m.name = std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1);
+        const uint32_t id = MacroNode(g, isInt, k, x + 160, y);
+        Node* n = g.Find(id);
+        n->x = x, n->y = y;
+        return id;
+    }
     const uint32_t id = AddNode(g, type, "", x, y);
     if (type == "random") g.Find(id)->salt = (HashStr(g.Find(id)->key) ^ (uint64_t)g.revision * 0x9E3779B97F4A7C15ull) & 0xffffffull;
     return id;
@@ -264,6 +277,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     Node* n = g.Find(id);
     InputSlot* s = n ? n->In(input) : nullptr;
     if (!s || !std::isfinite(v)) return false;
+    v = CleanFloat(v);  // the decimal the edit stands for (a drag of 0.1 steps, a typed 0.1 + 0.2)
     const InputDef* d = DefOf(g, id, input);
     Value x = Value::F(v);
     if (d) {
@@ -302,6 +316,8 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
         Value c;
         if (def && !Convert(v, def->type, &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
         s->value = def ? c : v;
+        if (s->value.type == Type::Vector)
+            s->value.v = {CleanFloat(s->value.v.x), CleanFloat(s->value.v.y), CleanFloat(s->value.v.z)};
         s->link = {};
         return true;
     }
@@ -460,6 +476,14 @@ uint32_t UsedIntMacros(const Graph& g)
     // the user's groups read them too (their rows must show in the Effect Controls)
     for (const UserGroup& u : g.groups)
         if (u.body) m |= UsedIntMacros(*u.body);
+    return m;
+}
+
+uint32_t MacroNodeBits(const Graph& g, bool isInt)
+{
+    uint32_t m = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == (isInt ? "int_macro" : "macro") && n.setting >= 1 && n.setting <= 32) m |= 1u << (n.setting - 1);
     return m;
 }
 

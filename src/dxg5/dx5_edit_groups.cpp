@@ -575,7 +575,7 @@ bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::str
 
 std::vector<int> UnusedNamedMacros(const Graph& g, bool isInt)
 {
-    const uint32_t used = isInt ? UsedIntMacros(g) : UsedMacros(g);
+    const uint32_t used = (isInt ? UsedIntMacros(g) : UsedMacros(g)) | MacroNodeBits(g, isInt);  // a node: listed as used
     const MacroSetting* ms = isInt ? g.intMacros : g.macros;
     std::vector<int> r;
     for (int k = 0; k < 32; k++)

@@ -159,6 +159,10 @@ TEST(unused_named_macro)
                 const Node* f = g.Find(s.link.from);
                 if (f && f->type == "macro" && f->setting == 2) s.link = {};
             }
+    // its Macro node is still there: listed with the used ones (11/30), not folded
+    CHECK(UnusedNamedMacros(g, false).empty());
+    for (const Node& n : std::vector<Node>(g.nodes))
+        if (n.type == "macro" && n.setting == 2) RemoveNode(g, n.id);
     CHECK(UnusedNamedMacros(g, false) == std::vector<int>({1}));
     CHECK(FreeMacro(g, false) != 1);
     CHECK(ExposeRefusal(g, false).empty());

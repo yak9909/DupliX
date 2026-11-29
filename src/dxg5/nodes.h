@@ -57,6 +57,8 @@ struct MathOpDef {
     std::vector<Type> inTypes;   // per used input (Any: whatever comes)
     Type out = Type::Any;
     std::string impl;            // the MathOp name that computes it
+    std::string label;           // the editor's name for it ("Subtract")
+    std::string column;          // the editor's menu column, as Blender's (Functions, Comparison, Rounding, ...)
     std::string CodeName() const { return family + "_" + op; }
 };
 bool IsMathFamily(const std::string& type);

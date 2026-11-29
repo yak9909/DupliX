@@ -52,8 +52,12 @@ int64_t AsInt(const Value& v);    // rounded (half away from zero)
 // Int / Float / Bool -> Vector (all three the same). Same type: copied. Anything else: false.
 bool Convert(const Value& in, Type to, Value* out);
 
-// The shortest text that reads back to the same double, never locale dependent.
+// The shortest text that reads back to the same double, never locale dependent, and never with an exponent
+// (0.00001, not 1e-05: the user, 11/30) unless the number is huge (1e+15 and over).
 std::string Num(double v);
+// A number an edit made (a drag of 0.1 steps, a typed 0.1 + 0.2) as the decimal it stands for: 12 significant digits,
+// so 0.30000000000000004 is 0.3 and 0.09999999999999995 is 0.1; nearly zero (under 1e-9) is 0, and -0 is 0.
+double CleanFloat(double v);
 // Hash of a string (FNV-1a, 64 bit): element ids from node keys (design v5 11).
 uint64_t HashStr(const std::string& s);
 

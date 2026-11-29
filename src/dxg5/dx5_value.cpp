@@ -3,6 +3,8 @@
 
 #include <charconv>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
 
 namespace dx5 {
 
@@ -116,9 +118,22 @@ bool Convert(const Value& in, Type to, Value* out)
 
 std::string Num(double v)
 {
-    char buf[64];
-    auto r = std::to_chars(buf, buf + sizeof(buf), v);
+    char buf[400];
+    if (v == 0) return "0";  // -0 too
+    const bool fixed = std::isfinite(v) && std::fabs(v) < 1e15;
+    auto r = fixed ? std::to_chars(buf, buf + sizeof(buf), v, std::chars_format::fixed) : std::to_chars(buf, buf + sizeof(buf), v);
     return std::string(buf, r.ptr);
+}
+
+double CleanFloat(double v)
+{
+    if (!std::isfinite(v)) return v;
+    if (std::fabs(v) < 1e-9) return 0;
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%.12g", v);
+    double r = 0;
+    std::from_chars(buf, buf + strlen(buf), r);
+    return r == 0 ? 0 : r;
 }
 
 uint64_t HashStr(const std::string& s)

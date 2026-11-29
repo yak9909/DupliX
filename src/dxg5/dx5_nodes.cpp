@@ -193,6 +193,44 @@ const std::vector<MathOpDef>& Ops()
         add("rotate", "rot_mul", {R, R}, R);
         add("rotate", "rot_apply", {R, V}, V);
         add("rotate", "inverse", {R}, R);
+        // the editor's names and menu columns (Blender's Math and Vector Math menus: the user, 11/30)
+        struct Lab {
+            const char *fam, *op, *label, *column;
+        };
+        static const Lab labs[] = {
+            {"math", "add", "Add", "Functions"},           {"math", "sub", "Subtract", "Functions"},
+            {"math", "mul", "Multiply", "Functions"},      {"math", "div", "Divide", "Functions"},
+            {"math", "pow", "Power", "Functions"},         {"math", "sqrt", "Square Root", "Functions"},
+            {"math", "abs", "Absolute", "Functions"},      {"math", "neg", "Negate", "Functions"},
+            {"math", "min", "Minimum", "Comparison"},      {"math", "max", "Maximum", "Comparison"},
+            {"math", "clamp", "Clamp", "Comparison"},      {"math", "switch", "Switch", "Comparison"},
+            {"math", "round", "Round", "Rounding"},        {"math", "floor", "Floor", "Rounding"},
+            {"math", "ceil", "Ceil", "Rounding"},          {"math", "floordiv", "Floor Divide", "Rounding"},
+            {"math", "mod", "Modulo", "Rounding"},         {"math", "sin", "Sine", "Trigonometric"},
+            {"math", "cos", "Cosine", "Trigonometric"},    {"math", "tan", "Tangent", "Trigonometric"},
+            {"math", "asin", "Arcsine", "Trigonometric"},  {"math", "acos", "Arccosine", "Trigonometric"},
+            {"math", "atan2", "Arctan2", "Trigonometric"}, {"math", "mix", "Mix", "Interpolation"},
+            {"math", "smoothstep", "Smooth Step", "Interpolation"},
+            {"vmath", "add", "Add", "Functions"},          {"vmath", "sub", "Subtract", "Functions"},
+            {"vmath", "mul", "Multiply", "Functions"},     {"vmath", "scale", "Scale", "Functions"},
+            {"vmath", "dot", "Dot Product", "Products"},   {"vmath", "cross", "Cross Product", "Products"},
+            {"vmath", "len", "Length", "Length"},          {"vmath", "normalize", "Normalize", "Length"},
+            {"vmath", "vec", "Combine XYZ", "Combine"},    {"vmath", "sep_x", "Separate X", "Combine"},
+            {"vmath", "sep_y", "Separate Y", "Combine"},   {"vmath", "sep_z", "Separate Z", "Combine"},
+            {"compare", "eq", "Equal", "Compare"},         {"compare", "ne", "Not Equal", "Compare"},
+            {"compare", "lt", "Less Than", "Compare"},     {"compare", "le", "Less Than or Equal", "Compare"},
+            {"compare", "gt", "Greater Than", "Compare"},  {"compare", "ge", "Greater Than or Equal", "Compare"},
+            {"boolmath", "and", "And", "Boolean"},         {"boolmath", "or", "Or", "Boolean"},
+            {"boolmath", "not", "Not", "Boolean"},         {"rotate", "rot", "Euler to Rotation", "Rotation"},
+            {"rotate", "rot_mul", "Combine Rotations", "Rotation"},
+            {"rotate", "rot_apply", "Rotate Vector", "Rotation"},
+            {"rotate", "inverse", "Invert Rotation", "Rotation"},
+        };
+        for (MathOpDef& m : o) {
+            m.label = m.op, m.column = "Functions";
+            for (const Lab& l : labs)
+                if (m.family == l.fam && m.op == l.op) m.label = l.label, m.column = l.column;
+        }
         return o;
     }();
     return ops;
