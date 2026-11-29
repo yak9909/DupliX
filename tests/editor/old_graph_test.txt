@@ -1,0 +1,12 @@
+# run_editor.ps1 -Script tests/editor/old_graph_test.txt -Graph tests/editor/old_graph.txt: a graph the editor of
+# 11/29 stored (a dragged 0.09999999999999995, a Macro node added with no macro) opens clean.
+size 960 600
+wait 300
+expect-const math1 a 0.1
+expect-const math1 b 2.3
+expect-code-lacks 0000000
+expect-code-lacks 9999999
+expect-node m1
+expect-title m1 M1  Macro 1
+expect-macro-listed M 1
+end

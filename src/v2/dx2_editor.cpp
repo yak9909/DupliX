@@ -33,10 +33,12 @@ struct Write {
     bool live = false;              // written while the drag goes on (replaced by the next while queued)
 };
 
-// The last write done, when it was part of a drag: the next write of that drag first undoes it, so that a drag is
-// one undo step however many times it was written (main thread).
+// The drag whose writes were done last, and how many: its last write (at the release) first undoes them all, so that
+// a drag is one undo step however many times it was written (main thread). Not before each write: AE's Undo took the
+// mouse from the editor, which ended the drag at its second write (11/30).
 AEGP_EffectRefH g_dragEff = nullptr;
 uint64_t g_dragDone = 0;
+int g_dragWrites = 0;
 
 std::mutex g_mu;                 // the queue and g_gone (SEQUENCE_SETDOWN may come on a render thread)
 std::vector<Write> g_queue;
@@ -91,11 +93,12 @@ void DoWrite(const Write& w)
     Suite<AEGP_StreamSuite6> ss(g_pica, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
     Suite<AEGP_KeyframeSuite5> ks(g_pica, kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5);
     if (!util || !ss) return;
-    // a drag's write after its first: the one before is undone first (one undo step for the drag, 11/30)
-    bool undone = false;
-    if (w.drag && w.drag == g_dragDone && w.eff == g_dragEff) {
+    // a drag's last write: the writes made while it was dragged are undone first (one undo step for the drag, 11/30)
+    int undone = 0;
+    const bool sameDrag = w.drag && w.drag == g_dragDone && w.eff == g_dragEff;
+    if (sameDrag && !w.live) {
         Suite<AEGP_CommandSuite1> cs(g_pica, kAEGPCommandSuite, kAEGPCommandSuiteVersion1);
-        undone = cs && !cs->AEGP_DoCommand(16);  // Edit > Undo
+        for (; cs && undone < g_dragWrites && !cs->AEGP_DoCommand(16); undone++) {}  // Edit > Undo
     }
     A_Err eStart = util->AEGP_StartUndoGroup("Edit DupliX Graph");
     A_Err eGraph = -1;
@@ -172,14 +175,19 @@ void DoWrite(const Write& w)
         }
     }
     A_Err eEnd = util->AEGP_EndUndoGroup();
-    g_dragDone = !eGraph ? w.drag : 0, g_dragEff = w.eff;
+    if (!eGraph && w.live) {
+        g_dragWrites = sameDrag ? g_dragWrites + 1 : 1;
+        g_dragDone = w.drag, g_dragEff = w.eff;
+    } else {
+        g_dragDone = 0, g_dragWrites = 0;
+    }
     // the Overview and UPDATE_PARAMS_UI at once (P0)
     Suite<PF_AdvAppSuite2> adv(g_pica, kPFAdvAppSuite, kPFAdvAppSuiteVersion2);
     if (adv) adv->PF_RefreshAllWindows();
     Log("write (%s%s): graph %zu bytes (start %d set %d end %d), revision %s, %d of %zu macro(s) set, %d row(s) shown, %.2f ms%s",
         w.why.c_str(), w.live ? ", live" : "", w.text.size(), (int)eStart, (int)eGraph, (int)eEnd, revSet ? "set" : "NOT set", macrosSet,
         w.macros.size(), shown, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
-        undone ? " (the drag's last write undone first)" : "");
+        undone ? (" (the drag's " + std::to_string(undone) + " write(s) undone first)").c_str() : "");
 }
 
 bool QueuedFor(AEGP_EffectRefH eff)
@@ -252,6 +260,7 @@ ed::Session* Open(PF_InData* in_data)
     auto* s = new ed::Session();
     s->eff = eff;
     s->instance = inst;
+    s->origin = OriginId(in_data);
     std::string text;
     if (!ReadGraphText(eff, &text) || !dx5::Parse(text, &s->graph)) s->graph = dx5::DefaultPreset().graph;
     g_session = s;

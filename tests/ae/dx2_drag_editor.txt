@@ -2,6 +2,9 @@
 # default 5 x 5 grid with Count X = 3 (dx2_live_script.txt). A value dragged is written while it is dragged (the
 # preview follows), and one Ctrl+Z undoes the whole drag.
 wait 2500
+# a wired macro shows the value the render read (PreRender -> ReportMacroValues -> the editor's timer)
+expect-link out copy_scale M3 Copy Scale | 100.0
+expect-link g sx M2 Spacing | 100.0
 point g value cx
 down
 move 4 0 1

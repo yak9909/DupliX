@@ -2079,17 +2079,21 @@ void TestStep(const std::string& line)
         PostMouse(WM_MOUSEMOVE, p);
     } else if (c == "down") {
         g_test.down = true;
+        g_testHeld.insert(VK_LBUTTON);
         PostMouse(WM_LBUTTONDOWN, g_test.cursor);
     } else if (c == "up") {
         g_test.down = false;
+        g_testHeld.erase(VK_LBUTTON);
         PostMouse(WM_LBUTTONUP, g_test.cursor);
     } else if (c == "click") {
         // the release is the next step: it goes to whatever the press opened (a menu holds the mouse then)
         g_test.down = true;
+        g_testHeld.insert(VK_LBUTTON);
         PostMouse(WM_LBUTTONDOWN, g_test.cursor);
         g_test.lines.insert(g_test.lines.begin() + (long)g_test.next, "up");
     } else if (c == "dbl") {
         g_test.down = true;
+        g_testHeld.insert(VK_LBUTTON);
         PostMouse(WM_LBUTTONDBLCLK, g_test.cursor);  // what Windows sends for a second quick press
     } else if (c == "rclick") {
         PostMouse(WM_RBUTTONDOWN, g_test.cursor);
@@ -2218,13 +2222,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (w == kProblemTimer && s) {
             // the problems the render reported for this very graph (an older revision's are not shown)
             std::vector<std::string> p;
-            if (!Problems(s->instance, s->graph.revision, &p)) p = g_win.problems;
+            if (!Problems(s->origin, s->graph.revision, &p)) p = g_win.problems;
             if (p != g_win.problems) g_win.problems = p, Redraw();
             // the macros' values the last render read (shown on Macro nodes and where a macro is wired)
             double m[32];
             int64_t im[32];
             uint32_t km = 0, ki = 0;
-            if (MacroValues(s->instance, m, im, &km, &ki)) {
+            if (MacroValues(s->origin, m, im, &km, &ki)) {
                 bool changed = km != g_win.knownM || ki != g_win.knownI;
                 for (int k = 0; k < 32; k++) changed |= m[k] != g_win.macroVal[k] || im[k] != g_win.intVal[k];
                 if (changed) {
@@ -2518,7 +2522,18 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         ReleaseCapture();
         return 0;
     case WM_CAPTURECHANGED:
+        if (g_win.drag != Drag::None && !l && Held(g_win.drag == Drag::Pan ? VK_MBUTTON : VK_LBUTTON)) {
+            // the mouse was let go by no one (After Effects released it) while the button is still held: hold it again
+            Log("editor: drag %d: the mouse was released by no one, held again", (int)g_win.drag);
+            SetCapture(h);
+            return 0;
+        }
         if (g_win.drag != Drag::None && (HWND)l != h) {
+            {
+                wchar_t cls[64] = L"";
+                if (l) GetClassNameW((HWND)l, cls, 64);
+                Log("editor: drag %d cut short: the mouse went to %p (%s)", (int)g_win.drag, (void*)l, U8(cls).c_str());
+            }
             // a drag cut short (another window took the mouse): keep what it did as one step
             if (g_win.drag == Drag::Move && g_win.moved) Save("drag");
             if (g_win.drag == Drag::Scrub && g_win.moved) Save("drag value", g_win.dragSerial, false);
@@ -2649,6 +2664,11 @@ HWND CreateEditorWindow(Session* s, HWND owner)
     g_win.wnd = wnd;
     if (wnd) ShowWindow(wnd, SW_SHOWNORMAL);
     if (wnd) SetTimer(wnd, kProblemTimer, 500, nullptr);
+    // Macro nodes an older editor added with no macro get one now (one undo step)
+    if (wnd && dx5::NumberMacroNodes(s->graph)) {
+        Log("editor: Macro nodes with no macro numbered");
+        Commit("number Macro nodes");
+    }
     return wnd;
 }
 

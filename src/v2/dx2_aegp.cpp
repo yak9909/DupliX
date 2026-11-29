@@ -48,6 +48,7 @@ std::atomic<A_u_longlong> g_nextId{1};
 struct SeqData {
     A_u_longlong magic;
     A_u_longlong id;  // this session's id of the instance (a new one after loading or duplicating)
+    A_u_longlong origin;  // the id of the instance this one was copied from (the render's copies), else its own
 };
 constexpr A_u_longlong kSeqMagic = 0x44583253455132ULL;  // "DX2SEQ2"
 
@@ -168,6 +169,15 @@ bool ApplyHidden(PF_InData* in_data, PF_ParamDef* params[], const Streams& st, c
 
 A_u_longlong InstanceId(PF_InData* in_data)
 {
+    if (in_data && !in_data->sequence_data) {
+        // a render thread: in_data has no sequence data, the suite gives its (read only) copy (11/30: the render
+        // reported its problems and macro values under instance 0, so the editor never showed them)
+        Suite<PF_EffectSequenceDataSuite1> sds(in_data->pica_basicP, kPFEffectSequenceDataSuite, kPFEffectSequenceDataSuiteVersion1);
+        PF_ConstHandle h = nullptr;
+        if (!sds || sds->PF_GetConstSequenceData(in_data->effect_ref, &h) || !h || !*h) return 0;
+        const SeqData* sd = (const SeqData*)*h;
+        return sd->magic == kSeqMagic ? sd->id : 0;
+    }
     if (!in_data || !in_data->sequence_data || PF_GET_HANDLE_SIZE(in_data->sequence_data) < sizeof(SeqData)) return 0;
     const SeqData* sd = (const SeqData*)PF_LOCK_HANDLE(in_data->sequence_data);
     const A_u_longlong id = sd->magic == kSeqMagic ? sd->id : 0;
@@ -184,11 +194,34 @@ PF_Err SequenceSetup(PF_InData* in_data, PF_OutData* out_data)
         if (!h) return PF_Err_OUT_OF_MEMORY;
     }
     SeqData* sd = (SeqData*)PF_LOCK_HANDLE(h);
+    const bool copy = h == in_data->sequence_data && sd->magic == kSeqMagic && sd->origin;
     sd->magic = kSeqMagic;
     sd->id = g_nextId.fetch_add(1);  // a loaded or duplicated instance starts with nothing remembered
+    // a copy (the render's, 11/30) keeps the instance it was copied from: its reports reach that instance's editor
+    if (!copy) sd->origin = sd->id;
+    const A_u_longlong id = sd->id, origin = sd->origin;
     PF_UNLOCK_HANDLE(h);
     out_data->sequence_data = h;
+    static std::atomic<int> logged{0};
+    if (logged++ < 8) Log("sequence setup: instance %llu (from %llu%s)", id, origin, copy ? ", a copy" : "");
     return PF_Err_NONE;
+}
+
+A_u_longlong OriginId(PF_InData* in_data)
+{
+    const SeqData* sd = nullptr;
+    PF_ConstHandle ch = nullptr;
+    if (in_data && !in_data->sequence_data) {
+        Suite<PF_EffectSequenceDataSuite1> sds(in_data->pica_basicP, kPFEffectSequenceDataSuite, kPFEffectSequenceDataSuiteVersion1);
+        if (!sds || sds->PF_GetConstSequenceData(in_data->effect_ref, &ch) || !ch || !*ch) return 0;
+        sd = (const SeqData*)*ch;
+        return sd->magic == kSeqMagic ? sd->origin : 0;
+    }
+    if (!in_data || !in_data->sequence_data || PF_GET_HANDLE_SIZE(in_data->sequence_data) < sizeof(SeqData)) return 0;
+    sd = (const SeqData*)PF_LOCK_HANDLE(in_data->sequence_data);
+    const A_u_longlong o = sd->magic == kSeqMagic ? sd->origin : 0;
+    PF_UNLOCK_HANDLE(in_data->sequence_data);
+    return o;
 }
 
 void SequenceSetdown(PF_InData* in_data, PF_OutData* out_data)
@@ -345,6 +378,8 @@ std::map<A_u_longlong, MacroReport> g_macroValues;  // behind g_problemMu
 
 void ReportMacroValues(A_u_longlong instance, const double m[32], const int64_t im[32], uint32_t knownM, uint32_t knownI)
 {
+    static std::atomic<int> logged{0};
+    if (logged++ < 3) Log("macro values: instance %llu, known %08x / %08x", (unsigned long long)instance, knownM, knownI);
     if (!instance) return;
     std::lock_guard<std::mutex> lk(g_problemMu);
     MacroReport& r = g_macroValues[instance];

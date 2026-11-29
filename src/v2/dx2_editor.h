@@ -12,6 +12,7 @@ namespace ed {
 struct Session {
     AEGP_EffectRefH eff = nullptr;  // kept while the editor is open; never used after its instance went away
     A_u_longlong instance = 0;
+    A_u_longlong origin = 0;        // what the render's reports are keyed by (dx2::OriginId)
     dx5::Graph graph;               // the editor's copy (written to AE by Commit)
     HWND wnd = nullptr;
     bool closing = false;           // the window is gone: the idle hook disposes the reference after the writes

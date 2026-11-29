@@ -75,6 +75,30 @@ TEST(add_macro_node_takes_a_macro)
     CHECK(i && g.Find(i)->type == "int_macro" && g.Find(i)->setting >= 2);  // Int Macro 1 is the Count
 }
 
+// a graph an older editor stored: a dragged 0.09999999999999995, a Macro node with no macro
+TEST(older_graph_is_cleaned)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t m = AddNode(g, "macro", "", 10, 10);  // as the editor before 11/30 added it: setting 0
+    CHECK(g.Find(m)->setting == 0);
+    SetConst(g, g.OutputNode()->id, "copy_scale", 50);
+    std::string text = Serialize(g);
+    const size_t at = text.find("f:50");
+    CHECK(at != std::string::npos);
+    if (at == std::string::npos) return;
+    text.replace(at, 4, "f:0.09999999999999995");
+    Graph back;
+    CHECK(Parse(text, &back));
+    CHECK(back.OutputNode()->In("copy_scale")->value.f == 0.1);
+    CHECK(GraphToCode(back).find("0000000") == std::string::npos);
+    CHECK(NumberMacroNodes(back));
+    const Node* n = nullptr;
+    for (const Node& x : back.nodes)
+        if (x.type == "macro" && x.key.rfind("macro", 0) != 0 && !(UsedMacros(DefaultPreset().graph) >> (x.setting - 1) & 1)) n = &x;
+    CHECK(n && n->setting >= 1 && MacroLabel(back, false, n->setting - 1) == "Macro " + std::to_string(n->setting));
+    CHECK(!NumberMacroNodes(back));  // once
+}
+
 TEST(math_ops_have_columns)
 {
     for (const char* fam : {"math", "vmath", "compare", "boolmath", "rotate"})

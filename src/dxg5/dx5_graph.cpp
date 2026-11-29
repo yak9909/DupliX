@@ -129,7 +129,7 @@ bool ParseValue(const std::string& s, Value* v)
     case 'f': {
         double x = 0;
         if (!ParseNum(b, &x)) return false;
-        *v = Value::F(x);
+        *v = Value::F(CleanFloat(x));  // a value an older editor stored as 0.09999999999999995 reads as 0.1 (11/30)
         return true;
     }
     case 'i': {
@@ -148,7 +148,7 @@ bool ParseValue(const std::string& s, Value* v)
         if (c2 == std::string::npos || !ParseNum(b.substr(0, c1), &x.x) || !ParseNum(b.substr(c1 + 1, c2 - c1 - 1), &x.y) ||
             !ParseNum(b.substr(c2 + 1), &x.z))
             return false;
-        *v = Value::V(x);
+        *v = Value::V({CleanFloat(x.x), CleanFloat(x.y), CleanFloat(x.z)});
         return true;
     }
     default: return false;

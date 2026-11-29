@@ -76,6 +76,9 @@ std::string DefaultGraphText();
 PF_Err SequenceSetup(PF_InData* in_data, PF_OutData* out_data);
 void SequenceSetdown(PF_InData* in_data, PF_OutData* out_data);
 A_u_longlong InstanceId(PF_InData* in_data);
+// The instance a render's copy of the sequence data came from (its own id for the instance itself): what the render
+// reports (problems, macro values) is keyed by it, so the instance's editor finds it.
+A_u_longlong OriginId(PF_InData* in_data);
 // Hides the macro and layer rows the graph does not use (rows with keys or expressions stay), and gives the
 // macros their slider ranges from the graph. Returns true if a row changed (then PF_OutFlag_REFRESH_UI).
 bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[]);

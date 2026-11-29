@@ -479,6 +479,25 @@ uint32_t UsedIntMacros(const Graph& g)
     return m;
 }
 
+bool NumberMacroNodes(Graph& g)
+{
+    bool changed = false;
+    for (size_t i = 0; i < g.nodes.size(); i++) {
+        Node& n = g.nodes[i];
+        if ((n.type != "macro" && n.type != "int_macro") || (n.setting >= 1 && n.setting <= 32)) continue;
+        const bool isInt = n.type == "int_macro";
+        const int k = FreeMacro(g, isInt);
+        if (k < 0) continue;
+        MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
+        m.name = std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1);
+        g.nodes[i].setting = k + 1;
+        const std::string key = std::string(isInt ? "i" : "m") + std::to_string(k + 1);
+        if (!g.FindKey(key)) g.nodes[i].key = key;
+        changed = true;
+    }
+    return changed;
+}
+
 uint32_t MacroNodeBits(const Graph& g, bool isInt)
 {
     uint32_t m = 0;
