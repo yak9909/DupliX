@@ -334,4 +334,35 @@ bool Problems(A_u_longlong instance, uint32_t revision, std::vector<std::string>
     return true;
 }
 
+namespace {
+struct MacroReport {
+    double m[32] = {};
+    int64_t im[32] = {};
+    uint32_t knownM = 0, knownI = 0;
+};
+std::map<A_u_longlong, MacroReport> g_macroValues;  // behind g_problemMu
+}  // namespace
+
+void ReportMacroValues(A_u_longlong instance, const double m[32], const int64_t im[32], uint32_t knownM, uint32_t knownI)
+{
+    if (!instance) return;
+    std::lock_guard<std::mutex> lk(g_problemMu);
+    MacroReport& r = g_macroValues[instance];
+    for (int k = 0; k < 32; k++) {
+        if (knownM >> k & 1) r.m[k] = m[k];
+        if (knownI >> k & 1) r.im[k] = im[k];
+    }
+    r.knownM |= knownM, r.knownI |= knownI;
+}
+
+bool MacroValues(A_u_longlong instance, double m[32], int64_t im[32], uint32_t* knownM, uint32_t* knownI)
+{
+    std::lock_guard<std::mutex> lk(g_problemMu);
+    auto it = g_macroValues.find(instance);
+    if (it == g_macroValues.end() || !(it->second.knownM | it->second.knownI)) return false;
+    for (int k = 0; k < 32; k++) m[k] = it->second.m[k], im[k] = it->second.im[k];
+    *knownM = it->second.knownM, *knownI = it->second.knownI;
+    return true;
+}
+
 }  // namespace dx2

@@ -85,6 +85,10 @@ void LayerNames(PF_InData* in_data, std::string out[kLayers]);
 // Kept with the graph's revision: the editor shows them only for the graph it has.
 void ReportProblems(A_u_longlong instance, uint32_t revision, const std::vector<std::string>& problems);
 bool Problems(A_u_longlong instance, uint32_t revision, std::vector<std::string>* out);
+// The macros' values the editor shows (a render's, at the frame it drew last; any thread). Bit k of *knownM /
+// *knownI: Macro / Int Macro k+1 is known. False if none is.
+void ReportMacroValues(A_u_longlong instance, const double m[32], const int64_t im[32], uint32_t knownM, uint32_t knownI);
+bool MacroValues(A_u_longlong instance, double m[32], int64_t im[32], uint32_t* knownM, uint32_t* knownI);
 
 // ---- the editor (dx2_editor.cpp) ----
 void OpenEditor(PF_InData* in_data);

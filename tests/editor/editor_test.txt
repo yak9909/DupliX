@@ -1,0 +1,138 @@
+# DupliX 2 Editor on its own (tests/editor/run_editor.ps1): the user's points of 11/30, as a user's hand does them.
+# The default preset: g (grid) reads I1 Count and M2 Spacing, out (output) reads M3 Copy Scale.
+size 960 600
+wait 300
+
+# a macro wired in shows its number, name and value; a Macro node's title starts with its number
+expect-link g cx I1 Count | 5
+expect-link g sx M2 Spacing | 100.0
+expect-title m3 M3  Copy Scale
+expect-title i1 I1  Count
+
+# the add menu: a point outside it highlights nothing (it went by the height alone)
+point 300 340
+rclick
+wait 200
+expect-menu-levels 1
+menu-point 40 50
+wait 50
+expect-menu-hot Set
+menu-point -60 50
+wait 50
+expect-menu-hot none
+menu-point 600 50
+wait 50
+expect-menu-hot none
+# a category opens its nodes to the side after a moment
+menu-hover Math
+wait 60
+expect-menu-hot Math
+expect-menu-levels 1
+wait 400
+expect-menu-levels 2
+menu-click Math
+wait 200
+expect-no-menu
+expect-node math1
+
+# the operators in columns, as Blender's
+point math1 op
+click
+wait 200
+expect-menu-levels 1
+menu-click Subtract
+wait 200
+expect-op math1 sub
+# typing searches them
+point math1 op
+click
+wait 200
+type sine
+wait 100
+expect-menu-hot Sine
+key enter
+wait 200
+expect-op math1 sin
+
+# a drag in 0.1 steps (Ctrl) leaves 2.3, not 2.3000000000000003, and is written while it is dragged
+mark
+point math1 value a
+hold ctrl
+down
+move 23 0 6
+up
+release ctrl
+wait 100
+expect-const math1 a 2.3
+expect-saves-min 4
+expect-code-has 2.3
+expect-code-lacks 0000000
+# back to 0.0, not 4.4e-16
+point math1 value a
+hold ctrl
+down
+move -23 0 5
+up
+release ctrl
+wait 100
+expect-const math1 a 0.0
+expect-code-lacks e-
+# a drag is one undo step
+hold ctrl
+key z
+release ctrl
+wait 100
+expect-const math1 a 2.3
+# a typed formula of numbers is the decimal it stands for
+point math1 value a
+click
+wait 200
+edit 0.1+0.2
+wait 100
+expect-const math1 a 0.3
+expect-code-lacks 0000000
+
+# Ctrl+A: the add menu; typing searches every node
+hold ctrl
+key a
+release ctrl
+wait 200
+type vector m
+wait 100
+expect-menu-hot Vector Math
+key enter
+wait 200
+expect-node vmath1
+
+# a Macro node added from the menu takes a free macro, a name, and is listed
+point 540 300
+rclick
+wait 200
+menu-hover Input
+wait 400
+expect-menu-levels 2
+menu-click Macro
+wait 200
+expect-node m1
+expect-title m1 M1  Macro 1
+expect-macro-listed M 1
+
+# zoomed out, a node moves wherever it is grabbed, also on the second press of a quick double click
+zoom 0.4
+wait 100
+mark
+point g body
+down
+move 40 0 4
+up
+wait 100
+expect-moved g
+mark
+point m2 body
+click
+dbl
+move 0 30 3
+up
+wait 100
+expect-moved m2
+end

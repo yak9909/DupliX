@@ -1,4 +1,5 @@
-// DupliX 2: what the editor's window (dx2_editor_win.cpp) and its link to After Effects (dx2_editor.cpp) share.
+// DupliX 2: what the editor's window (dx2_editor_win.cpp) and its host share. The host is After Effects
+// (dx2_editor.cpp) or the editor on its own (src/editor_app: no AE, for trying and testing the editor).
 // Main thread only (the window, the idle hook and the UI commands all run on it), except where noted.
 #pragma once
 
@@ -18,16 +19,24 @@ struct Session {
 Session* Current();  // nullptr if no editor is open
 
 // The editor's change to `graph` is done: a new revision, queued for the idle hook (one undo step with `macros`).
-void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros = {});
+// `drag` (not 0) names a drag: its writes while it goes on (`live`) and the one when it ends are one undo step, and a
+// live write still queued is replaced by the next (the user, 11/30: a value dragged shows while it is dragged).
+void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros = {}, uint64_t drag = 0, bool live = false);
 // AE's Undo / Redo, from the editor's Ctrl+Z / Ctrl+Shift+Z (run by the idle hook).
 void RequestUndo(bool redo);
 // The window of `s` was destroyed (WM_DESTROY).
 void WindowGone(Session* s);
 
 // ---- the window (dx2_editor_win.cpp) ----
-HWND CreateEditorWindow(Session* s);
+// `owner`: the window it stays above (AE's main window), or nullptr.
+HWND CreateEditorWindow(Session* s, HWND owner);
 // The graph changed outside the editor (AE's undo): redraw it as it is now.
 void GraphReloaded(HWND wnd);
+// Tests: runs the editor test script at `path` on the open window (one step every 40 ms; see dx2_editor_win.cpp).
+// When it ends it logs "EDITOR TEST PASS" or "EDITOR TEST FAIL" and, if `closeAtEnd`, closes the window.
+void StartTestScript(const std::string& path, bool closeAtEnd);
+// -1 while no test script has ended, else the number of its checks that failed.
+int TestFailures();
 
 }  // namespace ed
 }  // namespace dx2

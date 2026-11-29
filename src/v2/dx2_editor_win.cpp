@@ -1,6 +1,7 @@
 // DupliX 2 (design v5, 15): the graph editor's window (Win32, GDI, drawn by itself). Every change goes through
-// dxg5/edit.h and ends in ed::Commit (one AE undo step); while a value is dragged only the window changes, and the
-// release writes once (design v4 7).
+// dxg5/edit.h and ends in ed::Commit (one AE undo step). A value being dragged is written while it is dragged, so
+// the preview follows it (the user, 11/30; design v4 7 wrote only at the release): the drag is still one undo step.
+// The same window runs in After Effects and on its own (src/editor_app), and a test script drives it (at the end).
 //
 // A node: its title, its outputs (a socket on the right each), its inputs (a socket on the left each, a name, the
 // value when nothing is wired). Geometry wires are green, value wires grey (dashed when they carry a field).
@@ -25,9 +26,13 @@
 #include <algorithm>
 #include <cctype>
 #include <charconv>
+#include <climits>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <map>
+#include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -135,7 +140,18 @@ struct Win {
     bool editMultiline = false;
     std::string macroLog;     // the last "macros used / unused" logged
     std::vector<std::string> problems;  // what the last render of this graph found (the Overview shows one line)
+    // the macros' values (a render's): shown where a macro is wired and on Macro nodes
+    double macroVal[32] = {};
+    int64_t intVal[32] = {};
+    uint32_t knownM = 0, knownI = 0;
+    uint64_t dragSerial = 0;  // the drag going on (its writes are one undo step)
+    int liveWrites = 0;       // written while that drag went on
+    int saves = 0;            // changes written (tests)
 } g_win;
+
+// keys held: the real ones, or those a test script holds
+std::set<int> g_testHeld;
+bool Held(int vk) { return g_testHeld.count(vk) != 0 || GetKeyState(vk) < 0; }
 
 // The graph the node view shows: the effect's, or the inside of what is opened.
 dx5::Graph& G() { return g_win.frames.empty() ? g_win.s->graph : g_win.frames.back().graph; }
@@ -157,22 +173,19 @@ std::string U8(const std::wstring& w)
     return s;
 }
 
-// a Float always shows it is one: 100.0, not 100 (the user, 11/29)
+// a Float always shows it is one: 100.0, not 100 (the user, 11/29); the decimal it stands for, never an exponent
+// (0.1, not 0.09999999999999995 or 1e-05: the user, 11/30)
 std::string FloatText(double v)
 {
-    char b[64];
-    snprintf(b, sizeof(b), "%.6g", v);
-    std::string s = b;
+    std::string s = dx5::Num(dx5::CleanFloat(v));
     if (s.find_first_of(".eEn") == std::string::npos) s += ".0";
     return s;
 }
 
 std::string Num(double v, bool integer)
 {
-    char b[64];
-    if (integer) snprintf(b, sizeof(b), "%lld", (long long)std::llround(v));
-    else snprintf(b, sizeof(b), "%.6g", v);
-    return b;
+    if (integer) return std::to_string((long long)std::llround(v));
+    return dx5::Num(dx5::CleanFloat(v));
 }
 
 // a node's table entry here: a math node's is its operator's (its inputs a, b, c as the operator uses them), a user's
@@ -316,6 +329,9 @@ HitInfo HitTest(POINT p)
         if (!In(r, p)) continue;
         if (Openable(n) && In(GroupOpenRect(n), p)) return {Hit::GroupOpen, n.id, 0};
         if (p.y < r.top + Z(kTitleH)) return {Hit::Title, n.id, 0};
+        // seen from far, a row is too small to aim at: the whole node is its handle (the user, 11/30: a move often
+        // missed when zoomed out; it took the value under the cursor instead)
+        if (Z(kRowH) < 12) return {Hit::Title, n.id, 0};
         if (TextRows(n) && In(TextRect(n), p)) return {dx5::IsMathFamily(n.type) ? Hit::OpRow : Hit::ExprText, n.id, 0};
         for (int i = 0; i < (int)n.inputs.size(); i++)
             if (Shown(n, i) && In(ValueRect(n, i), p)) return {Hit::Value, n.id, i};
@@ -359,6 +375,52 @@ std::string LinkText(const dx5::Graph& g, const dx5::InputSlot& s)
     if (f->type == "int_macro") return dx5::MacroLabel(g, true, f->setting - 1);
     if (f->type == "expr") return dx5::ExprText(g, f->id, s.link.output);
     return "<- " + f->key;
+}
+
+// "I1" / "M2": a macro as the panel and the Effect Controls number it
+std::string MacroTag(bool isInt, int k) { return (isInt ? "I" : "M") + std::to_string(k + 1); }
+// the macro's value as the last render read it ("" until one did)
+std::string MacroValueText(bool isInt, int k)
+{
+    if (k < 0 || k >= 32 || !(((isInt ? g_win.knownI : g_win.knownM) >> k) & 1)) return "";
+    return isInt ? std::to_string((long long)g_win.intVal[k]) : FloatText(g_win.macroVal[k]);
+}
+
+// a node's title: a macro's has its number first (I1 Count, M3 Copy Scale: the user, 11/30)
+std::string NodeTitle(const dx5::Graph& g, const dx5::Node& n)
+{
+    const dx5::NodeDef* d = dx5::DefFor(g, n.type);
+    std::string title = d ? d->label : n.type + " (unknown)";
+    if (n.type == "macro" || n.type == "int_macro") {
+        const bool isInt = n.type == "int_macro";
+        title = MacroTag(isInt, n.setting - 1) + "  " + dx5::MacroLabel(g, isInt, n.setting - 1);
+    }
+    if (n.type == "param" || n.type == "param_geo") title = "Input: " + n.text;
+    if (n.type == "group_output") title = "Group Output";
+    return title;
+}
+
+// what a wired input shows in place of its value: a macro's number, name and value; a formula's text
+struct LinkShow {
+    std::string name, value;
+};
+LinkShow LinkShown(const dx5::Graph& g, const dx5::InputSlot& s)
+{
+    const dx5::Node* f = g.Find(s.link.from);
+    if (!f) return {"?", ""};
+    if (f->type == "macro" || f->type == "int_macro") {
+        const bool isInt = f->type == "int_macro";
+        return {MacroTag(isInt, f->setting - 1) + " " + dx5::MacroLabel(g, isInt, f->setting - 1), MacroValueText(isInt, f->setting - 1)};
+    }
+    if (f->type == "expr") return {LinkText(g, s), ""};
+    return {"", ""};
+}
+
+// a math node's operator as the menu names it (Subtract)
+std::string OpLabel(const dx5::Node& n)
+{
+    const dx5::MathOpDef* m = dx5::FindMathOp(n.type, n.text);
+    return m ? m->label : n.text;
 }
 
 // ---- drawing ----
@@ -543,16 +605,16 @@ void PaintNodes(HDC dc, const RECT& client)
             t.right -= Z(22);
             Text(dc, "\xE2\x96\xB8", GroupOpenRect(n), kText, DT_CENTER);  // ▸ (Tab)
         }
-        std::string title = d ? d->label : n.type + " (unknown)";
-        if (IsMacroNode(n)) title = dx5::MacroLabel(g, n.type == "int_macro", n.setting - 1);
-        if (n.type == "param" || n.type == "param_geo") title = "Input: " + n.text;
-        if (n.type == "group_output") title = "Group Output";
-        Text(dc, title, t, kText, DT_LEFT);
+        (void)d;
+        Text(dc, NodeTitle(g, n), t, kText, DT_LEFT);
         SelectObject(dc, g_win.zFont);
         const std::vector<dx5::OutputDef> outs = dx5::OutputsOf(g, n);
         for (int k = 0; k < (int)outs.size(); k++) {
             RECT orow = {r.left + Z(10), RowTop(n, k), r.right - Z(12), RowTop(n, k) + Z(kRowH)};
             Text(dc, outs[k].name, orow, kDim, DT_RIGHT);
+            // a Macro node shows its value (the last render's) at the left of its output
+            const std::string mv = IsMacroNode(n) ? MacroValueText(n.type == "int_macro", n.setting - 1) : "";
+            if (!mv.empty()) Text(dc, mv, orow, kText, DT_LEFT);
             Port(dc, OutPort(n, k), TypeColor(OutType(g, n.id, k)), false);
         }
         if (HasTextRow(n)) {
@@ -575,7 +637,7 @@ void PaintNodes(HDC dc, const RECT& client)
             RECT box = {r.left + Z(kNodeW / 2), tr.top, r.right - Z(6), tr.bottom};
             FillRect(dc, box, RGB(40, 40, 44));
             box.left += Z(5), box.right -= Z(5);
-            Text(dc, n.text, box, kText, DT_LEFT);
+            Text(dc, OpLabel(n), box, kText, DT_LEFT);
             Text(dc, "\xE2\x96\xBE", box, kDim, DT_RIGHT);  // ▾
         }
         for (int i = 0; i < (int)n.inputs.size(); i++) {
@@ -594,10 +656,18 @@ void PaintNodes(HDC dc, const RECT& client)
                     vr.left += Z(5), vr.right -= Z(5);
                     Text(dc, ConstText(n, in), vr, kText, DT_RIGHT);
                 } else {
-                    // a wired input has no value field; a formula or a macro shows its name, faint
-                    const dx5::Node* f = g.Find(in.link.from);
+                    // a wired input has no value field; a formula shows its text, a macro its number, name and value
+                    // (the value at the right, bright: the user, 11/30 "a macro wired in, I cannot see its value")
+                    const LinkShow ls = LinkShown(g, in);
                     vr.right -= Z(5);
-                    if (f && (f->type == "expr" || IsMacroNode(*f))) Text(dc, LinkText(g, in), vr, RGB(120, 150, 175), DT_RIGHT);
+                    if (!ls.value.empty()) {
+                        SIZE sz{};
+                        const std::wstring wv = W(ls.value);
+                        GetTextExtentPoint32W(dc, wv.c_str(), (int)wv.size(), &sz);
+                        Text(dc, ls.value, vr, kText, DT_RIGHT);
+                        vr.right -= sz.cx + Z(6);
+                    }
+                    if (!ls.name.empty() && vr.right > vr.left) Text(dc, ls.name, vr, RGB(120, 150, 175), ls.value.empty() ? DT_RIGHT : DT_LEFT);
                 }
             }
             Port(dc, InPort(n, i), TypeColor(id ? id->type : dx5::Type::Float), in.link.from != 0);
@@ -668,7 +738,8 @@ void PaintPanel(HDC dc, const RECT& client)
     Text(dc, "Macros", h, kText, DT_LEFT);
     SelectObject(dc, g_win.font);
     g_win.macroRows.clear();
-    const uint32_t usedI = dx5::UsedIntMacros(g), usedM = dx5::UsedMacros(g);
+    // a macro with a node is listed even before it is wired (the user, 11/30: an added Macro was nowhere)
+    const uint32_t usedI = dx5::UsedIntMacros(g) | dx5::MacroNodeBits(g, true), usedM = dx5::UsedMacros(g) | dx5::MacroNodeBits(g, false);
     // the macros in use under their headings, I (Int Macro) and M (Macro); the named ones no node reads folded under
     // "unused" (design v5 4.4: a macro only has a name and whether it is used)
     for (int pass = 0; pass < 2; pass++) {
@@ -716,7 +787,10 @@ void PaintPanel(HDC dc, const RECT& client)
         Text(dc, dx5::MacroLabel(g, m.isInt, m.k), b, used ? kLinkC : kDim, DT_LEFT);
         const dx5::MacroSetting& ms = m.isInt ? g.intMacros[m.k] : g.macros[m.k];
         RECT rr = {r.right - 80, r.top, r.right - 6, r.bottom};
-        Text(dc, Num(ms.sliderMin, false) + ".." + Num(ms.sliderMax, false), rr, kDim, DT_RIGHT);
+        // its value (the last render's), else its slider's range
+        const std::string mv = MacroValueText(m.isInt, m.k);
+        if (!mv.empty()) Text(dc, mv, rr, kText, DT_RIGHT);
+        else Text(dc, Num(ms.sliderMin, false) + ".." + Num(ms.sliderMax, false), rr, kDim, DT_RIGHT);
     }
     // the help below the list, wrapped to the panel and cut at its bottom (it was cut off at the side, v4 1.3)
     const int listBottom = g_win.macroRows.empty() ? kTabH + 34 : MacroRow((int)g_win.macroRows.size() - 1).bottom + 12;
@@ -744,11 +818,13 @@ void Refused(const std::string& why)
 
 // A change in the node view, written as one AE undo step. Inside something opened, the inside is written back into
 // the graph it is in (a formula, a group's body), out to the effect's graph.
-void Save(const char* what)
+// `drag`, `live`: a drag's write (ed::Commit).
+void Save(const char* what, uint64_t drag = 0, bool live = false)
 {
     Session* s = g_win.s;
     if (!s) return;
-    if (g_win.frames.empty()) return Commit(what);
+    g_win.saves++;
+    if (g_win.frames.empty()) return Commit(what, {}, drag, live);
     Frame& top = g_win.frames.back();
     if (top.readOnly) {
         top.graph = top.original;
@@ -767,7 +843,7 @@ void Save(const char* what)
         }
     }
     for (Frame& x : g_win.frames) x.original = x.graph;
-    Commit(what);
+    Commit(what, {}, drag, live);
 }
 
 void FitAll();
@@ -890,7 +966,7 @@ void ApplyCodeNow()
 
 LRESULT CALLBACK CodeProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
-    if (m == WM_KEYDOWN && w == VK_RETURN && GetKeyState(VK_CONTROL) < 0) {
+    if (m == WM_KEYDOWN && w == VK_RETURN && Held(VK_CONTROL)) {
         ApplyCodeNow();
         return 0;
     }
@@ -899,11 +975,11 @@ LRESULT CALLBACK CodeProc(HWND h, UINT m, WPARAM w, LPARAM l)
         SendMessageW(h, EM_REPLACESEL, TRUE, (LPARAM)L"    ");
         return 0;
     }
-    if (m == WM_KEYDOWN && w == 'A' && GetKeyState(VK_CONTROL) < 0) {
+    if (m == WM_KEYDOWN && w == 'A' && Held(VK_CONTROL)) {
         SendMessageW(h, EM_SETSEL, 0, -1);
         return 0;
     }
-    if (m == WM_KEYDOWN && w == 'R' && GetKeyState(VK_CONTROL) < 0) {  // take the graph as it is now
+    if (m == WM_KEYDOWN && w == 'R' && Held(VK_CONTROL)) {  // take the graph as it is now
         FillCode();
         CodeMessage("", false);
         return 0;
@@ -954,7 +1030,7 @@ void EndEdit(bool commit);
 LRESULT CALLBACK EditProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     // a formula's box takes several lines: Enter is a new line, Ctrl+Enter applies (design v5 8.3)
-    const bool lineBreak = g_win.editMultiline && w == VK_RETURN && GetKeyState(VK_CONTROL) >= 0;
+    const bool lineBreak = g_win.editMultiline && w == VK_RETURN && !Held(VK_CONTROL);
     if (m == WM_KEYDOWN && (w == VK_RETURN || w == VK_ESCAPE) && !lineBreak) {
         g_win.enterPressed = w == VK_RETURN;
         EndEdit(w == VK_RETURN);
@@ -1060,27 +1136,46 @@ void EndEdit(bool commit)
     Redraw();
 }
 
-// ---- menus: the editor's own (dark, one list, typing filters it: the user, 11/29) ----
+// ---- menus: the editor's own (dark; the user, 11/29 and 11/30) ----
+// A menu is a stack of levels, each its own popup window: an item with `sub` opens its items to the side a moment
+// after the cursor rests on it (or at once on a click, or with the Right key). A menu of columns (a header starts a
+// column: the math operators, as Blender's) shows them side by side. Typing searches every item of every level, in
+// one list. The first level holds the mouse: every mouse message comes to it and is placed by its screen point, so
+// a point outside every level highlights nothing (it did by its height alone: the user, 11/30).
 struct MenuItem {
     std::string text;
     int id = 0;
     bool enabled = true, checked = false, header = false;
-    std::string hint;  // dim, at the right (a category, a key)
+    std::string hint;               // dim, at the right (a category, a key)
+    std::string alias;              // more words the search finds it by (an operator's code name)
+    std::vector<MenuItem> sub;      // its submenu
+};
+
+struct MenuLevel {
+    std::vector<MenuItem> items;
+    std::vector<int> shown;         // indices of items in view (all, or those matching the search)
+    std::vector<RECT> rects;        // per shown index, in the level's client coordinates (empty: scrolled out)
+    int hot = -1, top = 0;          // index into shown; first row in view (one column)
+    int from = -1;                  // the item of the level before that opened it
+    bool columns = false, search = false;
+    int w = 0, h = 0;
+    HWND wnd = nullptr;
 };
 
 struct MenuState {
-    std::vector<MenuItem> items;
-    std::vector<int> shown;  // indices of items in view (all, or those matching the filter)
+    std::vector<MenuLevel> levels;
+    std::vector<MenuItem> root;
+    bool searchable = false, columns = false;
     std::string filter;
-    bool searchable = false;
-    int hot = -1;            // index into shown
-    int top = 0;             // first row of shown in view
     int result = 0;
     bool done = false;
-    HWND wnd = nullptr;
+    int pendLevel = -1, pendItem = -1;  // what the hover timer does: close the levels past pendLevel, open pendItem's
+    POINT at{};                         // where it opened (screen)
 };
 MenuState* g_menu = nullptr;
-constexpr int kMenuRow = 22, kMenuW = 280, kMenuRows = 20;
+constexpr int kMenuRow = 22, kMenuW = 200, kMenuRows = 20;
+constexpr UINT_PTR kSubTimer = 7;
+constexpr UINT kSubDelay = 250;  // ms the cursor rests on an item before its submenu opens
 
 std::string Lower(std::string s)
 {
@@ -1090,150 +1185,132 @@ std::string Lower(std::string s)
 
 bool Pickable(const MenuItem& it) { return it.enabled && !it.header; }
 
-void MenuFilter(MenuState& m)
+int TextWidth(const std::string& s, HFONT f)
 {
-    m.shown.clear();
-    const std::string q = Lower(m.filter);
-    for (int i = 0; i < (int)m.items.size(); i++) {
-        const MenuItem& it = m.items[i];
-        if (!q.empty() && (it.header || (Lower(it.text) + " " + Lower(it.hint)).find(q) == std::string::npos)) continue;
-        m.shown.push_back(i);
-    }
-    m.hot = -1, m.top = 0;
-    for (int k = 0; k < (int)m.shown.size(); k++)
-        if (Pickable(m.items[m.shown[k]])) {
-            m.hot = q.empty() ? -1 : k;  // typing picks the first match (Enter takes it)
-            break;
-        }
+    HDC dc = GetDC(g_win.wnd);
+    HGDIOBJ old = SelectObject(dc, f);
+    SIZE sz{};
+    const std::wstring w = W(s);
+    GetTextExtentPoint32W(dc, w.c_str(), (int)w.size(), &sz);
+    SelectObject(dc, old);
+    ReleaseDC(g_win.wnd, dc);
+    return (int)sz.cx;
 }
 
-int MenuHead(const MenuState& m) { return m.searchable ? kMenuRow : 0; }
-
-void MenuScrollTo(MenuState& m, int k)
+// every item that does something, from every level; its hint says where it is (its category)
+void Flatten(const std::vector<MenuItem>& items, const std::string& path, std::vector<MenuItem>* out)
 {
-    if (k < m.top) m.top = k;
-    if (k >= m.top + kMenuRows) m.top = k - kMenuRows + 1;
-}
-
-void MenuMove(MenuState& m, int dir)
-{
-    const int n = (int)m.shown.size();
-    for (int step = 0, k = m.hot; step < n; step++) {
-        k = k < 0 ? (dir > 0 ? 0 : n - 1) : (k + dir + n) % n;
-        if (Pickable(m.items[m.shown[k]])) {
-            m.hot = k;
-            MenuScrollTo(m, k);
-            return;
+    std::string head = path;
+    for (const MenuItem& it : items) {
+        if (it.header) {
+            head = it.text;
+            continue;
         }
+        if (!it.sub.empty()) {
+            Flatten(it.sub, it.text, out);
+            continue;
+        }
+        MenuItem x = it;
+        if (x.hint.empty()) x.hint = head;
+        out->push_back(x);
     }
 }
 
-void MenuPick(MenuState& m, int k)
+int MenuHead(const MenuLevel& L) { return L.search ? kMenuRow : 0; }
+
+// where each shown item is, and the level's size
+void LayoutLevel(MenuLevel& L)
 {
-    if (k < 0 || k >= (int)m.shown.size() || !Pickable(m.items[m.shown[k]])) return;
-    m.result = m.items[m.shown[k]].id;
-    m.done = true;
+    L.rects.assign(L.shown.size(), RECT{0, 0, 0, 0});
+    const int head = MenuHead(L);
+    int textW = 0, hintW = 0;
+    for (int k : L.shown) {
+        textW = std::max(textW, TextWidth(L.items[k].text, L.items[k].header ? g_win.bold : g_win.font));
+        if (!L.items[k].hint.empty()) hintW = std::max(hintW, TextWidth(L.items[k].hint, g_win.font));
+    }
+    if (L.columns) {
+        // a header starts a column; the columns side by side, each as wide as its widest item
+        std::vector<std::pair<int, int>> cols;  // [first, end) in shown
+        for (int i = 0; i < (int)L.shown.size(); i++)
+            if (cols.empty() || L.items[L.shown[i]].header) cols.push_back({i, i + 1});
+            else cols.back().second = i + 1;
+        int x = 0, rows = 0;
+        for (const auto& c : cols) {
+            int cw = 0;
+            for (int i = c.first; i < c.second; i++)
+                cw = std::max(cw, TextWidth(L.items[L.shown[i]].text, L.items[L.shown[i]].header ? g_win.bold : g_win.font));
+            cw += 24 + 16;
+            for (int i = c.first; i < c.second; i++) L.rects[i] = {x, head + (i - c.first) * kMenuRow, x + cw, head + (i - c.first + 1) * kMenuRow};
+            x += cw;
+            rows = std::max(rows, c.second - c.first);
+        }
+        L.w = std::max(x, kMenuW), L.h = head + rows * kMenuRow + 2;
+        return;
+    }
+    L.w = std::clamp(textW + 24 + (hintW ? hintW + 16 : 0) + 24, kMenuW, 560);
+    const int rows = std::min(kMenuRows, (int)L.shown.size());
+    for (int i = L.top; i < (int)L.shown.size() && i < L.top + rows; i++)
+        L.rects[i] = {0, head + (i - L.top) * kMenuRow, L.w, head + (i - L.top + 1) * kMenuRow};
+    L.h = head + std::max(rows, L.search ? 0 : 1) * kMenuRow + 2;
 }
 
-LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l)
+void MenuInvalidate(MenuLevel& L)
 {
-    MenuState* m = g_menu;
-    if (!m) return DefWindowProcW(h, msg, w, l);
-    switch (msg) {
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(h, &ps);
-        RECT r;
-        GetClientRect(h, &r);
-        FillRect(dc, r, RGB(40, 40, 44));
-        SetBkMode(dc, TRANSPARENT);
-        SelectObject(dc, g_win.font);
-        if (m->searchable) {
-            RECT s = {6, 2, r.right - 6, kMenuRow - 2};
-            FillRect(dc, s, RGB(30, 30, 33));
-            s.left += 6;
-            Text(dc, m->filter.empty() ? "Type to search" : m->filter + "_", s, m->filter.empty() ? kDim : kText, DT_LEFT);
-        }
-        for (int row = 0; row < kMenuRows && m->top + row < (int)m->shown.size(); row++) {
-            const int k = m->top + row;
-            const MenuItem& it = m->items[m->shown[k]];
-            RECT ir = {0, MenuHead(*m) + row * kMenuRow, r.right, MenuHead(*m) + (row + 1) * kMenuRow};
-            if (k == m->hot) FillRect(dc, ir, RGB(62, 86, 128));
-            if (it.header) {
-                SelectObject(dc, g_win.bold);
-                RECT t = {ir.left + 8, ir.top, ir.right - 8, ir.bottom};
-                Text(dc, it.text, t, kDim, DT_LEFT);
-                SelectObject(dc, g_win.font);
-                continue;
-            }
-            RECT t = {ir.left + 24, ir.top, ir.right - 90, ir.bottom};
-            if (it.checked) Text(dc, "\xE2\x9C\x93", {ir.left + 6, ir.top, ir.left + 22, ir.bottom}, kText, DT_LEFT);  // ✓
-            Text(dc, it.text, t, it.enabled ? kText : RGB(110, 110, 110), DT_LEFT);
-            if (!it.hint.empty()) Text(dc, it.hint, {ir.right - 88, ir.top, ir.right - 8, ir.bottom}, kDim, DT_RIGHT);
-        }
-        if ((int)m->shown.size() > kMenuRows) {
-            // where the view is in a longer list
-            const int total = (int)m->shown.size(), hh = r.bottom - MenuHead(*m);
-            const int y0 = MenuHead(*m) + hh * m->top / total, y1 = MenuHead(*m) + hh * (m->top + kMenuRows) / total;
-            FillRect(dc, {r.right - 4, y0, r.right - 1, y1}, RGB(90, 90, 96));
-        }
-        EndPaint(h, &ps);
-        return 0;
-    }
-    case WM_MOUSEMOVE: {
-        const int y = GET_Y_LPARAM(l) - MenuHead(*m);
-        const int k = y < 0 ? -1 : m->top + y / kMenuRow;
-        const int hot = k >= 0 && k < (int)m->shown.size() && Pickable(m->items[m->shown[k]]) ? k : -1;
-        if (hot != m->hot) m->hot = hot, InvalidateRect(h, nullptr, FALSE);
-        return 0;
-    }
-    case WM_LBUTTONDOWN:
-    case WM_RBUTTONDOWN: {
-        // the menu holds the mouse: a press outside it closes it
-        const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        RECT r;
-        GetClientRect(h, &r);
-        if (p.x < 0 || p.y < 0 || p.x >= r.right || p.y >= r.bottom) m->done = true;
-        return 0;
-    }
-    case WM_LBUTTONUP:
-    case WM_RBUTTONUP: {
-        const int y = GET_Y_LPARAM(l) - MenuHead(*m);
-        if (y >= 0 && GET_X_LPARAM(l) >= 0) MenuPick(*m, m->top + y / kMenuRow);
-        return 0;
-    }
-    case WM_MOUSEWHEEL: {
-        const int maxTop = std::max(0, (int)m->shown.size() - kMenuRows);
-        m->top = std::clamp(m->top - GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 3, 0, maxTop);
-        InvalidateRect(h, nullptr, FALSE);
-        return 0;
-    }
-    case WM_KEYDOWN:
-        if (w == VK_ESCAPE) m->done = true;
-        else if (w == VK_RETURN) MenuPick(*m, m->hot);
-        else if (w == VK_DOWN) MenuMove(*m, 1);
-        else if (w == VK_UP) MenuMove(*m, -1);
-        else if (w == VK_BACK && m->searchable && !m->filter.empty()) m->filter.pop_back(), MenuFilter(*m);
-        InvalidateRect(h, nullptr, FALSE);
-        return 0;
-    case WM_CHAR:
-        if (m->searchable && w >= 32 && w < 127) {
-            m->filter += (char)w;
-            MenuFilter(*m);
-            InvalidateRect(h, nullptr, FALSE);
-        }
-        return 0;
-    case WM_CAPTURECHANGED:
-        if ((HWND)l != h) m->done = true;  // another window took the mouse
-        return 0;
-    }
-    return DefWindowProcW(h, msg, w, l);
+    if (L.wnd) InvalidateRect(L.wnd, nullptr, FALSE);
 }
 
-// Shows the menu at `client` (the editor's client point) and waits for a choice: its id, or 0 when it was closed.
-int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable)
+// the level's window placed with its top left at `p` (screen), kept on the monitor
+void PlaceLevel(MenuLevel& L, POINT p, int altRight = INT_MIN)
 {
-    if (items.empty()) return 0;
+    MONITORINFO mi{sizeof(mi)};
+    GetMonitorInfoW(MonitorFromPoint(p, MONITOR_DEFAULTTONEAREST), &mi);
+    if (p.x + L.w > mi.rcWork.right) p.x = altRight != INT_MIN ? altRight - L.w : mi.rcWork.right - L.w;
+    p.y = std::min<long>(p.y, mi.rcWork.bottom - L.h);
+    p.x = std::max<long>(p.x, mi.rcWork.left), p.y = std::max<long>(p.y, mi.rcWork.top);
+    SetWindowPos(L.wnd, HWND_TOPMOST, p.x, p.y, L.w, L.h, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+}
+
+void CloseLevelsAbove(MenuState& m, int level)
+{
+    while ((int)m.levels.size() > level + 1) {
+        if (m.levels.back().wnd) DestroyWindow(m.levels.back().wnd);
+        m.levels.pop_back();
+    }
+}
+
+// the first level: the items as given, or the search's matches (one column)
+void MenuFilterRoot(MenuState& m)
+{
+    CloseLevelsAbove(m, 0);
+    MenuLevel& L = m.levels[0];
+    L.shown.clear(), L.hot = -1, L.top = 0;
+    if (m.filter.empty()) {
+        L.items = m.root, L.columns = m.columns;
+        for (int i = 0; i < (int)L.items.size(); i++) L.shown.push_back(i);
+    } else {
+        L.items.clear(), L.columns = false;
+        Flatten(m.root, "", &L.items);
+        const std::string q = Lower(m.filter);
+        for (int i = 0; i < (int)L.items.size(); i++) {
+            const MenuItem& it = L.items[i];
+            if ((Lower(it.text) + " " + Lower(it.hint) + " " + Lower(it.alias)).find(q) == std::string::npos) continue;
+            if (L.hot < 0 && Pickable(it)) L.hot = (int)L.shown.size();  // Enter takes the first match
+            L.shown.push_back(i);
+        }
+    }
+    LayoutLevel(L);
+    if (L.wnd) {
+        RECT wr;
+        GetWindowRect(L.wnd, &wr);
+        PlaceLevel(L, {wr.left, wr.top});
+        MenuInvalidate(L);
+    }
+}
+
+LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l);
+
+HWND MakeLevelWindow()
+{
     static bool registered = false;
     HINSTANCE inst = (HINSTANCE)GetWindowLongPtrW(g_win.wnd, GWLP_HINSTANCE);
     if (!registered) {
@@ -1245,52 +1322,295 @@ int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable)
         wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
         registered = RegisterClassW(&wc) != 0;
     }
-    MenuState m;
-    m.items = std::move(items);
-    m.searchable = searchable;
-    MenuFilter(m);
-    const int rows = std::min(kMenuRows, (int)m.shown.size());
-    int width = kMenuW;
-    {
-        HDC dc = GetDC(g_win.wnd);
-        HGDIOBJ old = SelectObject(dc, g_win.font);
-        for (const MenuItem& it : m.items) {
-            SIZE sz{};
-            const std::wstring t = W(it.text);
-            GetTextExtentPoint32W(dc, t.c_str(), (int)t.size(), &sz);
-            width = std::max(width, (int)sz.cx + 24 + 96);
-        }
-        SelectObject(dc, old);
-        ReleaseDC(g_win.wnd, dc);
+    return CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, L"DupliX2Menu", L"", WS_POPUP, 0, 0, 10, 10, g_win.wnd,
+                           nullptr, inst, nullptr);
+}
+
+// opens the submenu of item k (shown index) of `level`, to its right
+void OpenSub(MenuState& m, int level, int k)
+{
+    if (level < 0 || level >= (int)m.levels.size()) return;
+    MenuLevel& P = m.levels[level];
+    if (k < 0 || k >= (int)P.shown.size() || P.items[P.shown[k]].sub.empty() || P.rects[k].bottom == 0) return;
+    if ((int)m.levels.size() > level + 1 && m.levels[level + 1].from == k) return;  // already open
+    CloseLevelsAbove(m, level);
+    MenuLevel L;
+    L.items = m.levels[level].items[m.levels[level].shown[k]].sub;
+    L.columns = false;
+    for (int i = 0; i < (int)L.items.size(); i++) L.shown.push_back(i);
+    L.from = k;
+    LayoutLevel(L);
+    L.wnd = MakeLevelWindow();
+    if (!L.wnd) return;
+    const RECT r = m.levels[level].rects[k];
+    POINT p = {r.right, r.top - 1}, left = {r.left, r.top};
+    ClientToScreen(m.levels[level].wnd, &p);
+    ClientToScreen(m.levels[level].wnd, &left);
+    m.levels.push_back(L);
+    m.levels[level].hot = k;
+    PlaceLevel(m.levels.back(), p, left.x);
+    MenuInvalidate(m.levels[level]);
+}
+
+// the level (and its shown item, or -1) under a screen point; false when it is outside every level
+bool MenuAt(const MenuState& m, POINT screen, int* level, int* k)
+{
+    for (int i = (int)m.levels.size() - 1; i >= 0; i--) {
+        const MenuLevel& L = m.levels[i];
+        RECT wr;
+        if (!L.wnd || !GetWindowRect(L.wnd, &wr) || !In(wr, screen)) continue;
+        POINT c = screen;
+        ScreenToClient(L.wnd, &c);
+        *level = i, *k = -1;
+        for (int j = 0; j < (int)L.shown.size(); j++)
+            if (L.rects[j].bottom > L.rects[j].top && In(L.rects[j], c)) *k = j;
+        return true;
     }
-    width = std::min(width, 520);
-    const int height = MenuHead(m) + rows * kMenuRow + 2;
-    POINT sp = client;
-    ClientToScreen(g_win.wnd, &sp);
-    MONITORINFO mi{sizeof(mi)};
-    GetMonitorInfoW(MonitorFromPoint(sp, MONITOR_DEFAULTTONEAREST), &mi);
-    sp.x = std::min<long>(sp.x, mi.rcWork.right - width), sp.y = std::min<long>(sp.y, mi.rcWork.bottom - height);
-    sp.x = std::max<long>(sp.x, mi.rcWork.left), sp.y = std::max<long>(sp.y, mi.rcWork.top);
-    g_menu = &m;
-    m.wnd = CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_TOPMOST, L"DupliX2Menu", L"", WS_POPUP | WS_BORDER, sp.x, sp.y, width, height,
-                            g_win.wnd, nullptr, inst, nullptr);
-    if (!m.wnd) {
-        g_menu = nullptr;
+    return false;
+}
+
+void MenuSchedule(MenuState& m, int level, int k)
+{
+    if (m.pendLevel == level && m.pendItem == k) return;
+    m.pendLevel = level, m.pendItem = k;
+    SetTimer(m.levels[0].wnd, kSubTimer, kSubDelay, nullptr);
+}
+
+void MenuHover(MenuState& m, POINT screen)
+{
+    int level = -1, k = -1;
+    if (!MenuAt(m, screen, &level, &k)) {
+        // outside every level: nothing is highlighted, the open submenus stay (the cursor may be on its way to one)
+        MenuLevel& D = m.levels.back();
+        if (D.hot != -1) D.hot = -1, MenuInvalidate(D);
+        return;
+    }
+    MenuLevel& L = m.levels[level];
+    const int hot = k >= 0 && Pickable(L.items[L.shown[k]]) ? k : -1;
+    if (hot != L.hot) L.hot = hot, MenuInvalidate(L);
+    // the levels before keep their opener highlighted
+    for (int i = level; i > 0; i--)
+        if (m.levels[i - 1].hot != m.levels[i].from) m.levels[i - 1].hot = m.levels[i].from, MenuInvalidate(m.levels[i - 1]);
+    const bool openHere = (int)m.levels.size() > level + 1;
+    if (hot >= 0 && !L.items[L.shown[hot]].sub.empty()) {
+        if (!(openHere && m.levels[level + 1].from == hot)) MenuSchedule(m, level, hot);
+        else m.pendLevel = m.pendItem = -1;
+    } else if (openHere && hot >= 0) {
+        MenuSchedule(m, level, -1);  // another item: the open submenu closes after a moment
+    }
+}
+
+void MenuTimer(MenuState& m)
+{
+    KillTimer(m.levels[0].wnd, kSubTimer);
+    const int level = m.pendLevel, k = m.pendItem;
+    m.pendLevel = m.pendItem = -1;
+    if (level < 0 || level >= (int)m.levels.size()) return;
+    if (m.levels[level].hot != k && k >= 0) return;  // the cursor moved on
+    CloseLevelsAbove(m, level);
+    if (k >= 0) OpenSub(m, level, k);
+}
+
+void MenuMove(MenuLevel& L, int dir)
+{
+    const int n = (int)L.shown.size();
+    for (int step = 0, k = L.hot; step < n; step++) {
+        k = k < 0 ? (dir > 0 ? 0 : n - 1) : (k + dir + n) % n;
+        if (Pickable(L.items[L.shown[k]])) {
+            L.hot = k;
+            if (!L.columns) {
+                if (k < L.top) L.top = k;
+                if (k >= L.top + kMenuRows) L.top = k - kMenuRows + 1;
+                LayoutLevel(L);
+            }
+            MenuInvalidate(L);
+            return;
+        }
+    }
+}
+
+// a click or Enter on item k of `level`: a submenu opens, an item is chosen
+void MenuPick(MenuState& m, int level, int k)
+{
+    if (level < 0 || level >= (int)m.levels.size()) return;
+    MenuLevel& L = m.levels[level];
+    if (k < 0 || k >= (int)L.shown.size() || !Pickable(L.items[L.shown[k]])) return;
+    if (!L.items[L.shown[k]].sub.empty()) {
+        OpenSub(m, level, k);
+        return;
+    }
+    m.result = L.items[L.shown[k]].id;
+    m.done = true;
+}
+
+void PaintLevel(HDC dc, const MenuState& m, const MenuLevel& L)
+{
+    RECT r = {0, 0, L.w, L.h};
+    FillRect(dc, r, RGB(40, 40, 44));
+    {
+        HBRUSH b = CreateSolidBrush(RGB(78, 78, 86));
+        FrameRect(dc, &r, b);
+        DeleteObject(b);
+    }
+    SetBkMode(dc, TRANSPARENT);
+    SelectObject(dc, g_win.font);
+    if (L.search) {
+        RECT s = {6, 2, L.w - 6, kMenuRow - 2};
+        FillRect(dc, s, RGB(30, 30, 33));
+        s.left += 6;
+        Text(dc, m.filter.empty() ? "Type to search" : m.filter + "_", s, m.filter.empty() ? kDim : kText, DT_LEFT);
+    }
+    for (int k = 0; k < (int)L.shown.size(); k++) {
+        const RECT ir = L.rects[k];
+        if (ir.bottom <= ir.top) continue;
+        const MenuItem& it = L.items[L.shown[k]];
+        if (k == L.hot) FillRect(dc, {ir.left + 1, ir.top, ir.right - 1, ir.bottom}, RGB(62, 86, 128));
+        if (it.header) {
+            SelectObject(dc, g_win.bold);
+            Text(dc, it.text, {ir.left + 8, ir.top, ir.right - 8, ir.bottom}, kDim, DT_LEFT);
+            SelectObject(dc, g_win.font);
+            continue;
+        }
+        const int hintW = it.hint.empty() ? 0 : TextWidth(it.hint, g_win.font) + 12;
+        if (it.checked) Text(dc, "\xE2\x9C\x93", {ir.left + 6, ir.top, ir.left + 22, ir.bottom}, kText, DT_LEFT);  // ✓
+        Text(dc, it.text, {ir.left + 24, ir.top, ir.right - 22 - hintW, ir.bottom}, it.enabled ? kText : RGB(110, 110, 110), DT_LEFT);
+        if (hintW) Text(dc, it.hint, {ir.right - 22 - hintW, ir.top, ir.right - 22, ir.bottom}, kDim, DT_RIGHT);
+        if (!it.sub.empty()) Text(dc, "\xE2\x96\xB8", {ir.right - 18, ir.top, ir.right - 6, ir.bottom}, kDim, DT_RIGHT);  // ▸
+    }
+    if (!L.columns && (int)L.shown.size() > kMenuRows) {
+        // where the view is in a longer list
+        const int total = (int)L.shown.size(), hh = L.h - MenuHead(L);
+        const int y0 = MenuHead(L) + hh * L.top / total, y1 = MenuHead(L) + hh * (L.top + kMenuRows) / total;
+        FillRect(dc, {L.w - 4, y0, L.w - 1, y1}, RGB(90, 90, 96));
+    }
+}
+
+LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l)
+{
+    MenuState* m = g_menu;
+    if (!m || m->levels.empty()) return DefWindowProcW(h, msg, w, l);
+    // the mouse comes to the first level (it holds the mouse): placed by its screen point
+    auto screen = [&]() {
+        POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        ClientToScreen(h, &p);
+        return p;
+    };
+    switch (msg) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(h, &ps);
+        for (const MenuLevel& L : m->levels)
+            if (L.wnd == h) PaintLevel(dc, *m, L);
+        EndPaint(h, &ps);
         return 0;
     }
-    ShowWindow(m.wnd, SW_SHOWNA);
-    UpdateWindow(m.wnd);
-    SetCapture(m.wnd);
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_MOUSEMOVE: MenuHover(*m, screen()); return 0;
+    case WM_TIMER:
+        if (w == kSubTimer) MenuTimer(*m);
+        return 0;
+    case WM_LBUTTONDOWN:
+    case WM_RBUTTONDOWN: {
+        int level = -1, k = -1;
+        if (!MenuAt(*m, screen(), &level, &k)) m->done = true;  // a press outside every level closes the menu
+        return 0;
+    }
+    case WM_LBUTTONUP:
+    case WM_RBUTTONUP: {
+        int level = -1, k = -1;
+        if (MenuAt(*m, screen(), &level, &k)) MenuPick(*m, level, k);
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};  // screen already
+        int level = -1, k = -1;
+        MenuLevel& L = MenuAt(*m, p, &level, &k) ? m->levels[level] : m->levels.back();
+        if (L.columns) return 0;
+        const int maxTop = std::max(0, (int)L.shown.size() - kMenuRows);
+        L.top = std::clamp(L.top - GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 3, 0, maxTop);
+        LayoutLevel(L);
+        MenuInvalidate(L);
+        return 0;
+    }
+    case WM_KEYDOWN: {
+        MenuLevel& D = m->levels.back();
+        const int d = (int)m->levels.size() - 1;
+        if (w == VK_ESCAPE) {
+            if (d > 0) CloseLevelsAbove(*m, d - 1);
+            else m->done = true;
+        } else if (w == VK_RETURN) {
+            MenuPick(*m, d, D.hot);
+            if ((int)m->levels.size() > d + 1) MenuMove(m->levels.back(), 1);
+        } else if (w == VK_RIGHT) {
+            if (D.hot >= 0 && !D.items[D.shown[D.hot]].sub.empty()) {
+                OpenSub(*m, d, D.hot);
+                if ((int)m->levels.size() > d + 1) MenuMove(m->levels.back(), 1);
+            }
+        } else if (w == VK_LEFT) {
+            if (d > 0) CloseLevelsAbove(*m, d - 1);
+        } else if (w == VK_DOWN) {
+            MenuMove(D, 1);
+        } else if (w == VK_UP) {
+            MenuMove(D, -1);
+        } else if (w == VK_BACK && m->searchable && !m->filter.empty()) {
+            m->filter.pop_back();
+            MenuFilterRoot(*m);
+        }
+        return 0;
+    }
+    case WM_CHAR:
+        // not while Ctrl is held (the A of the Ctrl+A that opened the menu)
+        if (m->searchable && w >= 32 && w < 127 && !Held(VK_CONTROL)) {
+            m->filter += (char)w;
+            MenuFilterRoot(*m);
+        }
+        return 0;
+    case WM_CAPTURECHANGED:
+        if (h == m->levels[0].wnd && (HWND)l != h) m->done = true;  // another window took the mouse
+        return 0;
+    }
+    return DefWindowProcW(h, msg, w, l);
+}
+
+// Shows the menu at `client` (the editor's client point) and waits for a choice: its id, or 0 when it was closed.
+// `columns`: its headers start columns (Blender's operator menus).
+int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable, bool columns = false)
+{
+    if (items.empty()) return 0;
+    MenuState m;
+    m.root = std::move(items);
+    m.searchable = searchable, m.columns = columns;
+    m.levels.push_back(MenuLevel{});
+    m.levels[0].search = searchable;
+    m.levels[0].wnd = MakeLevelWindow();
+    if (!m.levels[0].wnd) return 0;
+    g_menu = &m;
+    MenuFilterRoot(m);
+    POINT sp = client;
+    ClientToScreen(g_win.wnd, &sp);
+    m.at = sp;
+    PlaceLevel(m.levels[0], sp);
+    UpdateWindow(m.levels[0].wnd);
+    SetCapture(m.levels[0].wnd);
+    Log("editor: menu open (%zu items)", m.root.size());
     MSG msg;
-    while (!m.done && GetMessageW(&msg, nullptr, 0, 0) > 0) {
+    while (!m.done) {
+        const BOOL got = GetMessageW(&msg, nullptr, 0, 0);
+        if (got <= 0) {
+            if (got == 0) PostQuitMessage((int)msg.wParam);  // the program's own loop ends as it was asked
+            break;
+        }
         // the keys go to the menu (the focus stays on the editor)
-        if (msg.message >= WM_KEYFIRST && msg.message <= WM_KEYLAST) msg.hwnd = m.wnd;
+        if (msg.message >= WM_KEYFIRST && msg.message <= WM_KEYLAST) msg.hwnd = m.levels[0].wnd;
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    if (GetCapture() == m.wnd) ReleaseCapture();
+    if (GetCapture() == m.levels[0].wnd) ReleaseCapture();
+    KillTimer(m.levels[0].wnd, kSubTimer);
     g_menu = nullptr;
-    DestroyWindow(m.wnd);
+    for (MenuLevel& L : m.levels)
+        if (L.wnd) DestroyWindow(L.wnd);
+    Log("editor: menu closed (%d)", m.result);
     return m.result;
 }
 
@@ -1312,10 +1632,13 @@ void AddAt(POINT client, size_t index)
     if (nid) {
         g_win.selected = nid, g_win.multi.clear();
         Save("add node");
+    } else if (type == "macro" || type == "int_macro") {
+        Refused(dx5::ExposeRefusal(G(), type == "int_macro"));
     }
 }
 
-// The add menu (right-click on empty space, Ctrl+A): every node under its category; typing searches them.
+// The add menu (right-click on empty space, Ctrl+A): the categories, each opening its nodes to the side (the user,
+// 11/30); typing searches every node.
 void AddMenu(POINT client)
 {
     std::vector<MenuItem> items;
@@ -1324,28 +1647,25 @@ void AddMenu(POINT client)
     // inside an Expression only formula nodes (design v5 8.3); inside a group no Output (its output is the group's)
     const bool inExpr = !g_win.frames.empty() && g_win.frames.back().expr;
     for (const char* cat : order) {
-        const size_t head = items.size();
+        MenuItem c;
+        c.text = cat;
         for (size_t i = 0; i < defs.size(); i++) {
             const dx5::NodeDef& d = defs[i];
             if (d.category != cat || d.name == "each") continue;
             if (inExpr && d.category != std::string("Math") && d.category != std::string("Input")) continue;
             if (!g_win.frames.empty() && d.name == "output") continue;
             MenuItem it;
-            it.text = MenuLabel(d), it.id = M_ADD + (int)i, it.hint = cat;
+            it.text = MenuLabel(d), it.id = M_ADD + (int)i, it.alias = d.name;
             it.enabled = !(d.name == "output" && G().OutputNode());
-            items.push_back(it);
+            c.sub.push_back(it);
         }
         if (std::string(cat) == "Group" && !inExpr)
             for (size_t j = 0; j < G().groups.size(); j++) {
                 MenuItem it;
-                it.text = G().groups[j].name, it.id = M_ADD + (int)(defs.size() + j), it.hint = "Group (yours)";
-                items.push_back(it);
+                it.text = G().groups[j].name, it.id = M_ADD + (int)(defs.size() + j), it.hint = "yours";
+                c.sub.push_back(it);
             }
-        if (items.size() > head) {
-            MenuItem h;
-            h.text = cat, h.header = true;
-            items.insert(items.begin() + (long)head, h);
-        }
+        if (!c.sub.empty()) items.push_back(c);
     }
     const int id = PickMenu(client, items, true);
     if (id >= M_ADD && id < M_ADD + (int)(defs.size() + G().groups.size())) AddAt(client, (size_t)(id - M_ADD));
@@ -1380,33 +1700,29 @@ void ValueMenu(POINT client, uint32_t node, int index)
         const std::string refusal = dx5::ExposeRefusal(s->graph, isInt);
         add(!refusal.empty() ? refusal : isInt ? "Expose to Int Macro" : "Expose to Macro", M_EXPOSE,
             refusal.empty() && !slot.link.from && g_win.frames.empty());
-        add("Link to Macro...", M_LINKMENU);
+        // the macros to link, each kind opening to the side; one that cannot go in says why (design v5 6.2)
+        for (int pass = 0; pass < 2; pass++) {
+            const bool mi = pass == 0;
+            MenuItem sub;
+            sub.text = mi ? "Link to Int Macro" : "Link to Macro";
+            const std::string why = dx5::LinkRefusal(G(), node, slot.name, mi ? dx5::Type::Int : dx5::Type::Float);
+            if (!why.empty()) sub.hint = "not here";
+            for (int k = 0; k < 32; k++) {
+                MenuItem it;
+                it.text = MacroTag(mi, k) + "  " + dx5::MacroLabel(s->graph, mi, k);
+                it.id = (mi ? M_LINKI : M_LINK) + k;  // picked where it cannot go, it says why (the status line)
+                it.hint = MacroValueText(mi, k);
+                sub.sub.push_back(it);
+            }
+            items.push_back(sub);
+        }
         if (!slot.link.from) add("Connect Expression", M_CONNECTEXPR);
         if (slot.link.from) add("Unlink", M_UNLINK);
         const dx5::Node* f = slot.link.from ? G().Find(slot.link.from) : nullptr;
         if (f && f->type == "expr") add("Expand Formula into Nodes", M_EXPAND);
         add("Reset", M_RESET);
     }
-    int id = PickMenu(client, items, false);
-    if (id == M_LINKMENU) {
-        // the macros, Int Macros first; one that cannot go in says why (design v5 6.2: a math node's typed input)
-        std::vector<MenuItem> mm;
-        for (int pass = 0; pass < 2; pass++) {
-            const bool mi = pass == 0;
-            MenuItem h;
-            h.text = mi ? "Int Macros" : "Macros", h.header = true;
-            mm.push_back(h);
-            const std::string why = dx5::LinkRefusal(G(), node, slot.name, mi ? dx5::Type::Int : dx5::Type::Float);
-            for (int k = 0; k < 32; k++) {
-                MenuItem it;
-                it.text = std::string(mi ? "I" : "M") + std::to_string(k + 1) + "  " + dx5::MacroLabel(s->graph, mi, k);
-                it.id = (mi ? M_LINKI : M_LINK) + k, it.enabled = why.empty();
-                if (!why.empty() && k == 0) it.hint = "not here";
-                mm.push_back(it);
-            }
-        }
-        id = PickMenu(client, mm, true);
-    }
+    const int id = PickMenu(client, items, false);
     if (id == M_EXPOSE) {
         dx5::MacroWrite w;
         if (dx5::Expose(s->graph, node, slot.name, &w)) Commit("expose", {w});
@@ -1579,6 +1895,303 @@ void FitAll()
     Redraw();
 }
 
+// ---- the test script (ed::StartTestScript) ----
+// One line a step, every 40 ms ("wait" holds the next back). Each step posts the messages a user's hand would make
+// (the menus, drags and edit boxes run as they do for a user); the checks read the editor's own state, never the
+// screen. Points are the window's client points; a node is named by its key ("dump" logs them).
+//   size W H | zoom Z | fit | wait MS | hold ctrl|shift | release ctrl|shift | mark | log TEXT | dump | end
+//   point X Y | point KEY title|body|op|value INPUT|out N|in INPUT    the cursor (the next steps use it)
+//   down | up | click | dbl | rclick | move DX DY [STEPS]             at the cursor / from it (the button held)
+//   key NAME (tab esc enter delete x a g z home up down left right back) | type TEXT | edit TEXT (the edit box)
+//   menu-hover TEXT | menu-click TEXT | menu-point X Y (the first level's client point)
+//   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
+//   expect-title KEY TEXT | expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
+//   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves-min N (since mark)
+//   expect-macro-listed I|M N | expect-op KEY OP | expect-status TEXT (in the status line) | expect-node KEY
+constexpr UINT_PTR kTestTimer = 3;
+struct TestRun {
+    std::vector<std::string> lines;
+    size_t next = 0;
+    int checks = 0, failed = 0;
+    bool closeAtEnd = false, ended = false, active = false;
+    ULONGLONG waitUntil = 0;
+    POINT cursor{};
+    bool down = false;
+    std::map<std::string, std::pair<double, double>> marked;
+    int savesAtMark = 0;
+};
+TestRun g_test;
+int g_testResult = -1;
+
+std::vector<std::string> Words(const std::string& s)
+{
+    std::vector<std::string> w;
+    std::istringstream in(s);
+    for (std::string x; in >> x;) w.push_back(x);
+    return w;
+}
+// the text after the first n words
+std::string Rest(const std::string& line, int n)
+{
+    size_t p = 0;
+    for (int i = 0; i < n; i++) {
+        p = line.find_first_not_of(' ', p);
+        p = line.find(' ', p);
+        if (p == std::string::npos) return "";
+    }
+    p = line.find_first_not_of(' ', p);
+    return p == std::string::npos ? "" : line.substr(p);
+}
+
+void Check(bool ok, const std::string& what)
+{
+    g_test.checks++;
+    if (!ok) g_test.failed++;
+    Log("editor test %s line %zu: %s", ok ? "ok  " : "FAIL", g_test.next, what.c_str());
+}
+
+const dx5::Node* NodeByKey(const std::string& key) { return G().FindKey(key); }
+
+LPARAM Pt(POINT p) { return MAKELPARAM((WORD)(short)p.x, (WORD)(short)p.y); }
+WPARAM MouseKeys()
+{
+    WPARAM k = g_test.down ? MK_LBUTTON : 0;
+    if (Held(VK_CONTROL)) k |= MK_CONTROL;
+    if (Held(VK_SHIFT)) k |= MK_SHIFT;
+    return k;
+}
+// to the window that holds the mouse, as Windows does (a menu a press opened gets the release)
+void PostMouse(UINT m, POINT p)
+{
+    HWND to = g_win.wnd;
+    HWND cap = GetCapture();
+    if (cap && cap != g_win.wnd && GetWindowThreadProcessId(cap, nullptr) == GetCurrentThreadId()) {
+        ClientToScreen(g_win.wnd, &p);
+        ScreenToClient(cap, &p);
+        to = cap;
+    }
+    PostMessageW(to, m, MouseKeys(), Pt(p));
+}
+
+int KeyCode(const std::string& n)
+{
+    static const std::map<std::string, int> keys = {{"tab", VK_TAB},   {"esc", VK_ESCAPE}, {"enter", VK_RETURN}, {"delete", VK_DELETE},
+                                                    {"home", VK_HOME},  {"up", VK_UP},      {"down", VK_DOWN},    {"left", VK_LEFT},
+                                                    {"right", VK_RIGHT}, {"back", VK_BACK}};
+    auto it = keys.find(n);
+    if (it != keys.end()) return it->second;
+    return n.size() == 1 ? std::toupper((unsigned char)n[0]) : 0;
+}
+
+// a menu item by its text: the deepest level that shows it; false if none
+bool MenuItemPoint(const std::string& text, POINT* rootClient)
+{
+    if (!g_menu) return false;
+    for (int i = (int)g_menu->levels.size() - 1; i >= 0; i--) {
+        const MenuLevel& L = g_menu->levels[i];
+        for (int k = 0; k < (int)L.shown.size(); k++) {
+            if (L.items[L.shown[k]].text != text || L.rects[k].bottom <= L.rects[k].top) continue;
+            POINT p = {(L.rects[k].left + L.rects[k].right) / 2, (L.rects[k].top + L.rects[k].bottom) / 2};
+            ClientToScreen(L.wnd, &p);
+            ScreenToClient(g_menu->levels[0].wnd, &p);
+            *rootClient = p;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool NodePoint(const std::vector<std::string>& w, POINT* p)
+{
+    const dx5::Node* n = NodeByKey(w[1]);
+    if (!n) return false;
+    const RECT r = NodeRect(*n);
+    const std::string what = w.size() > 2 ? w[2] : "title";
+    auto input = [&](const std::string& name) {
+        for (int k = 0; k < (int)n->inputs.size(); k++)
+            if (n->inputs[k].name == name) return k;
+        return -1;
+    };
+    if (what == "title") *p = {r.left + Z(40), r.top + Z(kTitleH) / 2};
+    else if (what == "body") *p = {(r.left + r.right) / 2, (r.top + Z(kTitleH) + r.bottom) / 2};
+    else if (what == "op") {
+        const RECT t = TextRect(*n);
+        *p = {r.left + Z(kNodeW) * 3 / 4, (t.top + t.bottom) / 2};
+    } else if (what == "value" && w.size() > 3 && input(w[3]) >= 0) {
+        const RECT v = ValueRect(*n, input(w[3]));
+        *p = {(v.left + v.right) / 2, (v.top + v.bottom) / 2};
+    } else if (what == "in" && w.size() > 3 && input(w[3]) >= 0) *p = InPort(*n, input(w[3]));
+    else if (what == "out" && w.size() > 3) *p = OutPort(*n, std::atoi(w[3].c_str()));
+    else return false;
+    return true;
+}
+
+void TestEnd()
+{
+    g_test.ended = true, g_test.active = false;
+    KillTimer(g_win.wnd, kTestTimer);
+    g_testResult = g_test.failed;
+    Log("editor test: %d checks, %d failed", g_test.checks, g_test.failed);
+    Log("%s", g_test.failed ? "EDITOR TEST FAIL" : "EDITOR TEST PASS");
+    if (g_test.closeAtEnd) PostMessageW(g_win.wnd, WM_CLOSE, 0, 0);
+}
+
+void TestStep(const std::string& line)
+{
+    const std::vector<std::string> w = Words(line);
+    if (w.empty() || w[0][0] == '#') return;
+    const std::string& c = w[0];
+    Session* s = g_win.s;
+    auto num = [&](size_t i) { return i < w.size() ? std::atof(w[i].c_str()) : 0.0; };
+    if (c == "size") {
+        RECT r = {0, 0, (int)num(1), (int)num(2)};
+        AdjustWindowRect(&r, (DWORD)GetWindowLongPtrW(g_win.wnd, GWL_STYLE), FALSE);
+        SetWindowPos(g_win.wnd, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER);
+    } else if (c == "zoom") {
+        const RECT cr = CanvasRect();
+        ZoomAt({(cr.left + cr.right) / 2, (cr.top + cr.bottom) / 2}, num(1));
+    } else if (c == "fit") {
+        FitAll();
+    } else if (c == "wait") {
+        g_test.waitUntil = GetTickCount64() + (ULONGLONG)num(1);
+    } else if (c == "hold" || c == "release") {
+        const int vk = w.size() > 1 && w[1] == "shift" ? VK_SHIFT : VK_CONTROL;
+        if (c == "hold") g_testHeld.insert(vk);
+        else g_testHeld.erase(vk);
+    } else if (c == "mark") {
+        g_test.marked.clear();
+        for (const dx5::Node& n : G().nodes) g_test.marked[n.key] = {n.x, n.y};
+        g_test.savesAtMark = g_win.saves;
+    } else if (c == "log") {
+        Log("editor test: %s", Rest(line, 1).c_str());
+    } else if (c == "dump") {
+        for (const dx5::Node& n : G().nodes) {
+            const RECT r = NodeRect(n);
+            Log("editor test: node %s (%s) at (%ld, %ld)-(%ld, %ld)", n.key.c_str(), n.type.c_str(), r.left, r.top, r.right, r.bottom);
+        }
+    } else if (c == "end") {
+        TestEnd();
+    } else if (c == "point") {
+        POINT p{};
+        if (w.size() >= 3 && std::isdigit((unsigned char)w[1][0])) p = {(long)num(1), (long)num(2)};
+        else if (w.size() < 2 || !NodePoint(w, &p)) return Check(false, "no such point: " + line);
+        g_test.cursor = p;
+        PostMouse(WM_MOUSEMOVE, p);
+    } else if (c == "down") {
+        g_test.down = true;
+        PostMouse(WM_LBUTTONDOWN, g_test.cursor);
+    } else if (c == "up") {
+        g_test.down = false;
+        PostMouse(WM_LBUTTONUP, g_test.cursor);
+    } else if (c == "click") {
+        // the release is the next step: it goes to whatever the press opened (a menu holds the mouse then)
+        g_test.down = true;
+        PostMouse(WM_LBUTTONDOWN, g_test.cursor);
+        g_test.lines.insert(g_test.lines.begin() + (long)g_test.next, "up");
+    } else if (c == "dbl") {
+        g_test.down = true;
+        PostMouse(WM_LBUTTONDBLCLK, g_test.cursor);  // what Windows sends for a second quick press
+    } else if (c == "rclick") {
+        PostMouse(WM_RBUTTONDOWN, g_test.cursor);
+        PostMouse(WM_RBUTTONUP, g_test.cursor);
+    } else if (c == "move") {
+        const int steps = std::max(1, (int)num(3));
+        const POINT from = g_test.cursor;
+        for (int i = 1; i <= steps; i++) {
+            const POINT p = {from.x + (long)std::lround(num(1) * i / steps), from.y + (long)std::lround(num(2) * i / steps)};
+            PostMouse(WM_MOUSEMOVE, p);
+            g_test.cursor = p;
+        }
+    } else if (c == "key") {
+        const int vk = w.size() > 1 ? KeyCode(w[1]) : 0;
+        PostMessageW(g_win.wnd, WM_KEYDOWN, (WPARAM)vk, 0);
+        PostMessageW(g_win.wnd, WM_KEYUP, (WPARAM)vk, 0);
+    } else if (c == "type") {
+        for (char ch : Rest(line, 1)) PostMessageW(g_win.wnd, WM_CHAR, (WPARAM)(unsigned char)ch, 0);
+    } else if (c == "edit") {
+        if (!g_win.edit) return Check(false, "no edit box for: " + line);
+        SetWindowTextW(g_win.edit, W(Rest(line, 1)).c_str());
+        PostMessageW(g_win.edit, WM_KEYDOWN, VK_RETURN, 0);
+    } else if (c == "menu-hover" || c == "menu-click") {
+        POINT p{};
+        if (!MenuItemPoint(Rest(line, 1), &p)) return Check(false, "no menu item: " + Rest(line, 1));
+        PostMessageW(g_menu->levels[0].wnd, WM_MOUSEMOVE, 0, Pt(p));
+        if (c == "menu-click") {
+            PostMessageW(g_menu->levels[0].wnd, WM_LBUTTONDOWN, MK_LBUTTON, Pt(p));
+            PostMessageW(g_menu->levels[0].wnd, WM_LBUTTONUP, 0, Pt(p));
+        }
+    } else if (c == "menu-point") {
+        if (!g_menu) return Check(false, "no menu for: " + line);
+        PostMessageW(g_menu->levels[0].wnd, WM_MOUSEMOVE, 0, Pt({(long)num(1), (long)num(2)}));
+    } else if (c == "expect-menu-levels") {
+        Check(g_menu && (int)g_menu->levels.size() == (int)num(1),
+              line + " (it has " + std::to_string(g_menu ? (int)g_menu->levels.size() : 0) + ")");
+    } else if (c == "expect-menu-hot") {
+        std::string hot = "none";
+        if (g_menu) {
+            const MenuLevel& L = g_menu->levels.back();
+            if (L.hot >= 0) hot = L.items[L.shown[L.hot]].text;
+        }
+        Check(g_menu && hot == Rest(line, 1), line + " (it is " + hot + ")");
+    } else if (c == "expect-no-menu") {
+        Check(!g_menu, line);
+    } else if (c == "expect-node") {
+        Check(NodeByKey(w.size() > 1 ? w[1] : "") != nullptr, line);
+    } else if (c == "expect-title") {
+        const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
+        const std::string t = n ? NodeTitle(G(), *n) : "(no node)";
+        Check(t == Rest(line, 2), line + " (it is " + t + ")");
+    } else if (c == "expect-const" || c == "expect-link") {
+        const dx5::Node* n = w.size() > 2 ? NodeByKey(w[1]) : nullptr;
+        const dx5::InputSlot* in = n ? n->In(w[2]) : nullptr;
+        std::string t = "(no input)";
+        if (in && c == "expect-const") t = ConstText(*n, *in);
+        if (in && c == "expect-link") {
+            const LinkShow ls = LinkShown(G(), *in);
+            t = ls.name + " | " + ls.value;
+        }
+        Check(t == Rest(line, 3), line + " (it is " + t + ")");
+    } else if (c == "expect-code-has" || c == "expect-code-lacks") {
+        const std::string code = s ? dx5::GraphToCode(s->graph) : "";
+        const bool has = code.find(Rest(line, 1)) != std::string::npos;
+        Check(c == "expect-code-has" ? has : !has, line);
+        if (c == "expect-code-has" ? !has : has) Log("editor test: the code is:\n%s", code.c_str());
+    } else if (c == "expect-moved") {
+        const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
+        auto it = g_test.marked.find(w.size() > 1 ? w[1] : "");
+        const bool moved = n && it != g_test.marked.end() && (n->x != it->second.first || n->y != it->second.second);
+        char b[128] = "(no node)";
+        if (n && it != g_test.marked.end())
+            snprintf(b, sizeof(b), "(%.1f, %.1f) -> (%.1f, %.1f)", it->second.first, it->second.second, n->x, n->y);
+        Check(moved, line + " " + b);
+    } else if (c == "expect-saves-min") {
+        const int n = g_win.saves - g_test.savesAtMark;
+        Check(n >= (int)num(1), line + " (" + std::to_string(n) + ")");
+    } else if (c == "expect-macro-listed") {
+        const bool isInt = w.size() > 1 && w[1] == "I";
+        const int k = (int)num(2) - 1;
+        bool listed = false;
+        for (const MacroRowInfo& r : g_win.macroRows) listed |= !r.header && !r.unused && r.isInt == isInt && r.k == k;
+        Check(listed, line);
+    } else if (c == "expect-op") {
+        const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
+        Check(n && w.size() > 2 && n->text == w[2], line + " (it is " + (n ? n->text : "no node") + ")");
+    } else if (c == "expect-status") {
+        Check(g_win.status.find(Rest(line, 1)) != std::string::npos, line + " (it is " + g_win.status + ")");
+    } else {
+        Check(false, "unknown step: " + line);
+    }
+}
+
+void TestTick()
+{
+    if (!g_test.active || g_test.ended) return;
+    if (GetTickCount64() < g_test.waitUntil) return;
+    if (g_test.next >= g_test.lines.size()) return TestEnd();
+    const std::string line = g_test.lines[g_test.next++];
+    TestStep(line);
+}
+
 // ---- the window ----
 LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
@@ -1607,6 +2220,21 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             std::vector<std::string> p;
             if (!Problems(s->instance, s->graph.revision, &p)) p = g_win.problems;
             if (p != g_win.problems) g_win.problems = p, Redraw();
+            // the macros' values the last render read (shown on Macro nodes and where a macro is wired)
+            double m[32];
+            int64_t im[32];
+            uint32_t km = 0, ki = 0;
+            if (MacroValues(s->instance, m, im, &km, &ki)) {
+                bool changed = km != g_win.knownM || ki != g_win.knownI;
+                for (int k = 0; k < 32; k++) changed |= m[k] != g_win.macroVal[k] || im[k] != g_win.intVal[k];
+                if (changed) {
+                    std::copy(m, m + 32, g_win.macroVal), std::copy(im, im + 32, g_win.intVal);
+                    g_win.knownM = km, g_win.knownI = ki;
+                    Redraw();
+                }
+            }
+        } else if (w == kTestTimer) {
+            TestTick();
         }
         return 0;
     case WM_SIZE:
@@ -1643,7 +2271,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.snapNode = 0, g_win.snapInput = -1;
         if (hi.what == Hit::Title) {
             const dx5::Node* n = G().Find(hi.node);
-            if (GetKeyState(VK_SHIFT) < 0) {
+            if (Held(VK_SHIFT)) {
                 // Shift: pick more nodes (Ctrl+G groups them)
                 if (g_win.selected && std::find(g_win.multi.begin(), g_win.multi.end(), g_win.selected) == g_win.multi.end())
                     g_win.multi.push_back(g_win.selected);
@@ -1678,15 +2306,24 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_win.selected = hi.node;
             const dx5::Node* n = G().Find(hi.node);
             if (!n) return 0;
+            // in columns under headings, as Blender's (the user, 11/30); typing searches them
             const std::vector<const dx5::MathOpDef*> ops = dx5::MathOps(n->type);
             std::vector<MenuItem> items;
-            for (size_t i = 0; i < ops.size(); i++) {
-                MenuItem it;
-                it.text = ops[i]->op, it.id = 700 + (int)i, it.checked = ops[i]->op == n->text;
-                it.hint = std::to_string(ops[i]->arity) + (ops[i]->arity == 1 ? " input" : " inputs");
-                items.push_back(it);
+            std::vector<std::string> columns;
+            for (const dx5::MathOpDef* o : ops)
+                if (std::find(columns.begin(), columns.end(), o->column) == columns.end()) columns.push_back(o->column);
+            for (const std::string& col : columns) {
+                MenuItem h;
+                h.text = col, h.header = true;
+                items.push_back(h);
+                for (size_t i = 0; i < ops.size(); i++) {
+                    if (ops[i]->column != col) continue;
+                    MenuItem it;
+                    it.text = ops[i]->label, it.id = 700 + (int)i, it.checked = ops[i]->op == n->text, it.alias = ops[i]->op;
+                    items.push_back(it);
+                }
             }
-            const int id = PickMenu(p, items, true);
+            const int id = PickMenu(p, items, true, columns.size() > 1);
             std::string why;
             if (id >= 700 && id < 700 + (int)ops.size() && ops[id - 700]->op != n->text) {
                 const std::string op = ops[id - 700]->op;
@@ -1723,6 +2360,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_win.selected = hi.node;
             g_win.drag = Drag::Scrub;
             g_win.startValue = dx5::AsFloat(n->inputs[hi.index].value);
+            static uint64_t drags = 0;
+            g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++drags;  // a new drag
+            g_win.liveWrites = 0;
         } else if (hi.what == Hit::ExprText) {
             const dx5::Node* n = G().Find(hi.node);
             g_win.selected = hi.node;
@@ -1734,7 +2374,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             BeginEdit(er, n->text, g_win.zFont, true);
         } else if (hi.what == Hit::Canvas) {
             // a box from here picks the nodes it touches (Shift adds to the picked ones)
-            if (GetKeyState(VK_SHIFT) >= 0) g_win.selected = 0, g_win.multi.clear();
+            if (!Held(VK_SHIFT)) g_win.selected = 0, g_win.multi.clear();
             g_win.drag = Drag::Box;
         }
         if (g_win.drag != Drag::None) SetCapture(h);
@@ -1762,14 +2402,21 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         } else if (g_win.drag == Drag::Pan) {
             g_win.panX = g_win.startX + dx, g_win.panY = g_win.startY + dy;
         } else if (g_win.drag == Drag::Scrub && g_win.moved) {
-            // only the window changes while dragging; the release writes once (design v4 7)
+            // written while it is dragged, so the preview follows (the user, 11/30); the drag is one undo step
             dx5::Node* n = G().Find(g_win.dragNode);
             if (n && g_win.dragIndex < (int)n->inputs.size() && Scrubbable(*n, g_win.dragIndex)) {
                 // a pixel moved: 1 (Shift 10, Ctrl 0.1); an Int with Ctrl moves 1 every 10 pixels (the user, 11/29)
                 double step = 1.0;
-                if (GetKeyState(VK_SHIFT) < 0) step = 10.0;
-                if (GetKeyState(VK_CONTROL) < 0) step = 0.1;
-                dx5::SetConst(G(), n->id, n->inputs[g_win.dragIndex].name, g_win.startValue + dx * step);
+                if (Held(VK_SHIFT)) step = 10.0;
+                if (Held(VK_CONTROL)) step = 0.1;
+                const std::string name = n->inputs[g_win.dragIndex].name;
+                const dx5::Value before = n->inputs[g_win.dragIndex].value;
+                dx5::SetConst(G(), n->id, name, g_win.startValue + dx * step);
+                const dx5::Node* after = G().Find(g_win.dragNode);
+                if (after && dx5::AsFloat(after->inputs[g_win.dragIndex].value) != dx5::AsFloat(before)) {
+                    Save("drag value", g_win.dragSerial, true);
+                    g_win.liveWrites++;
+                }
             }
         }
         Redraw();
@@ -1845,8 +2492,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             dx5::Node* n = G().Find(g_win.dragNode);
             if (n && g_win.dragIndex < (int)n->inputs.size()) {
                 if (g_win.moved) {
-                    if (Scrubbable(*n, g_win.dragIndex) && dx5::AsFloat(n->inputs[g_win.dragIndex].value) != g_win.startValue)
-                        Save("drag value");
+                    // the drag's last write (with the ones it wrote while dragged: one undo step)
+                    if (g_win.liveWrites || (Scrubbable(*n, g_win.dragIndex) && dx5::AsFloat(n->inputs[g_win.dragIndex].value) != g_win.startValue))
+                        Save("drag value", g_win.dragSerial, false);
                 } else {
                     const dx5::InputDef* id = InDef(*n, n->inputs[g_win.dragIndex].name);
                     if (id && !id->choices.empty()) ValueMenu(p, n->id, g_win.dragIndex);
@@ -1872,7 +2520,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_CAPTURECHANGED:
         if (g_win.drag != Drag::None && (HWND)l != h) {
             // a drag cut short (another window took the mouse): keep what it did as one step
-            if ((g_win.drag == Drag::Move || g_win.drag == Drag::Scrub) && g_win.moved) Save("drag");
+            if (g_win.drag == Drag::Move && g_win.moved) Save("drag");
+            if (g_win.drag == Drag::Scrub && g_win.moved) Save("drag value", g_win.dragSerial, false);
             if (g_win.drag == Drag::Wire && g_win.lifted && s) G() = g_win.liftBefore;  // the lifted wire goes back
             g_win.lifted = false, g_win.snapNode = 0, g_win.snapInput = -1, g_win.macroDragK = -1;
             g_win.drag = Drag::None;
@@ -1920,14 +2569,17 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                     g_win.editSearch = false;
                     BeginEdit(r, (hi.isInt ? s->graph.intMacros : s->graph.macros)[hi.index].name);
                 }
+            return 0;
         }
-        return 0;
+        // anywhere else the second press of a quick double click is a press like the first: a node grabbed again at
+        // once moves (the user, 11/30: "a move sometimes misses"; Windows sends this in place of WM_LBUTTONDOWN)
+        return Proc(h, WM_LBUTTONDOWN, w, l);
     }
     case WM_KEYDOWN:
         if (!s) return 0;
-        if ((w == VK_DELETE || (w == 'X' && GetKeyState(VK_CONTROL) >= 0)) && g_win.view == View::Nodes) {
+        if ((w == VK_DELETE || (w == 'X' && !Held(VK_CONTROL))) && g_win.view == View::Nodes) {
             DeletePicked();  // X or Delete (design: Blender's X)
-        } else if (w == 'A' && GetKeyState(VK_CONTROL) < 0 && g_win.view == View::Nodes) {
+        } else if (w == 'A' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
             // Ctrl+A: the add menu at the cursor (typing searches it)
             POINT cp;
             GetCursorPos(&cp);
@@ -1943,10 +2595,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             else Back();
         } else if (w == VK_ESCAPE && g_win.view == View::Nodes) {
             Back();
-        } else if (w == 'G' && GetKeyState(VK_CONTROL) < 0 && g_win.view == View::Nodes) {
+        } else if (w == 'G' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
             GroupPicked();
-        } else if (w == 'Z' && GetKeyState(VK_CONTROL) < 0) {
-            RequestUndo(GetKeyState(VK_SHIFT) < 0);
+        } else if (w == 'Z' && Held(VK_CONTROL)) {
+            RequestUndo(Held(VK_SHIFT));
         }
         return 0;
     case WM_CLOSE:
@@ -1969,7 +2621,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
 
 }  // namespace
 
-HWND CreateEditorWindow(Session* s)
+HWND CreateEditorWindow(Session* s, HWND owner)
 {
     static bool registered = false;
     HINSTANCE inst = nullptr;
@@ -1987,17 +2639,13 @@ HWND CreateEditorWindow(Session* s)
     static HFONT font = CreateFontW(-13, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     static HFONT bold = CreateFontW(-13, 0, 0, 0, FW_SEMIBOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     static HFONT mono = CreateFontW(-14, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
-    // owned by AE's main window: it stays above it and goes with it
-    void* owner = nullptr;
-    Suite<AEGP_UtilitySuite6> util(g_pica, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6);
-    if (util) util->AEGP_GetMainHWND(&owner);
     g_win = Win{};
     g_win.s = s;
     g_win.font = font;
     g_win.bold = bold;
     g_win.mono = mono;
     HWND wnd = CreateWindowExW(0, L"DupliX2Editor", L"DupliX 2 Editor", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
-                               960, 600, (HWND)owner, nullptr, inst, nullptr);
+                               960, 600, owner, nullptr, inst, nullptr);
     g_win.wnd = wnd;
     if (wnd) ShowWindow(wnd, SW_SHOWNORMAL);
     if (wnd) SetTimer(wnd, kProblemTimer, 500, nullptr);
@@ -2022,6 +2670,29 @@ void GraphReloaded(HWND wnd)
     }
     Redraw();
 }
+
+void StartTestScript(const std::string& path, bool closeAtEnd)
+{
+    std::ifstream f(path, std::ios::binary);
+    if (!f || !g_win.wnd) {
+        Log("editor test: cannot read %s", path.c_str());
+        Log("EDITOR TEST FAIL");
+        g_testResult = 1;
+        if (closeAtEnd && g_win.wnd) PostMessageW(g_win.wnd, WM_CLOSE, 0, 0);
+        return;
+    }
+    g_test = TestRun{};
+    g_testHeld.clear();
+    for (std::string line; std::getline(f, line);) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        g_test.lines.push_back(line);
+    }
+    g_test.closeAtEnd = closeAtEnd, g_test.active = true;
+    Log("editor test: %zu lines from %s", g_test.lines.size(), path.c_str());
+    SetTimer(g_win.wnd, kTestTimer, 40, nullptr);
+}
+
+int TestFailures() { return g_testResult; }
 
 }  // namespace ed
 }  // namespace dx2

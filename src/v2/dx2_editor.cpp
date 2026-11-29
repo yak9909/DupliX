@@ -29,7 +29,14 @@ struct Write {
     std::vector<dx5::MacroWrite> macros;
     std::string why;
     std::chrono::steady_clock::time_point notBefore{};  // the idle hook waits until then
+    uint64_t drag = 0;              // the drag it is part of (0: none)
+    bool live = false;              // written while the drag goes on (replaced by the next while queued)
 };
+
+// The last write done, when it was part of a drag: the next write of that drag first undoes it, so that a drag is
+// one undo step however many times it was written (main thread).
+AEGP_EffectRefH g_dragEff = nullptr;
+uint64_t g_dragDone = 0;
 
 std::mutex g_mu;                 // the queue and g_gone (SEQUENCE_SETDOWN may come on a render thread)
 std::vector<Write> g_queue;
@@ -84,6 +91,12 @@ void DoWrite(const Write& w)
     Suite<AEGP_StreamSuite6> ss(g_pica, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
     Suite<AEGP_KeyframeSuite5> ks(g_pica, kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5);
     if (!util || !ss) return;
+    // a drag's write after its first: the one before is undone first (one undo step for the drag, 11/30)
+    bool undone = false;
+    if (w.drag && w.drag == g_dragDone && w.eff == g_dragEff) {
+        Suite<AEGP_CommandSuite1> cs(g_pica, kAEGPCommandSuite, kAEGPCommandSuiteVersion1);
+        undone = cs && !cs->AEGP_DoCommand(16);  // Edit > Undo
+    }
     A_Err eStart = util->AEGP_StartUndoGroup("Edit DupliX Graph");
     A_Err eGraph = -1;
     AEGP_StreamRefH st = Stream(w.eff, P_GRAPH);
@@ -154,12 +167,14 @@ void DoWrite(const Write& w)
         }
     }
     A_Err eEnd = util->AEGP_EndUndoGroup();
+    g_dragDone = !eGraph ? w.drag : 0, g_dragEff = w.eff;
     // the Overview and UPDATE_PARAMS_UI at once (P0)
     Suite<PF_AdvAppSuite2> adv(g_pica, kPFAdvAppSuite, kPFAdvAppSuiteVersion2);
     if (adv) adv->PF_RefreshAllWindows();
-    Log("write (%s): graph %zu bytes (start %d set %d end %d), revision %s, %d of %zu macro(s) set, %d row(s) shown, %.2f ms",
-        w.why.c_str(), w.text.size(), (int)eStart, (int)eGraph, (int)eEnd, revSet ? "set" : "NOT set", macrosSet, w.macros.size(), shown,
-        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    Log("write (%s%s): graph %zu bytes (start %d set %d end %d), revision %s, %d of %zu macro(s) set, %d row(s) shown, %.2f ms%s",
+        w.why.c_str(), w.live ? ", live" : "", w.text.size(), (int)eStart, (int)eGraph, (int)eEnd, revSet ? "set" : "NOT set", macrosSet,
+        w.macros.size(), shown, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+        undone ? " (the drag's last write undone first)" : "");
 }
 
 bool QueuedFor(AEGP_EffectRefH eff)
@@ -235,10 +250,21 @@ ed::Session* Open(PF_InData* in_data)
     std::string text;
     if (!ReadGraphText(eff, &text) || !dx5::Parse(text, &s->graph)) s->graph = dx5::DefaultPreset().graph;
     g_session = s;
-    s->wnd = ed::CreateEditorWindow(s);
+    // owned by AE's main window: it stays above it and goes with it
+    void* owner = nullptr;
+    Suite<AEGP_UtilitySuite6> util(g_pica, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6);
+    if (util) util->AEGP_GetMainHWND(&owner);
+    s->wnd = ed::CreateEditorWindow(s, (HWND)owner);
     Log("editor: opened on instance %llu (revision %u, window %p)", (unsigned long long)inst, (unsigned)s->graph.revision,
         (void*)s->wnd);
     if (!s->wnd) s->closing = true;
+    // tests: DUPLIX2_EDITOR_TEST=<file> drives the editor as a user would, once (dx2_editor_win.cpp's test script)
+    static bool tested = false;
+    char test[MAX_PATH] = {0};
+    if (s->wnd && !tested && GetEnvironmentVariableA("DUPLIX2_EDITOR_TEST", test, sizeof(test))) {
+        tested = true;
+        ed::StartTestScript(test, false);
+    }
     return s;
 }
 
@@ -248,7 +274,7 @@ namespace ed {
 
 Session* Current() { return g_session && !g_session->closing ? g_session : nullptr; }
 
-void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros)
+void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros, uint64_t drag, bool live)
 {
     Session* s = Current();
     if (!s) return;
@@ -259,7 +285,14 @@ void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros)
     w.text = dx5::Serialize(s->graph);
     w.macros = macros;
     w.why = why;
+    w.drag = drag;
+    w.live = live;
     std::lock_guard<std::mutex> lk(g_mu);
+    // a drag's write still queued is replaced by its next one (the idle hook comes about 10 times a second)
+    if (drag && !g_queue.empty() && g_queue.back().drag == drag && g_queue.back().live && g_queue.back().eff == w.eff) {
+        g_queue.back() = std::move(w);
+        return;
+    }
     g_queue.push_back(std::move(w));
 }
 

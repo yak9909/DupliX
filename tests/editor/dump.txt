@@ -1,0 +1,5 @@
+size 960 600
+wait 300
+dump
+expect-node g
+end
