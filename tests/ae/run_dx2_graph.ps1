@@ -91,7 +91,7 @@ function Send-Mouse {
         [AeText]::SetText($code, "x = nope`r`n")
         $null = [AeBg]::PostMessage($apply, 0x00F5, [IntPtr]0, [IntPtr]0)  # BM_CLICK
         Start-Sleep -Seconds 1
-        [AeText]::SetText($code, "c = circle(count: 6, radius: 80)`r`noutput(c, copy_scale: 50)`r`n")
+        [AeText]::SetText($code, "c = circle(count: 6, radius: 80)`r`ns = set_scale(c, scale: 0.5)`r`noutput(s)`r`n")
         $null = [AeBg]::PostMessage($apply, 0x00F5, [IntPtr]0, [IntPtr]0)
         Start-Sleep -Seconds 3  # the idle hook writes meanwhile
     }

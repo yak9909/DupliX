@@ -854,7 +854,8 @@ static Preset FromCode(const char* code)
     const struct {
         const char* key;
         double x, y;
-    } places[] = {{"i1", 20, 40}, {"m2", 20, 130}, {"m3", 20, 220}, {"g", 250, 40}, {"c", 250, 40}, {"out", 480, 60}};
+    } places[] = {{"i1", 20, 40}, {"m2", 20, 130}, {"m3", 20, 260}, {"g", 250, 40},
+                  {"c", 250, 40}, {"s", 480, 220}, {"s.scale", 250, 230}, {"out", 480, 60}};
     for (const auto& pl : places)
         if (Node* x = p.graph.FindKey(pl.key)) x->x = pl.x, x->y = pl.y;
     return p;
@@ -862,20 +863,21 @@ static Preset FromCode(const char* code)
 
 Preset DefaultPreset()
 {
-    Preset p = FromCode("g = grid(cx: i1, cy: i1, sx: m2, sy: m2)\noutput(g, copy_scale: m3)\n");
+    // the copies' size: a Set Scale in percent (Macro 3 = 100), not the Output's Copy Scale (removed 11/30)
+    Preset p = FromCode("g = grid(cx: i1, cy: i1, sx: m2, sy: m2)\ns = set_scale(g, scale: m3 / 100)\noutput(s)\n");
     p.graph.intMacros[0] = {"Count", 1, 50};
     p.graph.macros[1] = {"Spacing", 0, 400};
-    p.graph.macros[2] = {"Copy Scale", 0, 200};
+    p.graph.macros[2] = {"Scale", 0, 200};
     p.macros = {{true, 0, (double)IntMacroDefault(0)}, {false, 1, MacroDefault(1)}, {false, 2, MacroDefault(2)}};
     return p;
 }
 
 Preset CirclePreset()
 {
-    Preset p = FromCode("c = circle(count: i1, radius: m2)\noutput(c, copy_scale: m3)\n");
+    Preset p = FromCode("c = circle(count: i1, radius: m2)\ns = set_scale(c, scale: m3 / 100)\noutput(s)\n");
     p.graph.intMacros[0] = {"Count", 1, 100};
     p.graph.macros[1] = {"Radius", 0, 1000};
-    p.graph.macros[2] = {"Copy Scale", 0, 200};
+    p.graph.macros[2] = {"Scale", 0, 200};
     p.macros = {{true, 0, 12}, {false, 1, 300}, {false, 2, 100}};
     return p;
 }

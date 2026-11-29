@@ -115,7 +115,7 @@ TEST(script_code_block)
     Graph g = DefaultPreset().graph;
     std::vector<MacroWrite> w;
     std::string err;
-    CHECK(RunScript(g, "code\nc = circle(count: 6, radius: 80)\noutput(c, copy_scale: 50)\nend\n", &w, &err));
+    CHECK(RunScript(g, "code\nc = circle(count: 6, radius: 80)\ns = set_scale(c, scale: 0.5)\noutput(s)\nend\n", &w, &err));
     if (!err.empty()) std::printf("  %s\n", err.c_str());
     auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 6);

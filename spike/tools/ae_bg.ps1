@@ -224,6 +224,11 @@ function Stop-AeHidden([System.Diagnostics.Process]$Process, [int]$TimeoutSec = 
         if ($Process.WaitForExit(10000)) { break }
     }
     if (-not $Process.HasExited) {
+        # what kept it open (11/30: it did not close 3 times in 7 runs with the DupliX 2 editor open)
+        foreach ($w in Get-AeHiddenWindows -ProcessId $Process.Id | Where-Object Visible) {
+            $t = if ($w.Class -eq "#32770") { ([AeText]::Texts([IntPtr]$w.Hwnd) -join " / ") } else { "" }
+            Write-Host ("[bg] still open: {0} [{1}] {2}x{3} {4}" -f $w.Class, $w.Title, $w.W, $w.H, $t)
+        }
         Stop-Process -Id $Process.Id -Force -Confirm:$false
         $null = $Process.WaitForExit(10000)
         Write-Host "[bg] AfterFX did not close in ${TimeoutSec}s: killed"

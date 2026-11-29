@@ -289,9 +289,18 @@ void FromV1(const dxg::Graph& v1, Graph* out)
             if (!name) continue;
             Node near = *g.Find(n.id);
             const NodeDef* d = FindDef(near.type);
-            const int idx = d ? d->Input(name) : -1;
+            int idx = d ? d->Input(name) : -1;
+            // the Output's Copy Scale (removed 11/30) is kept as an unknown input for MigrateCopyScale
+            const bool copyScale = idx < 0 && near.type == "output" && name == "copy_scale";
+            if (copyScale) {
+                InputSlot cs;
+                cs.name = name, cs.value = Value::F(100);
+                g.Find(n.id)->inputs.push_back(cs);
+                near = *g.Find(n.id);
+                idx = 0;
+            }
             if (idx < 0) continue;
-            const Type t = d->inputs[idx].type;
+            const Type t = copyScale ? Type::Float : d->inputs[idx].type;
             int k = -1;
             Link link;
             Value v;
@@ -602,6 +611,46 @@ NodeDef UserGroupDef(const std::string& name, std::vector<InputDef> in, std::vec
     return d;
 }
 
+namespace {
+// The Output's Copy Scale (a percent, removed 11/30: a Set Scale does it) of a graph stored before: a Set Scale put
+// before the Output that multiplies each copy's scale by the percent / 100 (Scale -> Vector Math scale -> Set Scale;
+// what was wired to Copy Scale goes through a Math node dividing it by 100). The copies are drawn exactly as before.
+void MigrateCopyScale(Graph& g)
+{
+    for (size_t i = 0; i < g.nodes.size(); i++) {
+        if (g.nodes[i].type != "output") continue;
+        std::vector<InputSlot>& ins = g.nodes[i].inputs;
+        auto it = std::find_if(ins.begin(), ins.end(), [](const InputSlot& s) { return s.name == "copy_scale"; });
+        if (it == ins.end()) continue;
+        const InputSlot cs = *it;
+        ins.erase(it);
+        if (!cs.link.from && AsFloat(cs.value) == 100) continue;
+        const uint32_t outId = g.nodes[i].id;
+        const double x = g.nodes[i].x, y = g.nodes[i].y;
+        const InputSlot* geo = g.Find(outId)->In("geometry");
+        const Link src = geo ? geo->link : Link{};
+        const uint32_t ss = AddNode(g, "set_scale", "copy_scale", x, y + 140);
+        g.Find(ss)->In("geometry")->link = src;
+        const uint32_t rd = AddNode(g, "scale", "copy_scale_was", x - 420, y + 200);
+        const uint32_t mul = AddNode(g, "vmath", "copy_scale_times", x - 210, y + 200);
+        g.Find(mul)->text = "scale";
+        g.Find(mul)->In("a")->link = {rd, 0};
+        if (cs.link.from) {
+            const uint32_t d = AddNode(g, "math", "copy_scale_percent", x - 420, y + 300);
+            Node* dn = g.Find(d);
+            dn->text = "div";
+            dn->In("a")->link = cs.link;
+            dn->In("b")->value = Value::F(100);
+            g.Find(mul)->In("b")->link = {d, 0};
+        } else {
+            g.Find(mul)->In("b")->value = Value::F(CleanFloat(AsFloat(cs.value) / 100));
+        }
+        g.Find(ss)->In("scale")->link = {mul, 0};
+        g.Find(outId)->In("geometry")->link = {ss, 0};
+    }
+}
+}  // namespace
+
 bool Parse(const std::string& text, Graph* out, std::string* error)
 {
     // the header decides the version
@@ -619,11 +668,13 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
             dxg::Graph v1;
             if (!dxg::Parse(text, &v1, error)) return false;
             FromV1(v1, out);
+            MigrateCopyScale(*out);
             return true;
         }
     }
     Graph g;
     if (!ParseBody(text, &g)) return false;
+    MigrateCopyScale(g);
     *out = g;
     return true;
 }

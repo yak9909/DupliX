@@ -47,14 +47,15 @@ TEST(lower_basic)
 TEST(lower_macros_and_constants)
 {
     Graph g;
-    CHECK(Build("g = points(i1)\ng = set_position(g, vec(index * m2, 6 * 2, 0))\noutput(g, copy_scale: 50)\n", &g));
+    CHECK(Build("g = points(i1)\ng = set_position(g, vec(index * m2, 6 * 2, 0))\ng = set_scale(g, 0.5)\noutput(g)\n", &g));
     const auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 3);
     if (r.elements.size() == 3) {
         CHECK_NEAR(r.elements[2].pos[0], 4, 1e-12);
         CHECK_NEAR(r.elements[2].pos[1], 12, 1e-12);
+        CHECK_NEAR(r.elements[2].scale[0], 0.5, 0);
     }
-    CHECK_NEAR(r.copyScale, 0.5, 0);
+    CHECK_NEAR(r.copyScale, 1, 0);
     const Node* p = g.FindKey("g");
     CHECK(p && p->type == "points" && g.Find(p->In("count")->link.from)->key == "i1");
 }

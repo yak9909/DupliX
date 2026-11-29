@@ -9,4 +9,10 @@ expect-code-lacks 9999999
 expect-node m1
 expect-title m1 M1  Macro 1
 expect-macro-listed M 1
+# the Output's Copy Scale (removed 11/30) wired to M3: a Set Scale before the Output, scale * (M3 / 100)
+expect-node copy_scale
+expect-node copy_scale_percent
+expect-link copy_scale_percent a M3 Copy Scale | 100.0
+expect-code-lacks copy_scale:
 end
+

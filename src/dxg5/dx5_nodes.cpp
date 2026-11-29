@@ -77,11 +77,8 @@ std::vector<NodeDef> Base()
                     {Out("geometry", Type::Geometry), Out("value", Type::Any, true)}));
     d.push_back(Def("delete", "Delete", "Geometry", {Geo(), Field("where", Type::Bool, Value::B(false))},
                     {Out("geometry", Type::Geometry)}));
-    {
-        InputDef cs = In("copy_scale", Type::Float, Value::F(100));
-        cs.softMin = 0, cs.softMax = 200;
-        d.push_back(Def("output", "Output", "Output", {Geo(), cs}, {}));
-    }
+    // no Copy Scale: a Set Scale before the Output does it (the user, 11/30; older graphs: MigrateCopyScale)
+    d.push_back(Def("output", "Output", "Output", {Geo()}, {}));
     // a zone: `inner` starts the chain inside it, `body` is where that chain ends (design v5 9)
     d.push_back(Def("each", "Each", "Zone", {Geo(), Geo("body")}, {Out("geometry", Type::Geometry), Out("inner", Type::Geometry)}));
 

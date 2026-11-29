@@ -42,6 +42,10 @@ try {
     Send-Step "edited" 60
     Start-Sleep -Seconds 2
     Send-Step "macro" 60
+    # closed without saving (a modified project made AE ask where to save it when it was closed: 11/30)
+    $cj = Join-Path $env:TEMP "duplix_close_project.jsx"
+    Copy-Item (Join-Path $PSScriptRoot "close_project.jsx") $cj -Force
+    $null = Send-AeScript -Ae $ae -Exe $exe -Jsx $cj -Done (Join-Path $out "step_done_close.txt") -TimeoutSec 30
 } finally {
     if (-not $ae.HasExited) { $null = Stop-AeHidden -Process $ae -TimeoutSec 20 }
     $null = Repair-AeCrashState

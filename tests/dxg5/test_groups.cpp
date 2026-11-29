@@ -140,16 +140,23 @@ TEST(v1_graphs_same_elements)
         dxg::SetValue(g, s, "first", 2), dxg::SetValue(g, s, "count", 4), dxg::SetValue(g, s, "assign", 1);
         graphs.push_back(g);
     }
+    // the copies as drawn: the Copy Scale (v1's, removed from v5 on 11/30) folded into each element's scale
+    auto drawn = [](dxg::EvalResult r) {
+        for (dxg::Element& e : r.elements)
+            for (double& s : e.scale) s *= r.copyScale;
+        r.copyScale = 1;
+        return dxg::FormatElements(r);
+    };
     for (const dxg::Graph& v1 : graphs) {
         dxg::EvalContext c1;
         c1.macro = [](int k, double) { return k == 0 ? 4.0 : k == 1 ? 120.0 : k == 2 ? 100.0 : 0.0; };
         c1.layersSet = 0x5E;
         c1.seed = 3;
-        const std::string want = dxg::FormatElements(dxg::Evaluate(v1, c1));
+        const std::string want = drawn(dxg::Evaluate(v1, c1));
         Graph g;
         std::string err;
         CHECK(Parse(dxg::Serialize(v1), &g, &err));
-        const std::string got = dxg::FormatElements(Evaluate(g, Ctx(false, 0x5E, 3)));
+        const std::string got = drawn(Evaluate(g, Ctx(false, 0x5E, 3)));
         if (got != want) std::printf("--- want:\n%s--- got:\n%s", want.substr(0, 600).c_str(), got.substr(0, 600).c_str());
         CHECK(got == want);
     }

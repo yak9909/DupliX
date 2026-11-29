@@ -107,7 +107,8 @@ struct Preset {
     Graph graph;
     std::vector<MacroWrite> macros;  // the macro values that go with it
 };
-// The graph a new instance starts with: a 5 x 5 grid; Count (Int Macro 1), Spacing (Macro 2), Copy Scale (Macro 3).
+// The graph a new instance starts with: a 5 x 5 grid; Count (Int Macro 1), Spacing (Macro 2), Scale (Macro 3, a
+// percent, into a Set Scale).
 // The effect's defaults (Int Macro 1 = 5, Macro 2 = 100, Macro 3 = 100) are its values, so it draws as it is.
 Preset DefaultPreset();
 Preset CirclePreset();

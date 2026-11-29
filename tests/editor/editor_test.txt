@@ -1,16 +1,16 @@
 # DupliX 2 Editor on its own (tests/editor/run_editor.ps1): the user's points of 11/30, as a user's hand does them.
-# The default preset: g (grid) reads I1 Count and M2 Spacing, out (output) reads M3 Copy Scale.
+# The default preset: g (grid) reads I1 Count and M2 Spacing; s (Set Scale) reads M3 Scale / 100 (s.scale, a formula).
 size 960 600
 wait 300
 
 # a macro wired in shows its number, name and value; a Macro node's title starts with its number
 expect-link g cx I1 Count | 5
 expect-link g sx M2 Spacing | 100.0
-expect-title m3 M3  Copy Scale
+expect-macro-listed M 3
 expect-title i1 I1  Count
 
 # the add menu: a point outside it highlights nothing (it went by the height alone)
-point 300 340
+point 300 450
 rclick
 wait 200
 expect-menu-levels 1
@@ -105,7 +105,7 @@ wait 200
 expect-node vmath1
 
 # a Macro node added from the menu takes a free macro, a name, and is listed
-point 540 300
+point 560 440
 rclick
 wait 200
 menu-hover Input

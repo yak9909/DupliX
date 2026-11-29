@@ -97,9 +97,9 @@ def main() -> int:
         check("C Macro 1 = 80 in the render (Expose to a hidden row)", any(g == want for g in got),
               f"({want[0]}; {len(got)} blocks)")
         # D: the mouse wired the circle into the Output and typed 9 into its Count; then the Code view refused
-        # "x = nope" and applied a circle of 6 (radius 80, copy scale 50)
+        # "x = nope" and applied a circle of 6 (radius 80, Set Scale 0.5)
         mouse = graph_of(script_for(3) + "wire circle1 out\nset circle1 count 9\n"
-                         "code\nc = circle(count: 6, radius: 80)\noutput(c, copy_scale: 50)\nend\n", tmp)
+                         "code\nc = circle(count: 6, radius: 80)\ns = set_scale(c, scale: 0.5)\noutput(s)\nend\n", tmp)
         want = expected(mouse, 0, {})
         got = b.get((25, 25, 0.0)) or []
         check("D wired and typed with the mouse, then code applied (a circle of 6)", any(g == want for g in got),

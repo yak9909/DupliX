@@ -57,9 +57,11 @@ struct Builder {
         PF_ParamDef d = Def("", PF_Param_GROUP_END);
         Add(d, at);
     }
-    void Slider(int at, const char* name, int vmin, int vmax, int smin, int smax, int dflt, bool supervise = false)
+    void Slider(int at, const char* name, int vmin, int vmax, int smin, int smax, int dflt, bool supervise = false,
+                PF_ParamUIFlags ui = PF_PUI_NONE)
     {
         PF_ParamDef d = Def(name, PF_Param_SLIDER, supervise ? PF_ParamFlag_SUPERVISE : PF_ParamFlag_NONE);
+        d.ui_flags = ui;
         d.u.sd.valid_min = vmin;
         d.u.sd.valid_max = vmax;
         d.u.sd.slider_min = smin;
@@ -76,9 +78,11 @@ struct Builder {
         d.u.sd.value = d.u.sd.dephault = 0;
         Add(d, at);
     }
-    void Float(int at, const char* name, double vmin, double vmax, double smin, double smax, double dflt)
+    void Float(int at, const char* name, double vmin, double vmax, double smin, double smax, double dflt,
+               PF_ParamUIFlags ui = PF_PUI_NONE)
     {
         PF_ParamDef d = Def(name, PF_Param_FLOAT_SLIDER);
+        d.ui_flags = ui;
         d.u.fs_d.valid_min = (PF_FpShort)vmin;
         d.u.fs_d.valid_max = (PF_FpShort)vmax;
         d.u.fs_d.slider_min = (PF_FpShort)smin;
@@ -157,8 +161,10 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_MACRO_TOPIC, "Macros", false);
     for (int k = 0; k < kMacros; k++) {
         snprintf(nm, sizeof(nm), "Macro %d", k + 1);
-        // the default graph's Count, Spacing and Copy Scale (design v4 1.2): it draws without a write
-        b.Float(P_MACRO + k, nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
+        // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write
+        // PF_PUI_TOPIC: the row's name is drawn by dx2_ui.cpp with the macro's name ("M3 Spacing": the user, 11/30;
+        // the parameter's own name stays "Macro 3", so expressions that name it keep working)
+        b.Float(P_MACRO + k, nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k), PF_PUI_TOPIC);
     }
     b.End(P_MACRO_TOPIC_END);
 
@@ -189,7 +195,7 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "Int Macro %d", k + 1);
-        b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
+        b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k), false, PF_PUI_TOPIC);
     }
     b.End(P_INT_TOPIC_END);
     // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's

@@ -21,7 +21,6 @@ static Graph Sample()
     g.Find(s)->In("position")->value = Value::V({1.5, -2, 0.1});
     g.Find(s)->In("where")->value = Value::B(false);
     g.Find(o)->In("geometry")->link = {s, 0};
-    g.Find(o)->In("copy_scale")->link = {m, 0};
     const uint32_t e = AddNode(g, "expr", "out.copy_scale", 300, 120);
     g.Find(e)->text = "m4 * 2 + 0.5";
     g.Find(e)->salt = 0x3fa1;
@@ -89,12 +88,19 @@ TEST(v1_default_preset_converts)
     const Node* grid = g.FindKey("grid1");
     CHECK(grid && grid->type == "grid" && grid->legacyId == 1);
     const Node* out = g.FindKey("output2");
-    CHECK(out && out->type == "output" && out->In("geometry")->link.from == grid->id);
     const Node* m1 = g.FindKey("m1");
     CHECK(m1 && m1->type == "macro" && m1->setting == 1);
     CHECK(grid->In("cx")->link.from == m1->id && grid->In("cy")->link.from == m1->id);
     CHECK(grid->In("sx")->link.from == g.FindKey("m2")->id);
-    CHECK(out->In("copy_scale")->link.from == g.FindKey("m3")->id);
+    // the Output's Copy Scale (removed 11/30) is a Set Scale before it: scale * (m3 / 100)
+    const Node* ss = g.FindKey("copy_scale");
+    const Node* mul = g.FindKey("copy_scale_times");
+    const Node* pc = g.FindKey("copy_scale_percent");
+    CHECK(ss && ss->type == "set_scale" && ss->In("geometry")->link.from == grid->id);
+    CHECK(out && out->type == "output" && ss && out->In("geometry")->link.from == ss->id && !out->In("copy_scale"));
+    CHECK(mul && mul->type == "vmath" && mul->text == "scale" && ss && ss->In("scale")->link.from == mul->id);
+    CHECK(mul && g.Find(mul->In("a")->link.from)->type == "scale");
+    CHECK(pc && pc->text == "div" && pc->In("a")->link.from == g.FindKey("m3")->id && mul && mul->In("b")->link.from == pc->id);
     CHECK(grid->In("cz")->value.type == Type::Int && grid->In("cz")->value.i == 1);
     CHECK(g.macros[0].name == "Count" && g.macros[0].sliderMax == 50);
 }

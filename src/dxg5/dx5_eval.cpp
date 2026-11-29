@@ -397,7 +397,7 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
     if (!out) return res;
     res.hasOutput = true;
     Evaluator ev(g, ctx, res);
-    res.copyScale = std::max(0.0, AsFloat(ev.Single(*out, "copy_scale")) / 100.0);
+    // res.copyScale stays 1: the Output has no Copy Scale (a Set Scale does it: the user, 11/30)
     const GeoPtr geo = ev.InputGeo(*out, "geometry");
     const Geometry& G = *geo;
     const size_t n = std::min(G.count, ctx.maxElements);

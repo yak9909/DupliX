@@ -3,6 +3,7 @@
 #include <string>
 
 #include "dxg5/edit.h"
+#include "dxg5/eval.h"
 #include "dxg5/lang.h"
 #include "test.h"
 
@@ -34,24 +35,24 @@ TEST(num_no_exponent)
 TEST(set_const_is_clean)
 {
     Graph g = DefaultPreset().graph;
-    const Node* out = g.OutputNode();
-    CHECK(out != nullptr);
-    if (!out) return;
-    const uint32_t id = out->id;
+    const Node* grid = g.FindKey("g");
+    CHECK(grid != nullptr);
+    if (!grid) return;
+    const uint32_t id = grid->id;
     // a drag in 0.1 steps from 1.0, 9 pixels left: 1.0 - 9 * 0.1
-    CHECK(SetConst(g, id, "copy_scale", 1.0 + -9 * 0.1));
-    CHECK(g.Find(id)->In("copy_scale")->value.f == 0.1);
+    CHECK(SetConst(g, id, "sz", 1.0 + -9 * 0.1));
+    CHECK(g.Find(id)->In("sz")->value.f == 0.1);
     // back to zero in 0.1 steps from 0.3
-    CHECK(SetConst(g, id, "copy_scale", 0.3 + -3 * 0.1));
-    CHECK(g.Find(id)->In("copy_scale")->value.f == 0);
+    CHECK(SetConst(g, id, "sz", 0.3 + -3 * 0.1));
+    CHECK(g.Find(id)->In("sz")->value.f == 0);
     std::string why;
-    CHECK(SetConstText(g, id, "copy_scale", "0.1 + 0.2", &why));
-    CHECK(g.Find(id)->In("copy_scale")->value.f == 0.3);
+    CHECK(SetConstText(g, id, "sz", "0.1 + 0.2", &why));
+    CHECK(g.Find(id)->In("sz")->value.f == 0.3);
     const std::string code = GraphToCode(g);
-    CHECK(code.find("copy_scale: 0.3") != std::string::npos);
+    CHECK(code.find("sz: 0.3") != std::string::npos);
     CHECK(code.find("0000000") == std::string::npos && code.find("e-") == std::string::npos);
-    CHECK(SetConstText(g, id, "copy_scale", "0.00001", &why));
-    CHECK(GraphToCode(g).find("copy_scale: 0.00001") != std::string::npos);
+    CHECK(SetConstText(g, id, "sz", "0.00001", &why));
+    CHECK(GraphToCode(g).find("sz: 0.00001") != std::string::npos);
 }
 
 TEST(add_macro_node_takes_a_macro)
@@ -81,7 +82,7 @@ TEST(older_graph_is_cleaned)
     Graph g = DefaultPreset().graph;
     const uint32_t m = AddNode(g, "macro", "", 10, 10);  // as the editor before 11/30 added it: setting 0
     CHECK(g.Find(m)->setting == 0);
-    SetConst(g, g.OutputNode()->id, "copy_scale", 50);
+    SetConst(g, g.FindKey("g")->id, "sz", 50);
     std::string text = Serialize(g);
     const size_t at = text.find("f:50");
     CHECK(at != std::string::npos);
@@ -89,7 +90,7 @@ TEST(older_graph_is_cleaned)
     text.replace(at, 4, "f:0.09999999999999995");
     Graph back;
     CHECK(Parse(text, &back));
-    CHECK(back.OutputNode()->In("copy_scale")->value.f == 0.1);
+    CHECK(back.FindKey("g")->In("sz")->value.f == 0.1);
     CHECK(GraphToCode(back).find("0000000") == std::string::npos);
     CHECK(NumberMacroNodes(back));
     const Node* n = nullptr;
@@ -97,6 +98,32 @@ TEST(older_graph_is_cleaned)
         if (x.type == "macro" && x.key.rfind("macro", 0) != 0 && !(UsedMacros(DefaultPreset().graph) >> (x.setting - 1) & 1)) n = &x;
     CHECK(n && n->setting >= 1 && MacroLabel(back, false, n->setting - 1) == "Macro " + std::to_string(n->setting));
     CHECK(!NumberMacroNodes(back));  // once
+}
+
+// the Output's Copy Scale (removed 11/30) of a stored graph: the copies come out as large as before
+TEST(copy_scale_migrates)
+{
+    const std::string old =
+        "DupliX graph 2\nrevision 3\nnextid 4\nnode 1 points 0 0 p\nin 1 count const i:3\nnode 2 set_scale 200 0 s\n"
+        "in 2 geometry link 1 0\nin 2 scale const v:0.8,0.8,0.8\nnode 3 output 400 0 out\nin 3 geometry link 2 0\n"
+        "in 3 copy_scale const f:50\n";
+    Graph g;
+    CHECK(Parse(old, &g));
+    CHECK(!g.OutputNode()->In("copy_scale"));
+    const auto r = Evaluate(g, EvalContext{});
+    CHECK(r.elements.size() == 3 && r.copyScale == 1);
+    if (r.elements.size() == 3) CHECK_NEAR(r.elements[1].scale[0], 0.4, 1e-12);  // 0.8 x 50%
+    // 100% and unwired: nothing added
+    std::string same = old;
+    same.replace(same.find("f:50"), 4, "f:100");
+    Graph h;
+    CHECK(Parse(same, &h) && h.nodes.size() == 3);
+    // the new default: Macro 3 (a percent) into a Set Scale
+    Graph d = DefaultPreset().graph;
+    CHECK(MacroLabel(d, false, 2) == "Scale");
+    const std::string code = GraphToCode(d);
+    CHECK(code.find("set_scale(g, scale: m3") != std::string::npos);
+    if (code.find("set_scale(g, scale: m3") == std::string::npos) std::printf("%s", code.c_str());
 }
 
 TEST(math_ops_have_columns)

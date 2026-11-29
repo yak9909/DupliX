@@ -45,7 +45,7 @@ void RoundTrip(const std::string& code)
 
 const char* kCodes[] = {
     "g = points(5)\ng = set_position(g, position + vec(0, sin(index * 0.3) * 20, 0))\noutput(g)\n",
-    "g = points(i1)\ng = set_position(g, vec(index * m2, 6 * 2, 0))\noutput(g, copy_scale: 50)\n",
+    "g = points(i1)\ng = set_position(g, vec(index * m2, 6 * 2, 0))\ng = set_scale(g, scale: m3 / 100)\noutput(g)\n",
     "g = points(3)\ng = set_position(g, vec(index, 0, 0))\nb = g.position\ng = set_position(g, vec(0, 0, 0))\n"
     "g = store(g, \"old\", b)\ng = set_position(g, old)\noutput(g)\n",
     "p = (e) => e.index * 10\ng = points(3)\ng = set_position(g, vec(p, 0, 0))\n"
@@ -73,7 +73,9 @@ TEST(print_v1_default_preset)
     CHECK(Parse(dxg::Serialize(v1), &g, &err));
     const std::string code = GraphToCode(g);
     CHECK(code.find("grid1 = grid(cx: m1 /*Count*/, cy: m1 /*Count*/, sx: m2 /*Spacing*/, sy: m2 /*Spacing*/)") != std::string::npos);
-    CHECK(code.find("output(grid1, copy_scale: m3 /*Copy Scale*/)") != std::string::npos);
+    // the Output's Copy Scale (removed 11/30) is a Set Scale before it
+    CHECK(code.find("copy_scale = set_scale(grid1, ") != std::string::npos && code.find("output(copy_scale)") != std::string::npos);
+    if (code.find("output(copy_scale)") == std::string::npos) std::printf("%s", code.c_str());
     Graph h;
     CHECK(Read(code, &h, g));
     std::string why;
