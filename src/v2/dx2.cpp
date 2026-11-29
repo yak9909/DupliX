@@ -67,6 +67,15 @@ struct Builder {
         d.u.sd.value = d.u.sd.dephault = dflt;
         Add(d, at);
     }
+    void Revision(int at)
+    {
+        PF_ParamDef d = Def("Graph Revision", PF_Param_SLIDER, PF_ParamFlag_CANNOT_TIME_VARY);
+        d.ui_flags = PF_PUI_INVISIBLE;
+        d.u.sd.valid_min = d.u.sd.slider_min = 0;
+        d.u.sd.valid_max = d.u.sd.slider_max = 1000000;
+        d.u.sd.value = d.u.sd.dephault = 0;
+        Add(d, at);
+    }
     void Float(int at, const char* name, double vmin, double vmax, double smin, double smax, double dflt)
     {
         PF_ParamDef d = Def(name, PF_Param_FLOAT_SLIDER);
@@ -183,7 +192,10 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
         b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
     }
     b.End(P_INT_TOPIC_END);
-    b.Slider(P_REVISION, "Graph Revision", 0, 1000000, 0, 1000000, 0, false);
+    // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's
+    // change does not, 11/29). Not shown in the Effect Controls (PF_PUI_INVISIBLE only: a row AEGP hides is not
+    // read as a change at all), and no keys.
+    b.Revision(P_REVISION);
 
     if (!b.err && b.next != P_NUM) {
         Log("ParamsSetup: %d parameters, expected %d", b.next, (int)P_NUM);
