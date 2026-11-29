@@ -120,8 +120,13 @@ void DoWrite(const Write& w)
         AEGP_StreamRefH rs = Stream(w.eff, P_REVISION);
         AEGP_StreamValue2 rv{};
         if (rs && !ss->AEGP_GetNewStreamValue(g_pluginId, rs, AEGP_LTimeMode_LayerTime, &t, FALSE, &rv)) {
+            // a number it never had in this session: after a drag's write was undone the value is back where it was,
+            // and the same number again would not make AE draw (11/30)
+            static long long last = 0;
+            last = std::max(last, (long long)rv.val.one_d) + 1;
+            if (last >= 1000000) last = 1;
             AEGP_StreamValue2 nv = rv;
-            nv.val.one_d = (double)(((long long)rv.val.one_d + 1) % 1000000);
+            nv.val.one_d = (double)last;
             if (!ss->AEGP_SetStreamValue(g_pluginId, rs, &nv)) revSet = 1;
             ss->AEGP_DisposeStreamValue(&rv);
         }

@@ -1,0 +1,21 @@
+# run_dx2_drag.ps1: the editor in AE, driven as a hand would (dx2_editor_win.cpp's test script). The graph is the
+# default 5 x 5 grid with Count X = 3 (dx2_live_script.txt). A value dragged is written while it is dragged (the
+# preview follows), and one Ctrl+Z undoes the whole drag.
+wait 2500
+point g value cx
+down
+move 4 0 1
+wait 800
+move 4 0 1
+wait 800
+move 4 0 1
+wait 800
+up
+wait 1000
+expect-const g cx 15
+hold ctrl
+key z
+release ctrl
+wait 2000
+expect-const g cx 3
+end
