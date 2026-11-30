@@ -1,7 +1,7 @@
-# DupliX 2: the macro rows' names in the Effect Controls (dx2_ui.cpp: PF_PUI_TOPIC, the title area drawn by the effect).
+# DupliX 2: the Effect Controls opened on DupliX 2 (the macro rows are AE's own; the Overview is the effect's).
 #   pwsh tests/ae/run_dx2_ecw.ps1
 # Opens the Effect Controls on a layer with DupliX 2 (dx2_ecw.jsx) and reads the plugin's log: AE asked the effect to
-# draw the title areas of the macro rows in view, and an expression that names "Macro 3" still reads it. What the rows
+# draw the Overview and no title area, and an expression that names "Macro 3" reads it. What the rows
 # look like is not checked here (no screen is captured): the user looks.
 param([int]$WaitSec = 6)
 $ErrorActionPreference = "Stop"
@@ -39,10 +39,13 @@ try {
     $null = Repair-AeCrashState
 }
 Get-Content (Join-Path $out "jsx.log")
-$titles = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "ui: macro title" | ForEach-Object { $_.Line -replace '^.*dx2: ', '' })
-$titles
-$ok = $titles.Count -gt 0
-if (-not $ok) { Write-Host "WRONG: AE never asked for a macro row's title" }
+# the macro rows are AE's own again (no PF_PUI_TOPIC, the user 11/30 evening): AE asks for no title area; the
+# Overview is still drawn, and where AE lets each event draw is logged
+$areas = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "ui: area" | ForEach-Object { $_.Line -replace '^.*dx2: ', '' })
+$areas
+$ok = $true
+if (@($areas | Where-Object { $_ -match "^ui: area 1 " }).Count -gt 0) { Write-Host "WRONG: AE asked for a title area"; $ok = $false }
+if (@($areas | Where-Object { $_ -match "^ui: area 2 param 1:" }).Count -eq 0) { Write-Host "WRONG: the Overview was not drawn"; $ok = $false }
 $jl = Get-Content (Join-Path $out "jsx.log") -Raw
 if ($jl -notmatch "expression error: \[\]") { Write-Host "WRONG: the expression naming Macro 3 has an error"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 ECW PASS" } else { "DX2 ECW FAIL" })

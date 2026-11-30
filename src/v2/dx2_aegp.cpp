@@ -167,6 +167,37 @@ bool ApplyHidden(PF_InData* in_data, PF_ParamDef* params[], const Streams& st, c
 
 }  // namespace
 
+// Tests (run_dx2_rename.ps1): with DUPLIX2_TEST_RENAME="<name>" set, a Random Seed change to 7 tries to show
+// Macro 3 under that name, both ways AE might allow, and logs what each returned. The question (the user, 11/30):
+// can a macro row show the macro's name while expressions keep reading it as "Macro 3"?
+void MaybeTestRename(PF_InData* in_data, PF_ParamDef* params[], int changed, int seed)
+{
+    char name[64] = {0};
+    if (changed != P_SEED || seed != 7 || !GetEnvironmentVariableA("DUPLIX2_TEST_RENAME", name, sizeof(name))) return;
+    const int index = P_MACRO + 2;  // Macro 3
+    std::u16string u16;
+    for (const char* p = name; *p; ++p) u16.push_back((char16_t)(unsigned char)*p);
+    // (a) the AEGP stream's name
+    Streams st(in_data);
+    Suite<AEGP_DynamicStreamSuite4> ds(in_data->pica_basicP, kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4);
+    A_Err ea = -1;
+    if (st && ds) {
+        AEGP_StreamRefH s = st.Get(index);
+        if (s) ea = ds->AEGP_SetStreamName(s, (const A_UTF16Char*)u16.c_str());
+        st.Dispose(s);
+    }
+    Log("test rename: AEGP_SetStreamName -> %d", (int)ea);
+    // (b) the parameter's name through PF_UpdateParamUI
+    Suite<PF_ParamUtilsSuite3> pu(in_data->pica_basicP, kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3);
+    PF_Err eb = -1;
+    if (pu && params && params[index]) {
+        PF_ParamDef d = *params[index];
+        PF_STRNNCPY(d.PF_DEF_NAME, name, sizeof(d.PF_DEF_NAME));
+        eb = pu->PF_UpdateParamUI(in_data->effect_ref, index, &d);
+    }
+    Log("test rename: PF_UpdateParamUI -> %d", (int)eb);
+}
+
 A_u_longlong InstanceId(PF_InData* in_data)
 {
     if (in_data && !in_data->sequence_data) {

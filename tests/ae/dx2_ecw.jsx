@@ -1,6 +1,6 @@
-// DupliX 2: the Effect Controls drawn with the macro rows' names (dx2_ui.cpp, PF_PUI_TOPIC; the user, 11/30).
+// DupliX 2: the Effect Controls opened on DupliX 2 (the Overview is the effect's custom UI; the macro rows are AE's).
 // A comp with DupliX 2, its layer selected and the Effect Controls opened, so AE draws its rows (run_dx2_ecw.ps1
-// reads the plugin's log: which title areas it was asked to draw, and how large).
+// reads the plugin's log: which areas it was asked to draw, and where it may draw).
 (function () {
     var outDir = $.getenv("DUPLIX_TEST_DIR");
     var logFile = new File(outDir + "/jsx.log");

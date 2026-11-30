@@ -310,47 +310,8 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
     }
 }
 
-// The macro a parameter is (Macro k+1 / Int Macro k+1), or false.
-bool MacroOfParam(int index, bool* isInt, int* k)
-{
-    if (index >= P_MACRO && index < P_MACRO + kMacros) return *isInt = false, *k = index - P_MACRO, true;
-    if (index >= P_INT && index < P_INT + kIntMacros) return *isInt = true, *k = index - P_INT, true;
-    return false;
-}
-
-// A macro row's name (PF_PUI_TOPIC: its title area is ours): "M3  Spacing", the number dim, the name the graph
-// gives it (the user, 11/30: "Macro 3" says nothing; renaming the parameter would break the expressions that name it).
-void DrawMacroTitle(Canvas& c, const Rect& f, PF_ParamDef* params[], bool isInt, int k, int index)
-{
-    const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
-    const std::string name = dx5::MacroLabel(*g, isInt, k);
-    const std::wstring tag = (isInt ? L"I" : L"M") + std::to_wstring(k + 1);
-    // what AE gave us, once per row (to tell from the log what the title area holds)
-    static uint64_t logged[2] = {0, 0};
-    if (!(logged[isInt] >> k & 1)) {
-        logged[isInt] |= 1ull << k;
-        Log("ui: macro title %d (%s %d): frame (%.0f, %.0f) %.0f x %.0f", index, isInt ? "Int Macro" : "Macro", k + 1, f.x, f.y, f.w, f.h);
-    }
-    // the title area is the whole row right of the stopwatch (11/30: 262 x 23); the name goes in its left half, over
-    // what AE would write there, and the right half (where AE shows the value) is left as it is
-    const float fs = c.FontSize(), base = f.y + f.h * 0.5f + fs * 0.36f;
-    const float x = f.x + 2, tagW = fs * 2.4f, nameW = std::floor(f.w * 0.5f);
-    c.FillRound({f.x, f.y, nameW, f.h}, 0, c.Shade(0));
-    c.Text(x, base, tag, c.Dim(), 0, tagW);
-    c.Text(x + tagW, base, Wide(name), c.Text(), 0, std::max(10.0f, nameW - tagW - 6));
-}
-
 PF_Err Draw(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_EventExtra* ev)
 {
-    bool isInt = false;
-    int k = 0;
-    if (ev->effect_win.area == PF_EA_PARAM_TITLE && MacroOfParam(ev->effect_win.index, &isInt, &k)) {
-        Canvas c(in_data, out_data, ev);
-        if (!c.Ok()) return PF_Err_NONE;
-        DrawMacroTitle(c, Frame(ev), params, isInt, k, ev->effect_win.index);
-        ev->evt_out_flags = PF_EO_HANDLED_EVENT;
-        return PF_Err_NONE;
-    }
     if (ev->effect_win.area != PF_EA_CONTROL || ev->effect_win.index != P_OVERVIEW) return PF_Err_NONE;
     Canvas c(in_data, out_data, ev);
     if (!c.Ok()) return PF_Err_NONE;

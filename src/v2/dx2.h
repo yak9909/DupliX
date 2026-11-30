@@ -84,6 +84,8 @@ A_u_longlong OriginId(PF_InData* in_data);
 bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[]);
 // The layer names of Layer 1..8 ("" if none), for the Overview and the editor.
 void LayerNames(PF_InData* in_data, std::string out[kLayers]);
+// Tests: DUPLIX2_TEST_RENAME="<name>" and Random Seed set to 7 try to show Macro 3 under that name (logged).
+void MaybeTestRename(PF_InData* in_data, PF_ParamDef* params[], int changed, int seed);
 // The problems the last evaluation of an instance's graph found (any thread: PreRender reports, the editor reads).
 // Kept with the graph's revision: the editor shows them only for the graph it has.
 void ReportProblems(A_u_longlong instance, uint32_t revision, const std::vector<std::string>& problems);

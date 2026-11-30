@@ -161,10 +161,9 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_MACRO_TOPIC, "Macros", false);
     for (int k = 0; k < kMacros; k++) {
         snprintf(nm, sizeof(nm), "Macro %d", k + 1);
-        // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write
-        // PF_PUI_TOPIC: the row's name is drawn by dx2_ui.cpp with the macro's name ("M3 Spacing": the user, 11/30;
-        // the parameter's own name stays "Macro 3", so expressions that name it keep working)
-        b.Float(P_MACRO + k, nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k), PF_PUI_TOPIC);
+        // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write. No PF_PUI_TOPIC: with
+        // it AE drew no value and drew its own name over ours (the user, 11/30 evening)
+        b.Float(P_MACRO + k, nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
     }
     b.End(P_MACRO_TOPIC_END);
 
@@ -195,7 +194,7 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "Int Macro %d", k + 1);
-        b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k), false, PF_PUI_TOPIC);
+        b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
     }
     b.End(P_INT_TOPIC_END);
     // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's
@@ -267,6 +266,8 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
         case PF_Cmd_USER_CHANGED_PARAM:
             MaybeRunTestScript(in_data, ((PF_UserChangedParamExtra*)extra)->param_index,
                                params && params[P_SEED] ? params[P_SEED]->u.sd.value : 0);
+            MaybeTestRename(in_data, params, ((PF_UserChangedParamExtra*)extra)->param_index,
+                            params && params[P_SEED] ? params[P_SEED]->u.sd.value : 0);
             UpdateParamsUI(in_data, params);
             out_data->out_flags |= PF_OutFlag_REFRESH_UI;  // the Overview shows the layers and the seed
             break;
