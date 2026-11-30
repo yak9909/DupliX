@@ -22,7 +22,7 @@
     function report(tag) {
         var c = comp();
         var fx = c.layer("S1").property("ADBE Effect Parade").property(1);
-        var p = fx.property(7);
+        var p = fx.property("DupliX2-0007");
         log(tag + " row: name [" + p.name + "] match [" + p.matchName + "] value " + p.value);
         var byOld = null;
         try { byOld = fx.property("Macro 3"); } catch (e) {}
@@ -45,18 +45,18 @@
             // layers[] is in reverse order in the comp, but the names are what count
             var s1 = c.layer("S1");
             var fx = s1.property("ADBE Effect Parade").addProperty("DupliX2");
-            fx.property(7).setValue(42);
+            fx.property("DupliX2-0007").setValue(42);
             var ref = 'thisComp.layer("S1").effect("' + fx.name + '")';
             c.layer("S1").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("Macro 3")';
-            c.layer("S2").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("' + fx.property(7).matchName + '")';
-            c.layer("S3").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '(7)';
+            c.layer("S2").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("DupliX2-0007")';
+            c.layer("S3").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '(9)';  // Macro 3's index
             c.openInViewer();
             s1.selected = true;
             fx.selected = true;
             var id = app.findMenuCommandId("Effect Controls");
             if (id) app.executeCommand(id);
             report("before");
-            fx.property(3).setValue(7);  // Random Seed: the effect tries the rename
+            fx.property("DupliX2-0003").setValue(7);  // Random Seed: the effect tries the rename
             log("setup ok");
         } else if (step == "check") {
             report("after");

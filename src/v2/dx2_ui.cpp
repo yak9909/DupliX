@@ -217,10 +217,10 @@ dxg::EvalResult EvaluateNow(PF_InData* in_data, PF_ParamDef* params[], const dx5
     c.time = in_data->time_scale ? (double)in_data->current_time / in_data->time_scale : 0;
     c.seed = params[P_SEED]->u.sd.value;
     double now[kMacros];
-    for (int k = 0; k < kMacros; k++) now[k] = params[P_MACRO + k]->u.fs_d.value;
+    for (int k = 0; k < kMacros; k++) now[k] = params[MacroParam(k)]->u.fs_d.value;
     c.macro = [&](int k, double) { return now[k]; };
     int64_t nowI[kIntMacros];
-    for (int k = 0; k < kIntMacros; k++) nowI[k] = params[P_INT + k]->u.sd.value;
+    for (int k = 0; k < kIntMacros; k++) nowI[k] = params[IntParam(k)]->u.sd.value;
     c.intMacro = [&](int k, double) { return nowI[k]; };
     std::string names[kLayers];
     LayerNames(in_data, names);
@@ -310,12 +310,28 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
     }
 }
 
+// A macro's name row, under the macro (the user, 11/30 evening): the name the graph gives it, small and dim, and a
+// 1 px line at the row's foot that closes the macro off from the next one
+void DrawNameRow(Canvas& c, const Rect& f, PF_ParamDef* params[], bool isInt, int k)
+{
+    const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
+    const float fs = std::max(8.0f, c.FontSize() * 0.85f);
+    const std::string& name = (isInt ? g->intMacros : g->macros)[k].name;  // none: only the line ("Macro 7" is above)
+    c.Text(f.x + 2, f.y + f.h - 4, Wide(name), c.Dim(), fs, f.w - 4);
+    c.FillRound({f.x, f.y + f.h - 1, f.w, 1}, 0, c.Shade(0.22f));
+}
+
 PF_Err Draw(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_EventExtra* ev)
 {
-    if (ev->effect_win.area != PF_EA_CONTROL || ev->effect_win.index != P_OVERVIEW) return PF_Err_NONE;
+    if (ev->effect_win.area != PF_EA_CONTROL) return PF_Err_NONE;
+    bool isInt = false;
+    int k = 0;
+    const bool nameRow = NameRowOf(ev->effect_win.index, &isInt, &k);
+    if (!nameRow && ev->effect_win.index != P_OVERVIEW) return PF_Err_NONE;
     Canvas c(in_data, out_data, ev);
     if (!c.Ok()) return PF_Err_NONE;
-    DrawOverview(c, in_data, Frame(ev), params);
+    if (nameRow) DrawNameRow(c, Frame(ev), params, isInt, k);
+    else DrawOverview(c, in_data, Frame(ev), params);
     ev->evt_out_flags = PF_EO_HANDLED_EVENT;
     return PF_Err_NONE;
 }

@@ -20,7 +20,7 @@ static_assert(DX2_OUT_FLAGS2 == (PF_OutFlag2_PARAM_GROUP_START_COLLAPSED_FLAG | 
 
 namespace {
 
-// Adds the parameters in order; the Disk ID of each is its index (dx2_params.h).
+// Adds the parameters in order; the Disk ID of each is DiskId(index) (dx2_params.h).
 struct Builder {
     PF_InData* in;
     int next = 1;  // 0 is the input layer
@@ -43,7 +43,7 @@ struct Builder {
             err = PF_Err_INTERNAL_STRUCT_DAMAGED;
             return;
         }
-        d.uu.id = next;
+        d.uu.id = DiskId(next);
         err = PF_ADD_PARAM(in, -1, &d);
         next++;
     }
@@ -134,6 +134,8 @@ struct Builder {
         d.ui_height = (A_short)height;
         Add(d, at);
     }
+    // a macro's name row (dx2_ui.cpp draws the name small and a 1 px line under it): no name of its own, no data
+    void NameRow(int at) { Custom(at, "", kNameRowHeight); }
     void Graph(int at)
     {
         PF_ParamDef d = Def("Graph", PF_Param_ARBITRARY_DATA, PF_ParamFlag_CANNOT_TIME_VARY);
@@ -165,7 +167,8 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
         // drawn by the effect (PF_PUI_TOPIC, with or without PF_PUI_DONT_ERASE_TOPIC) made AE drop the value and the
         // slider, and PF_PUI_DONT_ERASE_TOPIC alone gets no title events (11/30 evening, dev-log 8): the macros' names
         // are in the Overview
-        b.Float(P_MACRO + k, nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
+        b.Float(MacroParam(k), nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
+        b.NameRow(MacroNameParam(k));
     }
     b.End(P_MACRO_TOPIC_END);
 
@@ -196,7 +199,8 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "Int Macro %d", k + 1);
-        b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
+        b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
+        b.NameRow(IntNameParam(k));
     }
     b.End(P_INT_TOPIC_END);
     // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's

@@ -464,6 +464,7 @@ int wmain(int argc, wchar_t** argv)
     g.Clear(kPanel);
     g_surface.g = &g;
     int y = 6, level = 0, events = 0;
+    bool skippedPrev = false;
     std::vector<bool> open;  // the topics we are in: shown or collapsed
     auto hidden = [&] { return std::find(open.begin(), open.end(), false) != open.end(); };
     auto send = [&](PF_EffectArea area, int index, int fx, int fy, int fw, int fh) {
@@ -498,9 +499,13 @@ int wmain(int argc, wchar_t** argv)
             continue;
         }
         int k = 0;
-        if (!showAll && (std::sscanf(name.c_str(), "Macro %d", &k) == 1 || std::sscanf(name.c_str(), "Int Macro %d", &k) == 1) &&
-            !named(name.rfind("Int", 0) == 0, k))
-            continue;
+        // a macro row the plug-in would hide; a row with no name right after it (its name row) goes with it
+        const bool skipMacro = !showAll && (std::sscanf(name.c_str(), "Macro %d", &k) == 1 ||
+                                            std::sscanf(name.c_str(), "Int Macro %d", &k) == 1) &&
+                               !named(name.rfind("Int", 0) == 0, k);
+        const bool skipFollower = name.empty() && skippedPrev;
+        skippedPrev = skipMacro;
+        if (skipMacro || skipFollower) continue;
         const float indent = (float)(level * kIndent);
         if (topic) {
             const bool shown = !(d.flags & PF_ParamFlag_START_COLLAPSED);

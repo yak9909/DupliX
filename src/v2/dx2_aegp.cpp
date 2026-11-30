@@ -174,7 +174,7 @@ void MaybeTestRename(PF_InData* in_data, PF_ParamDef* params[], int changed, int
 {
     char name[64] = {0};
     if (changed != P_SEED || seed != 7 || !GetEnvironmentVariableA("DUPLIX2_TEST_RENAME", name, sizeof(name))) return;
-    const int index = P_MACRO + 2;  // Macro 3
+    const int index = MacroParam(2);  // Macro 3
     std::u16string u16;
     for (const char* p = name; *p; ++p) u16.push_back((char16_t)(unsigned char)*p);
     // (a) the AEGP stream's name
@@ -279,17 +279,18 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     std::vector<signed char> want(P_NUM, 0);
     // tests only: DUPLIX2_SHOW_ALL=1 shows every row (a script cannot set a hidden parameter)
     const bool all = GetEnvironmentVariableA("DUPLIX2_SHOW_ALL", nullptr, 0) > 0;
-    auto group = [&](int topic, int first, int count, auto shown) {
+    // rows `first`, `first + stride`, ...; with stride 2 the row after each (a macro's name row) follows it
+    auto group = [&](int topic, int first, int count, auto shown, int stride = 1) {
         bool any = false;
         for (int k = 0; k < count; k++) {
             const bool on = all || shown(k);
-            want[first + k] = on ? 0 : 1;
+            for (int r = 0; r < stride; r++) want[first + stride * k + r] = on ? 0 : 1;
             any |= on;
         }
-        want[topic] = want[first + count] = any ? 0 : 1;
+        want[topic] = want[first + stride * count] = any ? 0 : 1;
     };
-    group(P_MACRO_TOPIC, P_MACRO, kMacros, [&](int k) { return (usedM >> k & 1) || st.Animated(P_MACRO + k); });
-    group(P_INT_TOPIC, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(P_INT + k); });
+    group(P_MACRO_TOPIC, P_MACRO, kMacros, [&](int k) { return (usedM >> k & 1) || st.Animated(MacroParam(k)); }, 2);
+    group(P_INT_TOPIC, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(IntParam(k)); }, 2);
     group(P_COLOR_TOPIC, P_COLOR, kColorMacros, [&](int k) { return st.Animated(P_COLOR + k); });
     group(P_POINT_TOPIC, P_POINT, kPointMacros, [&](int k) { return st.Animated(P_POINT + k); });
     group(P_LAYER_TOPIC, P_LAYER, kLayers, [&](int k) { return (usedL >> k & 1) || st.LayerId(in_data, P_LAYER + k) != 0; });
@@ -303,7 +304,7 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     Suite<PF_ParamUtilsSuite3> pu(in_data->pica_basicP, kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3);
     int ranges = 0;
     for (int k = 0; pu && k < kMacros; k++) {
-        PF_ParamDef* p = params[P_MACRO + k];
+        PF_ParamDef* p = params[MacroParam(k)];
         if (!p || p->param_type != PF_Param_FLOAT_SLIDER) continue;
         const dx5::MacroSetting& m = g->macros[k];
         const PF_FpShort lo = (PF_FpShort)m.sliderMin, hi = (PF_FpShort)m.sliderMax;
@@ -311,13 +312,13 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
         PF_ParamDef d = *p;
         d.u.fs_d.slider_min = lo;
         d.u.fs_d.slider_max = hi;
-        if (!pu->PF_UpdateParamUI(in_data->effect_ref, P_MACRO + k, &d)) {
+        if (!pu->PF_UpdateParamUI(in_data->effect_ref, MacroParam(k), &d)) {
             p->u.fs_d.slider_min = lo, p->u.fs_d.slider_max = hi;
             ranges++;
         }
     }
     for (int k = 0; pu && k < kIntMacros; k++) {
-        PF_ParamDef* p = params[P_INT + k];
+        PF_ParamDef* p = params[IntParam(k)];
         if (!p || p->param_type != PF_Param_SLIDER) continue;
         const dx5::MacroSetting& m = g->intMacros[k];
         const PF_ParamValue lo = (PF_ParamValue)std::llround(m.sliderMin), hi = (PF_ParamValue)std::llround(m.sliderMax);
@@ -325,7 +326,7 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
         PF_ParamDef d = *p;
         d.u.sd.slider_min = lo;
         d.u.sd.slider_max = hi;
-        if (!pu->PF_UpdateParamUI(in_data->effect_ref, P_INT + k, &d)) {
+        if (!pu->PF_UpdateParamUI(in_data->effect_ref, IntParam(k), &d)) {
             p->u.sd.slider_min = lo, p->u.sd.slider_max = hi;
             ranges++;
         }

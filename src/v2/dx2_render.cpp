@@ -109,7 +109,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         now[k] = dx5::MacroDefault(k);
         if (!(usedM >> k & 1)) continue;
         AEFX_CLR_STRUCT(d);
-        if (!PF_CHECKOUT_PARAM(in_data, P_MACRO + k, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
+        if (!PF_CHECKOUT_PARAM(in_data, MacroParam(k), in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
             now[k] = d.u.fs_d.value;
             PF_CHECKIN_PARAM(in_data, &d);
         }
@@ -119,7 +119,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         nowI[k] = dx5::IntMacroDefault(k);
         if (!(usedI >> k & 1)) continue;
         AEFX_CLR_STRUCT(d);
-        if (!PF_CHECKOUT_PARAM(in_data, P_INT + k, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
+        if (!PF_CHECKOUT_PARAM(in_data, IntParam(k), in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
             nowI[k] = d.u.sd.value;
             PF_CHECKIN_PARAM(in_data, &d);
         }
@@ -130,7 +130,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         const A_long at = (A_long)std::llround(t * in_data->time_scale);
         PF_ParamDef m;
         AEFX_CLR_STRUCT(m);
-        if (PF_CHECKOUT_PARAM(in_data, P_INT + k, at, in_data->time_step, in_data->time_scale, &m)) return nowI[k];
+        if (PF_CHECKOUT_PARAM(in_data, IntParam(k), at, in_data->time_step, in_data->time_scale, &m)) return nowI[k];
         const int64_t v = m.u.sd.value;
         PF_CHECKIN_PARAM(in_data, &m);
         return v;
@@ -141,7 +141,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         const A_long at = (A_long)std::llround(t * in_data->time_scale);
         PF_ParamDef m;
         AEFX_CLR_STRUCT(m);
-        if (PF_CHECKOUT_PARAM(in_data, P_MACRO + k, at, in_data->time_step, in_data->time_scale, &m)) return now[k];
+        if (PF_CHECKOUT_PARAM(in_data, MacroParam(k), at, in_data->time_step, in_data->time_scale, &m)) return now[k];
         const double v = m.u.fs_d.value;
         PF_CHECKIN_PARAM(in_data, &m);
         return v;

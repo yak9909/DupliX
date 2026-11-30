@@ -137,7 +137,7 @@ void DoWrite(const Write& w)
     }
     int macrosSet = 0;
     for (const dx5::MacroWrite& m : w.macros) {
-        AEGP_StreamRefH ms = Stream(w.eff, (m.isInt ? P_INT : P_MACRO) + m.k);
+        AEGP_StreamRefH ms = Stream(w.eff, (m.isInt ? IntParam(m.k) : MacroParam(m.k)));
         if (!ms) continue;
         A_long nk = 0;
         if (ks) ks->AEGP_GetStreamNumKFs(ms, &nk);
@@ -170,8 +170,8 @@ void DoWrite(const Write& w)
         if (usedM) show(P_MACRO_TOPIC);
         if (usedI) show(P_INT_TOPIC);
         for (int k = 0; k < 32; k++) {
-            if (usedM >> k & 1) show(P_MACRO + k);
-            if (usedI >> k & 1) show(P_INT + k);
+            if (usedM >> k & 1) show(MacroParam(k));
+            if (usedI >> k & 1) show(IntParam(k));
         }
     }
     A_Err eEnd = util->AEGP_EndUndoGroup();

@@ -1,4 +1,18 @@
-# 引き継ぎメモ（最新: 2026-11-30 21 時（PC の時計）。再開はこの冒頭の「再開の手順」から）
+# 引き継ぎメモ（最新: 2026-11-30 22 時前（PC の時計）。再開はこの冒頭の「再開の手順」から）
+
+## 再開の手順（2026-11-30 22 時前、マクロの名前の行を作っている途中。利用枠 95% で中断、リセット 12/01 0:00）
+
+- **利用者の決定:** 各マクロの下に Custom UI の小さな行（マクロ名を小さく、下端に 1px の水平線）。パラメータの番号のずれは受け入れる（試しの版から）。
+- **済み（commit 済み、AE では未確認）:** `dx2_params.h` を「Macro k, 名前の行, ...」の並びに（`MacroParam`・`MacroNameParam`・`IntParam`・`IntNameParam`・`NameRowOf`）。
+  **Disk ID は `DiskId(index)` で今までの番号を保つ**（マクロ 0005..0036・0070..0101、名前の行は 0104..0167）→ 保存済みのプロジェクトと `("Macro 3")`・
+  `("DupliX2-0007")` のエクスプレッションはずれない。ずれるのは番号 `(7)` で書いたものだけ（Macro 3 は 9 番目に）。名前の行は `Builder::NameRow`
+  （NO_DATA・PF_PUI_CONTROL・名前 ""・高さ `kNameRowHeight` 13）、描画は `dx2_ui.cpp` の `DrawNameRow`（名前がないマクロは線だけ）。隠す処理は名前の行もマクロと一緒に。
+  `pwsh tools/build.ps1 -Target v2` は通った。`ecw_preview` は隠したマクロの名前の行も隠すよう直したが、**再ビルドしていない**。
+- **次の 1 手:** (1) `pwsh tools/build.ps1 -Target ecw` → `ecw_preview` で画像を確認。(2) `run_dx2_ecw.ps1` で AE が名前の行に渡す範囲（`ui: area 2 param 6` など）を見る
+  （余計な見出しの行・最低の高さが付くか）。(3) `run_dx2_graph.ps1 -Bpc 8`・`run_dx2_p1_fixture.ps1`・`run_dx2_rename.ps1`（照合の期待は Macro 3 の番号 9 に直した）。
+  (4) 利用者に AE の画面を見てもらう。
+- **気を付けること:** 試験の jsx はパラメータを `dx2(n)`（一致名＝Disk ID）で引くのでそのまま。番号で引く `fx.property(7)` は使わない。
+
 
 ## 再開の手順（2026-11-30 21 時、マクロの行の名前の不具合と、AE なしの Effect Controls の確認の道具）
 
