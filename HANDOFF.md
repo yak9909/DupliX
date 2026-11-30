@@ -1,4 +1,23 @@
-# 引き継ぎメモ（最新: 2026-12-01 3 時半（PC の時計）。再開はこの冒頭の「再開の手順」から）
+# 引き継ぎメモ（最新: 2026-12-01 4 時半（PC の時計）。再開はこの冒頭の「再開の手順」から）
+
+## 再開の手順（2026-12-01 4 時半、無印 DupliX の Fast (2D) を DupliX 2 に移し終えた。利用者の試用待ち）
+
+- **済み（利用者の追加の依頼「無印の 2D Fast を全部 DupliX 2 へ」）:** 下の commit。検証は `tests/ae/run_dx2_fast_match.ps1`（無印 Fast と DupliX 2 を同じ場面で描いて RGB を比べる、8 場面）:
+  CPU（`DUPLIX_FAST_CPU=1`）で全場面 差 0、`-Gpu` で全場面 ±1 以内（GPU は射影を float で持つ。無印自身も GPU と CPU で ±1 違う）。
+  - `e58979e` 描画部に clip（アトラスのため。未設定なら前と同じ。単体 82 件・GPU の試験 PASS）
+  - `62d19d1` カメラ越しの描画（無印の rasterizer）、コンプの大きさの出力、キャッシュの鍵（カメラ・アンカー・ビルド ID）。`rot(x,y,z)` を AE の順（Z が先）に直した
+  - `7a057f8` Set Source で指した Layer を受け取っていなかった不具合を直した（前からの不具合）。Layer の Source（アトラス）の場面
+  - `916abf7` Effect Controls の末尾に Rendering（Canvas: Comp Size / Fit Copies、Hidden by 3D Layers。Disk ID 104〜107）
+  - `157b110` モーションブラー（このレイヤーのシャッター、コンプのサンプル数、各サンプルの時刻でグラフ・カメラ・アンカーを評価）
+  - `8a67ef8` GPU（CUDA。Source が 1 つのときだけ。複数なら CPU）
+  - `4855a50` Hidden by 3D Layers（`src/v2/dx2_occ.cpp`: AEGPDriver のテクスチャの入口 2 つだけを差し替え、無印の差し替えとつながる。ブラーのサンプルにも 3D レイヤーの場所）
+- **確かめた回帰:** DupliX 2 の graph 8 bpc（4 回中 3 回 PASS、1 回は中身を残せず未確定: dev-log 6 節）・live・fixture・dxg5 2784 件・エディター PASS。
+  無印の `run_occ_cache.ps1` PASS（両方を読み込んでフックがつながった状態）。
+- **入れていないもの（判断）:** World Transform と `FastToggled`（DupliX 2 はグラフの変形で置けるため）。DupliX 2 のレイヤーは 2D のまま使う前提（3D にすると AE がもう一度変形する）。
+  Render Mode の 3D Layers（P6）は今も Fast と同じ描画。Source が複数のときの GPU（GPU 上でアトラスを組む仕組みが要る）。
+- **利用者に試してもらうこと:** (1) 積み重ね表示（エディターの Stack タブ）の見た目と操作、(2) DupliX 2 の Fast (2D) を実際の場面で（カメラを動かす、3D レイヤーを手前に置いて Hidden by 3D Layers、モーションブラー、Canvas: Fit Copies）、
+  (3) 前の節の本物のマウスでのドラッグと「{no current context}」。
+- **次の 1 手:** 利用者の試用の結果を待つ。その後は v5 17 節の P2（Morph・Polar・Sphere・Path・Fibonacci・Scatter・Point、Iterate ゾーン）。
 
 ## 再開の手順（2026-12-01 3 時半、P1.5d の積み重ね表示が済み。利用者の追加の依頼: 無印 DupliX の Fast (2D) を DupliX 2 へ）
 
