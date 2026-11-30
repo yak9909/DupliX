@@ -24,6 +24,7 @@
 #include "effect/transfer.h"
 
 #include <map>
+#include <tuple>
 #include <cmath>
 #include <thread>
 #include <vector>
@@ -828,6 +829,57 @@ void ReadOccLayers(PF_InData* in_data, FastPre* f)
     }
 }
 
+// Hidden by 3D Layers: a number that changes whenever something the comp's frame at this time depends on changed
+// (a 3D layer's effect, mask, colour, its precomp's contents...): the Fast (2D) output holds those layers' pixels, which
+// AE does not know, so without it AE reused the frame drawn before (11/30, tests/ae/run_occ_cache.ps1). Per layer with
+// this effect and frame time: AE's project timestamp when the frame was last seen, and a generation counted up on a change.
+uint64_t OccGeneration(PF_InData* in_data)
+{
+    SPBasicSuite* sp = in_data->pica_basicP;
+    Suite<AEGP_PFInterfaceSuite1> pfi(sp, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    Suite<AEGP_LayerSuite9> ls(sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_CompSuite12> cs(sp, kAEGPCompSuite, kAEGPCompSuiteVersion12);
+    Suite<AEGP_RenderSuite5> rs(sp, kAEGPRenderSuite, kAEGPRenderSuiteVersion5);
+    if (!pfi || !ls || !cs || !rs) return 0;
+    AEGP_LayerH self = nullptr;
+    AEGP_CompH comp = nullptr;
+    AEGP_ItemH item = nullptr;
+    AEGP_LayerIDVal id = 0;
+    A_Time t0{0, 1}, t1{0, 1};
+    if (pfi->AEGP_GetEffectLayer(in_data->effect_ref, &self) || ls->AEGP_GetLayerParentComp(self, &comp) ||
+        cs->AEGP_GetItemFromComp(comp, &item) || ls->AEGP_GetLayerID(self, &id) ||
+        pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, in_data->current_time, in_data->time_scale, &t0) ||
+        pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, in_data->current_time + std::max<A_long>(1, std::abs(in_data->time_step)),
+                                          in_data->time_scale, &t1))
+        return 0;
+    struct Entry {
+        AEGP_TimeStamp stamp;
+        uint64_t gen = 0;
+    };
+    static std::mutex mu;
+    static std::map<std::tuple<const void*, int, A_long, A_u_long>, Entry> seen;
+    const auto key = std::make_tuple((const void*)item, (int)id, in_data->current_time, (A_u_long)in_data->time_scale);
+    AEGP_TimeStamp now{};
+    if (rs->AEGP_GetCurrentTimestamp(&now)) return 0;
+    std::lock_guard<std::mutex> lk(mu);
+    auto it = seen.find(key);
+    if (it == seen.end()) {
+        if (seen.size() > 100000) seen.clear();  // bounded (a long session scrubbing many frames)
+        seen[key] = Entry{now, 0};
+        return 0;
+    }
+    // the frame's span in comp time (both ends converted: a stretched layer's frame is not the comp's)
+    A_Time dur{0, t0.scale};
+    const double d = (double)t1.value / t1.scale - (double)t0.value / t0.scale;
+    dur.value = (A_long)std::llround(std::max(0.0, d) * t0.scale);
+    A_Boolean changed = FALSE;
+    if (!rs->AEGP_HasItemChangedSinceTimestamp(item, &t0, &dur, &it->second.stamp, &changed) && changed) {
+        it->second.gen++;
+        it->second.stamp = now;
+    }
+    return it->second.gen;
+}
+
 // The comp's motion blur at this frame (the user, 11/30): f->mb filled when something moves across the shutter.
 // The copies follow this layer's shutter (in_data's: 0 when its Motion Blur, the comp's or the render settings' is
 // off); a 3D layer in front moves when its own Motion Blur and the comp's are on (AE blurs it so). Samples: the comp's
@@ -1013,6 +1065,11 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
             }
         };
         mixOcc(f->occ);
+        // the 3D layers' pixels: a change anywhere the comp's frame depends on (OccGeneration)
+        if (!f->occ.empty()) {
+            const uint64_t gen = OccGeneration(in_data);
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(gen), &gen);
+        }
         // motion blur: every sample's camera, copies and 3D layers
         const int nmb = (int)f->mb.size();
         extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(nmb), &nmb);
