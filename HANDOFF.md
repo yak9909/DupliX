@@ -11,6 +11,11 @@
 - **未確認:** 利用者の AE（22:02 起動）が `dev_plugins\DupliX2.aex` を使っていて上書きできず、`build\v2_alt\DupliX2.aex` にビルドした。
   AE の試験（ecw・graph 8bpc・fixture・rename）は AE が動いている間は回せないので**まだ回していない**。期待値は直した（ecw: 題の範囲 5・71、rename: `(8)`）。
 - **利用者の回答待ち:** 案 A〜D のどれにするか（または組み合わせ）。
+- **利用者の問い（23 時前）:** 黒魔術でマクロの行に名前を描くなら新しいファイルの解析が要るか。調べた事実: Effect Controls と Custom UI の suite は
+  `AfterFXLib.dll`（46 MB、PDB なし、未解析。PF.dll には無い）。AfterFXLib は文字を dvaui の名前付きの関数で描く（取り込み表に
+  `?DrawString@utils@dvaui@@…` など dvaui の drawbot 関係 72 個）。→ まず IDA なしで、この取り込みを差し替えて描く文字を記録する実験ができる
+  （「Macro 2」が通れば、表示だけ「Macro 2 Spacing」に書き換えられ、パラメータ名は変わらないのでエクスプレッションは壊れない）。
+  通らなければ AfterFXLib.dll の IDA 解析が要る（BEE.dll 22.8 MB の約 2 倍）。返事待ち。
 - **次の 1 手:** 利用者の AE が閉じたら `pwsh tools/build.ps1 -Target v2` → AE の試験 4 つ。選ばれた案だけ残して環境変数の切り替えを消す。
   Overview にも使用中のマクロの一覧があるので、凡例と重複する（どうするかは利用者に聞く）。
 
