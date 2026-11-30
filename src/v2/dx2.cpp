@@ -247,6 +247,7 @@ PF_Err GlobalSetup(PF_InData* in_data, PF_OutData* out_data)
         (int)ei);
     InstallTextProbe();  // tests only (DUPLIX2_TEXT_PROBE=1)
     InstallRowNames();
+    if (!e) InstallOccHooks(in_data->pica_basicP, g_pluginId);  // Hidden by 3D Layers (dx2_occ.h)
     return PF_Err_NONE;
 }
 

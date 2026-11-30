@@ -8,7 +8,7 @@ from PIL import Image, ImageChops
 
 def main(out: Path, gpu: bool) -> int:
     ok = True
-    for i in range(7):
+    for i in range(8):
         a, b = out / f"v1_{i}.png", out / f"v2_{i}.png"
         if not a.exists() or not b.exists():
             print(f"case {i}: missing {a.name if not a.exists() else b.name}")

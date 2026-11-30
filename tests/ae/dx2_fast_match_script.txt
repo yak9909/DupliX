@@ -56,6 +56,12 @@ r = set_rotation(p, rot(0, 0, 15))
 q = set_position(r, vec(m1, 0, 0))
 output(q)
 end
+== seed 19 ==
+# case 7 (Hidden by 3D Layers): one copy where the layer is, a 3D plane through it
+code
+p = points(count: 1)
+output(p)
+end
 == seed 14 ==
 code
 p = points(count: 1)

@@ -28,6 +28,7 @@
 #include "dxg5/graph.h"
 #include "dxg5/lang.h"
 #include "v2/dx2_flags.h"
+#include "v2/dx2_occ.h"
 #include "v2/dx2_params.h"
 
 namespace dx2 {

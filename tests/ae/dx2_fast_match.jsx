@@ -31,7 +31,9 @@
         {pos: [330, 40, 0], rot: [0, 0, 20], canvas: true, seed: 17},
         // motion blur: X moves from -150 to 150 over a second (DupliX's World Position X, DupliX 2's M1), frame 10 with
         // the comp's and the layer's Motion Blur on (shutter 180, phase -90, 16 samples)
-        {pos: [0, 0, 0], rot: [0, 0, 15], mb: true, seed: 18, t: 10 / 30}
+        {pos: [0, 0, 0], rot: [0, 0, 15], mb: true, seed: 18, t: 10 / 30},
+        // Hidden by 3D Layers: a red 3D plane turned 30 degrees through the copy (under the effect's layer)
+        {pos: [0, 0, 0], rot: [0, 0, 0], occlude: true, seed: 19}
     ];
     // a colour of its own on every run: the same frame again comes from AE's disk cache with no render (12/01)
     var tint = (new Date().getTime() % 997) / 99700;
@@ -44,6 +46,12 @@
         var c = cases[i];
         var comp = app.project.items.addComp((v2 ? "v2_" : "v1_") + i, W, H, 1, 1, 30);
         comp.layers.addSolid([0.1, 0.1, 0.12 + tint], "BG", W, H, 1);
+        if (c.occlude) {
+            var front = comp.layers.addSolid([0.85, 0.2, 0.2], "Front", 220, 140, 1);
+            front.threeDLayer = true;
+            tg(front).property("ADBE Position").setValue([W / 2, H / 2, 0]);
+            tg(front).property("ADBE Rotate Y").setValue(30);
+        }
         var cam = comp.layers.addCamera("Cam", [W / 2, H / 2]);
         tg(cam).property("ADBE Position").setValue([120, 60, -700]);
         tg(cam).property("ADBE Anchor Point").setValue([230, 170, 100]);  // point of interest
@@ -69,6 +77,7 @@
         } else if (v2) {
             var f2 = T.property("ADBE Effect Parade").addProperty("DupliX2");
             if (c.canvas) f2.property(dx2(105)).setValue(2);  // Canvas: Fit Copies
+            if (c.occlude) f2.property(dx2(106)).setValue(1);  // Hidden by 3D Layers
             f2.property(dx2(3)).setValue(c.seed || 11 + i);  // Random Seed: the editor script of this case
         } else {
             var fx = T.property("ADBE Effect Parade").addProperty("DupliX");
@@ -82,6 +91,7 @@
                 fx.property(dx(WROT + j)).setValue(c.rot[j]);
             }
             if (c.canvas) fx.property(dx(39)).setValue(2);  // Canvas: Fit Copies
+            if (c.occlude) fx.property(dx(40)).setValue(1);  // Hidden by 3D Layers
         }
         // after Fast (2D) is on (switching it moves the layer's transform into DupliX's World Transform)
         if (c.canvas) tg(T).property("ADBE Scale").setValue([50, 50]);
