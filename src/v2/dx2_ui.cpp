@@ -48,6 +48,22 @@ public:
         s_.drawbot_suiteP->GetSurface(draw_, &surf_);
         s_.supplier_suiteP->GetDefaultFontSize(sup_, &fontSize_);
         s_.surface_suiteP->SetAntiAliasPolicy(surf_, kDRAWBOT_AntiAliasPolicy_High);
+        // where AE lets this event draw (once per area and parameter): can a row draw outside its own frame?
+        {
+            static std::vector<std::pair<int, int>> seen;
+            const std::pair<int, int> key = {(int)ev->effect_win.area, (int)ev->effect_win.index};
+            if (std::find(seen.begin(), seen.end(), key) == seen.end()) {
+                seen.push_back(key);
+                DRAWBOT_Rect32 clip = {};
+                float scale = 0;
+                s_.surface_suiteP->GetClipBounds(surf_, &clip);
+                if (s_.surface_suiteP->GetTransformToScreenScale) s_.surface_suiteP->GetTransformToScreenScale(surf_, &scale);
+                const PF_UnionableRect& f = ev->effect_win.current_frame;
+                Log("ui: area %d param %d: frame (%d, %d)-(%d, %d), clip (%d, %d) %d x %d, screen scale %.2f", key.first, key.second,
+                    (int)f.left, (int)f.top, (int)f.right, (int)f.bottom, (int)clip.left, (int)clip.top, (int)clip.width,
+                    (int)clip.height, scale);
+            }
+        }
         PFAppSuite6* app = nullptr;
         if (in_data->pica_basicP->AcquireSuite(kPFAppSuite, kPFAppSuiteVersion6, (const void**)&app) == kSPNoError && app) {
             PF_App_Color c;

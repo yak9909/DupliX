@@ -9,6 +9,7 @@
 - **済み:** `tests/ecw/ecw_preview.cpp`（`pwsh tools/build.ps1 -Target ecw` → `build\ecw\ecw_preview.exe <aex> <out.png> [--width] [--font] [--graph] [--show-all]`）。
   本物の `.aex` を読み込み、PARAMS_SETUP と描画のイベントを送り、Drawbot を GDI+ で代わりに描いて PNG にする。プラグインの描画は本物、
   AE 自身の部分（時計・名前・数値・矢印）はスクリーンショットから寸法を取った近似。今の重なりを再現できた。
+- **確かめた（21 時、`run_dx2_ecw.ps1` のログ）:** 描画のイベントのクリップは渡される範囲そのもの（例: Macro 2 の題 (46, 255) 247 x 23、Overview (58, 50) 223 x 132、画面の倍率 1.00）。→ 別の行から隣の行の位置に描くことはできない（利用者の問い「別々の行のまま描く場所をずらせないか」への答え）。
 - **次の 1 手:** 利用者の回答の後。`PF_PUI_TOPIC` を外すかどうか（外せば数値とスライダーは戻る）も回答待ち。
 
 ## 再開の手順（2026-11-30 夜、P1.5f を Native（executing-plans）で実行中）
