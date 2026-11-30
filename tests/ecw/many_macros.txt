@@ -1,0 +1,56 @@
+DupliX graph 2
+revision 1
+nextid 40
+macro 1 0 400 Spacing
+macro 2 0 200 Scale
+macro 3 0 360 Rotation Jitter
+macro 4 0 100 Opacity Falloff Amount
+macro 5 -500 500 Offset X
+macro 6 -500 500 Offset Y
+macro 7 0 100 Seed Shift
+macro 8 -360 360 Twist
+macro 9 0 1000 Radius
+macro 10 0 10 Wave Frequency
+macro 11 0 100 Wave Amplitude Over Time
+macro 12 -1000 1000 Depth
+imacro 1 1 50 Rows
+imacro 2 1 50 Columns
+node 1 grid 350 40 g
+in 1 cx link 2 0
+in 1 cy const i:4
+in 1 cz const i:1
+node 2 int_macro 20 40 i1 setting=1
+node 3 int_macro 20 80 i2 setting=2
+node 4 output 480 60 out
+in 4 geometry link 1 0
+node 11 macro 20 120 m1 setting=1
+node 12 macro 20 140 m2 setting=2
+node 13 macro 20 160 m3 setting=3
+node 14 macro 20 180 m4 setting=4
+node 15 macro 20 200 m5 setting=5
+node 16 macro 20 220 m6 setting=6
+node 17 macro 20 240 m7 setting=7
+node 18 macro 20 260 m8 setting=8
+node 19 macro 20 280 m9 setting=9
+node 20 macro 20 300 m10 setting=10
+node 21 macro 20 320 m11 setting=11
+node 22 macro 20 340 m12 setting=12
+node 31 math 270 120 math1 op=add
+in 31 a link 11 0
+in 31 b link 12 0
+in 31 c link 3 0
+node 32 math 270 160 math2 op=add
+in 32 a link 13 0
+in 32 b link 14 0
+node 33 math 270 200 math3 op=add
+in 33 a link 15 0
+in 33 b link 16 0
+node 34 math 270 240 math4 op=add
+in 34 a link 17 0
+in 34 b link 18 0
+node 35 math 270 280 math5 op=add
+in 35 a link 19 0
+in 35 b link 20 0
+node 36 math 270 320 math6 op=add
+in 36 a link 21 0
+in 36 b link 22 0

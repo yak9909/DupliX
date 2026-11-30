@@ -310,29 +310,119 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
     }
 }
 
-// A macro's name row, above the macro (the user, 11/30 night): the name the graph gives it, small and dim, in the
-// middle of the row (AE draws its own line above the row: no line of ours). The row is its title area (PF_PUI_TOPIC,
-// a full row of AE's height): it starts 26 px left of where a stopwatch would be, and the name lines up with the
-// macro's name under it (19 px right of the stopwatch)
-void DrawNameRow(Canvas& c, const Rect& f, PF_ParamDef* params[], bool isInt, int k)
+// ---- the legend at the top of the Macros / Int Macros (the user, 11/30 night): the names of the macros in use ----
+// Drawbot cannot measure text: widths are estimated from the font size (wide enough for AE's UI font).
+float TextW(const std::wstring& s, float fs) { return (float)s.size() * fs * 0.66f; }
+
+struct LegendItem {
+    std::wstring tag, name;  // "M2", "Spacing"
+};
+
+std::vector<LegendItem> LegendItems(const dx5::Graph& g, bool isInt)
+{
+    std::vector<LegendItem> v;
+    const uint32_t used = isInt ? dx5::UsedIntMacros(g) : dx5::UsedMacros(g);
+    for (int k = 0; k < 32; k++)
+        if (used >> k & 1) v.push_back({(isInt ? L"I" : L"M") + std::to_wstring(k + 1), Wide(dx5::MacroLabel(g, isInt, k))});
+    return v;
+}
+
+// a: one line in the row's title area (a full row; it starts 26 px left of where a stopwatch would be)
+void LegendInline(Canvas& c, const Rect& f, const std::vector<LegendItem>& items)
+{
+    const float fs = c.FontSize(), base = f.y + f.h * 0.5f + fs * 0.36f, right = f.x + f.w - 4;
+    float x = f.x + 26;
+    for (size_t i = 0; i < items.size(); i++) {
+        const std::wstring more = L"+" + std::to_wstring(items.size() - i);
+        const float w = TextW(items[i].tag, fs) + 6 + TextW(items[i].name, fs);
+        const bool last = i + 1 == items.size();
+        if (x + w + (last ? 0 : TextW(more, fs) + 12) > right) {
+            c.Text(x, base, more, c.Dim(), fs);
+            return;
+        }
+        c.Text(x, base, items[i].tag, c.Dim(), fs);
+        c.Text(x + TextW(items[i].tag, fs) + 6, base, items[i].name, c.Text(), fs);
+        x += w + 6;
+        if (!last) c.Text(x, base, L"\x00B7", c.Dim(), fs), x += 10;
+    }
+}
+
+// b / c: rows of "M2  Spacing", in `cols` columns filled down; the last place says "+ n more" when they do not fit
+void LegendList(Canvas& c, const Rect& f, const std::vector<LegendItem>& items, int cols)
+{
+    const float fs = c.FontSize(), lh = std::round(fs * 1.35f);
+    const int rows = std::max(1, (int)((f.h - 4) / lh)), places = rows * cols;
+    const float cw = (f.w - 8) / cols, tagW = fs * 2.4f;
+    const bool cut = (int)items.size() > places;
+    const int shown = cut ? places - 1 : (int)items.size();
+    for (int i = 0; i <= shown && i < places; i++) {
+        const float x = f.x + 6 + (i / rows) * cw, base = f.y + 2 + (i % rows) * lh + lh * 0.5f + fs * 0.36f;
+        if (i == shown) {
+            if (cut) c.Text(x, base, L"+ " + std::to_wstring(items.size() - shown) + L" more", c.Dim(), fs, cw - 4);
+            break;
+        }
+        c.Text(x, base, items[i].tag, c.Dim(), fs);
+        c.Text(x + tagW, base, items[i].name, c.Text(), fs, cw - tagW - 6);
+    }
+}
+
+// d: chips ("M2 Spacing" in a rounded box) that wrap; the last place is a "+n" chip when they do not fit
+void LegendChips(Canvas& c, const Rect& f, const std::vector<LegendItem>& items)
+{
+    const float fs = c.FontSize() * 0.92f, h = std::round(fs * 1.55f), gap = 4, right = f.x + f.w - 4;
+    float x = f.x + 6, y = f.y + 2;
+    auto full = [&](const LegendItem& it) { return 14 + TextW(it.tag, fs) + (it.name.empty() ? 0 : 5 + TextW(it.name, fs)); };
+    auto width = [&](const LegendItem& it) { return std::min(right - (f.x + 6), full(it)); };
+    auto chip = [&](const LegendItem& it, float w) {
+        c.FillRound({x, y, w, h}, h * 0.5f, c.Shade(0.16f));
+        const float base = y + h * 0.5f + fs * 0.36f, nx = x + 7 + TextW(it.tag, fs) + 5;
+        c.Text(x + 7, base, it.tag, c.Dim(), fs);
+        // cut with "..." only when the chip was cut to the width (the estimate is wide enough otherwise)
+        if (!it.name.empty()) c.Text(nx, base, it.name, c.Text(), fs, w < full(it) ? x + w - 7 - nx : 0);
+    };
+    for (size_t i = 0; i < items.size(); i++) {
+        const LegendItem more = {L"+" + std::to_wstring(items.size() - i), L""};
+        const float w = width(items[i]), wm = width(more);
+        const bool last = i + 1 == items.size();
+        if (x + w > right) x = f.x + 6, y += h + gap;  // the next line
+        const bool lastLine = y + 2 * (h + gap) > f.y + f.h;
+        // on the last line, keep room for the "+n" chip unless this is the last item
+        if (y + h > f.y + f.h || (lastLine && !last && x + w + gap + wm > right)) {
+            if (y + h > f.y + f.h) y -= h + gap, x = right - wm;  // no line left: over the end of the last one
+            chip(more, wm);
+            return;
+        }
+        chip(items[i], w);
+        x += w + gap;
+    }
+}
+
+void DrawLegend(Canvas& c, const Rect& f, PF_ParamDef* params[], bool isInt)
 {
     const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
-    const float fs = std::max(8.0f, c.FontSize() * 0.85f);
-    const std::string& name = (isInt ? g->intMacros : g->macros)[k].name;  // none: an empty row
-    const float tx = f.x + 26 + 19;
-    c.Text(tx, f.y + f.h * 0.5f + fs * 0.36f, Wide(name), c.Dim(), fs, f.x + f.w - tx - 2);
+    const std::vector<LegendItem> items = LegendItems(*g, isInt);
+    if (items.empty()) {
+        c.Text(f.x + (LegendStyle() == 'a' ? 26 : 6), f.y + std::min(f.h, 23.0f) * 0.5f + c.FontSize() * 0.36f,
+               L"No macros in use", c.Dim());
+        return;
+    }
+    switch (LegendStyle()) {
+    case 'b': return LegendList(c, f, items, 1);
+    case 'c': return LegendList(c, f, items, 2);
+    case 'd': return LegendChips(c, f, items);
+    default: return LegendInline(c, f, items);
+    }
 }
 
 PF_Err Draw(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_EventExtra* ev)
 {
-    bool isInt = false;
-    int k = 0;
-    const bool nameRow = NameRowOf(ev->effect_win.index, &isInt, &k);
-    if (ev->effect_win.area != (nameRow ? PF_EA_PARAM_TITLE : PF_EA_CONTROL)) return PF_Err_NONE;
-    if (!nameRow && ev->effect_win.index != P_OVERVIEW) return PF_Err_NONE;
+    const int index = ev->effect_win.index;
+    const bool legend = index == P_MACRO_LEGEND || index == P_INT_LEGEND;
+    const PF_EffectArea want = legend && LegendHeight(LegendStyle()) == 0 ? PF_EA_PARAM_TITLE : PF_EA_CONTROL;
+    if (ev->effect_win.area != want || (!legend && index != P_OVERVIEW)) return PF_Err_NONE;
     Canvas c(in_data, out_data, ev);
     if (!c.Ok()) return PF_Err_NONE;
-    if (nameRow) DrawNameRow(c, Frame(ev), params, isInt, k);
+    if (legend) DrawLegend(c, Frame(ev), params, index == P_INT_LEGEND);
     else DrawOverview(c, in_data, Frame(ev), params);
     ev->evt_out_flags = PF_EO_HANDLED_EVENT;
     return PF_Err_NONE;
@@ -355,6 +445,19 @@ PF_Err Click(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF
 }
 
 }  // namespace
+
+char LegendStyle()
+{
+    static const char style = [] {
+        char v[8] = {};
+        const DWORD n = GetEnvironmentVariableA("DUPLIX2_LEGEND_STYLE", v, sizeof(v));
+        return n == 1 && v[0] >= 'a' && v[0] <= 'd' ? v[0] : 'a';
+    }();
+    return style;
+}
+
+// b: six lines; c and d: four lines / three lines of chips (AE's UI font, 11 to 12 px)
+int LegendHeight(char style) { return style == 'b' ? 94 : style == 'c' || style == 'd' ? 64 : 0; }
 
 PF_Err HandleEvent(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_LayerDef* output,
                    PF_EventExtra* extra)

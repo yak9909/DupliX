@@ -134,11 +134,13 @@ struct Builder {
         d.ui_height = (A_short)height;
         Add(d, at);
     }
-    // a macro's name row, above the macro (dx2_ui.cpp draws the name small): no name of its own, no data.
-    // Drawn in the row's title area (PF_PUI_TOPIC): a PF_PUI_CONTROL area got an empty title row of its own above
-    // it from AE (31 px more, AE's log 11/30), and a NO_DATA row has no stopwatch or value for AE to draw over it
-    void NameRow(int at)
+    // the legend at the top of the Macros / Int Macros (dx2_ui.cpp DrawLegend): no data. One line in the row's title
+    // area (PF_PUI_TOPIC: one row, AE draws no stopwatch or value on a NO_DATA row), or a control area under a title
+    // row of AE's that shows the name (AE puts one above every PF_PUI_CONTROL area: 27 px, AE's log 11/30)
+    void Legend(int at)
     {
+        const int h = LegendHeight(LegendStyle());
+        if (h > 0) return Custom(at, "Names", h);
         PF_ParamDef d = Def("", PF_Param_NO_DATA);
         d.ui_flags = PF_PUI_TOPIC;
         Add(d, at);
@@ -168,13 +170,13 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Slider(P_SEED, "Random Seed", 0, 1000000, 0, 1000, 0, true);
 
     b.Topic(P_MACRO_TOPIC, "Macros", false);
+    // the macros' names, at the top (the user, 11/30 night). AE's own macro rows: a title drawn by the effect
+    // (PF_PUI_TOPIC, with or without PF_PUI_DONT_ERASE_TOPIC) made AE drop the value and the slider, and
+    // PF_PUI_DONT_ERASE_TOPIC alone gets no title events (11/30 evening, dev-log 8)
+    b.Legend(P_MACRO_LEGEND);
     for (int k = 0; k < kMacros; k++) {
         snprintf(nm, sizeof(nm), "Macro %d", k + 1);
-        // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write. AE's own row: a title
-        // drawn by the effect (PF_PUI_TOPIC, with or without PF_PUI_DONT_ERASE_TOPIC) made AE drop the value and the
-        // slider, and PF_PUI_DONT_ERASE_TOPIC alone gets no title events (11/30 evening, dev-log 8): the macros' names
-        // are on a row of their own above each macro (the user, 11/30 night)
-        b.NameRow(MacroNameParam(k));
+        // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write
         b.Float(MacroParam(k), nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
     }
     b.End(P_MACRO_TOPIC_END);
@@ -204,9 +206,9 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
 
     // design v5 4.4: appended after the graph (the earlier Disk IDs stay)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
+    b.Legend(P_INT_LEGEND);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "Int Macro %d", k + 1);
-        b.NameRow(IntNameParam(k));
         b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
     }
     b.End(P_INT_TOPIC_END);

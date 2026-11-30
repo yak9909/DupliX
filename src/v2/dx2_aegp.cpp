@@ -279,18 +279,21 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     std::vector<signed char> want(P_NUM, 0);
     // tests only: DUPLIX2_SHOW_ALL=1 shows every row (a script cannot set a hidden parameter)
     const bool all = GetEnvironmentVariableA("DUPLIX2_SHOW_ALL", nullptr, 0) > 0;
-    // rows `first`, `first + stride`, ...; with stride 2 each is a pair (a macro's name row and the macro) shown together
-    auto group = [&](int topic, int first, int count, auto shown, int stride = 1) {
+    // rows `first` .. `first + count - 1`; the topic, its end and its legend (if any) go with the rows
+    auto group = [&](int topic, int first, int count, auto shown, int legend = -1) {
         bool any = false;
         for (int k = 0; k < count; k++) {
             const bool on = all || shown(k);
-            for (int r = 0; r < stride; r++) want[first + stride * k + r] = on ? 0 : 1;
+            want[first + k] = on ? 0 : 1;
             any |= on;
         }
-        want[topic] = want[first + stride * count] = any ? 0 : 1;
+        want[topic] = want[first + count] = any ? 0 : 1;
+        if (legend >= 0) want[legend] = any ? 0 : 1;
     };
-    group(P_MACRO_TOPIC, P_MACRO, kMacros, [&](int k) { return (usedM >> k & 1) || st.Animated(MacroParam(k)); }, 2);
-    group(P_INT_TOPIC, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(IntParam(k)); }, 2);
+    group(P_MACRO_TOPIC, P_MACRO, kMacros, [&](int k) { return (usedM >> k & 1) || st.Animated(MacroParam(k)); },
+          P_MACRO_LEGEND);
+    group(P_INT_TOPIC, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(IntParam(k)); },
+          P_INT_LEGEND);
     group(P_COLOR_TOPIC, P_COLOR, kColorMacros, [&](int k) { return st.Animated(P_COLOR + k); });
     group(P_POINT_TOPIC, P_POINT, kPointMacros, [&](int k) { return st.Animated(P_POINT + k); });
     group(P_LAYER_TOPIC, P_LAYER, kLayers, [&](int k) { return (usedL >> k & 1) || st.LayerId(in_data, P_LAYER + k) != 0; });
