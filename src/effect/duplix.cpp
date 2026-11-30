@@ -498,7 +498,12 @@ PF_Err SequenceSetdown(PF_InData* in_data, PF_OutData* out_data)
 PF_Err GlobalSetup(PF_InData* in_data, PF_OutData* out_data)
 {
     out_data->my_version = PF_VERSION(kDupliXVersion[0], kDupliXVersion[1], kDupliXVersion[2], PF_Stage_DEVELOP, 1);
-    out_data->out_flags = PF_OutFlag_PIX_INDEPENDENT | PF_OutFlag_DEEP_COLOR_AWARE | PF_OutFlag_SEND_UPDATE_PARAMS_UI;
+    // I_USE_SHUTTER_ANGLE: Fast (2D) draws its own motion blur (11/30); with the PiPL's AE_Effect_Global_OutFlags
+    out_data->out_flags = PF_OutFlag_PIX_INDEPENDENT | PF_OutFlag_I_USE_SHUTTER_ANGLE | PF_OutFlag_DEEP_COLOR_AWARE |
+                          PF_OutFlag_SEND_UPDATE_PARAMS_UI;
+    static_assert((PF_OutFlag_PIX_INDEPENDENT | PF_OutFlag_I_USE_SHUTTER_ANGLE | PF_OutFlag_DEEP_COLOR_AWARE |
+                   PF_OutFlag_SEND_UPDATE_PARAMS_UI) == 0x06080400,
+                  "DupliXPiPL.r: AE_Effect_Global_OutFlags");
     out_data->out_flags2 = PF_OutFlag2_SUPPORTS_SMART_RENDER | PF_OutFlag2_FLOAT_COLOR_AWARE |
                            PF_OutFlag2_I_MIX_GUID_DEPENDENCIES | PF_OutFlag2_SUPPORTS_THREADED_RENDERING |
                            PF_OutFlag2_SUPPORTS_GPU_RENDER_F32 | PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING;
@@ -638,14 +643,27 @@ struct FastPre {
         int layerId;
         double toWorld[16];
         double opacity;  // its Opacity, 0..1
+        bool mb = false;  // its Motion Blur switch (with the comp's on: AE blurs it)
+        AEGP_LayerH L = nullptr;  // PreRender only
     };
     std::vector<OccLayer> occ;
     int compItemId = 0;
+    // Motion blur (the user, 11/30): the states at the shutter's sample times (AE's 3D layers take the comp's Samples
+    // Per Frame); empty when nothing moves across the shutter or motion blur is off. The copies move when this
+    // layer's Motion Blur is on (the effect's shutter angle), each 3D layer by its own switch.
+    struct MbSample {
+        rnd::CameraView cam;
+        double W[16];
+        rnd::ScatterParams p;
+        double anchorX, anchorY;
+        std::vector<OccLayer> occ;
+    };
+    std::vector<MbSample> mb;
 };
 void DeleteFastPre(void* p) { delete (FastPre*)p; }
 
-// The parameter values at the effect's current time (smart render: params[] is not passed).
-bool CheckoutScatterParams(PF_InData* in_data, rnd::ScatterParams* out, rnd::WorldXform* world)
+// The parameter values at layer time t (in_data->time_scale units; smart render: params[] is not passed).
+bool CheckoutScatterParams(PF_InData* in_data, rnd::ScatterParams* out, rnd::WorldXform* world, A_long t)
 {
     PF_ParamDef defs[RP_NUM_PARAMS];
     PF_ParamDef* ptrs[RP_NUM_PARAMS] = {};
@@ -653,8 +671,7 @@ bool CheckoutScatterParams(PF_InData* in_data, rnd::ScatterParams* out, rnd::Wor
     int last = RP_COUNT - 1;
     for (int i = RP_COUNT; i < RP_NUM_PARAMS && ok; i++) {
         AEFX_CLR_STRUCT(defs[i]);
-        ok = PF_CHECKOUT_PARAM(in_data, i, in_data->current_time, in_data->time_step, in_data->time_scale,
-                               &defs[i]) == PF_Err_NONE;
+        ok = PF_CHECKOUT_PARAM(in_data, i, t, in_data->time_step, in_data->time_scale, &defs[i]) == PF_Err_NONE;
         if (ok) last = i, ptrs[i] = &defs[i];
     }
     if (ok) {
@@ -676,8 +693,8 @@ bool FastModeOn(PF_InData* in_data)
     return on;
 }
 
-// Camera, comp size and anchor at the effect's current time (public AEGP only; works on a 2D layer).
-bool FastSetup(PF_InData* in_data, FastPre* f, int* compW, int* compH)
+// Camera, comp size and anchor at layer time t (in_data->time_scale units; public AEGP only; works on a 2D layer).
+bool FastSetup(PF_InData* in_data, FastPre* f, int* compW, int* compH, A_long t)
 {
     SPBasicSuite* sp = in_data->pica_basicP;
     Suite<AEGP_PFInterfaceSuite1> pfi(sp, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
@@ -689,7 +706,7 @@ bool FastSetup(PF_InData* in_data, FastPre* f, int* compW, int* compH)
     AEGP_LayerH L = nullptr;
     AEGP_CompH comp = nullptr;
     AEGP_ItemH item = nullptr;
-    if (pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, in_data->current_time, in_data->time_scale, &ct) ||
+    if (pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, t, in_data->time_scale, &ct) ||
         pfi->AEGP_GetEffectLayer(in_data->effect_ref, &L) || ls->AEGP_GetLayerParentComp(L, &comp) ||
         cs->AEGP_GetItemFromComp(comp, &item))
         return false;
@@ -700,7 +717,7 @@ bool FastSetup(PF_InData* in_data, FastPre* f, int* compW, int* compH)
     if (is->AEGP_GetItemDimensions(item, &w, &h) || w <= 0 || h <= 0 ||
         pfi->AEGP_GetEffectCameraMatrix(in_data->effect_ref, &ct, &cam, &dist, &ipw, &iph) || !(dist > 0))
         return false;
-    A_Time lt = {in_data->current_time, (A_u_long)(in_data->time_scale ? in_data->time_scale : 1)};
+    A_Time lt = {t, (A_u_long)(in_data->time_scale ? in_data->time_scale : 1)};
     if (!rnd::ReadLayerAnchor(L, lt, &f->anchorX, &f->anchorY)) return false;
     // Shape and text layers: the effect's px are the layer's coordinates - anchor + half the comp (a comp-sized
     // frame centred on the anchor; vector_probe, 11/27: moving the anchor moves the input rect the other way).
@@ -734,6 +751,28 @@ bool OccludeOn(PF_InData* in_data)
     const bool on = d.u.bd.value != 0;
     PF_CHECKIN_PARAM(in_data, &d);
     return on;
+}
+
+// A 3D layer's layer px -> world and Opacity (0..1) at comp time ct. False if the place cannot be read.
+bool OccPlaceAt(AEGP_LayerSuite9* ls, AEGP_StreamSuite6* ss, AEGP_LayerH L, const A_Time& ct, FastPre::OccLayer* o)
+{
+    A_Matrix4 m;
+    if (!ls || ls->AEGP_GetLayerToWorldXform(L, &ct, &m)) return false;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) o->toWorld[r * 4 + c] = m.mat[r][c];
+    o->opacity = 1;
+    if (ss) {
+        AEGP_StreamRefH s = nullptr;
+        if (!ss->AEGP_GetNewLayerStream(g_pluginId, L, AEGP_LayerStream_OPACITY, &s) && s) {
+            AEGP_StreamValue2 v{};
+            if (!ss->AEGP_GetNewStreamValue(g_pluginId, s, AEGP_LTimeMode_CompTime, &ct, FALSE, &v)) {
+                o->opacity = std::max(0.0, std::min(1.0, v.val.one_d / 100.0));
+                ss->AEGP_DisposeStreamValue(&v);
+            }
+            ss->AEGP_DisposeStream(s);
+        }
+    }
+    return true;
 }
 
 // The comp's 3D layers other than this one that are on, with their layer px -> world at the effect's time (comp
@@ -779,28 +818,99 @@ void ReadOccLayers(PF_InData* in_data, FastPre* f)
             AEGP_ItemType st = AEGP_ItemType_NONE;
             if (!ls->AEGP_GetLayerSourceItem(L, &src) && src && !is->AEGP_GetItemType(src, &st) && st == AEGP_ItemType_COMP) continue;
         }
-        A_Matrix4 m;
         AEGP_LayerIDVal id = 0;
-        if (ls->AEGP_GetLayerToWorldXform(L, &ct, &m) || ls->AEGP_GetLayerID(L, &id)) continue;
         FastPre::OccLayer o;
+        if (ls->AEGP_GetLayerID(L, &id) || !OccPlaceAt(ls.s, ss.s, L, ct, &o)) continue;
         o.layerId = (int)id;
-        o.opacity = 1;
-        if (ss) {
-            AEGP_StreamRefH s = nullptr;
-            if (!ss->AEGP_GetNewLayerStream(g_pluginId, L, AEGP_LayerStream_OPACITY, &s) && s) {
-                AEGP_StreamValue2 v{};
-                if (!ss->AEGP_GetNewStreamValue(g_pluginId, s, AEGP_LTimeMode_CompTime, &ct, FALSE, &v)) {
-                    o.opacity = std::max(0.0, std::min(1.0, v.val.one_d / 100.0));
-                    ss->AEGP_DisposeStreamValue(&v);
-                }
-                ss->AEGP_DisposeStream(s);
+        o.L = L;
+        o.mb = (fl & AEGP_LayerFlag_MOTION_BLUR) != 0;
+        f->occ.push_back(o);  // (Opacity 0 kept: it may rise within the shutter)
+    }
+}
+
+// The comp's motion blur at this frame (the user, 11/30): f->mb filled when something moves across the shutter.
+// The copies follow this layer's shutter (in_data's: 0 when its Motion Blur, the comp's or the render settings' is
+// off); a 3D layer in front moves when its own Motion Blur and the comp's are on (AE blurs it so). Samples: the comp's
+// Samples Per Frame (AE's 3D layers take that many).
+void BuildMotionBlur(PF_InData* in_data, FastPre* f)
+{
+    SPBasicSuite* sp = in_data->pica_basicP;
+    Suite<AEGP_PFInterfaceSuite1> pfi(sp, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    Suite<AEGP_LayerSuite9> ls(sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_CompSuite12> cs(sp, kAEGPCompSuite, kAEGPCompSuiteVersion12);
+    Suite<AEGP_StreamSuite6> ss(sp, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
+    if (!pfi || !ls || !cs) return;
+    AEGP_LayerH self = nullptr;
+    AEGP_CompH comp = nullptr;
+    AEGP_CompFlags cf = 0;
+    A_Ratio ca{0, 1}, cp{0, 1};
+    A_long n = 0;
+    if (pfi->AEGP_GetEffectLayer(in_data->effect_ref, &self) || ls->AEGP_GetLayerParentComp(self, &comp) ||
+        cs->AEGP_GetCompFlags(comp, &cf) || cs->AEGP_GetCompShutterAnglePhase(comp, &ca, &cp) ||
+        cs->AEGP_GetCompSuggestedMotionBlurSamples(comp, &n))
+        return;
+    const double selfAngle = FIX_2_FLOAT(in_data->shutter_angle);  // a fraction of a frame (AE_Effect.h)
+    const double selfPhase = FIX_2_FLOAT(in_data->shutter_phase);
+    // AEGP's are fractions of a frame too (180 degrees: 0.5; 11/30)
+    const double compAngle = ca.den ? (double)ca.num / ca.den : 0, compPhase = cp.den ? (double)cp.num / cp.den : 0;
+    bool occMoves = false;
+    for (const FastPre::OccLayer& o : f->occ) occMoves |= o.mb;
+    const bool copiesMove = selfAngle > 0;
+    occMoves = occMoves && (cf & AEGP_CompFlag_ENABLE_MOTION_BLUR) && compAngle > 0;
+    {
+        static LogLimit logged;
+        if (logged.Take(6))
+            RLog("mb: shutter %.4f phase %.4f (comp %.4f / %.4f, %s), samples %d, copies %s, 3D layers %s", selfAngle, selfPhase,
+                 compAngle, compPhase, (cf & AEGP_CompFlag_ENABLE_MOTION_BLUR) ? "on" : "off", (int)n, copiesMove ? "move" : "still",
+                 occMoves ? "move" : "still");
+    }
+    static const bool noMb = GetEnvironmentVariableA("DUPLIX_FAST_NOMB", nullptr, 0) > 0;  // tests: the check without it
+    if ((!copiesMove && !occMoves) || noMb) return;
+    const double angle = copiesMove ? selfAngle : compAngle, phase = copiesMove ? selfPhase : compPhase;
+    const int S = std::max(2, std::min(64, (int)n));
+    // where in the shutter sample i is: i / S, as AE's 3D motion blur (11/30, fast_mb_world / fast_mb_cam against 3D
+    // Layers mode: mean difference 0.44 / 0.39; (i + 0.5) / S 0.93 / 0.70, i / (S - 1) 0.94 / 0.70).
+    // DUPLIX_MB_AT=0: (i + 0.5) / S, 2: i / (S - 1) (tests)
+    static const int at = [] {
+        char v[8] = {0};
+        return GetEnvironmentVariableA("DUPLIX_MB_AT", v, sizeof(v)) ? atoi(v) : 1;
+    }();
+    std::vector<FastPre::MbSample> out;
+    bool moved = false;
+    for (int i = 0; i < S; i++) {
+        const double u = at == 0 ? (i + 0.5) / S : at == 2 ? (double)i / (S - 1) : (double)i / S;
+        const A_long t = in_data->current_time + (A_long)std::llround((phase + angle * u) * in_data->time_step);
+        FastPre::MbSample s;
+        s.cam = f->cam, s.p = f->p, s.anchorX = f->anchorX, s.anchorY = f->anchorY;
+        std::memcpy(s.W, f->W, sizeof(s.W));
+        if (copiesMove) {
+            FastPre g;
+            int cw = 0, chh = 0;
+            if (CheckoutScatterParams(in_data, &g.p, &g.world, t) && FastSetup(in_data, &g, &cw, &chh, t)) {
+                s.cam = g.cam, s.p = g.p, s.anchorX = g.anchorX, s.anchorY = g.anchorY;
+                std::memcpy(s.W, g.W, sizeof(s.W));
             }
         }
-        if (o.opacity <= 0) continue;
-        for (int r = 0; r < 4; r++)
-            for (int c = 0; c < 4; c++) o.toWorld[r * 4 + c] = m.mat[r][c];
-        f->occ.push_back(o);
+        s.occ = f->occ;
+        if (occMoves) {
+            A_Time ct = {0, 1};
+            if (!pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, t, in_data->time_scale, &ct))
+                for (FastPre::OccLayer& o : s.occ)
+                    if (o.mb) OccPlaceAt(ls.s, ss.s, o.L, ct, &o);
+        }
+        auto sameP = [](const rnd::ScatterParams& a, const rnd::ScatterParams& b) {
+            for (int k = 0; k < 3; k++)
+                if (a.pos[k] != b.pos[k] || a.rotDeg[k] != b.rotDeg[k]) return false;
+            return a.count == b.count && a.seed == b.seed && a.scaleMin == b.scaleMin && a.scaleMax == b.scaleMax &&
+                   a.opacityMin == b.opacityMin && a.opacityMax == b.opacityMax && a.keepFirst == b.keepFirst;
+        };
+        moved |= std::memcmp(s.W, f->W, sizeof(s.W)) != 0 || std::memcmp(s.cam.camToWorld, f->cam.camToWorld, sizeof(s.cam.camToWorld)) != 0 ||
+                 s.cam.dist != f->cam.dist || !sameP(s.p, f->p);
+        for (size_t k = 0; k < s.occ.size(); k++)
+            moved |= std::memcmp(s.occ[k].toWorld, f->occ[k].toWorld, sizeof(s.occ[k].toWorld)) != 0 || s.occ[k].opacity != f->occ[k].opacity;
+        out.push_back(std::move(s));
     }
+    if (moved) f->mb = std::move(out);
 }
 
 // Canvas = Fit Copies: the comp-sized frame grown to hold every copy (their screen bounds, a margin of 2 px for
@@ -856,7 +966,8 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
     f->dsX = in_data->downsample_x.den ? (double)in_data->downsample_x.num / in_data->downsample_x.den : 1.0;
     f->dsY = in_data->downsample_y.den ? (double)in_data->downsample_y.num / in_data->downsample_y.den : 1.0;
     int cw = 0, ch = 0;
-    bool ok = CheckoutScatterParams(in_data, &f->p, &f->world) && FastSetup(in_data, f, &cw, &ch);
+    bool ok = CheckoutScatterParams(in_data, &f->p, &f->world, in_data->current_time) &&
+              FastSetup(in_data, f, &cw, &ch, in_data->current_time);
     // The whole source is needed whatever part of the screen is asked for.
     PF_RenderRequest req = extra->input->output_request;
     req.rect.left = req.rect.top = -30000;
@@ -871,6 +982,7 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
         ReadOccLayers(in_data, f);
         if (!f->occ.empty()) rnd::OccCaptureBegin();
     }
+    if (ok) BuildMotionBlur(in_data, f);
     if (ok) {
         PF_ParamDef cd;
         AEFX_CLR_STRUCT(cd);
@@ -892,11 +1004,26 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
     if (extra->cb->GuidMixInPtr) {
         MixBuildId(in_data, extra);
         extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(double) * n, key);
-        // the occluders' places (their pixels' own changes are not known here: spike)
-        for (const FastPre::OccLayer& o : f->occ) {
-            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.layerId), &o.layerId);
-            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.toWorld), o.toWorld);
-            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.opacity), &o.opacity);
+        // the 3D layers' places
+        auto mixOcc = [&](const std::vector<FastPre::OccLayer>& v) {
+            for (const FastPre::OccLayer& o : v) {
+                extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.layerId), &o.layerId);
+                extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.toWorld), o.toWorld);
+                extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.opacity), &o.opacity);
+            }
+        };
+        mixOcc(f->occ);
+        // motion blur: every sample's camera, copies and 3D layers
+        const int nmb = (int)f->mb.size();
+        extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(nmb), &nmb);
+        for (const FastPre::MbSample& s : f->mb) {
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(s.cam.camToWorld), s.cam.camToWorld);
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(s.W), s.W);
+            const double pp[] = {(double)s.p.count, (double)s.p.seed, s.p.pos[0], s.p.pos[1], s.p.pos[2], s.p.rotDeg[0], s.p.rotDeg[1],
+                                 s.p.rotDeg[2], s.p.scaleMin, s.p.scaleMax, s.p.opacityMin, s.p.opacityMax, s.anchorX, s.anchorY,
+                                 s.cam.dist};
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(pp), pp);
+            mixOcc(s.occ);
         }
     }
     if (err) {
@@ -921,7 +1048,8 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
         extra->output->delete_pre_render_data_func = DeleteFastPre;
         // (occlusion is drawn on the CPU only for now; DUPLIX_FAST_CPU=1, tests: always on the CPU)
         static const bool cpuOnly = GetEnvironmentVariableA("DUPLIX_FAST_CPU", nullptr, 0) > 0;
-        if (extra->input->what_gpu == PF_GPU_Framework_CUDA && rnd::GpuRasterUsable() && f->occ.empty() && !cpuOnly)
+        if (extra->input->what_gpu == PF_GPU_Framework_CUDA && rnd::GpuRasterUsable() && f->occ.empty() && f->mb.empty() &&
+            !cpuOnly)
             extra->output->flags |= PF_RenderOutputFlag_GPU_RENDER_POSSIBLE;
     } else {
         // Nothing to show (camera or comp unreadable): an empty output.
@@ -983,6 +1111,105 @@ std::vector<rnd::RasterCopy> BuildFastCopies(const FastPre& f, int inW, int inH)
     return copies;
 }
 
+// A 3D layer's texture kept for this frame (Hidden by 3D Layers), as the rasterizer reads it
+struct OccTexView {
+    const void* base = nullptr;
+    int w = 0, h = 0;
+    long rb = 0;
+    int bpc = 0;
+    double m3[9] = {};
+};
+
+// The kept textures matched to f.occ (an entry with base == nullptr: none for that layer)
+std::vector<OccTexView> MatchOccTextures(const FastPre& f, const std::vector<rnd::OccTexture>& texs, AEGP_WorldSuite3* ws)
+{
+    std::vector<OccTexView> v(f.occ.size());
+    for (size_t k = 0; ws && k < f.occ.size(); k++) {
+        const rnd::OccTexture* t = nullptr;
+        for (const rnd::OccTexture& x : texs)
+            if (x.layerId == f.occ[k].layerId && x.compItemId == f.compItemId) t = &x;
+        if (!t) continue;
+        A_long w = 0, h = 0;
+        A_u_long rb = 0;
+        AEGP_WorldType type = AEGP_WorldType_NONE;
+        if (ws->AEGP_GetType(t->world, &type) || ws->AEGP_GetSize(t->world, &w, &h) || ws->AEGP_GetRowBytes(t->world, &rb)) continue;
+        OccTexView& o = v[k];
+        if (type == AEGP_WorldType_8) {
+            PF_Pixel8* p = nullptr;
+            if (!ws->AEGP_GetBaseAddr8(t->world, &p)) o.base = p, o.bpc = 8;
+        } else if (type == AEGP_WorldType_16) {
+            PF_Pixel16* p = nullptr;
+            if (!ws->AEGP_GetBaseAddr16(t->world, &p)) o.base = p, o.bpc = 16;
+        } else if (type == AEGP_WorldType_32) {
+            PF_PixelFloat* p = nullptr;
+            if (!ws->AEGP_GetBaseAddr32(t->world, &p)) o.base = p, o.bpc = 32;
+        }
+        o.w = (int)w, o.h = (int)h, o.rb = (long)rb;
+        std::memcpy(o.m3, t->m3, sizeof(o.m3));
+    }
+    return v;
+}
+
+// The 3D layers as the rasterizer cuts with them, seen by `cam` at `places` (one motion blur sample, or the frame)
+std::vector<rnd::RasterOccluder> OccludersFor(const FastPre& f, const rnd::CameraView& cam, const std::vector<FastPre::OccLayer>& places,
+                                              const std::vector<OccTexView>& tex)
+{
+    std::vector<rnd::RasterOccluder> occ;
+    for (size_t k = 0; k < places.size() && k < tex.size(); k++) {
+        const OccTexView& t = tex[k];
+        if (!t.base) continue;
+        // the texture's px -> the render's (downsampled) layer px is m3: full-resolution layer px -> texture px is
+        // diag(ds) * m3^-1 (row vectors); its full-resolution layer rect for the camera check
+        double inv[9], texRect[4];
+        if (!rnd::Invert3(t.m3, inv)) continue;
+        rnd::TextureLayerRect(t.m3, t.w, t.h, texRect);
+        const double full[4] = {texRect[0] / f.dsX, texRect[1] / f.dsY, texRect[2] / f.dsX, texRect[3] / f.dsY};
+        rnd::RasterOccluder ro;
+        const double I4[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+        if (!rnd::CopyHomography(cam, places[k].toWorld, I4, full, ro.screenToLayer)) continue;  // reaches the camera
+        const double S[9] = {f.dsX, 0, 0, 0, f.dsY, 0, 0, 0, 1};
+        for (int r = 0; r < 3; r++)
+            for (int c = 0; c < 3; c++) ro.layerToTex[r * 3 + c] = S[r * 3] * inv[c] + S[r * 3 + 1] * inv[3 + c] + S[r * 3 + 2] * inv[6 + c];
+        ro.data = t.base, ro.width = t.w, ro.height = t.h, ro.rowBytes = t.rb, ro.bpc = t.bpc;
+        ro.opacity = places[k].opacity;
+        occ.push_back(ro);
+    }
+    return occ;
+}
+
+// motion blur: a sample's picture (straight ARGB) added premultiplied to acc (4 floats a pixel, 0..1)
+template <class P>
+void AddPremultiplied(const rnd::RasterImage& im, float maxV, std::vector<float>& acc)
+{
+    for (int y = 0; y < im.height; y++) {
+        const P* row = (const P*)((const char*)im.data + (size_t)y * im.rowBytes);
+        float* a = acc.data() + (size_t)y * im.width * 4;
+        for (int x = 0; x < im.width; x++, a += 4) {
+            const float al = (float)row[x].alpha / maxV;
+            a[0] += al, a[1] += (float)row[x].red / maxV * al, a[2] += (float)row[x].green / maxV * al, a[3] += (float)row[x].blue / maxV * al;
+        }
+    }
+}
+// the samples' mean, back to straight alpha in the output's own units
+template <class P, class C>
+void StoreMean(const std::vector<float>& acc, int n, float maxV, bool integer, const rnd::RasterImage& dst)
+{
+    auto conv = [&](float v) {
+        if (!integer) return (C)v;
+        return (C)std::max(0.f, std::min(maxV, std::floor(v + 0.5f)));
+    };
+    for (int y = 0; y < dst.height; y++) {
+        P* row = (P*)((char*)dst.data + (size_t)y * dst.rowBytes);
+        const float* a = acc.data() + (size_t)y * dst.width * 4;
+        for (int x = 0; x < dst.width; x++, a += 4) {
+            const float al = a[0] / n;
+            const float k = al > 0 ? 1.f / a[0] : 0.f;  // colour = sum(premult) / sum(alpha)
+            row[x].alpha = conv(al * maxV);
+            row[x].red = conv(a[1] * k * maxV), row[x].green = conv(a[2] * k * maxV), row[x].blue = conv(a[3] * k * maxV);
+        }
+    }
+}
+
 PF_Err FastSmartRender(PF_InData* in_data, const FastPre* f, PF_EffectWorld* inW, PF_EffectWorld* outW)
 {
     int bpc = WorldBpc(in_data, outW);
@@ -994,85 +1221,79 @@ PF_Err FastSmartRender(PF_InData* in_data, const FastPre* f, PF_EffectWorld* inW
         dst.screenShiftY = f->cam.compH / 2 - f->anchorY;
     }
     rnd::RasterImage src = {nullptr, 0, 0, 0, bpc, 0, 0};
-    std::vector<rnd::RasterCopy> copies;
-    if (f && inW && inW->data && WorldBpc(in_data, inW) == bpc) {
-        src = {inW->data, (int)inW->width, (int)inW->height, (long)inW->rowbytes, bpc, (int)f->inRect.left,
-               (int)f->inRect.top};
-        copies = BuildFastCopies(*f, (int)inW->width, (int)inW->height);
-        static std::atomic<int> logged{0};
-        if (++logged <= 3)
-            RLog("fast: render bpc %d in %dx%d origin(%d,%d) inRect(%d,%d) out %dx%d origin(%d,%d) copies %zu/%d", bpc,
-                 (int)inW->width, (int)inW->height, (int)inW->origin_x, (int)inW->origin_y, (int)f->inRect.left,
-                 (int)f->inRect.top, (int)outW->width, (int)outW->height, (int)outW->origin_x, (int)outW->origin_y,
-                 copies.size(), f->p.count);
-    }
+    const bool haveSrc = f && inW && inW->data && WorldBpc(in_data, inW) == bpc;
+    if (haveSrc) src = {inW->data, (int)inW->width, (int)inW->height, (long)inW->rowbytes, bpc, (int)f->inRect.left, (int)f->inRect.top};
     // Hidden by 3D Layers: the 3D layers' textures classic 3D asked for this frame on this thread (RasterOccluder)
     std::vector<rnd::OccTexture> texs;
-    std::vector<rnd::RasterOccluder> occ;
+    std::vector<OccTexView> tex;
     AEGP_WorldSuite3* ws = nullptr;
     if (f && !f->occ.empty()) {
         rnd::OccCaptureTake(&texs);
         in_data->pica_basicP->AcquireSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3, (const void**)&ws);
-        for (const FastPre::OccLayer& o : f->occ) {
-            const rnd::OccTexture* t = nullptr;
-            for (const rnd::OccTexture& x : texs)
-                if (x.layerId == o.layerId && x.compItemId == f->compItemId) t = &x;
-            if (!t || !ws) continue;
-            A_long w = 0, h = 0;
-            A_u_long rb = 0;
-            AEGP_WorldType type = AEGP_WorldType_NONE;
-            void* base = nullptr;
-            if (ws->AEGP_GetType(t->world, &type) || ws->AEGP_GetSize(t->world, &w, &h) || ws->AEGP_GetRowBytes(t->world, &rb))
-                continue;
-            int tb = 0;
-            if (type == AEGP_WorldType_8) {
-                PF_Pixel8* p = nullptr;
-                if (!ws->AEGP_GetBaseAddr8(t->world, &p)) base = p, tb = 8;
-            } else if (type == AEGP_WorldType_16) {
-                PF_Pixel16* p = nullptr;
-                if (!ws->AEGP_GetBaseAddr16(t->world, &p)) base = p, tb = 16;
-            } else if (type == AEGP_WorldType_32) {
-                PF_PixelFloat* p = nullptr;
-                if (!ws->AEGP_GetBaseAddr32(t->world, &p)) base = p, tb = 32;
-            }
-            if (!base) continue;
-            // the texture's px -> the render's (downsampled) layer px is m3: full-resolution layer px -> texture px
-            // is diag(ds) * m3^-1 (row vectors); its full-resolution layer rect for the camera check
-            double inv[9], texRect[4];
-            if (!rnd::Invert3(t->m3, inv)) continue;
-            rnd::TextureLayerRect(t->m3, (int)w, (int)h, texRect);
-            const double full[4] = {texRect[0] / f->dsX, texRect[1] / f->dsY, texRect[2] / f->dsX, texRect[3] / f->dsY};
-            rnd::RasterOccluder ro;
-            const double I4[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-            if (!rnd::CopyHomography(f->cam, o.toWorld, I4, full, ro.screenToLayer)) continue;  // reaches the camera
-            const double S[9] = {f->dsX, 0, 0, 0, f->dsY, 0, 0, 0, 1};
-            for (int r = 0; r < 3; r++)
-                for (int k = 0; k < 3; k++) ro.layerToTex[r * 3 + k] = S[r * 3] * inv[k] + S[r * 3 + 1] * inv[3 + k] + S[r * 3 + 2] * inv[6 + k];
-            ro.data = base, ro.width = (int)w, ro.height = (int)h, ro.rowBytes = (long)rb, ro.bpc = tb;
-            ro.opacity = o.opacity;
-            occ.push_back(ro);
-        }
-        static std::atomic<int> logged{0};
-        if (++logged <= 6)
-            RLog("occ: fast render t=%d: %zu 3D layer(s), %zu texture(s) kept, %zu occluder(s)", (int)in_data->current_time,
-                 f->occ.size(), texs.size(), occ.size());
+        tex = MatchOccTextures(*f, texs, ws);
     }
+    struct Release {
+        PF_InData* in;
+        std::vector<rnd::OccTexture>& t;
+        AEGP_WorldSuite3*& ws;
+        ~Release()
+        {
+            for (rnd::OccTexture& x : t)
+                if (ws && x.world) ws->AEGP_Dispose(x.world);
+            if (ws) in->pica_basicP->ReleaseSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3);
+        }
+    } release{in_data, texs, ws};
+
     unsigned hw = std::thread::hardware_concurrency();
+    const int threads = hw ? (int)hw : 4;
     // Many large copies take long: stop when AE cancels (scrubbing, render queue stop).
     auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
     const auto t0 = std::chrono::steady_clock::now();
-    const bool done = rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), f ? f->dsX : 1.0, f ? f->dsY : 1.0, dst,
-                                           hw ? (int)hw : 4, aborted, occ.data(), (int)occ.size());
+    size_t ncopies = 0, nocc = 0;
+    if (!f || f->mb.empty()) {
+        std::vector<rnd::RasterCopy> copies;
+        std::vector<rnd::RasterOccluder> occ;
+        if (haveSrc) copies = BuildFastCopies(*f, (int)inW->width, (int)inW->height);
+        if (f) occ = OccludersFor(*f, f->cam, f->occ, tex);
+        ncopies = copies.size(), nocc = occ.size();
+        if (!rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), f ? f->dsX : 1.0, f ? f->dsY : 1.0, dst, threads, aborted,
+                                  occ.data(), (int)occ.size()))
+            return PF_Interrupt_CANCEL;
+    } else {
+        // motion blur: each sample drawn on its own (its copies, camera and 3D layers' places), their premultiplied mean
+        const size_t px = bpc == 8 ? sizeof(PF_Pixel8) : bpc == 16 ? sizeof(PF_Pixel16) : sizeof(PF_PixelFloat);
+        std::vector<char> tmp((size_t)dst.width * dst.height * px);
+        std::vector<float> acc((size_t)dst.width * dst.height * 4, 0.f);
+        rnd::RasterImage one = dst;
+        one.data = tmp.data(), one.rowBytes = (long)(dst.width * px);
+        for (const FastPre::MbSample& s : f->mb) {
+            FastPre g = *f;
+            g.cam = s.cam, g.p = s.p, g.anchorX = s.anchorX, g.anchorY = s.anchorY;
+            std::memcpy(g.W, s.W, sizeof(g.W));
+            std::vector<rnd::RasterCopy> copies;
+            if (haveSrc) copies = BuildFastCopies(g, (int)inW->width, (int)inW->height);
+            const std::vector<rnd::RasterOccluder> occ = OccludersFor(g, s.cam, s.occ, tex);
+            ncopies += copies.size(), nocc += occ.size();
+            if (!rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), f->dsX, f->dsY, one, threads, aborted, occ.data(),
+                                      (int)occ.size()))
+                return PF_Interrupt_CANCEL;
+            if (bpc == 8) AddPremultiplied<PF_Pixel8>(one, 255.f, acc);
+            else if (bpc == 16) AddPremultiplied<PF_Pixel16>(one, 32768.f, acc);
+            else AddPremultiplied<PF_PixelFloat>(one, 1.f, acc);
+        }
+        const int n = (int)f->mb.size();
+        if (bpc == 8) StoreMean<PF_Pixel8, A_u_char>(acc, n, 255.f, true, dst);
+        else if (bpc == 16) StoreMean<PF_Pixel16, A_u_short>(acc, n, 32768.f, true, dst);
+        else StoreMean<PF_PixelFloat, PF_FpShort>(acc, n, 1.f, false, dst);
+    }
     {
         static const bool trace = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
-        if (trace)
-            RLog("occ: fast draw %dx%d, %zu copies, %zu occluder(s): %.1f ms", dst.width, dst.height, copies.size(), occ.size(),
+        static std::atomic<int> logged{0};
+        if (trace || (f && !f->occ.empty() && ++logged <= 6))
+            RLog("occ: fast draw %dx%d t=%d, %d sample(s), %zu copies, %zu occluder(s) (%zu texture(s) kept): %.1f ms", dst.width,
+                 dst.height, (int)in_data->current_time, f && !f->mb.empty() ? (int)f->mb.size() : 1, ncopies, nocc, texs.size(),
                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
     }
-    for (rnd::OccTexture& t : texs)
-        if (ws && t.world) ws->AEGP_Dispose(t.world);
-    if (ws) in_data->pica_basicP->ReleaseSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3);
-    if (!done) return PF_Interrupt_CANCEL;
     return PF_Err_NONE;
 }
 
@@ -1138,7 +1359,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
             PF_CHECKIN_PARAM(in_data, &d);
             FastPre f;
             int cw = 0, ch = 0;
-            if (merge && logged.Take(3) && FastSetup(in_data, &f, &cw, &ch))
+            if (merge && logged.Take(3) && FastSetup(in_data, &f, &cw, &ch, in_data->current_time))
                 RLog("merge: effect cam dist=%.2f camPos=(%.2f,%.2f,%.2f)", f.cam.dist, f.cam.camToWorld[12],
                      f.cam.camToWorld[13], f.cam.camToWorld[14]);
         }

@@ -57,7 +57,7 @@ def main() -> int:
 
     cases = ["fast_identity", "fast_scatter", "fast_anim", "fast_camonly", "fast_half", "fast_nocam", "fast_count0", "fast_grow",
              "fast_move2d", "fast_nohooks", "fast_remove", "fast_occlude", "fast_occlude_half", "fast_occ_opacity",
-             "fast_occ_text", "fast_occ_shape", "fast_occ_mask", "fast_occ_precomp"]
+             "fast_occ_text", "fast_occ_shape", "fast_occ_mask", "fast_occ_precomp", "fast_mb_world", "fast_mb_cam", "fast_mb_occ"]
     for c in cases:
         if only and c not in only:
             continue
@@ -99,6 +99,23 @@ def main() -> int:
                    f"fast vs normal {stats(dd)}; 3x3-averaged max={db.max():.1f} (mean<=0.5, averaged max<=24)")
         elif c in ("fast_scatter", "fast_nocam", "fast_grow"):
             near(c, a, b, 2.0, 0.01)
+        elif c.startswith("fast_mb_"):
+            # motion blur against AE's own 3D motion blur, frames 5, 15 and 25 (3x3-averaged: the checker's
+            # minification is not what is checked)
+            worst, bad = 0.0, []
+            for f in (5, 15, 25):
+                pa, pb = frame(d, "fm_" + c, f), frame(d, "nm_" + c, f)
+                if not pa.exists() or not pb.exists():
+                    bad.append(f"{f}:missing")
+                    continue
+                fa, fb = load(pa), load(pb)
+                db = np.abs(box3(fa) - box3(fb)).max(axis=2)
+                worst = max(worst, (db > 32).mean())
+                print(f"    {c} f{f}: 3x3-averaged max={db.max():.1f} mean={db.mean():.3f} >32={100.0 * (db > 32).mean():.3f}%")
+                # without Fast's motion blur (DUPLIX_FAST_NOMB=1, 11/30): world / cam mean 1.0 .. 2.0, occ >32 0.18%
+                if db.mean() > (1.5 if c == "fast_mb_occ" else 0.8) or (db > 32).mean() > (0.0005 if c == "fast_mb_occ" else 0.002):
+                    bad.append(f"{f}")
+            report(c, not bad, f"motion blur vs 3D Layers, worst >32={100.0 * worst:.3f}% {' '.join(bad)}")
         elif c in ("fast_half", "fast_occlude_half") and not (a.shape[:2] == (H // 2, W // 2) and b.shape[:2] == (H // 2, W // 2)):
             report(c + " size", False, f"fast {a.shape[1]}x{a.shape[0]} normal {b.shape[1]}x{b.shape[0]} (want half)")
         elif c in ("fast_occlude", "fast_occlude_half") or c.startswith("fast_occ_"):

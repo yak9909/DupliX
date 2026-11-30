@@ -57,7 +57,13 @@
         {name: "fast_occ_mask", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
          front: "mask", solid: true},
         {name: "fast_occ_precomp", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
-         front: "precomp", solid: true}
+         front: "precomp", solid: true},
+        // motion blur (the user, 11/30): the comp's and the layer's switches on (shutter 180, phase -90, 16 samples);
+        // the World Transform moves / the camera moves / the 3D layer in front moves (its own switch on)
+        {name: "fast_mb_world", params: scatter, world: world, anim: true, frames: 30, mb: true},
+        {name: "fast_mb_cam", params: scatter, world: world, camAnim: true, frames: 30, mb: true},
+        {name: "fast_mb_occ", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world, front: true,
+         frontAnim: true, solid: true, frames: 30, mb: true}
     ];
 
     function setParams(fx, p, w, fast) {
@@ -161,6 +167,25 @@
             wr.setValueAtTime(0, 0); wr.setValueAtTime(29 / 30, 40);
         }
         if (c.half) comp.resolutionFactor = [2, 2];
+        if (c.mb) {
+            comp.motionBlur = true;
+            comp.shutterAngle = 180;
+            comp.shutterPhase = -90;
+            comp.motionBlurSamplesPerFrame = 16;
+            T.motionBlur = true;
+        }
+        if (c.front && (c.frontAnim || c.mb)) {
+            var fl = comp.layer("Front");
+            if (c.mb) fl.motionBlur = true;
+            if (c.frontAnim) {
+                // back and forth, about 30 px a frame (its blur about 15 px at 180 degrees)
+                var fp = tg(fl).property("ADBE Position");
+                fp.setValueAtTime(0, [W / 2 - 150, H / 2, 0]);
+                fp.setValueAtTime(10 / 30, [W / 2 + 150, H / 2, 0]);
+                fp.setValueAtTime(20 / 30, [W / 2 - 150, H / 2, 0]);
+                fp.setValueAtTime(29 / 30, [W / 2 + 120, H / 2, 0]);
+            }
+        }
         return comp;
     }
     function addRQ(comp, c) {
