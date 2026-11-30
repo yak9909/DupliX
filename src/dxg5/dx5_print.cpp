@@ -92,7 +92,19 @@ public:
     {
         std::string out;
         for (const UserGroup& u : g_.groups) out += GroupCode(u);
-        for (uint32_t id : Order()) out += Statement(*g_.Find(id));
+        return out + Statements();
+    }
+
+    // the statements in order; a chain of geometry nodes is one |> statement (design v5 20.5.2)
+    std::string Statements()
+    {
+        FindChains();
+        std::string out;
+        for (uint32_t id : Order()) {
+            if (absorbed_.count(id)) continue;
+            auto c = chains_.find(id);
+            out += c != chains_.end() ? ChainStatement(c->second) : Statement(*g_.Find(id));
+        }
         return out;
     }
 
@@ -112,8 +124,7 @@ public:
         Graph body = *u.body;
         Printer bp(body);
         bp.groupBody_ = true;
-        std::string inner;
-        for (uint32_t id : bp.Order()) inner += bp.Statement(*body.Find(id));
+        std::string inner = bp.Statements();
         const Node* ret = nullptr;
         for (const Node& n : body.nodes)
             if (n.type == "group_output") ret = &n;
@@ -150,6 +161,99 @@ private:
     std::map<Out, int> uses_;
     std::map<uint32_t, std::vector<std::pair<uint32_t, std::string>>> consumers_;
     std::map<Out, std::string> name_;
+
+    // ---- chains (design v5 20.5.2) ----
+    struct Chain {
+        std::vector<uint32_t> stages;  // innermost first
+        std::string head;
+    };
+    std::map<uint32_t, Chain> chains_;  // by the last stage
+    std::set<uint32_t> absorbed_;       // the stages before the last (written inside its statement)
+
+    bool Chainable(const Node& n) const
+    {
+        if (!IsGeoNode(g_, n) || n.zone || IsParam(n) || n.type == "each" || n.type == "capture" || n.type == "output") return false;
+        const std::vector<OutputDef> outs = OutputsOf(g_, n);
+        return outs.size() == 1;
+    }
+
+    static int FirstGeoInput(const NodeDef& d)
+    {
+        for (size_t k = 0; k < d.inputs.size(); ++k)
+            if (d.inputs[k].type == Type::Geometry) return static_cast<int>(k);
+        return -1;
+    }
+
+    // "g" for key g_grid / g_grid_3 of type grid ("" if the key is not of that form)
+    static std::string HeadOf(const std::string& key, const std::string& type)
+    {
+        const std::string mark = "_" + type;
+        size_t at = key.rfind(mark);
+        while (at != std::string::npos && at > 0) {
+            const std::string rest = key.substr(at + mark.size());
+            bool digits = rest.size() >= 2 && rest[0] == '_';
+            for (size_t k = 1; digits && k < rest.size(); ++k) digits = std::isdigit((unsigned char)rest[k]) != 0;
+            if (rest.empty() || digits) return key.substr(0, at);
+            at = key.rfind(mark, at - 1);
+        }
+        return "";
+    }
+
+    void FindChains()
+    {
+        chains_.clear(), absorbed_.clear();
+        std::map<uint32_t, uint32_t> next, prev;  // x feeds y's first geometry input and nothing else
+        for (const Node& y : g_.nodes) {
+            if (!Chainable(y)) continue;
+            const NodeDef* d = DefFor(g_, y.type);
+            const int gi = d ? FirstGeoInput(*d) : -1;
+            const InputSlot* s = gi >= 0 ? y.In(d->inputs[gi].name) : nullptr;
+            if (!s || !s->link.from || s->link.output != 0) continue;
+            const Node* x = g_.Find(s->link.from);
+            if (!x || !Chainable(*x) || Uses(x->id) != 1) continue;
+            next[x->id] = y.id, prev[y.id] = x->id;
+        }
+        std::set<std::string> names;  // the keys (and the names value statements are written with)
+        for (const Node& n : g_.nodes) names.insert(n.key), names.insert(Ident(n.key) ? n.key : IdentOf(n.key));
+        std::set<std::string> heads;
+        for (const Node& n : g_.nodes) {
+            if (prev.count(n.id) || !next.count(n.id)) continue;
+            Chain c;
+            for (uint32_t id = n.id;; id = next[id]) {
+                c.stages.push_back(id);
+                if (!next.count(id)) break;
+            }
+            const Node& last = *g_.Find(c.stages.back());
+            c.head = HeadOf(last.key, last.type);
+            if (c.head.empty() || !Ident(c.head) || heads.count(c.head)) continue;
+            bool free = true;  // the head is no other key or name (the chain's own stages aside)
+            for (const Node& m : g_.nodes) {
+                if (std::find(c.stages.begin(), c.stages.end(), m.id) != c.stages.end()) continue;
+                free &= m.key != c.head && (Ident(m.key) ? m.key : IdentOf(m.key)) != c.head;
+            }
+            if (!free) continue;
+            heads.insert(c.head);
+            for (size_t k = 0; k + 1 < c.stages.size(); ++k) absorbed_.insert(c.stages[k]);
+            chains_[c.stages.back()] = c;
+        }
+    }
+
+    // head = a(...) |> b(...): kind#key where the key is not the rule's name or the kind is there twice
+    std::string ChainStatement(const Chain& c)
+    {
+        std::map<std::string, int> kinds, seen;
+        for (uint32_t id : c.stages) kinds[g_.Find(id)->type]++;
+        std::string s = c.head + " = ";
+        for (size_t i = 0; i < c.stages.size(); ++i) {
+            const Node& n = *g_.Find(c.stages[i]);
+            const int k = ++seen[n.type];
+            const std::string rule = c.head + "_" + n.type + (k > 1 ? "_" + std::to_string(k) : "");
+            const std::string callee = n.key != rule || kinds[n.type] > 1 ? n.type + "#" + n.key : n.type;
+            s += (i ? " |> " : "") + callee + "(" + Args(n, FieldCtx(n), false, i > 0) + ")";
+            name_[{n.id, 0}] = i + 1 == c.stages.size() ? c.head : n.key;
+        }
+        return s + "\n";
+    }
 
     bool IsMacro(const Node& n) const { return n.type == "macro" || n.type == "int_macro"; }
     bool IsParam(const Node& n) const { return n.type == "param" || n.type == "param_geo" || n.type == "group_output"; }
@@ -258,14 +362,46 @@ private:
         return m.name.empty() ? "" : " /*" + m.name + "*/";
     }
 
-    // Leading wired geometry inputs are positional. The remaining arguments are named.
-    std::string Args(const Node& n, Out ctxOfFields, bool skipValueOfAt = false)
+    static bool IsNumbering(const std::string& t) { return t == "index" || t == "count" || t == "rank" || t == "accumulate"; }
+    static std::string RefText(const std::string& r) { return Ident(r) || r == "leaves" ? r : "\"" + r + "\""; }
+
+    // level: / space: / within: / levels: (design v5 20.4)
+    static std::vector<std::string> ScopeParts(const Node& n)
+    {
+        std::vector<std::string> p;
+        if (IsNumbering(n.type)) {
+            const size_t dots = n.level.find("..");
+            if (n.setting == 1) p.push_back("within: parent");
+            else if (n.setting == 2 && !n.level.empty()) p.push_back("level: " + RefText(n.level));
+            else if (n.setting == 3 && dots != std::string::npos)
+                p.push_back("levels: " + RefText(n.level.substr(0, dots)) + ".." + RefText(n.level.substr(dots + 2)));
+            return p;
+        }
+        if (!n.level.empty()) p.push_back("level: " + RefText(n.level));
+        if (n.space == 1) p.push_back("space: world");
+        return p;
+    }
+    static std::string Joined(const std::vector<std::string>& parts, const std::string& first = "")
+    {
+        std::string s = first;
+        bool comma = !first.empty() && first.back() != '(';
+        for (const std::string& p : parts) s += (comma ? ", " : "") + p, comma = true;
+        return s;
+    }
+
+    // Leading wired geometry inputs are positional. The remaining arguments are named. `piped`: the first geometry
+    // input is given by |> (not written).
+    std::string Args(const Node& n, Out ctxOfFields, bool skipValueOfAt = false, bool piped = false)
     {
         const NodeDef* d = DefFor(g_, n.type);
         std::vector<std::string> parts;
         if (d) {
-            bool positional = true;
+            bool positional = true, skip = piped;
             for (const InputDef& in : d->inputs) {
+                if (skip && in.type == Type::Geometry) {
+                    skip = false;
+                    continue;
+                }
                 const InputSlot* s = n.In(in.name);
                 if (in.type != Type::Geometry || !s || !s->link.from) {
                     positional = false;
@@ -291,6 +427,7 @@ private:
             parts.push_back(b);
         }
         if (n.type == "reduce" && n.setting) parts.push_back(std::string("op: \"") + (n.setting == 1 ? "min" : n.setting == 2 ? "max" : "mean") + "\"");
+        for (const std::string& p : ScopeParts(n)) parts.push_back(p);
         std::string s;
         for (size_t k = 0; k < parts.size(); k++) s += (k ? ", " : "") + parts[k];
         return s;
@@ -306,8 +443,15 @@ private:
     {
         const std::string& t = n.type;
         if (IsReaderType(t)) {
+            // index(within: parent) etc. (design v5 20.4.4); world.position (20.4.2)
+            if ((t == "index" || t == "count") && n.setting) return Joined(ScopeParts(n), t + "(") + ")";
+            if (t.rfind("world_", 0) == 0 && lambda.empty()) return "world." + t.substr(6);
             const bool field = !(t == "count" || t == "time" || t == "seed");
             return (!lambda.empty() && field ? lambda + "." : "") + t;
+        }
+        if (t == "rank") {
+            const InputSlot* v = n.In("value");
+            return Joined(ScopeParts(n), "rank(" + (v ? Arg(n, *v, ctx, lambda) : std::string("0"))) + ")";
         }
         if (t == "attr") {
             if (!lambda.empty()) return lambda + "." + n.text;
@@ -353,13 +497,15 @@ private:
             const Node* vn = v && v->link.from ? g_.Find(v->link.from) : nullptr;
             const InputSlot* idx = n.In("index");
             const std::string i = idx ? Arg(n, *idx, ctx, lambda) : "0";
+            const std::string scope = Joined(ScopeParts(n), ",");  // ", level: ..." or ","
+            const std::string more = scope.size() > 1 ? scope.substr(1) : "";
             if (vn && Inlined(*vn) && (IsReaderType(vn->type) || (vn->type == "attr" && AttrsAt(h).count(vn->text))))
-                return "at(" + GeoName(h) + ", " + i + ")." + (vn->type == "attr" ? vn->text : vn->type);
-            return "at(" + GeoName(h) + ", " + i + ", value: " + (v ? Arg(n, *v, h, "") : "0") + ")";
+                return "at(" + GeoName(h) + ", " + i + more + ")." + (vn->type == "attr" ? vn->text : vn->type);
+            return "at(" + GeoName(h) + ", " + i + ", value: " + (v ? Arg(n, *v, h, "") : "0") + more + ")";
         }
         if (t == "accumulate") {
             const InputSlot* v = n.In("value");
-            return "accumulate(" + (v ? Arg(n, *v, ctx, lambda) : std::string("0")) + ")";
+            return Joined(ScopeParts(n), "accumulate(" + (v ? Arg(n, *v, ctx, lambda) : std::string("0"))) + ")";
         }
         if (t == "affine" || t == "decompose") {
             std::string s = t + "(" + Args(n, ctx) + ")";
@@ -875,6 +1021,7 @@ bool SameGraph(const Graph& a0, const Graph& b0, std::string* why)
         if (x.type != y->type) return fail(x.key + ": type " + x.type + " vs " + y->type);
         if (x.text != y->text) return fail(x.key + ": text '" + x.text + "' vs '" + y->text + "'");
         if (x.setting != y->setting || x.salt != y->salt) return fail(x.key + ": setting or salt");
+        if (x.level != y->level || x.space != y->space) return fail(x.key + ": level '" + x.level + "' vs '" + y->level + "' or space");
         if (keyOf(a, x.zone) != keyOf(b, y->zone)) return fail(x.key + ": zone");
         for (const InputSlot& s : x.inputs) {
             const InputSlot* t = y->In(s.name);

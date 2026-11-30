@@ -155,3 +155,95 @@ TEST(pipe_into_no_geometry_errors)
         CHECK(!errors.empty() && errors[0].msg.find("this function takes no geometry") != std::string::npos);
     }
 }
+
+namespace {
+
+// prints g, reads it back over g: the same graph; returns the code
+std::string PrintBack(const Graph& g, Graph* back = nullptr)
+{
+    const std::string code = GraphToCode(g);
+    Graph b;
+    CHECK(Read(code, g, &b));
+    std::string why;
+    const bool same = SameGraph(g, b, &why);
+    if (!same) std::printf("  not the same: %s\n--- code:\n%s", why.c_str(), code.c_str());
+    CHECK(same);
+    if (back) *back = b;
+    return code;
+}
+
+bool HasLine(const std::string& code, const std::string& line)
+{
+    return ("\n" + code).find("\n" + line + "\n") != std::string::npos;
+}
+
+}  // namespace
+
+TEST(print_chain)
+{
+    const Graph g = MustRead("g = circle(count: 3) |> grid(cx: 2)\noutput(g)\n");
+    const std::string code = PrintBack(g);
+    CHECK(HasLine(code, "g = circle(count: 3) |> grid(cx: 2)"));
+    if (!HasLine(code, "g = circle(count: 3) |> grid(cx: 2)")) std::printf("%s", code.c_str());
+}
+
+TEST(print_one_stage_chain)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "g_grid", 0, 0);
+    const uint32_t out = AddNode(g, "output", "out", 0, 0);
+    g.Find(out)->In("geometry")->link = {grid, 0};
+    const std::string code = PrintBack(g);
+    CHECK(code.find("g_grid = grid(") != std::string::npos);
+    Graph fresh;
+    CHECK(Read(code, Graph{}, &fresh) && Has(fresh, "g_grid", "grid"));
+}
+
+TEST(print_mixed_keys)
+{
+    const Graph one = MustRead("g = grid(cx: 2)\noutput(g)\n");
+    const Graph two = MustRead("g = grid(cx: 2) |> repeat(count: 3)\noutput(g)\n", one);
+    const std::string code = PrintBack(two);
+    CHECK(HasLine(code, "g = grid#g(cx: 2) |> repeat(count: 3)"));
+    Graph fresh;
+    CHECK(Read(code, Graph{}, &fresh) && Has(fresh, "g", "grid") && Has(fresh, "g_repeat", "repeat"));
+}
+
+TEST(print_same_kind)
+{
+    const Graph g = MustRead("g = circle() |> grid() |> grid()\noutput(g)\n");
+    const std::string code = PrintBack(g);
+    CHECK(HasLine(code, "g = circle() |> grid#g_grid() |> grid#g_grid_2()"));
+    // the first grid deleted in the text: the second keeps its key
+    Graph cut;
+    CHECK(Read("g = circle() |> grid#g_grid_2()\noutput(g)\n", g, &cut));
+    CHECK(Has(cut, "g_grid_2", "grid") && !cut.FindKey("g_grid"));
+}
+
+TEST(print_level_space)
+{
+    const Graph g = MustRead("h = circle() |> grid()\n"
+                             "s = set_position(h, vec(0, 0, 0), level: leaves, space: world)\n"
+                             "a = store(s, \"n\", index(within: parent), level: h_circle)\n"
+                             "b = store(a, \"k\", count(levels: h_grid..h_circle), level: leaves)\n"
+                             "c = store(b, \"r\", rank(world.position.x), level: leaves)\noutput(c)\n");
+    const std::string code = PrintBack(g);
+    CHECK(code.find("level: leaves, space: world)") != std::string::npos);
+    CHECK(code.find("index(within: parent)") != std::string::npos);
+    CHECK(code.find("count(levels: h_grid..h_circle)") != std::string::npos);
+    CHECK(code.find("level: h_circle)") != std::string::npos);
+    if (code.find("index(within: parent)") == std::string::npos) std::printf("%s", code.c_str());
+}
+
+TEST(print_existing_graphs_unchanged)
+{
+    // graphs written in the one-node-per-statement form print as they were written (no |>, no #)
+    for (const char* c : {"g = points(5)\ng = set_position(g, position + vec(0, 1, 0))\noutput(g)\n",
+                          "c = circle(count: 3, radius: 10)\ng = grid(cx: 2, cy: 1, sx: 100, elm: c)\noutput(g)\n",
+                          "a = grid(cx: 2)\nb = set_source(a, 3)\noutput(b)\n"}) {
+        const Graph g = MustRead(c);
+        const std::string code = GraphToCode(g);
+        CHECK(code.find("|>") == std::string::npos && code.find('#') == std::string::npos);
+        if (code.find("|>") != std::string::npos) std::printf("%s", code.c_str());
+    }
+}
