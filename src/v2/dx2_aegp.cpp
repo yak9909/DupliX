@@ -276,6 +276,7 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     if (!st) return false;
     const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
     const uint32_t usedM = dx5::UsedMacros(*g), usedI = dx5::UsedIntMacros(*g), usedL = dx5::UsedLayers(*g);
+    RegisterRowNames(in_data, *g);  // the macros' names on their rows in the Effect Controls (dx2_rowname.cpp)
     std::vector<signed char> want(P_NUM, 0);
     // tests only: DUPLIX2_SHOW_ALL=1 shows every row (a script cannot set a hidden parameter)
     const bool all = GetEnvironmentVariableA("DUPLIX2_SHOW_ALL", nullptr, 0) > 0;

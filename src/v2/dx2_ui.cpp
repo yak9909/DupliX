@@ -418,6 +418,8 @@ PF_Err Draw(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_
 {
     const int index = ev->effect_win.index;
     const bool legend = index == P_MACRO_LEGEND || index == P_INT_LEGEND;
+    // the macros' names on their rows (dx2_rowname.cpp): this paint's rows come after the custom UI's draw
+    if (params && params[P_GRAPH]) RegisterRowNames(in_data, *GraphOf(params[P_GRAPH]->u.arb_d.value));
     const PF_EffectArea want = legend && LegendHeight(LegendStyle()) == 0 ? PF_EA_PARAM_TITLE : PF_EA_CONTROL;
     if (ev->effect_win.area != want || (!legend && index != P_OVERVIEW)) return PF_Err_NONE;
     Canvas c(in_data, out_data, ev);

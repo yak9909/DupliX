@@ -244,6 +244,7 @@ PF_Err GlobalSetup(PF_InData* in_data, PF_OutData* out_data)
     Log("GlobalSetup: %d parameters, plugin id %d (err %d), idle hook err %d", (int)P_NUM, (int)g_pluginId, (int)e,
         (int)ei);
     InstallTextProbe();  // tests only (DUPLIX2_TEXT_PROBE=1)
+    InstallRowNames();
     return PF_Err_NONE;
 }
 
@@ -262,6 +263,7 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
             err = GlobalSetup(in_data, out_data);
             break;
         case PF_Cmd_GLOBAL_SETDOWN:
+            RemoveRowNames();
             RemoveTextProbe();
             break;
         case PF_Cmd_ABOUT:
@@ -277,6 +279,7 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
             break;
         case PF_Cmd_SEQUENCE_SETDOWN:
             EditorInstanceGone(InstanceId(in_data));
+            ForgetRowNames(in_data);
             SequenceSetdown(in_data, out_data);
             break;
         case PF_Cmd_UPDATE_PARAMS_UI:

@@ -11,10 +11,13 @@
 
 #include <dwrite.h>
 
+#include <intrin.h>
+
 #include <atomic>
 #include <mutex>
 #include <set>
 #include <string>
+#include <vector>
 
 #pragma comment(lib, "dwrite.lib")
 
@@ -207,6 +210,8 @@ void InstallTextProbe()
     }
     Log("text probe: on (dvaui DrawString %d, CreateTextLayout %d, CreateGdiCompatibleTextLayout %d)", ds, lay, gdi);
 }
+
+bool TextProbeOn() { return g_on.load(std::memory_order_relaxed); }
 
 void RemoveTextProbe()
 {

@@ -119,6 +119,14 @@ constexpr int kOverviewHeight = 132;
 // unchanged). GLOBAL_SETUP / GLOBAL_SETDOWN ----
 void InstallTextProbe();
 void RemoveTextProbe();
+bool TextProbeOn();
+
+// ---- the macros' names on their rows in the Effect Controls (dx2_rowname.cpp): GLOBAL_SETUP / GLOBAL_SETDOWN;
+// each instance registers its macros' names from UI commands and is forgotten at SEQUENCE_SETDOWN ----
+void InstallRowNames();
+void RemoveRowNames();
+void RegisterRowNames(PF_InData* in_data, const dx5::Graph& g);
+void ForgetRowNames(PF_InData* in_data);
 
 // ---- render (dx2_render.cpp) ----
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra);
