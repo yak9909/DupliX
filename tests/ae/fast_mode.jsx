@@ -16,6 +16,7 @@
     var imgItem = null;
     var W = 400, H = 300;
     var FAST = "DupliX-0037", WPOS = 17, WROT = 20, WSCALE = 23;  // Render Mode; World Transform disk IDs
+    var OCCLUDE = 40;  // Hidden by 3D Layers
     function dx(id) { return "DupliX-" + ("000" + id).slice(-4); }  // a parameter by its disk ID
 
     var scatter = {count: 10, seed: 3, pos: [140, 90, 250], rot: [0, 0, 90], scale: [60, 130]};
@@ -149,6 +150,7 @@
         if (noFx) return comp;
         var fx = T.property("ADBE Effect Parade").addProperty("DupliX");
         setParams(fx, c.params, c.world, fast);
+        if (fast && c.front) fx.property(dx(OCCLUDE)).setValue(1);  // Hidden by 3D Layers
         // after switching fast mode on (switching on moves the layer's transform into the World Transform)
         if (fast && c.move2d) tg(T).property("ADBE Position").setValue([W / 2 + c.move2d[0], H / 2 + c.move2d[1]]);
         if (c.anim) {

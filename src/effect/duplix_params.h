@@ -46,6 +46,8 @@ enum DupliXParam {
     RP_MERGE,          // "Optimize" (3D Layers only): copies merged into groups
                        // (docs/superpowers/specs/2026-11-25-merge-optimization-design.md)
     RP_CANVAS,         // "Canvas" (Fast (2D) only): Comp Size / Fit Copies (the drawing grows to hold every copy)
+    RP_OCCLUDE,        // "Hidden by 3D Layers" (Fast (2D) only): the comp's 3D layers in front of a copy hide it as in
+                       // 3D Layers mode (the user, 11/30; their pixels are classic 3D's textures of this frame)
     RP_RENDER_TOPIC_END,
     RP_NUM_PARAMS
 };
@@ -98,6 +100,7 @@ enum DupliXDiskId {
     RD_RENDER_MODE,
     RD_RENDER_TOPIC_END,
     RD_CANVAS,
+    RD_OCCLUDE,
 };
 
 #define DUPLIX_MATCH_NAME "DupliX"

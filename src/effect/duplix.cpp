@@ -435,6 +435,14 @@ PF_Err UpdateParamsUi(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* par
             else cv.ui_flags |= PF_PUI_DISABLED;
             pu->PF_UpdateParamUI(in_data->effect_ref, RP_CANVAS, &cv);
         }
+        // Hidden by 3D Layers: Fast (2D) only, as Canvas
+        PF_ParamDef oc = *params[RP_OCCLUDE];
+        const bool ocOff = (oc.ui_flags & PF_PUI_DISABLED) != 0;
+        if (fast == ocOff) {
+            if (fast) oc.ui_flags &= ~PF_PUI_DISABLED;
+            else oc.ui_flags |= PF_PUI_DISABLED;
+            pu->PF_UpdateParamUI(in_data->effect_ref, RP_OCCLUDE, &oc);
+        }
         in_data->pica_basicP->ReleaseSuite(kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3);
     }
     return PF_Err_NONE;
@@ -583,6 +591,9 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     // drawing to hold every copy (seen after the layer's own 2D transform, a precomp or a later effect)
     AEFX_CLR_STRUCT(def);
     PF_ADD_POPUPX("Canvas", 2, CV_COMP, "Comp Size|Fit Copies", PF_ParamFlag_CANNOT_TIME_VARY, RD_CANVAS);
+    // Fast (2D) only: the comp's 3D layers in front of a copy hide it. Off by default: a saved project renders as it did
+    AEFX_CLR_STRUCT(def);
+    PF_ADD_CHECKBOX("Hidden by 3D Layers", "", FALSE, PF_ParamFlag_CANNOT_TIME_VARY, RD_OCCLUDE);
     DX_END_TOPIC(RD_RENDER_TOPIC_END);
 
 #undef DX_RANGE
@@ -622,7 +633,7 @@ struct FastPre {
     int canvas = CV_COMP;       // Canvas
     double dsX, dsY;
     PF_LRect inRect;          // the input's result rect (downsampled layer px)
-    // occlusion (spike, DUPLIX_OCCLUDE=1): the comp's other 3D layers and their layer px -> world at this frame
+    // Hidden by 3D Layers: the comp's other 3D layers and their layer px -> world at this frame
     struct OccLayer {
         int layerId;
         double toWorld[16];
@@ -714,14 +725,19 @@ bool FastSetup(PF_InData* in_data, FastPre* f, int* compW, int* compH)
     return true;
 }
 
-// Occlusion (spike, 11/30): the comp's 3D layers other than this one that are on, with their layer px -> world at
-// the effect's time (comp time), as classic 3D places them. Cameras and lights have no pixels.
-bool OccludeOn()
+// Hidden by 3D Layers (the user, 11/30) at the effect's time
+bool OccludeOn(PF_InData* in_data)
 {
-    static const bool on = GetEnvironmentVariableA("DUPLIX_OCCLUDE", nullptr, 0) > 0;
+    PF_ParamDef d;
+    AEFX_CLR_STRUCT(d);
+    if (PF_CHECKOUT_PARAM(in_data, RP_OCCLUDE, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) return false;
+    const bool on = d.u.bd.value != 0;
+    PF_CHECKIN_PARAM(in_data, &d);
     return on;
 }
 
+// The comp's 3D layers other than this one that are on, with their layer px -> world at the effect's time (comp
+// time), as classic 3D places them. Cameras and lights have no pixels.
 void ReadOccLayers(PF_InData* in_data, FastPre* f)
 {
     SPBasicSuite* sp = in_data->pica_basicP;
@@ -824,7 +840,8 @@ PF_LRect FitCopiesRect(const FastPre& f, const PF_LRect& full)
             clampL(std::ceil(B * f.dsY))};
 }
 
-// spike (11/30, occlusion in Fast 2D): when the Fast render runs, against classic 3D's texture requests
+// DUPLIX_OCC_TRACE=1 (diagnostics): when the Fast render runs, against classic 3D's texture requests (Hidden by 3D
+// Layers needs them in between, on the same thread)
 void OccTrace(const char* what, PF_InData* in_data)
 {
     static const bool on = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
@@ -849,7 +866,7 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
     PF_Err err = extra->cb->checkout_layer(in_data->effect_ref, RP_INPUT, RP_INPUT, &req, in_data->current_time,
                                            in_data->time_step, in_data->time_scale, &in_result);
     f->inRect = in_result.result_rect;
-    if (ok && OccludeOn()) {
+    if (ok && OccludeOn(in_data)) {
         // occlusion: the 3D layers' places now; their textures are kept as classic 3D asks them before SmartRender
         ReadOccLayers(in_data, f);
         if (!f->occ.empty()) rnd::OccCaptureBegin();
@@ -989,7 +1006,7 @@ PF_Err FastSmartRender(PF_InData* in_data, const FastPre* f, PF_EffectWorld* inW
                  (int)f->inRect.top, (int)outW->width, (int)outW->height, (int)outW->origin_x, (int)outW->origin_y,
                  copies.size(), f->p.count);
     }
-    // occlusion (spike): the 3D layers' textures classic 3D drew this frame on this thread, as planes that cut the copies
+    // Hidden by 3D Layers: the 3D layers' textures classic 3D asked for this frame on this thread (RasterOccluder)
     std::vector<rnd::OccTexture> texs;
     std::vector<rnd::RasterOccluder> occ;
     AEGP_WorldSuite3* ws = nullptr;
