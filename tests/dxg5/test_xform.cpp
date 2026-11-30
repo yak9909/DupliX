@@ -4,6 +4,7 @@
 #include "dxg5/xform.h"
 #include "test.h"
 
+#include <cmath>
 #include <limits>
 
 using namespace dx5;
@@ -230,6 +231,80 @@ TEST(xform_one_level_shear_to_output)
         for (int col = 0; col < 3; ++col)
             CHECK_NEAR(entry.basis[row * 3 + col], expected.m[row * 4 + col], 1e-9);
     }
+}
+
+namespace {
+
+dxg::EvalResult EvaluateCode(const std::string& code)
+{
+    Graph graph;
+    std::vector<Diag> errors, notes;
+    const bool parsed = CodeToGraph(code, Graph{}, &graph, &errors, &notes);
+    CHECK(parsed);
+    for (const auto& e : errors) std::printf("error: %s\n", e.msg.c_str());
+    if (!parsed)
+        for (const auto& e : notes) std::printf("note: %s\n", e.msg.c_str());
+    return Evaluate(graph, {});
+}
+
+bool HasWarning(const dxg::EvalResult& r, const std::string& part)
+{
+    for (const auto& w : r.warnings)
+        if (w.find(part) != std::string::npos) return true;
+    return false;
+}
+
+}  // namespace
+
+TEST(repeat_turtle)
+{
+    const auto result = EvaluateCode(
+        "r = repeat(count: 4, step: affine(position: vec(10, 0, 0), rotation: rot(0, 0, 90)))\n"
+        "output(r)\n");
+    CHECK(result.warnings.empty());
+    CHECK(result.elements.size() == 4);
+    if (result.elements.size() != 4) return;
+    const double want[4][3] = {{0, 0, 0}, {10, 0, 0}, {10, 10, 0}, {0, 10, 0}};
+    for (int i = 0; i < 4; ++i)
+        for (int a = 0; a < 3; ++a) CHECK_NEAR(result.elements[i].pos[a], want[i][a], 1e-9);
+    const Rot half = RotXYZ(0, 0, 180);
+    for (int k = 0; k < 9; ++k) CHECK_NEAR(result.elements[2].basis[k], half.m[k], 1e-9);
+}
+
+TEST(repeat_singular_negative_power)
+{
+    const auto result = EvaluateCode(
+        "r = repeat(count: 3, offset: -1, step: affine(position: vec(10, 0, 0), scale: vec(1, 0, 1)))\n"
+        "output(r)\n");
+    CHECK(HasWarning(result, "has no inverse"));
+    CHECK(result.elements.size() == 2);
+    if (result.elements.size() != 2) return;
+    const double want[2][3] = {{0, 0, 0}, {10, 0, 0}};
+    for (int i = 0; i < 2; ++i)
+        for (int a = 0; a < 3; ++a) {
+            CHECK(std::isfinite(result.elements[i].pos[a]));
+            CHECK_NEAR(result.elements[i].pos[a], want[i][a], 1e-9);
+        }
+}
+
+TEST(affine_varies_only_with_its_inputs)
+{
+    Graph graph;
+    std::vector<Diag> errors, notes;
+    CHECK(!CodeToGraph("r = repeat(count: 2, step: affine(position: position))\noutput(r)\n", Graph{}, &graph, &errors, &notes));
+    CHECK(!errors.empty() && errors.front().msg.find("cannot vary per element") != std::string::npos);
+
+    Graph g;
+    const uint32_t aff = AddNodeAt(g, "affine", 0, 0);
+    const uint32_t pos = AddNodeAt(g, "position", 0, 0);
+    const uint32_t rep = AddNodeAt(g, "repeat", 0, 0);
+    CHECK(!IsField(g, aff, 0));
+    std::string why;
+    CHECK(Connect(g, aff, 0, rep, "step", &why));
+    g.Find(rep)->In("step")->link = {};
+    CHECK(Connect(g, pos, 0, aff, "position", &why));
+    CHECK(IsField(g, aff, 0));
+    CHECK(!Connect(g, aff, 0, rep, "step", &why));
 }
 
 TEST(xform_group_default_round_trip)

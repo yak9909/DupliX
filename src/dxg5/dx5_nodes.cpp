@@ -58,6 +58,11 @@ std::vector<NodeDef> Base()
     std::vector<NodeDef> d;
     d.push_back(Def("points", "Points", "Generate", {Struct("count", 1, 0, 100), Geo("elm")},
                     {Out("geometry", Type::Geometry)}));
+    // the turtle placement: entry i is step^(i + offset) (design v5 20.3)
+    d.push_back(Def("repeat", "Repeat", "Generate",
+                    {Struct("count", 5, 0, 100), In("step", Type::Xform, Value::X(Affine({100, 0, 0}, Rot{}, {1, 1, 1}, {}))),
+                     Struct("offset", 0, -100, 100), Geo("elm")},
+                    {Out("geometry", Type::Geometry)}));
     d.push_back(Def("place", "Place", "Geometry", {Geo("elm"), Geo("template")}, {Out("geometry", Type::Geometry)}));
     d.push_back(Def("merge", "Merge", "Geometry", {Geo("a"), Geo("b")}, {Out("geometry", Type::Geometry)}));
     d.push_back(Def("flatten", "Flatten", "Geometry", {Geo()}, {Out("geometry", Type::Geometry)}));

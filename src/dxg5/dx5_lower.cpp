@@ -597,7 +597,8 @@ private:
         for (size_t k = 0; k < outs.size(); k++)
             if (outs[k].name == name) {
                 *r = v;
-                r->output = (int)k, r->type = outs[k].type, r->field = outs[k].field, r->constant = false;
+                r->output = (int)k, r->type = outs[k].type, r->constant = false;
+                r->field = n->type == "decompose" ? v.field : outs[k].field;
                 return true;
             }
         return false;
@@ -816,7 +817,9 @@ private:
                 if (!Call(call, key, env, r)) return false;
                 const int o = d->Output(e.text);
                 if (o < 0) return Err(e.pos, call.text + " has no output '" + e.text + "'");
-                r->output = o, r->type = d->outputs[o].type, r->field = d->outputs[o].field;
+                const bool field = r->field;
+                r->output = o, r->type = d->outputs[o].type;
+                r->field = d->name == "decompose" ? field : d->outputs[o].field;
                 return true;
             }
         }
@@ -962,6 +965,7 @@ private:
         }
         Type outType = d->outputs.empty() ? Type::Float : d->outputs[0].type;
         Type storedType = Type::Any;
+        bool argField = false;  // a pure function (affine, decompose) varies per element only when an argument does
         for (const auto& x : args) {
             const InputDef& in = d->inputs[x.first];
             if (in.type == Type::Geometry) continue;
@@ -981,6 +985,7 @@ private:
             if (!Compatible(v.type, in.type))
                 return Err(x.second->pos, "type mismatch: " + in.name + " wants " + TypeName(in.type) + ", got " + TypeName(v.type));
             if (v.field && (in.structural || !in.field)) return Err(x.second->pos, in.name + " cannot vary per element");
+            argField |= v.field;
             InputSlot* s = g_.Find(id)->In(in.name);
             if (v.constant) {
                 Value c;
@@ -1042,6 +1047,7 @@ private:
         }
         r->node = id, r->output = 0, r->type = outType, r->constant = false;
         r->field = !d->outputs.empty() && d->outputs[0].field;
+        if (d->name == "affine" || d->name == "decompose") r->field = argField;
         if (d->name == "capture") r->type = Type::Geometry, r->field = false;
         captureType_[id] = outType;
         return true;

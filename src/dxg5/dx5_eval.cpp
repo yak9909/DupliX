@@ -35,6 +35,20 @@ Column One(const Value& v)
 
 size_t Size(const Column& c, size_t ctxCount) { return c.size() == 1 ? 1 : ctxCount; }
 
+// entry k's transform from a decomposed matrix: position, rotation, scale, and the shear's L when it has one
+void SetEntryTransform(Geometry& g, size_t k, const Trsl& trsl)
+{
+    g.attrs.at("position").v[k] = trsl.position;
+    g.attrs.at("rotation").r[k] = trsl.rotation;
+    g.attrs.at("scale").v[k] = trsl.scale;
+    auto basis = g.attrs.find("#basis");
+    if (basis != g.attrs.end()) basis->second.r[k] = trsl.rotation;
+    auto l = g.attrs.find("#L");
+    if (trsl.hasL && l == g.attrs.end())
+        l = g.attrs.emplace("#L", MakeColumn(Type::Rotation, g.count, Value::R(Rot{}))).first;
+    if (l != g.attrs.end()) l->second.r[k] = trsl.L;
+}
+
 }  // namespace
 
 void Evaluator::Warn(const std::string& w)
@@ -171,6 +185,32 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         for (size_t k = 0; k < cnt; k++) g->id[k] = ElementId(n, k);
         return Place(g, InputElm(n));
     }
+    if (t == "repeat") {
+        // the turtle placement: entry i is step^(i + offset) (design v5 20.3); a power with no inverse makes no entry
+        const int64_t want = std::max<int64_t>(0, AsInt(Single(n, "count")));
+        const size_t cnt = Cap((size_t)std::min<int64_t>(want, (int64_t)ctx_.maxElements + 1));
+        const Mat4 step = AsXform(Single(n, "step"));
+        const int64_t offset = AsInt(Single(n, "offset"));
+        std::vector<size_t> made;
+        std::vector<Trsl> entries;
+        for (size_t i = 0; i < cnt; ++i) {
+            Mat4 m;
+            if (!Pow(step, (int64_t)i + offset, &m)) {
+                Warn(n.key + ": step has no inverse");
+                continue;
+            }
+            made.push_back(i);
+            entries.push_back(Decompose(m));
+            if (entries.back().singularShear) Warn(n.key + ": shear dropped (singular step)");
+        }
+        auto g = std::make_shared<Geometry>(MakePoints(made.size()));
+        g->level = KeyPath(n);
+        for (size_t k = 0; k < made.size(); ++k) {
+            g->id[k] = ElementId(n, made[k]);
+            SetEntryTransform(*g, k, entries[k]);
+        }
+        return Place(g, InputElm(n));
+    }
     if (t == "place") return Place(InputGeo(n, "template"), InputElm(n));
     if (t == "merge") return Merge({InputGeo(n, "a"), InputGeo(n, "b")});
     if (t == "flatten") {
@@ -206,21 +246,10 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
                 if (cnt) Warn(n.key + ": conv wants Xform, got " + TypeName(v.type));
                 return g;
             }
-            Column& pos = g->attrs.at("position");
-            Column& rot = g->attrs.at("rotation");
-            Column& scale = g->attrs.at("scale");
-            auto basis = g->attrs.find("#basis");
-            auto l = g->attrs.find("#L");
             for (size_t k = 0; k < cnt; ++k) {
                 if (AsFloat(where.Get(k)) == 0) continue;
                 const Trsl trsl = Decompose(AsXform(v.Get(k)));
-                pos.v[k] = trsl.position;
-                rot.r[k] = trsl.rotation;
-                scale.v[k] = trsl.scale;
-                if (basis != g->attrs.end()) basis->second.r[k] = trsl.rotation;
-                if (trsl.hasL && l == g->attrs.end())
-                    l = g->attrs.emplace("#L", MakeColumn(Type::Rotation, cnt, Value::R(Rot{}))).first;
-                if (l != g->attrs.end()) l->second.r[k] = trsl.L;
+                SetEntryTransform(*g, k, trsl);
                 if (trsl.singularShear) Warn(n.key + ": shear dropped (singular transform)");
             }
             return g;

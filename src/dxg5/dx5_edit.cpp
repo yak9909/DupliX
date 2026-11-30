@@ -160,7 +160,8 @@ bool IsField(const Graph& g, uint32_t node, int output)
         }
         return false;
     }
-    if (IsMathFamily(t)) {
+    // a pure function of its inputs: it varies per element only when an input does
+    if (IsMathFamily(t) || t == "affine" || t == "decompose") {
         for (int k = 0; k < (int)n->inputs.size(); k++) {
             const InputSlot& s = n->inputs[k];
             if (s.link.from && LinkActive(g, *n, k) && IsField(g, s.link.from, s.link.output)) return true;
