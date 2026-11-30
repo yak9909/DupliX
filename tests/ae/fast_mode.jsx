@@ -58,6 +58,23 @@
          front: "mask", solid: true},
         {name: "fast_occ_precomp", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
          front: "precomp", solid: true},
+        // the layer order (11/30): a half-transparent 3D layer above the DupliX layer (AE composites it over the 2D
+        // layer: Fast must not hide the copies by it too); a 2D layer between the DupliX layer and the 3D layer below it
+        // (AE's 3D group ends there: the 3D layer below cannot hide the copies), the 2D layer switched off, a 2D null
+        // (the plane nearer than every copy: a copy in front of a 3D layer above the DupliX layer is covered by it in
+        // Fast (2D) anyway, AE's order, 11/30)
+        {name: "fast_occ_above", params: {count: 80, seed: 7, pos: [170, 120, 100], scale: [12, 20]}, world: world,
+         front: "opacity", frontAbove: true, frontZ: -250, solid: true},
+        {name: "fast_occ_split", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: true, split: "on", solid: true},
+        {name: "fast_occ_split_off", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: true, split: "off", solid: true},
+        {name: "fast_occ_split_null", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: true, split: "null", solid: true},
+        {name: "fast_occ_split_guide", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: true, split: "guide", solid: true},
+        {name: "fast_occ_split_adjust", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: true, split: "adjust", solid: true},
         // motion blur (the user, 11/30): the comp's and the layer's switches on (shutter 180, phase -90, 16 samples);
         // the World Transform moves / the camera moves / the 3D layer in front moves (its own switch on)
         {name: "fast_mb_world", params: scatter, world: world, anim: true, frames: 30, mb: true},
@@ -121,10 +138,19 @@
                 mk.property("ADBE Mask Shape").setValue(sh);
                 mk.property("ADBE Mask Feather").setValue([20, 20]);
             }
-            tg(front).property("ADBE Position").setValue([W / 2, H / 2, 0]);
+            tg(front).property("ADBE Position").setValue([W / 2, H / 2, c.frontZ || 0]);
             // turned: some copies cross it (AE draws those through its order-dependent fragment buffer, Fast by the
             // depth at each pixel: they differ there, 11/30); facing the camera: no copy crosses it
             if (c.front === "turned") tg(front).property("ADBE Rotate Y").setValue(30);
+        }
+        if (c.split) {
+            // a 2D layer just above the 3D layer in front (below the DupliX layer): a grey square in a corner
+            var sp = c.split === "null" ? comp.layers.addNull() : comp.layers.addSolid([0.5, 0.5, 0.5], "Split", 60, 60, 1);
+            sp.name = "Split";
+            tg(sp).property("ADBE Position").setValue([40, 40]);
+            if (c.split === "off") sp.enabled = false;
+            if (c.split === "guide") sp.guideLayer = true;
+            if (c.split === "adjust") sp.adjustmentLayer = true;
         }
         var cam = null;
         if (!c.noCam) {
@@ -153,6 +179,7 @@
             ds.property("ADBE Drop Shadow-0004").setValue(25);  // distance
             ds.property("ADBE Drop Shadow-0005").setValue(10);  // softness
         }
+        if (c.frontAbove) comp.layer("Front").moveToBeginning();  // above the DupliX layer
         if (noFx) return comp;
         var fx = T.property("ADBE Effect Parade").addProperty("DupliX");
         setParams(fx, c.params, c.world, fast);

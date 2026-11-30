@@ -839,16 +839,30 @@ void ReadOccLayers(PF_InData* in_data, FastPre* f)
         cs->AEGP_GetItemFromComp(comp, &item) || is->AEGP_GetItemID(item, &itemId) || ls->AEGP_GetCompNumLayers(comp, &n))
         return;
     f->compItemId = (int)itemId;
-    for (A_long i = 0; i < n && (int)f->occ.size() < rnd::kMaxOccluders; i++) {
+    // Only the 3D layers below this one, up to the first 2D layer that renders (11/30, fast_occ_above / fast_occ_split
+    // against 3D Layers mode): AE composites the layers above over this 2D layer anyway (hiding the copies by them too put
+    // a half-transparent one on twice), and a 2D layer in between ends AE's 3D group (the 3D layers under it cannot hide
+    // the copies). A layer switched off, a 2D null, a guide layer, a camera or a light does not end it (fast_occ_split_off
+    // / _null / _guide).
+    A_long selfIdx = 0;
+    if (ls->AEGP_GetLayerIndex(self, &selfIdx)) return;
+    for (A_long i = selfIdx + 1; i < n && (int)f->occ.size() < rnd::kMaxOccluders; i++) {
         AEGP_LayerH L = nullptr;
         if (ls->AEGP_GetCompLayerByIndex(comp, i, &L) || !L || L == self) continue;
         AEGP_LayerFlags fl = 0;
         AEGP_ObjectType ot = AEGP_ObjectType_NONE;
         A_Boolean on = FALSE;
-        if (ls->AEGP_GetLayerFlags(L, &fl) || !(fl & AEGP_LayerFlag_LAYER_IS_3D) || (fl & AEGP_LayerFlag_ADJUSTMENT_LAYER) ||
-            ls->AEGP_GetLayerObjectType(L, &ot) ||
-            !(ot == AEGP_ObjectType_AV || ot == AEGP_ObjectType_VECTOR || ot == AEGP_ObjectType_TEXT) ||
+        if (ls->AEGP_GetLayerFlags(L, &fl) || ls->AEGP_GetLayerObjectType(L, &ot) ||
             ls->AEGP_IsVideoActive(L, AEGP_LTimeMode_CompTime, &ct, &on) || !on)
+            continue;
+        if (!(fl & AEGP_LayerFlag_LAYER_IS_3D)) {
+            if (ot == AEGP_ObjectType_CAMERA || ot == AEGP_ObjectType_LIGHT || (fl & AEGP_LayerFlag_NULL_LAYER) ||
+                (fl & AEGP_LayerFlag_GUIDE_LAYER))
+                continue;
+            break;  // a 2D layer that renders: AE's 3D group ends here
+        }
+        if ((fl & AEGP_LayerFlag_ADJUSTMENT_LAYER) ||
+            !(ot == AEGP_ObjectType_AV || ot == AEGP_ObjectType_VECTOR || ot == AEGP_ObjectType_TEXT))
             continue;
         // what cutting cannot give: a blend mode other than Normal (AE mixes it with the copies), a track matte
         // (its texture is the unmatted layer), a collapsed precomp (AE draws its layers, not one texture)

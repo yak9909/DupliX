@@ -21,8 +21,11 @@ Copy-Item (Join-Path $PSScriptRoot "occ_viewer.jsx") $jsx -Force
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX_OCC_TRACE = "1"
+# a new salt every run: AE's disk cache gave the frames an earlier run of the same build drew, and the viewer asked for
+# no draw at all (11/30)
+$env:DUPLIX_CACHE_SALT = [guid]::NewGuid().ToString()
 $ae = Start-AeHidden -Exe $exe -Arguments ""
-$env:DUPLIX_LOG = $null; $env:DUPLIX_OCC_TRACE = $null
+$env:DUPLIX_LOG = $null; $env:DUPLIX_OCC_TRACE = $null; $env:DUPLIX_CACHE_SALT = $null
 function Send-Step([string]$step) {
     Set-Content -Encoding utf8NoBOM (Join-Path $out "step.txt") $step
     Add-Content (Join-Path $out "plugin.log") "== step $step"
@@ -55,7 +58,7 @@ if ($Big) {
 $step = ""; $res = @{}
 foreach ($l in Get-Content (Join-Path $out "plugin.log")) {
     if ($l -like "== step *") { $step = $l.Substring(8); $res[$step] = @(); continue }
-    if ($l -match "occ: fast draw (\d+)x(\d+) t=(\d+), \d+ sample\(s\), \d+ copies, (\d+) occluder\(s\) \((\d+) texture") {
+    if ($l -match "occ: fast draw (?:\(gpu\) )?(\d+)x(\d+) t=(\d+), \d+ sample\(s\), \d+ copies, (\d+) occluder\(s\) \((\d+) texture") {
         $res[$step] += ,@([int]$Matches[1], [int]$Matches[2], [int]$Matches[3], [int]$Matches[4], [int]$Matches[5])
     }
 }

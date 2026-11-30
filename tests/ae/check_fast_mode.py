@@ -72,7 +72,8 @@ def main() -> int:
 
     cases = ["fast_identity", "fast_scatter", "fast_anim", "fast_camonly", "fast_half", "fast_nocam", "fast_count0", "fast_grow",
              "fast_move2d", "fast_nohooks", "fast_remove", "fast_occlude", "fast_occlude_half", "fast_occ_opacity",
-             "fast_occ_text", "fast_occ_shape", "fast_occ_mask", "fast_occ_precomp", "fast_mb_world", "fast_mb_cam", "fast_mb_occ"]
+             "fast_occ_text", "fast_occ_shape", "fast_occ_mask", "fast_occ_precomp", "fast_occ_above", "fast_occ_split",
+             "fast_occ_split_off", "fast_occ_split_null", "fast_occ_split_guide", "fast_occ_split_adjust", "fast_mb_world", "fast_mb_cam", "fast_mb_occ"]
     for c in cases:
         if only and c not in only:
             continue
