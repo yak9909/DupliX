@@ -79,6 +79,8 @@ TEST(group_matches_native)
     Same("p = polar()\noutput(p)\n");
     Same("p = polar(rings: 4, count: 7, radius: 35.5, step: 60)\noutput(p)\n");
     Same("p = polar(rings: 1, count: 1, radius: 0)\noutput(p)\n");
+    Same("p = point()\noutput(p)\n");
+    Same("c = circle(count: 3)\np = point(count: 4, elm: c)\noutput(p)\n");
     Same("s = sphere()\noutput(s)\n");
     Same("s = sphere(rows: 3, cols: 5, radius: 77)\noutput(s)\n");
     Same("f = fibonacci()\noutput(f)\n");

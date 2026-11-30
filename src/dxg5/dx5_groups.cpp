@@ -72,6 +72,11 @@ const std::map<std::string, std::string>& Sources()
     g = set_position(d, vec(radius * sin(lat * 0.017453292519943295) * sin(lon * 0.017453292519943295), -radius * cos(lat * 0.017453292519943295), radius * sin(lat * 0.017453292519943295) * cos(lon * 0.017453292519943295)))
     return g
 })"},
+        // P2 (v4 1.1): every copy at the same place (the origin); others move them (Scatter, Morph, Modulators)
+        {"point", R"(group point(count: int structural = 10, elm: geometry) {
+    pts = points(count, elm: elm)
+    return pts
+})"},
         {"line", R"(group line(count: int structural = 10, length = 800, angle = 0, elm: geometry) {
     pts = points(count, elm: elm)
     a = store(pts, "t", count <= 1 ? 0.5 : index / (count - 1))
@@ -304,6 +309,18 @@ bool Sphere(Evaluator& ev, const Node& n, Geometry* out)
     return true;
 }
 
+bool PointG(Evaluator& ev, const Node& n, Geometry* out)
+{
+    In in{ev, n};
+    const int64_t cnt0 = in.I("count", 0, (int64_t)std::min<size_t>(ev.Ctx().maxElements + 1, 1000000));
+    if (!in.ok) return false;
+    const size_t cnt = ev.Cap((size_t)cnt0);
+    Geometry g = MakePoints(cnt);
+    for (size_t i = 0; i < cnt; i++) g.id[i] = ev.ElementId(n, i, "pts");
+    *out = std::move(g);
+    return true;
+}
+
 bool Line(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
@@ -420,6 +437,7 @@ bool NativeGroup(Evaluator& ev, const Node& n, Geometry* out)
     if (t == "polar") return Polar(ev, n, out);
     if (t == "fibonacci") return Fibonacci(ev, n, out);
     if (t == "sphere") return Sphere(ev, n, out);
+    if (t == "point") return PointG(ev, n, out);
     if (t == "line") return Line(ev, n, out);
     if (t == "transform") return TransformG(ev, n, out);
     if (t == "modify") return ModifyG(ev, n, out);
@@ -566,6 +584,7 @@ std::vector<NodeDef> GroupDefs()
     d.push_back(Group("polar", "Polar", "Generate",
                       {I("rings", 3, 1, 50), I("count", 12, 1, 100), F("radius", 100, 0, 1000, "make"), F("step", 100, 0, 1000, "make"),
                        G("elm")}));
+    d.push_back(Group("point", "Point", "Generate", {I("count", 10, 1, 1000), G("elm")}));
     d.push_back(Group("sphere", "Sphere", "Generate",
                       {I("rows", 8, 1, 50), I("cols", 16, 1, 100), F("radius", 300, 0, 1000, "make"), G("elm")}));
     d.push_back(Group("fibonacci", "Fibonacci", "Generate",
