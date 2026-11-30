@@ -104,8 +104,9 @@ struct GCopy {
     float opacity;
     float nearIz;
     int rank;
+    int cx0, cy0, cx1, cy1;  // the src buffer px it reads (RasterCopy's clip, or the whole src)
 };
-static_assert(sizeof(GCopy) == 48, "GCopy layout is shared with the kernel");
+static_assert(sizeof(GCopy) == 64, "GCopy layout is shared with the kernel");
 
 // Must match GOcc in fast_raster.cu (a 3D layer that hides copies: core/raster.h RasterOccluder).
 struct GOcc {
@@ -321,6 +322,10 @@ GpuRasterStatus GpuRasterizeSamples(void* cuContext, void* cuStream, const GpuIm
             g[i].opacity = (float)pc.copies[i].opacity;
             g[i].nearIz = pc.nearIz[i];
             g[i].rank = pc.rank[i];
+            const RasterCopy& rc = pc.copies[i];
+            const bool clip = rc.clipX1 >= 0;
+            g[i].cx0 = clip ? rc.clipX0 : 0, g[i].cy0 = clip ? rc.clipY0 : 0;
+            g[i].cx1 = clip ? rc.clipX1 : src.width, g[i].cy1 = clip ? rc.clipY1 : src.height;
         }
         // the sample's 3D layers: dst buffer px -> layer px (w = 1 / z), layer px -> texture px - 0.5
         std::vector<GOcc> go;

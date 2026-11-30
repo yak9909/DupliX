@@ -15,6 +15,7 @@ struct GCopy {
     float opacity;  // 0..1
     float nearIz;   // unused here (the CPU's tile skip)
     int rank;       // far-to-near rank: equal depths put the higher rank on top
+    int cx0, cy0, cx1, cy1;  // the src buffer px it reads (core/raster.h RasterCopy's clip; the whole src when not set)
 };
 
 // A 3D layer that hides the copies behind it (Hidden by 3D Layers; core/raster.h RasterOccluder). Must match GOcc in
@@ -99,7 +100,7 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
         if (!(hw > 0.f) || hw < opaqueIz) continue;
         const float iw = 1.f / hw;
         const float bx = (px * c.h[0] + py * c.h[3] + c.h[6]) * iw, by = (px * c.h[1] + py * c.h[4] + c.h[7]) * iw;
-        if (!(bx > -1.f && by > -1.f && bx < (float)srcW && by < (float)srcH)) continue;
+        if (!(bx > (float)c.cx0 - 1.f && by > (float)c.cy0 - 1.f && bx < (float)c.cx1 && by < (float)c.cy1)) continue;
         const int ix = (int)(bx + 1.f) - 1, iy = (int)(by + 1.f) - 1;
         const float fx = bx - ix, fy = by - iy;
         const float w00 = (1 - fx) * (1 - fy), w10 = fx * (1 - fy), w01 = (1 - fx) * fy, w11 = fx * fy;
@@ -107,7 +108,7 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
         const float ws[4] = {w00, w10, w01, w11};
         for (int q = 0; q < 4; q++) {
             const int qx = ix + (q & 1), qy = iy + (q >> 1);
-            if (qx < 0 || qy < 0 || qx >= srcW || qy >= srcH) continue;
+            if (qx < c.cx0 || qy < c.cy0 || qx >= c.cx1 || qy >= c.cy1) continue;
             const float4 p = Premul(src[qy * srcPitch + qx]);
             s.x += p.x * ws[q], s.y += p.y * ws[q], s.z += p.z * ws[q], s.w += p.w * ws[q];
         }

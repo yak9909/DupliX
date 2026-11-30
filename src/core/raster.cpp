@@ -215,6 +215,10 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
         const int ci = tl.index[j];
         if (opaquePx == pw * ph && pc.nearIz[ci] < tileMinOpaque) continue;  // behind every pixel's opaque front
         const RasterCopy& cp = pc.copies[ci];
+        // the part of src this copy reads (an atlas: RasterCopy's clip)
+        const bool clipped = cp.clipX1 >= 0;
+        const int cx0 = clipped ? cp.clipX0 : 0, cy0 = clipped ? cp.clipY0 : 0;
+        const int cx1 = clipped ? cp.clipX1 : sw, cy1 = clipped ? cp.clipY1 : sh;
         const int rank = pc.rank[ci];
         const double* H = cp.screenToSrc;
         const float op = (float)cp.opacity * inv;
@@ -231,12 +235,12 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                 if (iz < sc.opaqueIz[p]) continue;  // hidden behind this pixel's opaque fragment
                 const double iw = 1.0 / hw;
                 const double bx = ha * iw * dsX - 0.5 - src.originX, by = hb * iw * dsY - 0.5 - src.originY;
-                if (!(bx > -1 && by > -1 && bx < sw && by < sh)) continue;
+                if (!(bx > cx0 - 1 && by > cy0 - 1 && bx < cx1 && by < cy1)) continue;
                 const int ix = (int)(bx + 1.0) - 1, iy = (int)(by + 1.0) - 1;  // floor; bx, by > -1
                 const float fx = (float)(bx - ix), fy = (float)(by - iy);
                 const float ws[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
                 __m128 s;
-                if (ix >= 0 && iy >= 0 && ix + 1 < sw && iy + 1 < sh) {
+                if (ix >= cx0 && iy >= cy0 && ix + 1 < cx1 && iy + 1 < cy1) {
                     const P* r0 = (const P*)(base + (size_t)iy * src.rowBytes) + ix;
                     const P* r1 = (const P*)(base + (size_t)(iy + 1) * src.rowBytes) + ix;
                     s = _mm_add_ps(_mm_add_ps(_mm_mul_ps(Premul(Traits<P>::Load(r0)), _mm_set1_ps(ws[0])),
@@ -248,7 +252,7 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                     for (int q = 0; q < 2; q++)
                         for (int i2 = 0; i2 < 2; i2++) {
                             int qx = ix + i2, qy = iy + q;
-                            if (qx < 0 || qy < 0 || qx >= sw || qy >= sh) continue;
+                            if (qx < cx0 || qy < cy0 || qx >= cx1 || qy >= cy1) continue;
                             const P* pp = (const P*)(base + (size_t)qy * src.rowBytes) + qx;
                             s = _mm_add_ps(s, _mm_mul_ps(Premul(Traits<P>::Load(pp)), _mm_set1_ps(ws[q * 2 + i2])));
                         }

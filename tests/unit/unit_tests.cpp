@@ -623,6 +623,36 @@ TEST(raster_identity_copies_source)
     for (size_t i = 0; i < dst.size(); i++) CHECK(SamePx(dst[i], src[i]));
 }
 
+// DupliX 2: Sources side by side in one src (an atlas); a copy with a clip draws as from its Source alone, edges included
+TEST(raster_clip_atlas)
+{
+    const int aw = 9, ah = 7, bw = 6, bh = 5, gap = 3, W = aw + gap + bw;
+    auto a = MakeSrc8(aw, ah), b = MakeSrc8(bw, bh);
+    for (Px8& p : b) std::swap(p.r, p.b);  // not the same pixels as a
+    std::vector<Px8> atlas((size_t)W * ah, Px8{0, 0, 0, 0});
+    for (int y = 0; y < ah; y++)
+        for (int x = 0; x < aw; x++) atlas[(size_t)y * W + x] = a[(size_t)y * aw + x];
+    for (int y = 0; y < bh; y++)
+        for (int x = 0; x < bw; x++) atlas[(size_t)y * W + aw + gap + x] = b[(size_t)y * bw + x];
+    const int dw = 20, dh = 12;
+    for (int which = 0; which < 2; which++) {
+        const int sw = which ? bw : aw, sh = which ? bh : ah, off = which ? aw + gap : 0;
+        auto& one = which ? b : a;
+        // a scale and a shift that put the source's edges between pixels (bilinear at the border)
+        rnd::RasterCopy alone = Copy(0.8, 100, 0.7, -1.3, -0.6);
+        std::vector<Px8> d1((size_t)dw * dh), d2((size_t)dw * dh);
+        rnd::RasterImage s1 = Img(one, sw, sh, 8), o1 = Img(d1, dw, dh, 8);
+        rnd::RasterizeCopies(s1, &alone, 1, 1.0, 1.0, o1, 1);
+        rnd::RasterCopy in = Copy(0.8, 100, 0.7, -1.3 + off, -0.6);
+        in.clipX0 = off, in.clipY0 = 0, in.clipX1 = off + sw, in.clipY1 = sh;
+        rnd::RasterImage s2 = Img(atlas, W, ah, 8), o2 = Img(d2, dw, dh, 8);
+        rnd::RasterizeCopies(s2, &in, 1, 1.0, 1.0, o2, 1);
+        int same = 0;
+        for (size_t i = 0; i < d1.size(); i++) same += SamePx(d1[i], d2[i]);
+        CHECK(same == (int)d1.size());
+    }
+}
+
 TEST(raster_origins)
 {
     // src buffer starts at layer px (-2, -1); dst buffer starts at screen px (5, 4).

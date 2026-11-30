@@ -541,6 +541,18 @@ int main()
         std::printf("gpu_overflow_64: max %.3f mean %.4f >2: %.4f%%\n", c.maxDiff, c.Mean(), 100 * c.Frac());
         CHECK(c.Mean() <= 0.1f && c.Frac() <= 0.01f);
     }
+    // gpu_clip: each copy reads only a part of the source (DupliX 2's atlas of Sources: RasterCopy's clip)
+    {
+        auto copies = Scene(9, 80, sw, sh, 500, 40, 40);
+        for (size_t i = 0; i < copies.size(); i++) {
+            rnd::RasterCopy& c = copies[i];
+            c.clipX0 = i % 2 ? sw / 2 : 0, c.clipX1 = i % 2 ? sw : sw / 2 - 3;
+            c.clipY0 = 7, c.clipY1 = sh - 11;
+        }
+        Compare c = Run(ctx, src, sw, sh, copies, 960, 540, 0, 0, 0.5, 0, nullptr);
+        std::printf("gpu_clip: max %.3f mean %.4f >2: %.4f%% drawn %zu\n", c.maxDiff, c.Mean(), 100 * c.Frac(), c.drawn);
+        CHECK(c.drawn > 0 && c.Mean() <= 0.1f && c.Frac() <= 0.001f);
+    }
     // gpu_origin_half: half resolution with a negative / nonzero source origin (an effect before that grows the
     // layer) and a negative destination origin
     {

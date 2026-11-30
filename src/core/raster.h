@@ -22,10 +22,13 @@ struct RasterImage {
 
 // screenToSrc: full-resolution screen px -> full-resolution source layer px (CopyHomography).
 // opacity 0..1; depth: camera-space z (larger = farther, drawn first).
+// clip (DupliX 2: several Sources side by side in one src, an atlas): the copy reads only src buffer px
+// [clipX0, clipX1) x [clipY0, clipY1); outside it is transparent, as outside src. clipX1 < 0: the whole src.
 struct RasterCopy {
     double screenToSrc[9];
     double opacity;
     double depth;
+    int clipX0 = 0, clipY0 = 0, clipX1 = -1, clipY1 = -1;
 };
 
 // A 3D layer that hides the copies behind it (the user, 11/30: Fast (2D) copies hidden by the 3D layers in front of

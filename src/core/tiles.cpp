@@ -16,8 +16,12 @@ bool CopyBox(const RasterImage& src, const RasterCopy& c, double dsX, double dsY
     double F[9];
     bool whole = !Invert3(c.screenToSrc, F);
     double mnx = 1e300, mny = 1e300, mxx = -1e300, mxy = -1e300, near = 0;
-    const double us[2] = {src.originX / dsX, (src.originX + src.width) / dsX};
-    const double vs[2] = {src.originY / dsY, (src.originY + src.height) / dsY};
+    // the part of src the copy reads (RasterCopy's clip)
+    const bool clip = c.clipX1 >= 0;
+    const int bx0 = clip ? c.clipX0 : 0, bx1 = clip ? c.clipX1 : src.width;
+    const int by0 = clip ? c.clipY0 : 0, by1 = clip ? c.clipY1 : src.height;
+    const double us[2] = {(src.originX + bx0) / dsX, (src.originX + bx1) / dsX};
+    const double vs[2] = {(src.originY + by0) / dsY, (src.originY + by1) / dsY};
     for (double u : us)
         for (double v : vs) {
             if (whole) break;
