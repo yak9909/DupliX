@@ -76,6 +76,7 @@ std::vector<void**> g_slots;
 int32_t* g_drawRel = nullptr;  // the patched call's rel32, and what it held
 int32_t g_drawRelOriginal = 0, g_drawRelOurs = 0;
 constexpr float kDim = 0.5f;  // the macro's name: AE's text colour at this opacity
+constexpr float kGap = 6.0f;  // px between "M2 " and the macro's name, beyond the space (the user, 12/01)
 
 // set by the name getter for the drawing call right after it: which string, and how long its "M2 " is
 struct Split {
@@ -235,10 +236,10 @@ void HookDraw(void* db, const float* color, void* font, float x, float y, const 
     make(a, prefix), make(b, rest);
     void* measurer = *(void**)((char*)db + 0x10);
     const float pw = (*(MeasureFn*)(*(char**)measurer + 0xF0))(measurer, font, prefix.c_str(), -1);
-    if (!(pw > 0) || pw >= width) return g_draw(db, color, font, x, y, text, align, trunc, width);
+    if (!(pw > 0) || pw + kGap >= width) return g_draw(db, color, font, x, y, text, align, trunc, width);
     g_draw(db, color, font, x, y, &a, align, trunc, width);
     const float dim[4] = {color[0], color[1], color[2], color[3] * kDim};
-    g_draw(db, dim, font, x + pw, y, &b, align, trunc, width - pw);
+    g_draw(db, dim, font, x + pw + kGap, y, &b, align, trunc, width - pw - kGap);
     if (TextProbeOn()) {  // tests: the two parts, once per text
         static std::map<std::wstring, int> logged;
         if (logged[prefix + L"|" + rest]++ == 0) {
@@ -247,7 +248,7 @@ void HookDraw(void* db, const float* color, void* font, float x, float y, const 
             u8a[m > 0 ? m : 0] = 0;
             m = WideCharToMultiByte(CP_UTF8, 0, rest.c_str(), (int)rest.size(), u8b, sizeof(u8b) - 1, nullptr, nullptr);
             u8b[m > 0 ? m : 0] = 0;
-            Log("row names: drew [%s] then [%s] at +%.1f px, alpha %.2f -> %.2f", u8a, u8b, pw, color[3], dim[3]);
+            Log("row names: drew [%s] then [%s] at +%.1f px, alpha %.2f -> %.2f", u8a, u8b, pw + kGap, color[3], dim[3]);
         }
     }
 }
