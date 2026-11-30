@@ -58,8 +58,9 @@ TEST(defs_have_points_and_set_position)
     const NodeDef* p = FindDef("points");
     CHECK(p != nullptr);
     if (p) {
-        CHECK(p->inputs.size() == 1);
+        CHECK(p->inputs.size() == 2);
         CHECK(p->inputs[0].name == "count" && p->inputs[0].structural && p->inputs[0].type == Type::Int);
+        CHECK(p->inputs[1].name == "elm" && p->inputs[1].type == Type::Geometry);
         CHECK(p->outputs.size() == 1 && p->outputs[0].type == Type::Geometry);
     }
     const NodeDef* s = FindDef("set_position");

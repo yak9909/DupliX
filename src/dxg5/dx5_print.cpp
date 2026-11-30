@@ -242,16 +242,21 @@ private:
         return m.name.empty() ? "" : " /*" + m.name + "*/";
     }
 
-    // geometry inputs positional, then the other inputs that are wired or not at their default, by name
+    // Leading wired geometry inputs are positional. The remaining arguments are named.
     std::string Args(const Node& n, Out ctxOfFields, bool skipValueOfAt = false)
     {
         const NodeDef* d = DefFor(g_, n.type);
         std::vector<std::string> parts;
         if (d) {
+            bool positional = true;
             for (const InputDef& in : d->inputs) {
-                if (in.type != Type::Geometry) continue;
                 const InputSlot* s = n.In(in.name);
-                if (s && s->link.from) parts.push_back(GeoName({s->link.from, s->link.output}));
+                if (in.type != Type::Geometry || !s || !s->link.from) {
+                    positional = false;
+                    continue;
+                }
+                const std::string name = GeoName({s->link.from, s->link.output});
+                parts.push_back(positional ? name : in.name + ": " + name);
             }
         }
         if (d && d->text == "name") parts.push_back("\"" + n.text + "\"");

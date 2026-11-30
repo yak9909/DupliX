@@ -56,9 +56,13 @@ uint64_t Evaluator::ElementId(const Node& n, size_t i, const std::string& inner)
     // inside a group's definition: the group node's key, then the inner node's (a group from a version 1 graph
     // keeps P1's ids for the points it makes)
     if (outerLegacy_ && inner.empty() && n.key == "pts") return dxg::MixId(outerLegacy_, i);
-    std::string k = inner.empty() ? n.key : n.key + "/" + inner;
-    if (!idPrefix_.empty()) k = idPrefix_ + "/" + k;
+    const std::string k = inner.empty() ? KeyPath(n) : KeyPath(n) + "/" + inner;
     return dxg::MixId(HashStr(k), i);
+}
+
+std::string Evaluator::KeyPath(const Node& n) const
+{
+    return idPrefix_.empty() ? n.key : idPrefix_ + "/" + n.key;
 }
 
 const UserGroup* Evaluator::UserGroupOf(const std::string& type) const
@@ -79,7 +83,7 @@ const NodeDef* Evaluator::Def(const std::string& type) const
 void Evaluator::BindGroup(Evaluator* outer, const Node* node)
 {
     outer_ = outer, outerNode_ = node;
-    idPrefix_ = outer->idPrefix_.empty() ? node->key : outer->idPrefix_ + "/" + node->key;
+    idPrefix_ = outer->KeyPath(*node);
     outerLegacy_ = node->legacyId;
 }
 
@@ -89,6 +93,20 @@ GeoPtr Evaluator::InputGeo(const Node& n, const std::string& input)
     if (!s || !s->link.from) return std::make_shared<Geometry>(MakePoints(0));
     return Geo(s->link.from, s->link.output);
 }
+
+GeoPtr Evaluator::OptionalGeo(const Node& n, const std::string& input)
+{
+    const InputSlot* s = n.In(input);
+    if (!s || !s->link.from) return nullptr;
+    const Node* source = g_.Find(s->link.from);
+    if (outer_ && source && source->type == "param_geo") {
+        if (source->text == "elm") usedElm_ = true;
+        return outer_->OptionalGeo(*outerNode_, source->text);
+    }
+    return Geo(s->link.from, s->link.output);
+}
+
+GeoPtr Evaluator::InputElm(const Node& n) { return OptionalGeo(n, "elm"); }
 
 Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& ctx)
 {
@@ -148,8 +166,18 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         const int64_t want = std::max<int64_t>(0, AsInt(Single(n, "count")));
         const size_t cnt = Cap((size_t)std::min<int64_t>(want, (int64_t)ctx_.maxElements + 1));
         auto g = std::make_shared<Geometry>(MakePoints(cnt));
+        g->level = KeyPath(n);
         for (size_t k = 0; k < cnt; k++) g->id[k] = ElementId(n, k);
-        return g;
+        return Place(g, InputElm(n));
+    }
+    if (t == "place") return Place(InputGeo(n, "template"), InputElm(n));
+    if (t == "merge") return Merge({InputGeo(n, "a"), InputGeo(n, "b")});
+    if (t == "flatten") {
+        const GeoPtr g = InputGeo(n, "geometry");
+        const size_t leaves = LeafCount(*g, ctx_.maxElements);
+        const size_t count = Cap(leaves);
+        if (count < leaves) return std::make_shared<Geometry>(FlattenLeaves(*g, count, nullptr));
+        return FlattenSpan(g, "", "");
     }
     if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete") {
         const GeoPtr base = InputGeo(n, "geometry");
@@ -196,20 +224,26 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
     }
     if (t == "each") return output == 1 ? InputGeo(n, "geometry") : InputGeo(n, "body");
     if (t == "param_geo") {
-        if (outer_) return outer_->InputGeo(*outerNode_, n.text);
+        if (outer_) {
+            if (n.text == "elm") usedElm_ = true;
+            return outer_->InputGeo(*outerNode_, n.text);
+        }
         Warn(n.key + ": a group's input outside a group");
         return std::make_shared<Geometry>(MakePoints(0));
     }
     if (UserGroupOf(t)) {
-        Geometry out;
-        if (UserGroupGeo(*this, n, output, &out)) return std::make_shared<Geometry>(std::move(out));
+        if (GeoPtr out = UserGroupGeo(*this, n, output)) return out;
         return std::make_shared<Geometry>(MakePoints(0));
     }
     const NodeDef* d = FindDef(t);
     if (d && d->group) {
         Geometry out;
-        if (!ctx_.groupsByDefinition && NativeGroup(*this, n, &out)) return std::make_shared<Geometry>(std::move(out));
-        if (GroupByDefinition(*this, n, &out)) return std::make_shared<Geometry>(std::move(out));
+        const bool native = !ctx_.groupsByDefinition && NativeGroup(*this, n, &out);
+        if (native || GroupByDefinition(*this, n, &out)) {
+            if (d->Input("elm") >= 0) out.level = KeyPath(n);
+            auto g = std::make_shared<Geometry>(std::move(out));
+            return native ? Place(g, InputElm(n)) : g;
+        }
         Warn(n.key + ": " + t + " has no definition");
         return std::make_shared<Geometry>(MakePoints(0));
     }

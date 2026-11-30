@@ -26,6 +26,10 @@ public:
     Value Single(const Node& n, const std::string& input);
     // The geometry wired into an input (empty if none).
     GeoPtr InputGeo(const Node& n, const std::string& input);
+    // Placement inputs distinguish an unwired socket from a wired empty geometry.
+    GeoPtr InputElm(const Node& n);
+    bool UsedElm() const { return usedElm_; }
+    std::string KeyPath(const Node& n) const;
 
     void Warn(const std::string& w);
     const EvalContext& Ctx() const { return ctx_; }
@@ -42,6 +46,7 @@ public:
     const UserGroup* UserGroupOf(const std::string& type) const;
 
 private:
+    GeoPtr OptionalGeo(const Node& n, const std::string& input);
     Column FieldUncached(const Node& n, int output, const GeoPtr& ctx);
     GeoPtr GeoUncached(const Node& n, int output);
 
@@ -56,12 +61,13 @@ private:
     const Node* outerNode_ = nullptr;
     std::string idPrefix_;         // the group node's key path
     uint32_t outerLegacy_ = 0;
+    bool usedElm_ = false;
 };
 
 // A built-in group's definition evaluated (dx5_groups.cpp). False if it has none.
 bool GroupByDefinition(Evaluator& ev, const Node& n, Geometry* out);
 // A user's group's output (design v5 12.1): its geometry, or its value over ctx.
-bool UserGroupGeo(Evaluator& ev, const Node& n, int output, Geometry* out);
+GeoPtr UserGroupGeo(Evaluator& ev, const Node& n, int output);
 bool UserGroupValue(Evaluator& ev, const Node& n, int output, const GeoPtr& ctx, Column* out);
 
 // Element-wise operations of the math nodes and the Expression node ("add", "sin", ...): a, b, c are values of one

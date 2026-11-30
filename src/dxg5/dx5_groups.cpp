@@ -5,10 +5,12 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <unordered_set>
 
 #include "dxg5/eval_internal.h"
 #include "dxg5/lang.h"
 #include "dxg5/nodes.h"
+#include "dxg5/tree.h"
 
 namespace dx5 {
 
@@ -20,8 +22,8 @@ constexpr double kDeg = 3.14159265358979323846 / 180.0;
 const std::map<std::string, std::string>& Sources()
 {
     static const std::map<std::string, std::string> s = {
-        {"grid", R"(group grid(cx: int structural = 5, cy: int structural = 5, cz: int structural = 1, sx = 100, sy = 100, sz = 100) {
-    pts = points(cx * cy * cz)
+        {"grid", R"(group grid(cx: int structural = 5, cy: int structural = 5, cz: int structural = 1, sx = 100, sy = 100, sz = 100, elm: geometry) {
+    pts = points(cx * cy * cz, elm: elm)
     a = store(pts, "ix", index % cx)
     b = store(a, "iy", floordiv(index, cx) % cy)
     c = store(b, "iz", floordiv(index, cx * cy))
@@ -31,8 +33,8 @@ const std::map<std::string, std::string>& Sources()
     g = set_position(f, vec((ix - (cx - 1) / 2) * sx, (iy - (cy - 1) / 2) * sy, (iz - (cz - 1) / 2) * sz))
     return g
 })"},
-        {"circle", R"(group circle(count: int structural = 12, radius = 300, start_angle = 0, sweep = 360, align: int structural = 0) {
-    pts = points(count)
+        {"circle", R"(group circle(count: int structural = 12, radius = 300, start_angle = 0, sweep = 360, align: int structural = 0, elm: geometry) {
+    pts = points(count, elm: elm)
     step = (e) => count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? sweep / count : sweep / (count - 1))
     a = store(pts, "angle", start_angle + step * index)
     b = store(a, "t", count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? index / count : index / (count - 1)))
@@ -41,8 +43,8 @@ const std::map<std::string, std::string>& Sources()
     g = set_rotation(d, rot(0, 0, angle), where: align == 1)
     return g
 })"},
-        {"line", R"(group line(count: int structural = 10, length = 800, angle = 0) {
-    pts = points(count)
+        {"line", R"(group line(count: int structural = 10, length = 800, angle = 0, elm: geometry) {
+    pts = points(count, elm: elm)
     a = store(pts, "t", count <= 1 ? 0.5 : index / (count - 1))
     b = store(a, "normal", vec(-sin(angle * 0.017453292519943295), cos(angle * 0.017453292519943295), 0))
     g = set_position(b, vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
@@ -338,23 +340,52 @@ struct Depth {
     ~Depth() { --N(); }
 };
 
-bool UserGroupGeo(Evaluator& ev, const Node& n, int output, Geometry* out)
+namespace {
+
+bool HasInnerLevel(const Geometry& g, const std::string& prefix, std::unordered_set<const Geometry*>& seen)
+{
+    for (int32_t i : g.child) {
+        if (i < 0) continue;
+        const auto& child = g.subs[i];
+        if (seen.insert(child.get()).second &&
+            (child->level.compare(0, prefix.size(), prefix) == 0 || HasInnerLevel(*child, prefix, seen))) return true;
+    }
+    return false;
+}
+
+}  // namespace
+
+GeoPtr UserGroupGeo(Evaluator& ev, const Node& n, int output)
 {
     Depth depth;
     if (!depth.ok) {
         ev.Warn(n.key + ": groups call each other too deep");
-        return false;
+        return nullptr;
     }
     const UserGroup* u = ev.UserGroupOf(n.type);
-    if (!u || !u->body || output < 0 || output >= (int)u->def.outputs.size()) return false;
+    if (!u || !u->body || output < 0 || output >= (int)u->def.outputs.size()) return nullptr;
     const Node* ret = nullptr;
     for (const Node& x : u->body->nodes)
         if (x.type == "group_output") ret = &x;
-    if (!ret) return false;
+    if (!ret) return nullptr;
     Evaluator sub(*u->body, ev.Ctx(), ev.Result());
     sub.BindGroup(&ev, &n);
-    *out = *sub.InputGeo(*ret, u->def.outputs[output].name);
-    return true;
+    GeoPtr out = sub.InputGeo(*ret, u->def.outputs[output].name);
+    const int elm = u->def.Input("elm");
+    if (elm >= 0 && u->def.inputs[elm].type == Type::Geometry && !sub.UsedElm())
+        out = Place(out, ev.InputElm(n));
+
+    const std::string path = ev.KeyPath(n);
+    const std::string prefix = path + "/";
+    if (out->level.compare(0, prefix.size(), prefix) == 0) {
+        std::unordered_set<const Geometry*> seen;
+        if (!HasInnerLevel(*out, prefix, seen)) {
+            auto renamed = std::make_shared<Geometry>(*out);
+            renamed->level = path;
+            out = std::move(renamed);
+        }
+    }
+    return out;
 }
 
 bool UserGroupValue(Evaluator& ev, const Node& n, int output, const GeoPtr& ctx, Column* out)
@@ -398,10 +429,10 @@ InputDef V(const char* n, const char* ctx)
     i.context = ctx;
     return i;
 }
-InputDef G()
+InputDef G(const char* name = "geometry")
 {
     InputDef i;
-    i.name = "geometry", i.type = Type::Geometry;
+    i.name = name, i.type = Type::Geometry;
     return i;
 }
 NodeDef Group(const char* name, const char* label, const char* cat, std::vector<InputDef> in)
@@ -419,12 +450,12 @@ std::vector<NodeDef> GroupDefs()
     std::vector<NodeDef> d;
     d.push_back(Group("grid", "Grid", "Generate",
                       {I("cx", 5, 1, 50), I("cy", 5, 1, 50), I("cz", 1, 1, 20), F("sx", 100, 0, 400, "make"),
-                       F("sy", 100, 0, 400, "make"), F("sz", 100, 0, 400, "make")}));
+                       F("sy", 100, 0, 400, "make"), F("sz", 100, 0, 400, "make"), G("elm")}));
     d.push_back(Group("circle", "Circle", "Generate",
                       {I("count", 12, 1, 100), F("radius", 300, 0, 1000, "make"), F("start_angle", 0, -180, 180, "make"),
-                       F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward")}));
+                       F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward"), G("elm")}));
     d.push_back(Group("line", "Line", "Generate",
-                      {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make")}));
+                      {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make"), G("elm")}));
     {
         // Transform moves the layout as a whole: single values (design v3 2.3)
         InputDef p = V("position", "");

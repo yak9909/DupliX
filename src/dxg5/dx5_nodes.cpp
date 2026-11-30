@@ -55,10 +55,11 @@ NodeDef Math(const char* name, const char* label, int args, Type out = Type::Any
 std::vector<NodeDef> Base()
 {
     std::vector<NodeDef> d;
-    {
-        NodeDef p = Def("points", "Points", "Generate", {Struct("count", 1, 0, 100)}, {Out("geometry", Type::Geometry)});
-        d.push_back(p);
-    }
+    d.push_back(Def("points", "Points", "Generate", {Struct("count", 1, 0, 100), Geo("elm")},
+                    {Out("geometry", Type::Geometry)}));
+    d.push_back(Def("place", "Place", "Geometry", {Geo("elm"), Geo("template")}, {Out("geometry", Type::Geometry)}));
+    d.push_back(Def("merge", "Merge", "Geometry", {Geo("a"), Geo("b")}, {Out("geometry", Type::Geometry)}));
+    d.push_back(Def("flatten", "Flatten", "Geometry", {Geo()}, {Out("geometry", Type::Geometry)}));
     d.push_back(Set("set_position", "Set Position", "position", Type::Vector, Value::V({0, 0, 0})));
     d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Rot{})));
     d.push_back(Set("set_scale", "Set Scale", "scale", Type::Vector, Value::V({1, 1, 1})));

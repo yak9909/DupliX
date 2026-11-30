@@ -200,7 +200,7 @@ public:
             in.name = prm.name, in.type = t, in.dflt = t == Type::Geometry ? Value{} : dflt, in.structural = prm.structural;
             in.softMin = 0, in.softMax = 100;
             ins.push_back(in);
-            if (t == Type::Geometry && geoParam.empty()) geoParam = prm.name;
+            if (t == Type::Geometry && prm.name != "elm" && geoParam.empty()) geoParam = prm.name;
             const bool geo = t == Type::Geometry;
             const uint32_t id = NewNode(geo ? "param_geo" : "param", prm.name);
             g_.Find(id)->text = prm.name;
@@ -1018,8 +1018,17 @@ private:
         // the geometry outputs' attributes
         if (!d->outputs.empty() && d->outputs[0].type == Type::Geometry) {
             Attrs a;
-            auto gi = geos.find("geometry");
-            if (gi != geos.end()) a = AttrsOf(gi->second);
+            const auto inherit = [&](const char* input) {
+                const auto gi = geos.find(input);
+                if (gi == geos.end()) return;
+                const Attrs attrs = AttrsOf(gi->second);
+                a.insert(attrs.begin(), attrs.end());
+            };
+            if (d->name == "place") inherit("template");
+            else if (d->name == "merge") {
+                inherit("a");
+                inherit("b");
+            } else inherit("geometry");
             for (const auto& x : GroupAttrs(d->name)) a[x.first] = x.second;
             if (d->name == "store" && !g_.Find(id)->text.empty()) {
                 if (FindBuiltin(g_.Find(id)->text)) return Err(e.pos, "store() cannot use the built-in name '" + g_.Find(id)->text + "'");

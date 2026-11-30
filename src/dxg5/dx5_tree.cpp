@@ -31,12 +31,14 @@ const Geometry* ChildAt(const Geometry& g, size_t k)
 
 class LeafCounter {
 public:
-    explicit LeafCounter(size_t cap)
-        : limit_(cap == std::numeric_limits<size_t>::max() ? cap : cap + 1) {}
+    explicit LeafCounter(size_t cap, std::string stop = {})
+        : limit_(cap == std::numeric_limits<size_t>::max() ? cap : cap + 1), stop_(std::move(stop)) {}
+
+    bool StopsAt(const Geometry& g) const { return !stop_.empty() && g.level == stop_; }
 
     size_t Count(const Geometry& g)
     {
-        if (g.child.empty()) return std::min(g.count, limit_);
+        if (g.child.empty() || StopsAt(g)) return std::min(g.count, limit_);
         auto cached = counts_.find(&g);
         if (cached != counts_.end()) return cached->second;
 
@@ -51,6 +53,7 @@ public:
 
 private:
     size_t limit_;
+    std::string stop_;
     std::unordered_map<const Geometry*, size_t> counts_;
 };
 
@@ -135,6 +138,13 @@ struct PathState {
     IdFn id;
 };
 
+int32_t SubIndex(Geometry& g, const GeoPtr& sub, std::unordered_map<const Geometry*, int32_t>& indices)
+{
+    const auto [it, inserted] = indices.emplace(sub.get(), static_cast<int32_t>(g.subs.size()));
+    if (inserted) g.subs.push_back(sub);
+    return it->second;
+}
+
 Geometry FlattenLevel(const Geometry& g, size_t count)
 {
     Geometry flat;
@@ -170,6 +180,7 @@ public:
 
     Geometry Run(const Geometry& g)
     {
+        flat_.level = g.level;
         Visit(g, nullptr);
         return std::move(flat_);
     }
@@ -193,8 +204,9 @@ private:
             if (!FindBuiltin(attr.first) && attr.first != "#basis") named.push_back(&attr);
 
         const size_t outerNames = names_.size();
+        const bool stop = counter_.StopsAt(g);
         for (size_t k = 0; k < g.count && row_ < flat_.count; ++k) {
-            const Geometry* child = ChildAt(g, k);
+            const Geometry* child = stop ? nullptr : ChildAt(g, k);
             if (child && counter_.Count(*child) == 0) continue;
 
             for (const auto* attr : named) names_.push_back({&attr->first, &attr->second, k});
@@ -222,13 +234,19 @@ private:
 
             if (child) {
                 Visit(*child, &entry);
-            } else if (parent) {
-                const Rot linear = entry.rotation;
-                const bool split = SplitAxes(linear, entry.rotation, entry.scale);
-                if (!split) entry.rotation = Rot{};
-                WriteLeaf(g, k, entry, split ? nullptr : &linear);
             } else {
-                WriteLeaf(g, k, entry, basis ? &localBasis : nullptr);
+                if (stop && ChildAt(g, k)) {
+                    if (flat_.child.empty()) flat_.child.assign(flat_.count, -1);
+                    flat_.child[row_] = SubIndex(flat_, g.subs[g.child[k]], subs_);
+                }
+                if (parent) {
+                    const Rot linear = entry.rotation;
+                    const bool split = SplitAxes(linear, entry.rotation, entry.scale);
+                    if (!split) entry.rotation = Rot{};
+                    WriteLeaf(g, k, entry, split ? nullptr : &linear);
+                } else {
+                    WriteLeaf(g, k, entry, basis ? &localBasis : nullptr);
+                }
             }
             names_.resize(outerNames);
         }
@@ -271,7 +289,51 @@ private:
     Column* basis_ = nullptr;
     std::vector<NamedValue> names_;
     std::map<std::string, NamedOutput> namedOutputs_;
+    std::unordered_map<const Geometry*, int32_t> subs_;
 };
+
+GeoPtr PlaceIn(const GeoPtr& tmpl, const GeoPtr& x, std::unordered_map<const Geometry*, GeoPtr>& placed)
+{
+    if (!tmpl || tmpl->count == 0) return tmpl;
+    const auto cached = placed.find(tmpl.get());
+    if (cached != placed.end()) return cached->second;
+
+    auto out = std::make_shared<Geometry>(*tmpl);
+    if (out->child.empty()) out->child.assign(out->count, -1);
+    const int32_t newChild = static_cast<int32_t>(out->subs.size());
+    if (std::find(out->child.begin(), out->child.end(), -1) != out->child.end()) out->subs.push_back(x);
+    for (int32_t& i : out->child) {
+        if (i < 0) i = newChild;
+        else out->subs[i] = PlaceIn(tmpl->subs[i], x, placed);
+    }
+    placed.emplace(tmpl.get(), out);
+    return out;
+}
+
+GeoPtr FlattenFrom(const GeoPtr& g, const std::string& outer, LeafCounter& counter,
+                   std::unordered_map<const Geometry*, GeoPtr>& collapsed)
+{
+    const auto cached = collapsed.find(g.get());
+    if (cached != collapsed.end()) return cached->second;
+    GeoPtr out = g;
+    if (outer.empty() || g->level == outer) {
+        if (!counter.StopsAt(*g) && std::any_of(g->child.begin(), g->child.end(), [](int32_t i) { return i >= 0; }))
+            out = std::make_shared<Geometry>(Flattener(counter.Count(*g), counter).Run(*g));
+    } else if (!counter.StopsAt(*g)) {
+        std::shared_ptr<Geometry> copy;
+        for (size_t i = 0; i < g->subs.size(); ++i) {
+            const GeoPtr& sub = g->subs[i];
+            if (!sub) continue;
+            const GeoPtr flat = FlattenFrom(sub, outer, counter, collapsed);
+            if (flat == sub) continue;
+            if (!copy) copy = std::make_shared<Geometry>(*g);
+            copy->subs[i] = flat;
+        }
+        if (copy) out = std::move(copy);
+    }
+    collapsed.emplace(g.get(), out);
+    return out;
+}
 
 }  // namespace
 
@@ -311,6 +373,66 @@ Geometry FlattenLeaves(const Geometry& g, size_t cap, bool* cut)
     const size_t count = std::min(leaves, cap);
     const bool oneLevel = std::none_of(g.child.begin(), g.child.end(), [](int32_t k) { return k >= 0; });
     return oneLevel ? FlattenLevel(g, count) : Flattener(count, counter).Run(g);
+}
+
+GeoPtr Place(const GeoPtr& tmpl, const GeoPtr& x)
+{
+    if (!x) return tmpl;
+    std::unordered_map<const Geometry*, GeoPtr> placed;
+    return PlaceIn(tmpl, x, placed);
+}
+
+GeoPtr Merge(const std::vector<GeoPtr>& in)
+{
+    size_t count = 0;
+    for (const auto& g : in)
+        if (g) count += g->count;
+    auto out = std::make_shared<Geometry>(MakePoints(count));
+    for (const auto& g : in) {
+        if (!g || !g->count) continue;
+        for (const auto& [name, col] : g->attrs) {
+            if (out->attrs.find(name) == out->attrs.end())
+                out->attrs.emplace(name, MakeColumn(col.type, count, Value{}));
+        }
+    }
+
+    std::unordered_map<const Geometry*, int32_t> subs;
+    size_t offset = 0;
+    for (size_t k = 0; k < in.size(); ++k) {
+        const auto& g = in[k];
+        if (!g || !g->count) continue;
+        if (!offset) out->level = g->level;
+        else if (out->level != g->level) out->level.clear();
+
+        const IdFn prefix = k == 0 ? IdFn{} : IdFnOf(dxg::MixId(HashStr("dx5.merge"), k));
+        if ((k != 0 || !g->idfn.empty()) && out->idfn.empty()) out->idfn.resize(count);
+        for (size_t i = 0; i < g->count; ++i) {
+            const size_t row = offset + i;
+            const IdFn id = Compose(prefix, EntryIdFn(*g, i));
+            out->id[row] = k == 0 ? g->id[i] : PathId(id);
+            if (!out->idfn.empty()) out->idfn[row] = id;
+            if (ChildAt(*g, i)) {
+                if (out->child.empty()) out->child.assign(count, -1);
+                out->child[row] = SubIndex(*out, g->subs[g->child[i]], subs);
+            }
+        }
+        for (auto& [name, col] : out->attrs) {
+            auto src = g->attrs.find(name);
+            if (src == g->attrs.end() && name == "#basis") src = g->attrs.find("rotation");
+            if (src == g->attrs.end() || !src->second.size()) continue;
+            for (size_t i = 0; i < g->count; ++i) col.Set(offset + i, src->second.Get(i));
+        }
+        offset += g->count;
+    }
+    return out;
+}
+
+GeoPtr FlattenSpan(const GeoPtr& g, const std::string& outer, const std::string& inner)
+{
+    if (!g || outer == "leaves") return g;
+    LeafCounter counter(std::numeric_limits<size_t>::max(), inner == "leaves" ? "" : inner);
+    std::unordered_map<const Geometry*, GeoPtr> collapsed;
+    return FlattenFrom(g, outer, counter, collapsed);
 }
 
 }  // namespace dx5
