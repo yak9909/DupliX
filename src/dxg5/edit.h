@@ -131,13 +131,41 @@ int64_t IntMacroDefault(int k);
 // <n> is an alias, a key or a node id; inputs may be P1's names (countX, rotZ, ...). '#' starts a comment.
 bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error);
 
-// ---- the stack view (design v5 14) ----
+// ---- the stack view (design v5 14; dx5_stack.cpp) ----
+// A row is one G -> G function; top to bottom is the |> chain (the top row acts first). A node with more than one
+// geometry input (Merge, Place) has its first input's chain above it and each further input's chain under it,
+// indented (a branch).
 struct StackRow {
     uint32_t node = 0;
     int depth = 0;               // indent (branches of a node with more than one geometry input)
-    bool collapsedGraph = false; // the part from here up is not a tree: shown as one row that opens the node view
+    bool collapsedGraph = false; // the part from here up is not a tree (an output used twice): one row that opens the node view
+    uint32_t branchOf = 0;       // the first row of a branch: the node it feeds, and its input
+    std::string branchInput;
 };
-// Output first going up its geometry inputs, listed upstream first (the top row acts first).
+// From the Output up its geometry inputs, upstream first; the Output is the last row. Empty when there is no Output.
 std::vector<StackRow> StackRows(const Graph& g);
+// The types "+ Add" offers: a geometry in its first geometry input, one output, a geometry (Set nodes, Delete,
+// Repeat, the built-in groups with an elm input, the user's such groups).
+std::vector<std::string> StackAddTypes(const Graph& g);
+// A node of `type` put into `input` of `consumer` (it takes what fed that input; its first geometry input is fed with
+// it). Its key follows the chain's head (design v5 14: <head>_<type>). Returns its id, or 0 (why).
+uint32_t StackInsertInto(Graph& g, uint32_t consumer, const std::string& input, const std::string& type, std::string* why);
+// The same, right after `node` (into the one input its output feeds).
+uint32_t StackInsertAfter(Graph& g, uint32_t node, const std::string& type, std::string* why);
+// The row taken out: what fed its first geometry input now feeds where its output went (the Output cannot go).
+bool StackRemove(Graph& g, uint32_t node, std::string* why);
+// The row swapped with the one above (dir -1) or below (dir +1) in its chain.
+bool StackMove(Graph& g, uint32_t node, int dir, std::string* why);
+// "On:" (design v5 20.4.1): does the node take a level (Set nodes, Store, Capture, Delete, Each)?
+bool TakesLevel(const Graph& g, const Node& n);
+struct StackLevel {
+    std::string ref;    // "" (Auto: the outermost), "leaves", or a placement's key
+    std::string label;  // "Auto (Grid)", "Grid", "Each copy"
+};
+// The node's choices: Auto, the placements upstream (outermost first), Each copy.
+std::vector<StackLevel> StackLevels(const Graph& g, uint32_t node);
+// What the node's "On:" shows ("Auto (Grid)", "Grid", "Each copy"; "? <ref>" when the ref is not upstream).
+std::string StackLevelLabel(const Graph& g, uint32_t node);
+bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why);
 
 }  // namespace dx5
