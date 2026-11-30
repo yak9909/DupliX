@@ -44,7 +44,7 @@ Get-Content (Join-Path $out "jsx.log")
 $areas = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "ui: area" | ForEach-Object { $_.Line -replace '^.*dx2: ', '' })
 $areas
 $ok = $true
-if (@($areas | Where-Object { $_ -match "^ui: area 1 " }).Count -gt 0) { Write-Host "WRONG: AE asked for a title area"; $ok = $false }
+# TRIAL (11/30 evening): the macro rows have PF_PUI_TOPIC | PF_PUI_DONT_ERASE_TOPIC again; their title areas are listed above
 if (@($areas | Where-Object { $_ -match "^ui: area 2 param 1:" }).Count -eq 0) { Write-Host "WRONG: the Overview was not drawn"; $ok = $false }
 $jl = Get-Content (Join-Path $out "jsx.log") -Raw
 if ($jl -notmatch "expression error: \[\]") { Write-Host "WRONG: the expression naming Macro 3 has an error"; $ok = $false }

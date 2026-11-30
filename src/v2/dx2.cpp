@@ -161,9 +161,10 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_MACRO_TOPIC, "Macros", false);
     for (int k = 0; k < kMacros; k++) {
         snprintf(nm, sizeof(nm), "Macro %d", k + 1);
-        // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write. No PF_PUI_TOPIC: with
-        // it AE drew no value and drew its own name over ours (the user, 11/30 evening)
-        b.Float(P_MACRO + k, nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
+        // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write.
+        // TRIAL (11/30 evening, the user looks in AE): PF_PUI_TOPIC alone made AE draw no value and its name over ours;
+        // with PF_PUI_DONT_ERASE_TOPIC too, does AE keep the value? dx2_ui.cpp draws the macro's name in orange.
+        b.Float(P_MACRO + k, nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k), kMacroRowUi);
     }
     b.End(P_MACRO_TOPIC_END);
 
@@ -194,7 +195,7 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "Int Macro %d", k + 1);
-        b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
+        b.Slider(P_INT + k, nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k), false, kMacroRowUi);
     }
     b.End(P_INT_TOPIC_END);
     // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's

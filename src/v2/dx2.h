@@ -84,6 +84,8 @@ A_u_longlong OriginId(PF_InData* in_data);
 bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[]);
 // The layer names of Layer 1..8 ("" if none), for the Overview and the editor.
 void LayerNames(PF_InData* in_data, std::string out[kLayers]);
+// The macro rows' UI flags (TRIAL, 11/30 evening: PF_PUI_DONT_ERASE_TOPIC with PF_PUI_TOPIC; the user looks in AE)
+constexpr PF_ParamUIFlags kMacroRowUi = PF_PUI_TOPIC | PF_PUI_DONT_ERASE_TOPIC;
 // Tests: DUPLIX2_TEST_RENAME="<name>" and Random Seed set to 7 try to show Macro 3 under that name (logged).
 void MaybeTestRename(PF_InData* in_data, PF_ParamDef* params[], int changed, int seed);
 // The problems the last evaluation of an instance's graph found (any thread: PreRender reports, the editor reads).
