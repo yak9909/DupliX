@@ -35,7 +35,9 @@
         if (step == "setup") {
             app.newProject();
             var c = app.project.items.addComp("L", 400, 300, 1, 1, 30);
-            var s = c.layers.addSolid([1, 0, 0], "S", 40, 40, 1, 1);
+            // a colour of its own on every run: the same frame again came from AE's disk cache (it persists between
+            // sessions) with no PreRender, and the test, which counts PreRenders, failed (12/01)
+            var s = c.layers.addSolid([1, 0, (new Date().getTime() % 997) / 99700], "S", 40, 40, 1, 1);
             var fx = s.property("ADBE Effect Parade").addProperty("DupliX2");
             c.openInViewer();  // as the user works: the comp shown (its viewer renders by itself)
             png(c, "l_before");
