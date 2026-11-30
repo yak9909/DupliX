@@ -310,35 +310,8 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
     }
 }
 
-// The macro a parameter is (Macro k+1 / Int Macro k+1), or false.
-bool MacroOfParam(int index, bool* isInt, int* k)
-{
-    if (index >= P_MACRO && index < P_MACRO + kMacros) return *isInt = false, *k = index - P_MACRO, true;
-    if (index >= P_INT && index < P_INT + kIntMacros) return *isInt = true, *k = index - P_INT, true;
-    return false;
-}
-
-// TRIAL (kMacroRowUi): the macro's name in orange in the middle of the title area, nothing painted under it, so the
-// user can tell in AE what AE still draws (its name, the value) and where ours lands
-void DrawMacroTitle(Canvas& c, const Rect& f, PF_ParamDef* params[], bool isInt, int k)
-{
-    const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
-    const std::string name = dx5::MacroLabel(*g, isInt, k);
-    const float fs = c.FontSize(), base = f.y + f.h * 0.5f + fs * 0.36f;
-    c.Text(f.x + f.w * 0.45f, base, Wide(name), {1.0f, 0.62f, 0.2f, 1}, 0, f.w * 0.3f);
-}
-
 PF_Err Draw(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_EventExtra* ev)
 {
-    bool isInt = false;
-    int k = 0;
-    if (ev->effect_win.area == PF_EA_PARAM_TITLE && MacroOfParam(ev->effect_win.index, &isInt, &k)) {
-        Canvas c(in_data, out_data, ev);
-        if (!c.Ok()) return PF_Err_NONE;
-        DrawMacroTitle(c, Frame(ev), params, isInt, k);
-        ev->evt_out_flags = PF_EO_HANDLED_EVENT;
-        return PF_Err_NONE;
-    }
     if (ev->effect_win.area != PF_EA_CONTROL || ev->effect_win.index != P_OVERVIEW) return PF_Err_NONE;
     Canvas c(in_data, out_data, ev);
     if (!c.Ok()) return PF_Err_NONE;
