@@ -17,7 +17,12 @@
   Render Mode の 3D Layers（P6）は今も Fast と同じ描画。Source が複数のときの GPU（GPU 上でアトラスを組む仕組みが要る）。
 - **利用者に試してもらうこと:** (1) 積み重ね表示（エディターの Stack タブ）の見た目と操作、(2) DupliX 2 の Fast (2D) を実際の場面で（カメラを動かす、3D レイヤーを手前に置いて Hidden by 3D Layers、モーションブラー、Canvas: Fit Copies）、
   (3) 前の節の本物のマウスでのドラッグと「{no current context}」。
-- **次の 1 手:** 利用者の試用の結果を待つ。その後は v5 17 節の P2（Morph・Polar・Sphere・Path・Fibonacci・Scatter・Point、Iterate ゾーン）。
+- **その後に済んだこと（4 時台後半）:** 無印を作り直して回帰（描画部の clip の影響）: 無印の `run_fast_mode.ps1`（identity・scatter・occlude・mb_world）FAST ALL PASS、
+  `run_merge.ps1 -Cases scene_basic` MERGE ALL PASS。回転の順番を変えた影響: 角度を取り出す計算は dxg5・graph に無い（`Decompose` は行列のまま）ので影響なし。
+  積み重ね表示: 値のドラッグ（スクラブ）とマクロのドラッグでつなぐ（`a61624b`、stack_test 12 件・エディター 34 件 PASS）。「On: target not found」は評価が問題の一覧に出している。
+- **次の 1 手（利用者の指示「止めが入るまで続ける」の続き）:** P2 の計画 `docs/superpowers/plans/2026-12-01-dx5-p2.md` を書いた。Task 1（Polar）から。
+  計画の末尾の「利用者に聞くこと」（Path を P7 に回すか、Morph の形の数の上限）は、答えがなければ筆者の勧めで進める。
+  積み重ね表示の残り: 2 階層のグループの「Grid2 › 1」だけ。
 
 ## 再開の手順（2026-12-01 3 時半、P1.5d の積み重ね表示が済み。利用者の追加の依頼: 無印 DupliX の Fast (2D) を DupliX 2 へ）
 
