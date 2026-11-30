@@ -13,7 +13,7 @@
 
 namespace dx5 {
 
-constexpr int kFormatVersion = 2;
+constexpr int kFormatVersion = 3;  // 3: a node's level= and space= (design v5 20.4); 2 reads the same
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumLayers = 8;

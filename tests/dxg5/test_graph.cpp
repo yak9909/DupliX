@@ -1,6 +1,7 @@
 // Task 2: the graph, its stored form (version 2) and the conversion of version 1 graphs.
 #include <string>
 
+#include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "graph/edit.h"
 #include "graph/graph.h"
@@ -35,7 +36,7 @@ TEST(v2_roundtrip)
 {
     const Graph g = Sample();
     const std::string a = Serialize(g);
-    CHECK(a.rfind("DupliX graph 2\n", 0) == 0);
+    CHECK(a.rfind("DupliX graph " + std::to_string(kFormatVersion) + "\n", 0) == 0);
     Graph h;
     std::string err;
     CHECK(Parse(a, &h, &err));
@@ -58,6 +59,58 @@ TEST(v2_roundtrip)
     }
     Graph k;
     CHECK(Parse(crlf, &k, &err) && Serialize(k) == a);
+}
+
+TEST(v3_round_trip)
+{
+    Graph g;
+    const uint32_t c = AddNode(g, "circle", "c", 0, 0);
+    const uint32_t h = AddNode(g, "grid", "h", 0, 100);
+    const uint32_t i = AddNode(g, "index", "i", 0, 200);
+    const uint32_t s = AddNode(g, "set_position", "s", 200, 100);
+    const uint32_t o = AddNode(g, "output", "out", 400, 100);
+    g.Find(h)->In("elm")->link = {c, 0};
+    g.Find(i)->setting = 3;
+    g.Find(i)->level = "h..c";
+    g.Find(s)->In("geometry")->link = {h, 0};
+    g.Find(s)->level = "leaves";
+    g.Find(s)->space = 1;
+    g.Find(o)->In("geometry")->link = {s, 0};
+    const std::string text = Serialize(g);
+    CHECK(text.rfind("DupliX graph 3\n", 0) == 0);
+    CHECK(text.find(" level=leaves space=world") != std::string::npos);
+    Graph back;
+    std::string err;
+    CHECK(Parse(text, &back, &err));
+    CHECK(Serialize(back) == text);
+    CHECK(back.nodes.size() == g.nodes.size());
+    for (const Node& n : g.nodes) {
+        const Node* m = back.FindKey(n.key);
+        CHECK(m != nullptr);
+        if (!m) continue;
+        CHECK(m->type == n.type && m->level == n.level && m->space == n.space && m->setting == n.setting && m->text == n.text);
+        CHECK(m->inputs.size() == n.inputs.size());
+        for (size_t k = 0; k < n.inputs.size() && k < m->inputs.size(); ++k)
+            CHECK(m->inputs[k].name == n.inputs[k].name && m->inputs[k].link.from == n.inputs[k].link.from &&
+                  m->inputs[k].link.output == n.inputs[k].link.output);
+    }
+}
+
+TEST(v2_reads_as_before)
+{
+    const std::string v2 =
+        "DupliX graph 2\nrevision 1\nnextid 5\nnode 1 grid 0 0 g\nin 1 cx const i:3\nin 1 cy const i:1\nin 1 sx const f:100\n"
+        "node 2 set_source 0 0 s\nin 2 geometry link 1 0\nin 2 source const i:2\nnode 3 output 0 0 out\nin 3 geometry link 2 0\n";
+    Graph g;
+    std::string err;
+    CHECK(Parse(v2, &g, &err));
+    for (const Node& n : g.nodes) CHECK(n.level.empty() && n.space == 0);
+    Graph again;
+    CHECK(Parse(Serialize(g), &again, &err));
+    const auto a = Evaluate(g, {}), b = Evaluate(again, {});
+    CHECK(a.elements.size() == 3);
+    CHECK(dxg::FormatElements(a) == dxg::FormatElements(b));
+    for (const auto& e : a.elements) CHECK(e.source == 2);
 }
 
 TEST(v2_unknown_node_kept)

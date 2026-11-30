@@ -1,4 +1,4 @@
-// DupliX 2 (design v5, 7): the graph's stored form (version 2) and the conversion of version 1 graphs.
+// DupliX 2 (design v5, 7): the graph's stored form (version 3; version 2 reads the same) and the conversion of version 1 graphs.
 #include "dxg5/graph.h"
 
 #include <algorithm>
@@ -617,6 +617,9 @@ std::string SerializeBody(const Graph& g, bool top)
             s += std::string(" salt=") + b;
         }
         if (n.setting) s += " setting=" + std::to_string(n.setting);
+        // version 3 (design v5 20.4): the level an operation works on, and Set's space
+        if (!n.level.empty()) s += " level=" + n.level;
+        if (n.space == 1) s += " space=world";
         const bool math = IsMathFamily(n.type);
         if (math) s += " op=" + n.text;
         s += "\n";
@@ -799,6 +802,8 @@ bool ParseBody(const std::string& text, Graph* gp)
                     else if (o.rfind("zone=", 0) == 0) ParseInt(o.substr(5), &n.zone);
                     else if (o.rfind("salt=", 0) == 0) ParseInt(o.substr(5), &n.salt, 16);
                     else if (o.rfind("setting=", 0) == 0) ParseInt(o.substr(8), &n.setting);
+                    else if (o.rfind("level=", 0) == 0) n.level = o.substr(6);
+                    else if (o == "space=world") n.space = 1;
                 }
                 g.nodes.push_back(n);
             } else {
