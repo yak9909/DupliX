@@ -40,6 +40,14 @@ f = set_position(o, vec(5000, 0, 0))
 m = merge(r, f)
 output(m)
 end
+== seed 17 ==
+# case 5 (Canvas: Fit Copies): outside the comp-sized frame
+code
+p = points(count: 1)
+r = set_rotation(p, rot(0, 0, 20))
+q = set_position(r, vec(330, 40, 0))
+output(q)
+end
 == seed 14 ==
 code
 p = points(count: 1)

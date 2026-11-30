@@ -34,7 +34,7 @@ try {
     }
     if (-not $ready) { throw "AE did not finish starting" }
     Start-Sleep -Seconds 3
-    foreach ($i in 0..4) {
+    foreach ($i in 0..5) {
         Send-Step "case$i" 60
         Start-Sleep -Seconds 4  # the idle hook writes this case's editor script meanwhile
     }

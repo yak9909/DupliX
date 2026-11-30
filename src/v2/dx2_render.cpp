@@ -128,6 +128,36 @@ bool FastSetup(PF_InData* in_data, A_long t, Pre* f)
     return true;
 }
 
+// Canvas = Fit Copies: the comp-sized frame grown to hold every copy (their screen bounds, a margin of 2 px for the
+// edges' filtering), in (downsampled) layer px; the area capped at 32 M px (cut around the frame's centre). As
+// DupliX's FitCopiesRect.
+constexpr double kFitMaxPixels = 32.0 * 1024 * 1024;
+PF_LRect FitCopiesRect(const Pre& f, const PF_LRect& full)
+{
+    double l = 1e300, t = 1e300, r = -1e300, b = -1e300;
+    for (const FastCopy& c : f.copies) {
+        const SourceRect& s = f.src[c.src];
+        const double srcRect[4] = {s.rect.left / f.dsX, s.rect.top / f.dsY, s.rect.right / f.dsX, s.rect.bottom / f.dsY};
+        double bb[4];
+        if (!(srcRect[2] > srcRect[0]) || !(srcRect[3] > srcRect[1]) || !rnd::CopyScreenBounds(f.cam, f.W, c.m4, srcRect, bb)) continue;
+        l = std::min(l, bb[0]), t = std::min(t, bb[1]), r = std::max(r, bb[2]), b = std::max(b, bb[3]);
+    }
+    if (!(r > l) || !(b > t)) return full;
+    // screen px -> layer px (screen = layer - anchor + comp centre), with the margin
+    const double sx = f.cam.compW / 2 - f.anchorX, sy = f.cam.compH / 2 - f.anchorY, m = 2;
+    double L = l - sx - m, T = t - sy - m, R = r - sx + m, B = b - sy + m;
+    L = std::min(L, full.left / f.dsX), T = std::min(T, full.top / f.dsY);
+    R = std::max(R, full.right / f.dsX), B = std::max(B, full.bottom / f.dsY);
+    const double area = (R - L) * (B - T);
+    if (area > kFitMaxPixels) {
+        const double cx = (full.left + full.right) / 2.0 / f.dsX, cy = (full.top + full.bottom) / 2.0 / f.dsY;
+        const double k = std::sqrt(kFitMaxPixels / area);
+        L = cx + (L - cx) * k, R = cx + (R - cx) * k, T = cy + (T - cy) * k, B = cy + (B - cy) * k;
+    }
+    auto clampL = [](double v) { return (A_long)std::max(-30000.0, std::min(30000.0, v)); };
+    return {clampL(std::floor(L * f.dsX)), clampL(std::floor(T * f.dsY)), clampL(std::ceil(R * f.dsX)), clampL(std::ceil(B * f.dsY))};
+}
+
 // An element's matrix: Source layer px -> this layer's px (row vectors). The Source's centre goes to the element's
 // position (from this layer's centre); the copy's axes are the basis' columns times its scale.
 void ElementM4(const dxg::Element& e, double k, double srcCx, double srcCy, double layerCx, double layerCy, double m[16])
@@ -311,6 +341,12 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     if (ok)
         max = {(A_long)std::floor((pre->anchorX - pre->cam.compW / 2) * dsx), (A_long)std::floor((pre->anchorY - pre->cam.compH / 2) * dsy),
                (A_long)std::ceil((pre->anchorX + pre->cam.compW / 2) * dsx), (A_long)std::ceil((pre->anchorY + pre->cam.compH / 2) * dsy)};
+    // Canvas = Fit Copies: grown to hold every copy (DupliX's FitCopiesRect)
+    AEFX_CLR_STRUCT(d);
+    if (ok && !PF_CHECKOUT_PARAM(in_data, P_CANVAS, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
+        if (d.u.pd.value == CV_FIT) max = FitCopiesRect(*pre, max);
+        PF_CHECKIN_PARAM(in_data, &d);
+    }
     // the picture depends on the camera, the comp and the anchor, which AE does not count as this effect's inputs
     // (PF_OutFlag2_I_MIX_GUID_DEPENDENCIES: mixed on every PreRender)
     if (extra->cb->GuidMixInPtr) {

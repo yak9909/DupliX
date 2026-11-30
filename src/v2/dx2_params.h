@@ -44,6 +44,11 @@ enum Param {
     // Arbitrary Data written by an AEGP as a reason to draw the frame again (a number's change it does: 11/29,
     // tests/ae/run_dx2_live.ps1)
     P_REVISION = P_INT_TOPIC_END + 1,                      // 103
+    // DupliX's Fast (2D) settings (the user, 12/01: all of DupliX's Fast (2D) in DupliX 2), appended
+    P_RENDER_TOPIC = P_REVISION + 1,                       // 104 "Rendering"
+    P_CANVAS = P_RENDER_TOPIC + 1,                         // 105: Comp Size / Fit Copies
+    P_OCCLUDE = P_CANVAS + 1,                              // 106: Hidden by 3D Layers
+    P_RENDER_TOPIC_END = P_OCCLUDE + 1,                    // 107
     P_NUM
 };
 constexpr int MacroParam(int k) { return P_MACRO + k; }
@@ -54,11 +59,15 @@ static_assert(DiskId(MacroParam(0)) == 5 && DiskId(MacroParam(31)) == 36, "M1..M
 static_assert(DiskId(P_MACRO_TOPIC_END) == 37 && DiskId(P_GRAPH) == 68 && DiskId(P_INT_TOPIC) == 69,
               "the parameter table of design v4 8.1");
 static_assert(DiskId(IntParam(0)) == 70 && DiskId(IntParam(31)) == 101 && DiskId(P_INT_TOPIC_END) == 102 &&
-                  DiskId(P_REVISION) == 103 && P_NUM == 104,
+                  DiskId(P_REVISION) == 103,
               "I1..I32 keep DupliX2-0070..0101 (design v5 4.4)");
+static_assert(DiskId(P_CANVAS) == 105 && DiskId(P_OCCLUDE) == 106 && P_NUM == 108, "Rendering: DupliX2-0104..0107");
 
 enum RenderMode { RM_3D_LAYERS = 1, RM_FAST = 2 };
 constexpr const char* kRenderModeItems = "3D Layers|Fast (2D)";
+// Canvas (DupliX's): the drawing's extent, the comp-sized frame or grown to hold every copy
+enum Canvas { CV_COMP = 1, CV_FIT = 2 };
+constexpr const char* kCanvasItems = "Comp Size|Fit Copies";
 
 }  // namespace dx2
 

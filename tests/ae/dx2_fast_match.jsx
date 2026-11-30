@@ -26,7 +26,9 @@
         {pos: [-60, 30, 300], rot: [-40, 0, 0]},
         {pos: [0, 0, 0], rot: [10, 20, 30]},
         // DupliX 2 on both sides, a Source on Layer 1: v1 one Source (seed 15), v2 two side by side in one image (16)
-        {layer: true}
+        {layer: true},
+        // Canvas = Fit Copies: the copy outside the comp-sized frame, the layer at 50% (2D) so the grown drawing shows
+        {pos: [330, 40, 0], rot: [0, 0, 20], canvas: true, seed: 17}
     ];
     // a colour of its own on every run: the same frame again comes from AE's disk cache with no render (12/01)
     var tint = (new Date().getTime() % 997) / 99700;
@@ -63,7 +65,8 @@
             f3.property(dx2(3)).setValue(v2 ? 16 : 15);
         } else if (v2) {
             var f2 = T.property("ADBE Effect Parade").addProperty("DupliX2");
-            f2.property(dx2(3)).setValue(11 + i);  // Random Seed: the editor script of this case
+            if (c.canvas) f2.property(dx2(105)).setValue(2);  // Canvas: Fit Copies
+            f2.property(dx2(3)).setValue(c.seed || 11 + i);  // Random Seed: the editor script of this case
         } else {
             var fx = T.property("ADBE Effect Parade").addProperty("DupliX");
             fx.property("DupliX-0037").setValue(2);  // Fast (2D)
@@ -75,7 +78,10 @@
                 fx.property(dx(WPOS + j)).setValue(c.pos[j]);
                 fx.property(dx(WROT + j)).setValue(c.rot[j]);
             }
+            if (c.canvas) fx.property(dx(39)).setValue(2);  // Canvas: Fit Copies
         }
+        // after Fast (2D) is on (switching it moves the layer's transform into DupliX's World Transform)
+        if (c.canvas) tg(T).property("ADBE Scale").setValue([50, 50]);
         comp.openInViewer();
     }
     try {

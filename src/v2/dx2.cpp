@@ -106,6 +106,13 @@ struct Builder {
         d.u.pd.u.namesptr = items;
         Add(d, at);
     }
+    void Checkbox(int at, const char* name, bool dflt)
+    {
+        PF_ParamDef d = Def(name, PF_Param_CHECKBOX, PF_ParamFlag_CANNOT_TIME_VARY);
+        d.u.bd.value = d.u.bd.dephault = dflt ? TRUE : FALSE;
+        d.u.bd.u.nameptr = "";
+        Add(d, at);
+    }
     void Layer(int at, const char* name)
     {
         PF_ParamDef d = Def(name, PF_Param_LAYER, PF_ParamFlag_SUPERVISE);
@@ -203,6 +210,13 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     // change does not, 11/29). Not shown in the Effect Controls (PF_PUI_INVISIBLE only: a row AEGP hides is not
     // read as a change at all), and no keys.
     b.Revision(P_REVISION);
+
+    // DupliX's Fast (2D) settings (12/01), appended: Canvas, and the comp's 3D layers in front of a copy hiding it
+    // (off by default: a project renders as it did)
+    b.Topic(P_RENDER_TOPIC, "Rendering", false);
+    b.Popup(P_CANVAS, "Canvas", kCanvasItems, CV_COMP);
+    b.Checkbox(P_OCCLUDE, "Hidden by 3D Layers", false);
+    b.End(P_RENDER_TOPIC_END);
 
     if (!b.err && b.next != P_NUM) {
         Log("ParamsSetup: %d parameters, expected %d", b.next, (int)P_NUM);
