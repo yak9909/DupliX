@@ -139,7 +139,7 @@ TEST(xform_set_conv_then_read)
     if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
     if (!graph.OutputNode()) return;
     const Mat4 expected = Affine({1, 2, 3}, RotXYZ(0, 0, 45), {1, 1, 1}, {});
-    const Node* set = graph.FindKey("s");
+    const Node* set = graph.FindKey("s_set_conv");  // a chain (points nested in its geometry): v5 20.5.2
     CHECK(set != nullptr);
     if (!set) return;
     const uint32_t setId = set->id;

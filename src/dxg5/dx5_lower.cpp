@@ -98,7 +98,7 @@ bool IsAttrCall(const Expr& e) { return e.kind == Expr::Call && e.text == "attr"
 std::unique_ptr<Expr> Clone(const Expr& e)
 {
     auto c = std::make_unique<Expr>();
-    c->kind = e.kind, c->pos = e.pos, c->text = e.text;
+    c->kind = e.kind, c->pos = e.pos, c->text = e.text, c->key = e.key;
     for (const auto& a : e.args) c->args.push_back(Clone(*a));
     for (const auto& a : e.named) c->named.emplace_back(a.first, Clone(*a.second));
     return c;
@@ -145,6 +145,8 @@ public:
             if (s.kind == Stmt::Group) programGroups_.insert(s.names[0]);
         for (const Stmt& s : p.stmts)
             if (s.kind == Stmt::Group && !DefineGroup(s)) return false;
+        if (!CheckPipes(p.stmts)) return false;
+        AssignKeys(p.stmts);
         for (const Stmt& s : p.stmts) {
             if (s.kind == Stmt::Group) continue;
             if (!Top(s)) return false;
@@ -218,6 +220,8 @@ public:
                 Bind(prm.name, Ref{id, 0, t, false});  // single until known: structural ones are found after
             }
         }
+        if (!CheckPipes(s.body)) return false;
+        AssignKeys(s.body);
         for (const Stmt& b : s.body)
             if (!Top(b)) return false;
         const Node* ret = nullptr;
@@ -297,6 +301,8 @@ public:
                 Bind(prm.name, r);
             }
         }
+        if (!CheckPipes(s.body)) return false;
+        AssignKeys(s.body);
         for (const Stmt& b : s.body)
             if (!Top(b)) return false;
         if (!g_.OutputNode()) return Err(s.pos, "a group must return its geometry");
@@ -918,21 +924,41 @@ private:
         if (d->name == "output") {
             if (g_.OutputNode()) return Err(e.pos, "only one Output");
         }
-        const uint32_t id = NewNode(d->name, key);
+        // a |> f(...): a goes to f's first geometry input (design v5 20.5.3)
+        const Expr* piped = nullptr;
+        for (const auto& a : e.named)
+            if (a.first == "|>") piped = a.second.get();
+        const int pipeInput = FirstGeoInput(*d);
+        if (piped && (pipeInput < 0 || d->name == "capture"))
+            return Err(e.pos, "this function takes no geometry: " + e.text + "() cannot follow |>");
+        // the key: kind#key, else the one chosen for the chain's stage (AssignKeys), else the caller's
+        std::string want = key;
+        if (!e.key.empty()) want = e.key;
+        else if (auto it = keys_.find(&e); it != keys_.end()) want = it->second;
+        const uint32_t id = NewNode(d->name, UniqueKey(g_, want));
         const std::string nkey = g_.Find(id)->key;
+        if (nkey != want && (!e.key.empty() || keys_.count(&e))) Note(e.pos, "names overlapped; the key was changed: " + want + " -> " + nkey);
         // the arguments to inputs
         std::vector<std::pair<int, const Expr*>> args;
         size_t pos = 0;
+        if (piped) args.push_back({pipeInput, piped});
         for (const auto& a : e.args) {
             if (a->kind == Expr::Str && d->text == "name") {
                 g_.Find(id)->text = a->text;
                 continue;
             }
+            if (piped && (int)pos == pipeInput) pos++;  // the piped geometry is not counted
             if (pos >= d->inputs.size()) return Err(a->pos, e.text + "() takes " + std::to_string(d->inputs.size()) + " arguments");
             args.push_back({(int)pos++, a.get()});
         }
         std::vector<std::pair<std::string, const Expr*>> disabled;
+        std::vector<std::pair<std::string, const Expr*>> scope;  // level: space: within: levels: (design v5 20.4)
         for (const auto& a : e.named) {
+            if (a.first == "|>") continue;
+            if (a.first == "level" || a.first == "space" || a.first == "within" || a.first == "levels") {
+                scope.push_back({a.first, a.second.get()});
+                continue;
+            }
             if (a.first.size() > 1 && a.first[0] == '_' && IsMathFamily(g_.Find(id)->type)) {
                 disabled.push_back({a.first.substr(1), a.second.get()});
                 continue;
@@ -1055,15 +1081,202 @@ private:
             }
             geoAttrs_[{id, 0}] = a;
         }
+        for (const auto& [name, x] : scope)
+            if (!Scope(id, *d, name, *x)) return false;
         r->node = id, r->output = 0, r->type = outType, r->constant = false;
         r->field = !d->outputs.empty() && d->outputs[0].field;
         if (d->name == "affine" || d->name == "decompose") r->field = argField;
+        if (d->name == "count" && g_.Find(id)->setting != 0) r->field = true;  // count(within: parent) etc. (20.4.4)
         if (d->name == "capture") r->type = Type::Geometry, r->field = false;
         captureType_[id] = outType;
         return true;
     }
 
     std::map<uint32_t, Type> captureType_;  // the type a capture() call's value has
+
+    // ---- chains (design v5 20.5.2, 20.5.3) ----
+    std::map<const Expr*, std::string> keys_;  // the key each chain stage gets (AssignKeys)
+
+    static int FirstGeoInput(const NodeDef& d)
+    {
+        for (size_t k = 0; k < d.inputs.size(); ++k)
+            if (d.inputs[k].type == Type::Geometry) return static_cast<int>(k);
+        return -1;
+    }
+
+    bool IsGeoCall(const Expr& e) const
+    {
+        if (e.kind != Expr::Call || IsMathFunction(e.text) || e.text == "expr") return false;
+        const NodeDef* d = Def(e.text);
+        return d && !d->outputs.empty() && d->outputs[0].type == Type::Geometry;
+    }
+
+    // what fills the call's first geometry input: |>, its name, or the positional argument there
+    const Expr* FirstGeoArg(const Expr& e) const
+    {
+        const NodeDef* d = Def(e.text);
+        const int gi = d ? FirstGeoInput(*d) : -1;
+        if (gi < 0) return nullptr;
+        for (const auto& a : e.named)
+            if (a.first == "|>" || a.first == d->inputs[gi].name) return a.second.get();
+        int pos = 0;
+        for (const auto& a : e.args) {
+            if (a->kind == Expr::Str && d->text == "name") continue;
+            if (pos++ == gi) return a.get();
+        }
+        return nullptr;
+    }
+
+    // the chain's stages, innermost first: each fills the next one's first geometry input
+    void ChainStages(const Expr& e, std::vector<const Expr*>* out) const
+    {
+        if (!IsGeoCall(e)) return;
+        if (const Expr* inner = FirstGeoArg(e)) ChainStages(*inner, out);
+        out->push_back(&e);
+    }
+
+    // |> before something that takes no geometry (a math function, a value): an error where it is written
+    bool CheckPipes(const Expr& e)
+    {
+        if (e.kind == Expr::Call) {
+            bool piped = false;
+            for (const auto& a : e.named) piped |= a.first == "|>";
+            if (piped && (IsMathFunction(e.text) || e.text == "expr" || !Def(e.text)))
+                return Err(e.pos, "this function takes no geometry: " + e.text + "() cannot follow |>");
+        }
+        for (const auto& a : e.args)
+            if (!CheckPipes(*a)) return false;
+        for (const auto& a : e.named)
+            if (!CheckPipes(*a.second)) return false;
+        return true;
+    }
+    bool CheckPipes(const std::vector<Stmt>& stmts)
+    {
+        for (const Stmt& s : stmts) {
+            if (s.value && !CheckPipes(*s.value)) return false;
+            if (!CheckPipes(s.body) || !CheckPipes(s.elseBody)) return false;
+        }
+        return true;
+    }
+
+    // Every chain stage's key, before any node is made (design v5 20.5.2): kind#key; the rule's name if the previous
+    // graph has it (same type); the other form's name if the previous graph has it and no stage took it; the rule's.
+    void AssignKeys(const std::vector<Stmt>& stmts)
+    {
+        struct Stage {
+            const Expr* e;
+            std::string type, rule, alt;
+        };
+        std::vector<Stage> stages;
+        std::map<std::string, int> assigned;  // a name assigned again: its head is name_2, name_3, ...
+        for (const Stmt& s : stmts) {
+            std::vector<std::pair<std::string, const Expr*>> heads;
+            if (s.kind == Stmt::Assign && s.names.size() == 1 && s.value) {
+                const int n = ++assigned[s.names[0]];
+                heads.push_back({n == 1 ? s.names[0] : s.names[0] + "_" + std::to_string(n), s.value.get()});
+            } else if (s.kind == Stmt::Return && s.value) {
+                if (s.value->kind == Expr::Call && s.value->text == "()")
+                    for (const auto& a : s.value->named) heads.push_back({"ret_" + a.first, a.second.get()});
+                else
+                    heads.push_back({"ret", s.value.get()});
+            }
+            for (const auto& [head, e] : heads) {
+                std::vector<const Expr*> chain;
+                ChainStages(*e, &chain);
+                std::map<std::string, int> kinds;
+                for (const Expr* c : chain) {
+                    Stage st{c, Def(c->text)->name, "", ""};
+                    if (chain.size() == 1) {
+                        st.rule = head, st.alt = head + "_" + c->text;
+                    } else {
+                        const int k = ++kinds[c->text];
+                        st.rule = head + "_" + c->text + (k > 1 ? "_" + std::to_string(k) : ""), st.alt = head;
+                    }
+                    stages.push_back(st);
+                }
+            }
+        }
+        std::set<std::string> taken;
+        std::vector<char> done(stages.size(), 0);
+        auto take = [&](size_t i, const std::string& k) {
+            keys_[stages[i].e] = k;
+            taken.insert(k);
+            done[i] = 1;
+        };
+        auto prevHas = [&](const std::string& k, const std::string& type) {
+            const Node* p = prev_.FindKey(k);
+            return p && p->type == type && !taken.count(k);
+        };
+        for (size_t i = 0; i < stages.size(); ++i)
+            if (!stages[i].e->key.empty()) take(i, stages[i].e->key);
+        for (size_t i = 0; i < stages.size(); ++i)
+            if (!done[i] && prevHas(stages[i].rule, stages[i].type)) take(i, stages[i].rule);
+        for (size_t i = 0; i < stages.size(); ++i)
+            if (!done[i] && prevHas(stages[i].alt, stages[i].type)) take(i, stages[i].alt);
+        for (size_t i = 0; i < stages.size(); ++i)
+            if (!done[i]) take(i, stages[i].rule);
+    }
+
+    // is the placement `ref` names (its call key, before any "/") upstream of node id along geometry wires?
+    bool LevelUpstream(uint32_t id, const std::string& ref, bool anywhere) const
+    {
+        const Node* target = g_.FindKey(ref.substr(0, ref.find('/')));
+        if (!target || !IsGeoType(*target)) return false;
+        if (anywhere) return true;
+        std::vector<uint32_t> todo = {id};
+        std::set<uint32_t> seen;
+        while (!todo.empty()) {
+            const uint32_t n = todo.back();
+            todo.pop_back();
+            if (!seen.insert(n).second) continue;
+            const Node* x = g_.Find(n);
+            if (!x) continue;
+            if (n != id && n == target->id) return true;
+            for (const InputSlot& s : x->inputs) {
+                const Node* f = s.link.from ? g_.Find(s.link.from) : nullptr;
+                if (f && IsGeoType(*f)) todo.push_back(f->id);
+            }
+        }
+        return false;
+    }
+
+    // level: / space: / within: / levels: of a call (design v5 20.4)
+    bool Scope(uint32_t id, const NodeDef& d, const std::string& name, const Expr& x)
+    {
+        Node* n = g_.Find(id);
+        const bool numbering = d.name == "index" || d.name == "count" || d.name == "rank" || d.name == "accumulate";
+        auto word = [](const Expr& v, std::string* out) {
+            if (v.kind != Expr::Name && v.kind != Expr::Str) return false;
+            *out = v.text;
+            return true;
+        };
+        std::string w;
+        if (name == "space") {
+            if (!word(x, &w) || (w != "world" && w != "parent")) return Err(x.pos, "write space: world or space: parent");
+            n->space = w == "world" ? 1 : 0;
+            return true;
+        }
+        if (name == "within") {
+            if (!word(x, &w) || w != "parent") return Err(x.pos, "write within: parent");
+            n->setting = 1;
+            return true;
+        }
+        if (name == "levels") {
+            std::string a, b;
+            if (x.kind != Expr::Binary || x.text != ".." || !word(*x.args[0], &a) || !word(*x.args[1], &b))
+                return Err(x.pos, "write levels: <outer key>..<inner key>");
+            for (const std::string& ref : {a, b})
+                if (ref != "leaves" && !LevelUpstream(id, ref, numbering)) return Err(x.pos, "On: " + ref + " is not a level upstream");
+            n->level = a + ".." + b;
+            if (numbering) n->setting = 3;
+            return true;
+        }
+        if (!word(x, &w)) return Err(x.pos, "write level: <key> or level: leaves");
+        if (w != "leaves" && !LevelUpstream(id, w, numbering)) return Err(x.pos, "On: " + w + " is not a level upstream");
+        n->level = w;
+        if (numbering) n->setting = 2;
+        return true;
+    }
 
     // ---- statements ----
     std::string KeyFor(const std::string& name, Pos p)

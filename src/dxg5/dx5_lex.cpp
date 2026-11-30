@@ -85,8 +85,9 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
             adv(j + 1 - i);
             continue;
         }
-        static const char* ops[] = {"**", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "=>", "+", "-", "*",
-                                    "/",  "%",  "<",  ">",  "!",  "?",  ":",  "=",  "(",  ")",  "{",  "}",  ",", ".",  ";"};
+        // |> (the pipe), kind#key, K1..K2 (design v5 20.5)
+        static const char* ops[] = {"**", "==", "!=", "<=", ">=", "&&", "||", "|>", "..", "+=", "-=", "*=", "/=", "=>", "+", "-",
+                                    "*",  "/",  "%",  "<",  ">",  "!",  "?",  ":",  "=",  "(",  ")",  "{",  "}",  ",", ".",  ";", "#"};
         bool found = false;
         for (const char* o : ops) {
             const size_t len = std::char_traits<char>::length(o);

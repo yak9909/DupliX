@@ -27,7 +27,10 @@ struct Expr {
     // Member: [base]; MemberExpr: [base, expr]; Unary: [a]; Binary: [a, b]; Cond: [c, a, b]; Lambda: [body];
     // Call: the positional arguments
     std::vector<std::unique_ptr<Expr>> args;
-    std::vector<std::pair<std::string, std::unique_ptr<Expr>>> named;  // Call: the named arguments, in order
+    // Call: the named arguments, in order. `a |> f(...)` is f(...) with a as the named argument "|>" (put first): the
+    // reader gives it to f's first geometry input (design v5 20.5.3). `levels: K1..K2` is a Binary "..".
+    std::vector<std::pair<std::string, std::unique_ptr<Expr>>> named;
+    std::string key;  // Call: the key written as kind#key(...) (design v5 20.5.2)
 };
 
 struct Param {

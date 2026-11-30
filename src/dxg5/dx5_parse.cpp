@@ -52,7 +52,29 @@ struct Parser {
     }
 
     // ---- expressions ----
-    std::unique_ptr<Expr> ParseE() { return Cond(); }
+    // a |> f(...) |> g(...): the lowest; a line may start with |> to go on (design v5 20.5.3)
+    std::unique_ptr<Expr> ParseE()
+    {
+        auto a = Cond();
+        while (a) {
+            size_t k = 0;
+            while (Peek(k).kind == Token::Newline) k++;
+            if (!IsOp("|>", k)) break;
+            i += k + 1;
+            while (Peek().kind == Token::Newline) i++;
+            const Pos p = Peek().pos;
+            auto f = Postfix();
+            if (!f) return nullptr;
+            if (f->kind != Expr::Call) {
+                failed = true;
+                err = {p, "the right of |> must be a call: f(...)"};
+                return nullptr;
+            }
+            f->named.insert(f->named.begin(), std::make_pair(std::string("|>"), std::move(a)));
+            a = std::move(f);
+        }
+        return a;
+    }
 
     std::unique_ptr<Expr> Cond()
     {
@@ -176,9 +198,15 @@ struct Parser {
                 auto e = Make(Expr::Call, k.pos, k.text);
                 return FormulaBody(std::move(e));
             }
+            std::string key;  // kind#key(...)
+            if (IsOp("#") && Peek(1).kind == Token::Ident && IsOp("(", 2)) {
+                key = Peek(1).text;
+                i += 2;
+            }
             if (!IsOp("(")) return Make(Expr::Name, k.pos, k.text);
             i++;
             auto e = Make(Expr::Call, k.pos, k.text);
+            e->key = key;
             if (IsOp(")")) {
                 i++;
                 if (k.text == "expr" && IsOp("{")) return FormulaBody(std::move(e));
@@ -190,6 +218,16 @@ struct Parser {
                     i += 2;
                     auto v = ParseE();
                     if (!v) return nullptr;
+                    if (IsOp("..")) {  // levels: K1..K2
+                        const Pos p = Peek().pos;
+                        i++;
+                        auto w = ParseE();
+                        if (!w) return nullptr;
+                        auto range = Make(Expr::Binary, p, "..");
+                        range->args.push_back(std::move(v));
+                        range->args.push_back(std::move(w));
+                        v = std::move(range);
+                    }
                     e->named.emplace_back(name, std::move(v));
                 } else {
                     if (!e->named.empty()) {
