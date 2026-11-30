@@ -19,6 +19,14 @@ edit 150
 wait 200
 expect-const g sx 150.0
 expect-code-has sx: 150
+# a constant dragged right by 30 px: +30 (written while dragged, one undo step)
+point stack g value sx
+down
+move 30 0 3
+wait 100
+up
+wait 200
+expect-const g sx 180.0
 
 # "+" under s: a Set Opacity row (its key follows the chain: s_set_opacity)
 point stack s add

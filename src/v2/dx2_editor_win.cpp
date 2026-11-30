@@ -161,6 +161,7 @@ struct Win {
     std::set<uint32_t> stackOpen;
     int stackScroll = 0, stackHeight = 0;
     std::vector<StackHit> stackHits;
+    RECT stackEditRect{};  // the stack row's value being dragged (its edit box opens there on a click)
 } g_win;
 
 // keys held: the real ones, or those a test script holds
@@ -2618,6 +2619,32 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         if (g_win.view == View::Stack) {
             SetFocus(h);
+            g_win.start = g_win.now = p;
+            g_win.moved = false;
+            if (!In(CanvasRect(), p)) {
+                // a macro dragged from the panel onto a row's value links it (as in the node view)
+                const HitInfo hi = HitTest(p);
+                if (hi.what == Hit::Macro) {
+                    g_win.drag = Drag::MacroLink;
+                    g_win.macroDragInt = hi.isInt, g_win.macroDragK = hi.index;
+                    SetCapture(h);
+                }
+                return 0;
+            }
+            // a constant: dragged left / right changes it (written while dragged), a click types it (as in the node view)
+            if (const StackHit* sh = StackHitAt(p); sh && sh->what == SHit::Value && sh->input >= 0) {
+                const dx5::Node* n = G().Find(sh->node);
+                if (n && sh->input < (int)n->inputs.size() && !n->inputs[sh->input].link.from && Scrubbable(*n, sh->input)) {
+                    g_win.dragNode = n->id, g_win.dragIndex = sh->input, g_win.stackEditRect = sh->r;
+                    g_win.drag = Drag::Scrub;
+                    g_win.startValue = dx5::AsFloat(n->inputs[sh->input].value);
+                    static uint64_t stackDrags = 0;
+                    g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++stackDrags + 0x8000;
+                    g_win.liveWrites = 0;
+                    SetCapture(h);
+                    return 0;
+                }
+            }
             StackClick(p);
             return 0;
         }
@@ -2837,7 +2864,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (!wired && g_win.lifted) Save("unwire");  // a lifted wire let go elsewhere comes off
             g_win.lifted = false;
         } else if (d == Drag::MacroLink) {
-            const HitInfo hi = HitTest(p);
+            HitInfo hi = HitTest(p);
+            if (g_win.view == View::Stack) {  // a stack row's value (design v5 14)
+                const StackHit* sh = StackHitAt(p);
+                hi = sh && sh->what == SHit::Value && sh->input >= 0 ? HitInfo{Hit::Value, sh->node, sh->input} : HitInfo{};
+            }
             const dx5::Node* n = hi.what == Hit::Value ? G().Find(hi.node) : nullptr;
             if (g_win.moved && n && hi.index < (int)n->inputs.size()) {
                 if (dx5::LinkMacro(G(), n->id, n->inputs[hi.index].name, g_win.macroDragInt, g_win.macroDragK)) {
@@ -2860,6 +2891,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 } else {
                     const dx5::InputDef* id = InDef(*n, n->inputs[g_win.dragIndex].name);
                     if (id && !id->choices.empty()) ValueMenu(p, n->id, g_win.dragIndex);
+                    else if (g_win.view == View::Stack) BeginValueEditAt(*n, g_win.dragIndex, g_win.stackEditRect, g_win.font);
                     else BeginValueEdit(*n, g_win.dragIndex);
                 }
             }
