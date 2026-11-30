@@ -134,8 +134,15 @@ struct Builder {
         d.ui_height = (A_short)height;
         Add(d, at);
     }
-    // a macro's name row (dx2_ui.cpp draws the name small and a 1 px line under it): no name of its own, no data
-    void NameRow(int at) { Custom(at, "", kNameRowHeight); }
+    // a macro's name row (dx2_ui.cpp draws the name small and a 1 px line under it): no name of its own, no data.
+    // Drawn in the row's title area (PF_PUI_TOPIC): a PF_PUI_CONTROL area got an empty title row of its own above
+    // it from AE (31 px more, AE's log 11/30), and a NO_DATA row has no stopwatch or value for AE to draw over it
+    void NameRow(int at)
+    {
+        PF_ParamDef d = Def("", PF_Param_NO_DATA);
+        d.ui_flags = PF_PUI_TOPIC;
+        Add(d, at);
+    }
     void Graph(int at)
     {
         PF_ParamDef d = Def("Graph", PF_Param_ARBITRARY_DATA, PF_ParamFlag_CANNOT_TIME_VARY);

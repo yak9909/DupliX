@@ -114,7 +114,6 @@ void MaybeRunTestScript(PF_InData* in_data, int changed, int seed);
 PF_Err HandleEvent(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_LayerDef* output,
                    PF_EventExtra* extra);
 constexpr int kOverviewHeight = 132;
-constexpr int kNameRowHeight = 13;  // a macro's name row: the name small, a 1 px line at its foot
 
 // ---- render (dx2_render.cpp) ----
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra);

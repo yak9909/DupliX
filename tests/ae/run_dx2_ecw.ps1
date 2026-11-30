@@ -39,12 +39,14 @@ try {
     $null = Repair-AeCrashState
 }
 Get-Content (Join-Path $out "jsx.log")
-# the macro rows are AE's own again (no PF_PUI_TOPIC, the user 11/30 evening): AE asks for no title area; the
-# Overview is still drawn, and where AE lets each event draw is logged
+# the macro rows are AE's own (no PF_PUI_TOPIC, the user 11/30 evening); the name rows under them are title areas
+# (PF_PUI_TOPIC): AE asks for the title areas of the shown name rows only (Macro 2 = 8, Macro 3 = 10,
+# Int Macro 1 = 103; Macro 1 is hidden), the Overview is still drawn, and where AE lets each event draw is logged
 $areas = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "ui: area" | ForEach-Object { $_.Line -replace '^.*dx2: ', '' })
 $areas
 $ok = $true
-if (@($areas | Where-Object { $_ -match "^ui: area 1 " }).Count -gt 0) { Write-Host "WRONG: AE asked for a title area"; $ok = $false }
+$titles = @($areas | Where-Object { $_ -match "^ui: area 1 param (\d+):" } | ForEach-Object { [int]($_ -replace '^ui: area 1 param (\d+):.*$', '$1') } | Sort-Object -Unique)
+if (($titles -join ",") -ne "8,10,103") { Write-Host ("WRONG: title areas asked for params [{0}], expected 8,10,103" -f ($titles -join ",")); $ok = $false }
 if (@($areas | Where-Object { $_ -match "^ui: area 2 param 1:" }).Count -eq 0) { Write-Host "WRONG: the Overview was not drawn"; $ok = $false }
 $jl = Get-Content (Join-Path $out "jsx.log") -Raw
 if ($jl -notmatch "expression error: \[\]") { Write-Host "WRONG: the expression naming Macro 3 has an error"; $ok = $false }

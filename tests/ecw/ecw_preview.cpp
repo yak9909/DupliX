@@ -5,7 +5,9 @@
 // The plug-in's own drawing is real (its code runs as in AE). What AE draws itself (twirls, stopwatches, names,
 // values) is NOT AE's: it is an approximation from a screenshot of AE 2025 (11/30, 100% scale), only there to show
 // where the plug-in's drawing lands. Behaviour seen in AE and copied here: a row with PF_PUI_TOPIC gets a title area
-// that starts left of the stopwatch; AE draws the stopwatch and the name over it afterwards and draws no value.
+// that starts left of the stopwatch; AE draws the stopwatch and the name over it afterwards and draws no value
+// (a NO_DATA row has neither). A PF_PUI_CONTROL area starts 27 px under the row above (an empty title row and a gap)
+// and the next row starts 4 px under it (AE's log, 11/30).
 //
 //   ecw_preview.exe <plugin.aex> <out.png> [--width 300] [--font 12] [--graph <graph text file>] [--show-all]
 //
@@ -518,14 +520,14 @@ int wmain(int argc, wchar_t** argv)
         if (d.ui_flags & PF_PUI_CONTROL) {
             // a custom control: its name on a row, the control below it, across the panel (approximate)
             DrawText(g, Wide(name), g_surface.fontSize, kAeText, kStopwatchX + indent + kNameAfterWatch, (float)y + kBaseline, 0, 0);
-            y += kRowH;
+            y += kRowH + 4;
             const int h = d.ui_height > 0 ? d.ui_height : kRowH;
             send(PF_EA_CONTROL, (int)i, (int)(14 + indent), y, width - (int)(14 + indent) - 6, h);
             y += h + 4;
             continue;
         }
         const float watch = kStopwatchX + indent;
-        const bool keyable = d.param_type != PF_Param_LAYER;
+        const bool keyable = d.param_type != PF_Param_LAYER && d.param_type != PF_Param_NO_DATA;
         if (d.ui_flags & PF_PUI_TOPIC) {
             // AE: the title area starts left of the stopwatch; AE draws the stopwatch and its name over it after, no value
             const int fx = (int)(watch - kTitleBeforeWatch);
