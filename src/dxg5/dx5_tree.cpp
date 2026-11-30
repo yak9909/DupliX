@@ -691,6 +691,127 @@ GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified,
     return LevelWriter(v, modified, keep).Rebuild(g);
 }
 
+std::string LevelName(const Geometry& g, const std::string& ref)
+{
+    if (ref == "leaves") return ref;
+    return ConcreteLevel(g, ref, nullptr);
+}
+
+namespace {
+
+// ctx's paths (a tree's own outermost level: each row is its own one-step path)
+ViewPaths PathsOf(const Geometry& ctx)
+{
+    if (ctx.viewPaths && ctx.viewPaths->size() == ctx.count) return *ctx.viewPaths;
+    ViewPaths p(ctx.count);
+    for (size_t k = 0; k < ctx.count; ++k) p[k] = {{&ctx, static_cast<uint32_t>(k)}};
+    return p;
+}
+
+bool AtLevel(const PathStep& s, const std::string& level)
+{
+    return level == "leaves" ? !ChildAt(*s.geo, s.entry) : s.geo->level == level;
+}
+
+// the outermost step of the path at `level` (-1 if none)
+int StepAt(const std::vector<PathStep>& p, const std::string& level)
+{
+    if (level.empty()) return -1;
+    for (size_t i = 0; i < p.size(); ++i)
+        if (AtLevel(p[i], level)) return static_cast<int>(i);
+    return -1;
+}
+
+// how many entries of the range end below entry k of g (the range ends at `inner`, or at a leaf)
+class RangeCounter {
+public:
+    explicit RangeCounter(std::string inner) : inner_(std::move(inner)) {}
+    int64_t Entry(const Geometry& g, size_t k)
+    {
+        const GeoPtr& c = ChildAt(g, k);
+        if (!c || AtLevel({&g, static_cast<uint32_t>(k)}, inner_)) return 1;
+        return Total(*c);
+    }
+    int64_t Total(const Geometry& g)
+    {
+        auto it = memo_.find(&g);
+        if (it != memo_.end()) return it->second;
+        int64_t n = 0;
+        for (size_t k = 0; k < g.count; ++k) n += Entry(g, k);
+        memo_[&g] = n;
+        return n;
+    }
+
+private:
+    std::string inner_;
+    std::unordered_map<const Geometry*, int64_t> memo_;
+};
+
+}  // namespace
+
+std::vector<size_t> SiblingGroups(const Geometry& ctx)
+{
+    const ViewPaths paths = PathsOf(ctx);
+    std::map<std::vector<std::pair<const Geometry*, uint32_t>>, size_t> groups;
+    std::vector<size_t> out(ctx.count);
+    for (size_t r = 0; r < ctx.count; ++r) {
+        std::vector<std::pair<const Geometry*, uint32_t>> parent;
+        for (size_t i = 0; i + 1 < paths[r].size(); ++i) parent.push_back({paths[r][i].geo, paths[r][i].entry});
+        out[r] = groups.emplace(parent, groups.size()).first->second;
+    }
+    return out;
+}
+
+Numbering NumberRows(const Geometry& ctx, NumberScope scope, const std::string& ref)
+{
+    const size_t n = ctx.count;
+    Numbering out;
+    out.index.assign(n, 0);
+    out.count.assign(n, 1);
+    if (scope == NumberScope::Whole) {
+        for (size_t r = 0; r < n; ++r) out.index[r] = static_cast<int64_t>(r), out.count[r] = static_cast<int64_t>(n);
+        return out;
+    }
+    if (scope == NumberScope::WithinParent) {
+        const std::vector<size_t> group = SiblingGroups(ctx);
+        std::vector<int64_t> seen(n, 0);
+        for (size_t r = 0; r < n; ++r) out.index[r] = seen[group[r]]++;
+        for (size_t r = 0; r < n; ++r) out.count[r] = seen[group[r]];
+        return out;
+    }
+    const ViewPaths paths = PathsOf(ctx);
+    if (!n) return out;
+    const Geometry& root = *paths[0][0].geo;
+    if (scope == NumberScope::Level) {
+        const std::string level = LevelName(root, ref);
+        for (size_t r = 0; r < n; ++r) {
+            const int i = StepAt(paths[r], level);
+            if (i < 0) continue;
+            out.index[r] = paths[r][i].entry;
+            out.count[r] = static_cast<int64_t>(paths[r][i].geo->count);
+        }
+        return out;
+    }
+    // Levels: K1..K2 counted as one (flatten order of the range)
+    const size_t dots = ref.find("..");
+    const std::string outer = LevelName(root, dots == std::string::npos ? ref : ref.substr(0, dots));
+    const std::string inner = dots == std::string::npos ? std::string() : LevelName(root, ref.substr(dots + 2));
+    RangeCounter counter(inner);
+    for (size_t r = 0; r < n; ++r) {
+        const std::vector<PathStep>& p = paths[r];
+        int start = StepAt(p, outer), end = StepAt(p, inner);
+        if (start < 0 && end < 0) continue;
+        if (start < 0) start = end;  // a missing level counts as one
+        if (end < start) end = static_cast<int>(p.size()) - 1;
+        int64_t index = 0;
+        for (int i = start; i <= end; ++i)
+            for (uint32_t j = 0; j < p[i].entry; ++j) index += i == end ? 1 : counter.Entry(*p[i].geo, j);
+        out.index[r] = index;
+        out.count[r] = counter.Total(*p[start].geo);
+    }
+    return out;
+}
+
 Column WorldColumn(const Geometry& ctx, int which)
 {
     static const char* own[3] = {"position", "rotation", "scale"};

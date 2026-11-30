@@ -119,6 +119,13 @@ void Geometry::Filter(const std::vector<char>& keep)
     pick(id);
     pick(child);
     pick(idfn);
+    if (viewPaths && viewPaths->size() == count) {
+        auto paths = std::make_shared<ViewPaths>(*viewPaths);
+        pick(*paths);
+        viewPaths = paths;
+    } else {
+        viewPaths.reset();
+    }
     for (auto& kv : attrs) {
         Column& c = kv.second;
         if (c.size() != count) continue;  // a single value stays

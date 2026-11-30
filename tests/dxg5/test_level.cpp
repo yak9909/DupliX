@@ -64,7 +64,110 @@ Geometry Leaves(const Graph& g, const std::string& key)
 
 Vec3 ElementPos(const dxg::Element& e) { return {e.pos[0], e.pos[1], e.pos[2]}; }
 
+// every node of `type` numbers with this setting / level
+void Numbered(Graph& g, const std::string& type, int setting, const std::string& level = "")
+{
+    for (Node& n : g.nodes)
+        if (n.type == type) n.setting = setting, n.level = level;
+}
+
+int64_t IntAt(const Geometry& g, const std::string& name, size_t k)
+{
+    auto it = g.attrs.find(name);
+    CHECK(it != g.attrs.end() && k < g.count);
+    return it != g.attrs.end() && k < g.count ? AsInt(it->second.Get(k)) : -1;
+}
+
+// index and count stored on the leaves of the scene, numbered with setting / level
+Geometry LeafNumbers(int setting, const std::string& level = "")
+{
+    Graph g = Scene("a = store(h, \"n\", index)\ns = store(a, \"c\", count)\noutput(s)\n");
+    On(g, "a", "leaves");
+    On(g, "s", "leaves");
+    Numbered(g, "index", setting, level);
+    Numbered(g, "count", setting, level);
+    CHECK(Evaluate(g, {}).warnings.empty());
+    return Leaves(g, "s");
+}
+
 }  // namespace
+
+TEST(index_default_flat)
+{
+    const Geometry g = LeafNumbers(0);
+    CHECK(g.count == 12);
+    CHECK(IntAt(g, "n", 7) == 7 && IntAt(g, "c", 7) == 12);
+}
+
+TEST(index_within_parent)
+{
+    const Geometry g = LeafNumbers(1);
+    CHECK(IntAt(g, "n", 7) == 1 && IntAt(g, "c", 7) == 6);
+    CHECK(IntAt(g, "n", 5) == 5 && IntAt(g, "n", 6) == 0);
+}
+
+TEST(index_level_ref)
+{
+    const Geometry g = LeafNumbers(2, "h");
+    CHECK(IntAt(g, "n", 7) == 1 && IntAt(g, "c", 7) == 2);
+    const Geometry missing = LeafNumbers(2, "nosuch");
+    CHECK(IntAt(missing, "n", 7) == 0 && IntAt(missing, "c", 7) == 1);
+}
+
+TEST(index_levels_range)
+{
+    const Geometry g = LeafNumbers(3, "h..c");
+    CHECK(IntAt(g, "n", 7) == 7 && IntAt(g, "c", 7) == 12);
+    const Geometry inner = LeafNumbers(3, "c..c");
+    CHECK(IntAt(inner, "n", 7) == 1 && IntAt(inner, "c", 7) == 6);
+}
+
+TEST(rank_by_value)
+{
+    Graph g = Scene("a = store(h, \"x\", world.position.x)\ns = store(a, \"r\", rank(world.position.x))\noutput(s)\n");
+    On(g, "a", "leaves");
+    On(g, "s", "leaves");
+    CHECK(Evaluate(g, {}).warnings.empty());
+    const Geometry leaves = Leaves(g, "s");
+    CHECK(leaves.count == 12);
+    if (leaves.count != 12) return;
+    auto x = [&](size_t k) { return AsFloat(leaves.attrs.at("x").Get(k)); };
+    std::set<int64_t> ranks;
+    for (size_t a = 0; a < 12; ++a) {
+        ranks.insert(IntAt(leaves, "r", a));
+        for (size_t b = a + 1; b < 12; ++b) {
+            const bool before = x(a) <= x(b);  // ties keep flatten order
+            CHECK((IntAt(leaves, "r", a) < IntAt(leaves, "r", b)) == before);
+        }
+    }
+    CHECK(ranks.size() == 12 && *ranks.begin() == 0 && *ranks.rbegin() == 11);
+}
+
+TEST(one_level_numbering_same)
+{
+    const std::pair<int, const char*> settings[] = {{0, ""}, {1, ""}, {2, "g"}, {3, "g..g"}};
+    for (const auto& [setting, level] : settings) {
+        Graph g;
+        std::vector<Diag> errors, notes;
+        CHECK(CodeToGraph("g = grid(3, 2)\na = store(g, \"n\", index)\ns = store(a, \"c\", count)\noutput(s)\n", Graph{}, &g,
+                          &errors, &notes));
+        Numbered(g, "index", setting, level);
+        Numbered(g, "count", setting, level);
+        CHECK(Evaluate(g, {}).warnings.empty());
+        const Geometry leaves = Leaves(g, "s");
+        CHECK(leaves.count == 6);
+        for (size_t k = 0; k < leaves.count; ++k) CHECK(IntAt(leaves, "n", k) == (int64_t)k && IntAt(leaves, "c", k) == 6);
+    }
+}
+
+TEST(accumulate_within_parent)
+{
+    Graph g = Scene("s = store(h, \"a\", accumulate(1))\noutput(s)\n");
+    On(g, "s", "leaves");
+    Numbered(g, "accumulate", 1);
+    const Geometry leaves = Leaves(g, "s");
+    CHECK(IntAt(leaves, "a", 5) == 6 && IntAt(leaves, "a", 6) == 1 && IntAt(leaves, "a", 11) == 6);
+}
 
 TEST(set_rotation_outer_default)
 {

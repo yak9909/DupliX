@@ -141,10 +141,10 @@ bool IsField(const Graph& g, uint32_t node, int output)
     const Node* n = g.Find(node);
     if (!n) return false;
     const std::string& t = n->type;
-    if (t == "count" || t == "time" || t == "seed" || t == "macro" || t == "int_macro" || t == "bounds" || t == "reduce" ||
-        t == "layer_set")
+    if (t == "count") return n->setting != 0;  // count(within: parent) etc. differ per element (design v5 20.4.4)
+    if (t == "time" || t == "seed" || t == "macro" || t == "int_macro" || t == "bounds" || t == "reduce" || t == "layer_set")
         return false;
-    if (IsReaderName(t) || t == "attr" || t == "random" || t == "at" || t == "accumulate") return true;
+    if (IsReaderName(t) || t == "attr" || t == "random" || t == "at" || t == "accumulate" || t == "rank") return true;
     if (t == "capture") return output == 1;
     if (t == "param") return true;
     if (t == "expr") {

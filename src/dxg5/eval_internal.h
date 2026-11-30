@@ -53,6 +53,8 @@ public:
 private:
     // n's level of g (design v5 20.4.1); false (with the warning) when n.level names no level of g
     bool ViewFor(const Node& n, const GeoPtr& g, LevelView* view);
+    // n.level as the key path the trees carry (inside a group's body: prefixed with the call's); "K1..K2" kept
+    std::string LevelRef(const Node& n) const;
     // the entries a reading node (at, bounds, reduce) reads: n's level of g as one level (g itself if unresolved)
     GeoPtr LevelOf(const Node& n, const GeoPtr& g);
     // Set ... space: world: the values (world coordinates) in each entry's parent's coordinates; skip[k] when the

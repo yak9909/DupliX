@@ -428,8 +428,9 @@ private:
     bool FieldNode(const Node& n) const
     {
         const std::string& t = n.type;
-        if (IsReaderType(t)) return !(t == "count" || t == "time" || t == "seed");
-        if (t == "attr" || t == "random" || t == "at" || t == "accumulate") return true;
+        if (t == "count") return n.setting != 0;
+        if (IsReaderType(t)) return !(t == "time" || t == "seed");
+        if (t == "attr" || t == "random" || t == "at" || t == "accumulate" || t == "rank") return true;
         if (IsMacro(n) || t == "bounds" || t == "reduce" || t == "layer_set") return false;
         if (t == "expr") {
             std::unique_ptr<Expr> e;

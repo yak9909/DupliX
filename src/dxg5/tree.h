@@ -54,6 +54,20 @@ LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap = static
 // keep is 0 are removed (a parent whose children all go keeps an empty level, not a leaf).
 GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep = nullptr);
 
+// The level string `ref` names in g: "" if none, "leaves" for "leaves" (the call-key shorthand resolved).
+std::string LevelName(const Geometry& g, const std::string& ref);
+
+// ---- numbering (design v5 20.4.4): a read-only view, the tree is not changed ----
+enum class NumberScope { Whole = 0, WithinParent = 1, Level = 2, Levels = 3 };
+struct Numbering {
+    std::vector<int64_t> index, count;
+};
+// index and count of ctx's rows (ctx: a level's view, or a tree's outermost level). `ref` is the level (Level) or
+// "K1..K2" (Levels, K1 outer); an unknown level counts as missing on every path (index 0, count 1).
+Numbering NumberRows(const Geometry& ctx, NumberScope scope, const std::string& ref);
+// rows with the same parent share a group number (WithinParent); all rows are one group on the outermost level
+std::vector<size_t> SiblingGroups(const Geometry& ctx);
+
 // world.position / world.rotation / world.scale of ctx's entries (which = 0, 1, 2): the product along the path
 // (kParentWorld), split as in 20.3.1; the entry's own values on the outermost level.
 Column WorldColumn(const Geometry& ctx, int which);

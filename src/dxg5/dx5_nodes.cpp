@@ -153,6 +153,8 @@ std::vector<NodeDef> Base()
     d.push_back(Def("at", "Sample Index", "Utility",
                     {Geo(), Field("index", Type::Int, Value::I(0), ""), Field("value", Type::Any, Value::F(0))},
                     {Out("value", Type::Any, true)}));
+    // the order of the values, smallest first (Node::setting 1: within the parent; design v5 20.4.4)
+    d.push_back(Def("rank", "Rank", "Utility", {Field("value", Type::Any, Value::F(0), "")}, {Out("value", Type::Int, true)}));
     d.push_back(Def("accumulate", "Accumulate", "Utility", {Field("value", Type::Any, Value::F(0), "")},
                     {Out("value", Type::Any, true)}));
     d.push_back(Def("bounds", "Bounds", "Utility", {Geo(), Field("value", Type::Vector, Value::V({0, 0, 0}))},

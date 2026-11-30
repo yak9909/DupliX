@@ -86,12 +86,20 @@ size_t Evaluator::Cap(size_t n)
     return n;
 }
 
+std::string Evaluator::LevelRef(const Node& n) const
+{
+    // inside a group's definition, a key names the body's own node (its level carries the call's key path)
+    auto one = [&](const std::string& ref) { return ref.empty() || ref == "leaves" || idPrefix_.empty() ? ref : idPrefix_ + "/" + ref; };
+    const size_t dots = n.level.find("..");
+    if (dots == std::string::npos) return one(n.level);
+    return one(n.level.substr(0, dots)) + ".." + one(n.level.substr(dots + 2));
+}
+
 bool Evaluator::ViewFor(const Node& n, const GeoPtr& g, LevelView* view)
 {
     view->flat = g;
     if (n.level.empty()) return true;
-    // inside a group's definition, a key names the body's own node (its level carries the call's key path)
-    const std::string ref = n.level == "leaves" || idPrefix_.empty() ? n.level : idPrefix_ + "/" + n.level;
+    const std::string ref = LevelRef(n);
     std::string why;
     if (!ResolveLevel(*g, ref, &why)) {
         Warn(n.key + ": " + why);
@@ -488,12 +496,34 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         if (a != ctx->attrs.end()) return a->second;
         return MakeColumn(FindBuiltin(t)->type, cnt, FindBuiltin(t)->dflt);
     }
-    if (t == "index" || t == "id") {
+    if (t == "id") {
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));
-        for (size_t k = 0; k < cnt; k++) c.i[k] = t == "index" ? (int64_t)k : (int64_t)ctx->id[k];
+        for (size_t k = 0; k < cnt; k++) c.i[k] = (int64_t)ctx->id[k];
+        return c;
+    }
+    // numbering (design v5 20.4.4): setting 0 the whole level, 1 within the parent, 2 level:, 3 levels:
+    if (t == "index" || (t == "count" && n.setting != 0)) {
+        const Numbering num = NumberRows(*ctx, static_cast<NumberScope>(std::clamp(n.setting, 0, 3)), LevelRef(n));
+        Column c = MakeColumn(Type::Int, cnt, Value::I(0));
+        c.i = t == "index" ? num.index : num.count;
         return c;
     }
     if (t == "count") return One(Value::I((int64_t)cnt));
+    if (t == "rank") {
+        // the order of the values, smallest first (ties: flatten order); setting 1: within the parent
+        const Column v = Input(n, "value", ctx);
+        const std::vector<size_t> group = n.setting == 1 ? SiblingGroups(*ctx) : std::vector<size_t>(cnt, 0);
+        std::vector<size_t> order(cnt);
+        for (size_t k = 0; k < cnt; ++k) order[k] = k;
+        std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+            if (group[a] != group[b]) return group[a] < group[b];
+            return AsFloat(v.Get(a)) < AsFloat(v.Get(b));
+        });
+        Column c = MakeColumn(Type::Int, cnt, Value::I(0));
+        std::vector<int64_t> next(cnt + 1, 0);
+        for (size_t k : order) c.i[k] = next[group[k]]++;
+        return c;
+    }
     if (t == "time") return One(Value::F(ctx_.time));
     if (t == "seed") return One(Value::I(ctx_.seed));
     if (t == "macro" || t == "int_macro") {
@@ -576,20 +606,23 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         return FromValues(out, val.type);
     }
     if (t == "accumulate") {
+        // the running sum in index order; setting 1: restarted in each parent (design v5 20.4.4)
         const Column v = Input(n, "value", ctx);
+        const std::vector<size_t> group = n.setting == 1 ? SiblingGroups(*ctx) : std::vector<size_t>(cnt, 0);
         std::vector<Value> out(cnt);
-        Value sum;
+        std::map<size_t, Value> sums;
         for (size_t e = 0; e < cnt; e++) {
             const Value x = v.Get(e);
-            if (e == 0) {
-                sum = x;
+            auto it = sums.find(group[e]);
+            if (it == sums.end()) {
+                it = sums.emplace(group[e], x).first;
             } else {
-                const Value pair[2] = {sum, x};
+                const Value pair[2] = {it->second, x};
                 Value s;
                 std::string err;
-                if (MathOp("add", pair, 2, &s, &err)) sum = s;
+                if (MathOp("add", pair, 2, &s, &err)) it->second = s;
             }
-            out[e] = sum;
+            out[e] = it->second;
         }
         return FromValues(out, v.type);
     }
