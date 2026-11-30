@@ -7,6 +7,8 @@
 #   - no other text was changed (" · " appears only after "Macro N" / "Int Macro N"; Slider Control's "Slider" /
 #     "スライダー" (AE's language) is as AE names it)
 #   - expressions naming "Macro 3" on both instances read their values, before and after the edits
+#   - after the edits, A's graph changes with the panel open (Circle): its rows are drawn again with the new names
+# DupliX (1) is on the layer too.
 param([int]$WaitSec = 5)
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
@@ -21,7 +23,7 @@ $exe = "C:\Program Files\Adobe\Adobe After Effects 2025\Support Files\AfterFX.ex
 $jsx = Join-Path $env:TEMP "duplix_dx2_rownames.jsx"
 Copy-Item (Join-Path $PSScriptRoot "dx2_rownames.jsx") $jsx -Force
 $script = Join-Path $out "preset_script.txt"
-Set-Content -Encoding utf8NoBOM $script "== seed 5 ==`nuipreset Circle"
+Set-Content -Encoding utf8NoBOM $script "== seed 5 ==`nuipreset Circle`n== seed 6 ==`nuipreset Circle"
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX2_TEXT_PROBE = "1"
@@ -47,6 +49,8 @@ try {
     Start-Sleep -Seconds $WaitSec
     Send-Step "edit" 60
     Start-Sleep -Seconds $WaitSec
+    Send-Step "rename" 60
+    Start-Sleep -Seconds ($WaitSec + 3)  # the preset is written 1.5 s later, when AE is idle
     Send-Step "final" 60
     $alive = -not $ae.HasExited
 } finally {
@@ -68,6 +72,15 @@ if ($effects.Count -lt 2) { Write-Host ("WRONG: rows of {0} instance(s) got name
 if (-not ($rows -match "\[Macro 2 · Spacing\]")) { Write-Host "WRONG: the default graph's Macro 2 is not 'Spacing'"; $ok = $false }
 $perEffect = @($effects | ForEach-Object { $e = $_; (@($rows | Where-Object { $_ -match [regex]::Escape($e) }) | ForEach-Object { $_ -replace '^effect \S+ ', '' } | Sort-Object) -join '|' } | Sort-Object -Unique)
 if ($perEffect.Count -lt 2) { Write-Host "WRONG: both instances' rows got the same names (the second has the Circle preset)"; $ok = $false }
+# A's graph changed with the panel open (after the edits): the rows that said Spacing were drawn again as Radius
+$renamed = @($effects | Where-Object {
+        $e = [regex]::Escape($_)
+        $mine = @($rows | Where-Object { $_ -match $e })
+        $s = [array]::IndexOf($mine, ($mine | Where-Object { $_ -match "\[Macro 2 · Spacing\]" } | Select-Object -First 1))
+        $r = [array]::IndexOf($mine, ($mine | Where-Object { $_ -match "\[Macro 2 · Radius\]" } | Select-Object -Last 1))
+        $s -ge 0 -and $r -gt $s
+    })
+if (-not $renamed.Count) { Write-Host "WRONG: after A's graph changed (panel open), its rows were not drawn with the new names"; $ok = $false }
 $bad = @($texts | Where-Object { $_ -match " · " -and $_ -notmatch "^(Int )?Macro \d+ · " })
 if ($bad.Count) { Write-Host ("WRONG: other texts changed: {0}" -f ($bad -join " / ")); $ok = $false }
 if (-not ($texts -contains "Slider" -or $texts -contains "スライダー")) { Write-Host "WRONG: Slider Control's row is not drawn as AE names it"; $ok = $false }

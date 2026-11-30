@@ -5,9 +5,13 @@
 - **済み（この節の commit）:** `src/v2/dx2_rowname.cpp`（既定で入る）。Effect Controls の「Macro 2」の行が「Macro 2 · Spacing」と出る。
   パラメータ名は変えていないので、エクスプレッション・保存・タイムラインは今までどおり。仕組みと安全の条件は dev-log 9 節とファイルの冒頭。
   切るときは `DUPLIX2_NO_ROW_NAMES=1`。記録の実験（`dx2_textprobe.cpp`）は `DUPLIX2_TEXT_PROBE=1` のときだけ（試験の答え合わせに使う）。
-- **確かめた試験:** 新しい `run_dx2_rownames.ps1`（他のエフェクトと併用、2 インスタンスで別の名前、改名・並べ替え・削除と取り消し）3 回連続 PASS。
-  `run_dx2_ecw.ps1`・`run_dx2_graph.ps1 -Bpc 8`・`run_dx2_p1_fixture.ps1`・`run_dx2_live.ps1` PASS（差し替えが入った状態）。
-  1 回目に前からある AE の警告「{no current context}」で止まった（dev-log 6 節のトラブルの表）。
+- **追加の修正（助言役の指摘）:** 名前が変わったら UPDATE_PARAMS_UI で REFRESH_UI を返す（開いたままの Effect Controls が描き直す）。
+  登録にインスタンスの番号を持たせ、描画用のコピーの SEQUENCE_SETDOWN では消さない。
+- **確かめた試験:** 新しい `run_dx2_rownames.ps1`（塗り・無印 DupliX・スライダー制御・トランスフォームと併用、2 インスタンスで別の名前、
+  改名・並べ替え・削除と取り消しの後も式が動く、その後パネルを開いたまま A のグラフを変えると A の行が「Macro 2 · Radius」に描き直される）PASS。
+  `run_dx2_ecw.ps1`・`run_dx2_graph.ps1 -Bpc 8`・`run_dx2_p1_fixture.ps1`・`run_dx2_live.ps1` PASS（差し替えが入った状態）。`run_dx2_rename.ps1` は前と同じ事実の FAIL。
+  前からある AE の警告「{no current context}」で止まる回がある（差し替えあり 10 回中 3 回、切って 5 回中 1 回 → 差し替えとは関係なし。dev-log 6 節）。
+- **AE の省略の実際（試験のパネルの幅）:** AE は「Macro 2 · Spac..」「Int Macro 1 · Co..」くらいまでしか入らないと測っている（幅はパネルによる）。
 - **利用者の回答待ち:** (1) AE の画面で見え方（AE が列の幅で「…」に切る。区切りの「 · 」、名前を先に出す形「Spacing (Macro 2)」の方がよいか）。
   (2) 凡例（案 A〜D）と Overview の一覧はまだ要るか（この方式が良ければ凡例は外せる）。自分では消していない。
 - **気を付けること:** 別の版の AE では差し替えは入らない（命令のバイトの確認）。そのときは普通の「Macro 2」のまま。

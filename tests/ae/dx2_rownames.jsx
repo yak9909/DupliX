@@ -3,7 +3,9 @@
 //                          script gives it the Circle preset, other macro names), Transform; the Effect Controls open
 //                   check  expressions naming "Macro 3" on both read their values
 //                   edit   B renamed, moved first, A deleted and the deletion undone; the Effect Controls again
+//                   rename A's Random Seed 6: the test script gives A the Circle preset (the panel stays open)
 //                   final  the expressions again
+// DupliX (1) sits among them too (the other effect of ours that hooks AE).
 (function () {
     var outDir = $.getenv("DUPLIX_TEST_DIR");
     var logFile = new File(outDir + "/jsx.log");
@@ -46,6 +48,7 @@
             var s = c.layers.addSolid([1, 0, 0], "S", 40, 40, 1, 2);
             var p = s.property("ADBE Effect Parade");
             p.addProperty("ADBE Fill");
+            p.addProperty("DupliX");  // DupliX (1): the other effect of ours that hooks AE
             var a = p.addProperty("DupliX2");
             a.name = "A";
             p.addProperty("ADBE Slider Control");
@@ -69,6 +72,11 @@
             app.executeCommand(16);  // Undo: A is back
             openEcw(c3);
             log("edit ok");
+        } else if (step === "rename") {
+            // A's graph changes while the Effect Controls stay open (the test script: Circle on seed 6): its rows
+            // must be drawn again with the new names
+            comp().layer("S").property("ADBE Effect Parade").property("A").property("Random Seed").setValue(6);
+            log("rename ok");
         } else if (step === "final") {
             exprs("final");
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);

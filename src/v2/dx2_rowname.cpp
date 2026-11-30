@@ -62,6 +62,15 @@ std::vector<void**> g_slots;
 // the names of each registered instance, by AE's effect pointer
 struct Names {
     std::wstring macro[kMacros], intMacro[kIntMacros];
+    A_u_longlong instance = 0;  // who registered it: only its own SEQUENCE_SETDOWN forgets it (not a render copy's)
+    bool operator==(const Names& o) const
+    {
+        for (int k = 0; k < kMacros; k++)
+            if (macro[k] != o.macro[k]) return false;
+        for (int k = 0; k < kIntMacros; k++)
+            if (intMacro[k] != o.intMacro[k]) return false;
+        return true;
+    }
 };
 std::mutex g_lock;
 std::map<const void*, Names>* g_names = nullptr;  // never freed: a call may be inside the hook at GLOBAL_SETDOWN
@@ -246,25 +255,33 @@ void RemoveRowNames()
     g_slots.clear();
 }
 
-void RegisterRowNames(PF_InData* in_data, const dx5::Graph& g)
+bool RegisterRowNames(PF_InData* in_data, const dx5::Graph& g)
 {
-    if (g_slots.empty() || !in_data) return;
+    if (g_slots.empty() || !in_data) return false;
     const void* effect = EffectOf(in_data->effect_ref);
-    if (!effect) return;
+    if (!effect) return false;
     Names n;
     static_assert(dx5::kNumMacros == kMacros && dx5::kNumIntMacros == kIntMacros, "one name per macro row");
     for (int k = 0; k < kMacros; k++) n.macro[k] = WideOf(g.macros[k].name);
     for (int k = 0; k < kIntMacros; k++) n.intMacro[k] = WideOf(g.intMacros[k].name);
+    n.instance = InstanceId(in_data);
     std::lock_guard<std::mutex> lk(g_lock);
-    if (g_names) (*g_names)[effect] = std::move(n);
+    if (!g_names) return false;
+    const auto it = g_names->find(effect);
+    const bool changed = it == g_names->end() || !(it->second == n);
+    (*g_names)[effect] = std::move(n);
+    return changed;
 }
 
 void ForgetRowNames(PF_InData* in_data)
 {
     if (!in_data) return;
     const void* effect = EffectOf(in_data->effect_ref);
+    const A_u_longlong instance = InstanceId(in_data);
     std::lock_guard<std::mutex> lk(g_lock);
-    if (g_names && effect) g_names->erase(effect);
+    if (!g_names || !effect) return;
+    const auto it = g_names->find(effect);
+    if (it != g_names->end() && it->second.instance == instance) g_names->erase(it);
 }
 
 }  // namespace dx2
