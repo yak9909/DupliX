@@ -28,6 +28,21 @@ uint64_t Mix64(uint64_t z)
     return z ^ (z >> 31);
 }
 
+// g's own level or one flatten collapsed into it (entries a merge gave their own levels: AnswersTo)
+bool HasAlias(const Geometry& g, const std::string& level)
+{
+    return !level.empty() && (g.level == level || std::find(g.aliases.begin(), g.aliases.end(), level) != g.aliases.end());
+}
+
+// every level g's entries answer to
+void AddLevels(const Geometry& g, std::set<std::string>& out)
+{
+    if (!g.level.empty()) out.insert(g.level);
+    for (const std::string& a : g.aliases) out.insert(a);
+    for (const auto& set : g.levelSets)
+        for (const std::string& l : set) out.insert(l);
+}
+
 bool HasChildren(const Geometry& g)
 {
     const size_t count = std::min(g.count, g.child.size());
@@ -41,7 +56,7 @@ public:
     explicit LeafCounter(size_t cap, std::string stop = {})
         : limit_(cap == std::numeric_limits<size_t>::max() ? cap : cap + 1), stop_(std::move(stop)) {}
 
-    bool StopsAt(const Geometry& g) const { return !stop_.empty() && g.level == stop_; }
+    bool StopsAt(const Geometry& g) const { return HasAlias(g, stop_); }
 
     size_t Count(const Geometry& g)
     {
@@ -157,6 +172,9 @@ Geometry FlattenLevel(const Geometry& g, size_t count)
     Geometry flat;
     flat.count = count;
     flat.level = g.level;
+    flat.aliases = g.aliases;
+    flat.levelSets = g.levelSets;
+    if (!g.entryLevel.empty()) flat.entryLevel.assign(g.entryLevel.begin(), g.entryLevel.begin() + std::min(count, g.entryLevel.size()));
     for (const auto& [name, col] : g.attrs) {
         Column& out = flat.attrs[name];
         out.type = col.type;
@@ -190,6 +208,9 @@ public:
     {
         flat_.level = g.level;
         Visit(g, nullptr);
+        // a level: ref to any collapsed level names the result (design v5 20.4.1)
+        levels_.erase(flat_.level);
+        flat_.aliases.assign(levels_.begin(), levels_.end());
         return std::move(flat_);
     }
 
@@ -207,6 +228,7 @@ private:
     void Visit(const Geometry& g, const PathState* parent)
     {
         if (row_ == flat_.count) return;
+        AddLevels(g, levels_);
         std::vector<const std::map<std::string, Column>::value_type*> named;
         for (const auto& attr : g.attrs)
             if (!FindBuiltin(attr.first) && attr.first != "#basis" && attr.first != "#L" && !IsOrdColumn(attr.first))
@@ -325,6 +347,7 @@ private:
     std::vector<NamedValue> names_;
     std::map<std::string, NamedOutput> namedOutputs_;
     std::unordered_map<const Geometry*, int32_t> subs_;
+    std::set<std::string> levels_;  // the levels collapsed
 };
 
 GeoPtr PlaceIn(const GeoPtr& tmpl, const GeoPtr& x, std::unordered_map<const Geometry*, GeoPtr>& placed)
@@ -352,20 +375,24 @@ GeoPtr PlaceIn(const GeoPtr& tmpl, const GeoPtr& x, std::unordered_map<const Geo
 }
 
 GeoPtr FlattenFrom(const GeoPtr& g, const std::string& outer, LeafCounter& counter,
-                   std::unordered_map<const Geometry*, GeoPtr>& collapsed)
+                   std::unordered_map<const Geometry*, GeoPtr>& collapsed, size_t cap, bool* cut)
 {
     const auto cached = collapsed.find(g.get());
     if (cached != collapsed.end()) return cached->second;
     GeoPtr out = g;
-    if (outer.empty() || g->level == outer) {
+    if (outer.empty() || HasAlias(*g, outer)) {
         if (!counter.StopsAt(*g) && HasChildren(*g))
-            out = std::make_shared<Geometry>(Flattener(counter.Count(*g), counter).Run(*g));
+        {
+            const size_t rows = counter.Count(*g);
+            if (rows > cap && cut) *cut = true;
+            out = std::make_shared<Geometry>(Flattener(std::min(rows, cap), counter).Run(*g));
+        }
     } else if (!counter.StopsAt(*g)) {
         std::shared_ptr<Geometry> copy;
         for (size_t i = 0; i < g->subs.size(); ++i) {
             const GeoPtr& sub = g->subs[i];
             if (!sub) continue;
-            const GeoPtr flat = FlattenFrom(sub, outer, counter, collapsed);
+            const GeoPtr flat = FlattenFrom(sub, outer, counter, collapsed, cap, cut);
             if (flat == sub) continue;
             if (!copy) copy = std::make_shared<Geometry>(*g);
             copy->subs[i] = flat;
@@ -445,13 +472,38 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
         }
     }
 
+    // the levels: one for all when the inputs agree, else each entry keeps its own (design v5 20.4.1)
+    bool uniform = true;
+    const Geometry* first = nullptr;
+    for (const auto& g : in) {
+        if (!g || !g->count) continue;
+        if (!first) first = g.get();
+        uniform &= g->entryLevel.empty() && g->level == first->level && g->aliases == first->aliases;
+    }
+    if (first && uniform) out->level = first->level, out->aliases = first->aliases;
+    auto setIndex = [&](std::vector<std::string> set) {
+        const auto it = std::find(out->levelSets.begin(), out->levelSets.end(), set);
+        if (it != out->levelSets.end()) return static_cast<uint32_t>(it - out->levelSets.begin());
+        out->levelSets.push_back(std::move(set));
+        return static_cast<uint32_t>(out->levelSets.size() - 1);
+    };
+    if (first && !uniform) out->entryLevel.assign(count, 0);
+
     std::unordered_map<const Geometry*, int32_t> subs;
     size_t offset = 0;
     for (size_t k = 0; k < in.size(); ++k) {
         const auto& g = in[k];
         if (!g || !g->count) continue;
-        if (!offset) out->level = g->level;
-        else if (out->level != g->level) out->level.clear();
+        if (!uniform) {
+            std::vector<uint32_t> map;  // g's level sets in out
+            for (const auto& set : g->levelSets) map.push_back(setIndex(set));
+            std::vector<std::string> own;
+            if (!g->level.empty()) own.push_back(g->level);
+            own.insert(own.end(), g->aliases.begin(), g->aliases.end());
+            const uint32_t whole = setIndex(own);
+            for (size_t i = 0; i < g->count; ++i)
+                out->entryLevel[offset + i] = i < g->entryLevel.size() && g->entryLevel[i] < map.size() ? map[g->entryLevel[i]] : whole;
+        }
 
         const IdFn prefix = k == 0 ? IdFn{} : IdFnOf(dxg::MixId(HashStr("dx5.merge"), k));
         if ((k != 0 || !g->idfn.empty()) && out->idfn.empty()) out->idfn.resize(count);
@@ -476,12 +528,12 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
     return out;
 }
 
-GeoPtr FlattenSpan(const GeoPtr& g, const std::string& outer, const std::string& inner)
+GeoPtr FlattenSpan(const GeoPtr& g, const std::string& outer, const std::string& inner, size_t cap, bool* cut)
 {
     if (!g || outer == "leaves") return g;
-    LeafCounter counter(std::numeric_limits<size_t>::max(), inner == "leaves" ? "" : inner);
+    LeafCounter counter(cap, inner == "leaves" ? "" : inner);
     std::unordered_map<const Geometry*, GeoPtr> collapsed;
-    return FlattenFrom(g, outer, counter, collapsed);
+    return FlattenFrom(g, outer, counter, collapsed, cap, cut);
 }
 
 // ---- levels (design v5 20.4) ----
@@ -502,7 +554,7 @@ bool IsNamed(const std::string& name)
 void CollectLevels(const Geometry& g, std::set<std::string>& out, std::unordered_set<const Geometry*>& seen)
 {
     if (!seen.insert(&g).second) return;
-    if (!g.level.empty()) out.insert(g.level);
+    AddLevels(g, out);
     for (size_t k = 0; k < g.count; ++k)
         if (const GeoPtr& c = ChildAt(g, k)) CollectLevels(*c, out, seen);
 }
@@ -524,15 +576,20 @@ std::string ConcreteLevel(const Geometry& g, const std::string& ref, std::string
 
 bool IsTarget(const Geometry& g, size_t k, const std::string& level)
 {
-    return level == "leaves" ? !ChildAt(g, k) : g.level == level;
+    return level == "leaves" ? !ChildAt(g, k) : AnswersTo(g, k, level);
 }
 
-void CollectPaths(const Geometry& g, const std::string& level, size_t cap, std::vector<PathStep>& path, ViewPaths& out)
+// the paths to the level's entries in flatten order, at most cap (*cut: some were left out)
+void CollectPaths(const Geometry& g, const std::string& level, size_t cap, std::vector<PathStep>& path, ViewPaths& out, bool* cut)
 {
-    for (size_t k = 0; k < g.count && out.size() < cap; ++k) {
+    for (size_t k = 0; k < g.count; ++k) {
+        if (out.size() >= cap) {
+            *cut = true;
+            return;
+        }
         path.push_back({&g, static_cast<uint32_t>(k)});
         if (IsTarget(g, k, level)) out.push_back(path);
-        else if (const GeoPtr& c = ChildAt(g, k)) CollectPaths(*c, level, cap, path, out);
+        else if (const GeoPtr& c = ChildAt(g, k)) CollectPaths(*c, level, cap, path, out, cut);
         path.pop_back();
     }
 }
@@ -558,6 +615,26 @@ Column& ColumnFor(Geometry& g, const std::string& name, Type type)
     return g.attrs.emplace(name, MakeColumn(type, g.count, DefaultOf(name, type))).first->second;
 }
 
+// dst[r] = src[k]: the arrays directly when the types agree, else converted (a column of 1 is a single value)
+void CopyCell(Column& dst, size_t r, const Column& src, size_t k)
+{
+    const size_t n = src.size();
+    if (!n) return;
+    if (k >= n) k = n - 1;
+    if (dst.type == src.type) {
+        switch (dst.type) {
+        case Type::Float: dst.f[r] = src.f[k]; return;
+        case Type::Int:
+        case Type::Bool: dst.i[r] = src.i[k]; return;
+        case Type::Vector: dst.v[r] = src.v[k]; return;
+        case Type::Rotation: dst.r[r] = src.r[k]; return;
+        case Type::Xform: dst.x[r] = src.x[k]; return;
+        default: break;
+        }
+    }
+    dst.Set(r, src.Get(k));
+}
+
 bool SameValue(const Value& a, const Value& b)
 {
     if (a.type != b.type) return false;
@@ -574,24 +651,26 @@ bool SameValue(const Value& a, const Value& b)
 
 class LevelWriter {
 public:
-    LevelWriter(const LevelView& v, const Geometry& modified, const std::vector<char>* keep)
-        : v_(v), modified_(modified), keep_(keep) {}
+    LevelWriter(const LevelView& v, const Geometry& modified, const std::vector<char>* keep, const std::string& wrote)
+        : v_(v), modified_(modified), keep_(keep), wrote_(wrote) {}
 
     GeoPtr Rebuild(const GeoPtr& g)
     {
         std::shared_ptr<Geometry> out;
         std::vector<char> keepHere;
+        std::vector<Write> plan;
         auto ensure = [&] {
             if (out) return;
             out = std::make_shared<Geometry>(*g);
             out->viewPaths.reset();
             keepHere.assign(out->count, 1);
+            plan = Plan(*g, *out);
         };
         for (size_t k = 0; k < g->count; ++k) {
+            if (row_ >= modified_.count) break;  // past the view's cap: the rest stays as it was (not walked)
             if (IsTarget(*g, k, v_.level)) {
-                if (row_ >= modified_.count) continue;  // past the view's cap: left as it was
                 ensure();
-                WriteRow(*g, *out, k);
+                WriteRow(plan, *out, k);
                 if (keep_ && row_ < keep_->size()) keepHere[k] = (*keep_)[row_];
                 ++row_;
             } else if (const GeoPtr& child = ChildAt(*g, k)) {
@@ -610,29 +689,61 @@ public:
     }
 
 private:
-    void WriteRow(const Geometry& from, Geometry& out, size_t k)
+    struct Write {
+        const Column* src;
+        Column* dst;         // made on the first changed value when !always
+        const Column* seen;  // the view's value (an attribute read from outside)
+        const std::string* name;
+        bool always;
+    };
+
+    // which columns go back to a geometry: its own, the built-in and transform ones, the one the operation wrote,
+    // ones the operation made; a named attribute read from an outer level only where the operation changed it
+    std::vector<Write> Plan(const Geometry& from, Geometry& out) const
     {
+        std::vector<Write> plan;
         const Geometry& flat = *v_.flat;
         for (const auto& [name, col] : modified_.attrs) {
             if (IsViewOnlyName(name) || col.size() != modified_.count) continue;
-            const Value value = col.Get(row_);
-            if (!from.attrs.count(name) &&
-                std::find(v_.outward.begin(), v_.outward.end(), name) != v_.outward.end()) {
-                // read from outside: written only when the operation changed it
-                auto seen = flat.attrs.find(name);
-                if (seen != flat.attrs.end() && SameValue(seen->second.Get(row_), value)) continue;
+            auto seen = flat.attrs.find(name);
+            const bool always = from.attrs.count(name) || !IsNamed(name) || name == wrote_ || seen == flat.attrs.end();
+            const bool outward = std::find(v_.outward.begin(), v_.outward.end(), name) != v_.outward.end();
+            if (!always && !outward) continue;  // a column only other rows have: not filled in here
+            plan.push_back({&col, always ? &ColumnFor(out, name, col.type) : nullptr, always ? nullptr : &seen->second, &name, always});
+        }
+        return plan;
+    }
+
+    void WriteRow(std::vector<Write>& plan, Geometry& out, size_t k)
+    {
+        for (Write& w : plan) {
+            if (!w.always) {
+                if (SameValue(w.seen->Get(row_), w.src->Get(row_))) continue;
+                if (!w.dst) w.dst = &ColumnFor(out, *w.name, w.src->type);
             }
-            ColumnFor(out, name, col.type).Set(k, value);
+            CopyCell(*w.dst, k, *w.src, row_);
         }
     }
 
     const LevelView& v_;
     const Geometry& modified_;
     const std::vector<char>* keep_;
+    const std::string& wrote_;
     size_t row_ = 0;
 };
 
 }  // namespace
+
+bool AnswersTo(const Geometry& g, size_t k, const std::string& level)
+{
+    if (level.empty()) return false;
+    if (!g.entryLevel.empty()) {
+        if (k >= g.entryLevel.size() || g.entryLevel[k] >= g.levelSets.size()) return false;
+        const auto& set = g.levelSets[g.entryLevel[k]];
+        return std::find(set.begin(), set.end(), level) != set.end();
+    }
+    return HasAlias(g, level);
+}
 
 bool IsViewOnlyName(const std::string& name)
 {
@@ -651,12 +762,13 @@ LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap)
     v.flat = g;
     if (!g || ref.empty()) return v;
     v.level = ref == "leaves" ? ref : ConcreteLevel(*g, ref, nullptr);
-    if (v.level.empty()) return v;                             // unresolved: the caller warns
-    if (v.level == "leaves" ? !HasChildren(*g) : g->level == v.level) return v;  // the outermost level itself
+    if (v.level.empty()) return v;  // unresolved: the caller warns
+    // the outermost level itself
+    if (v.level == "leaves" ? !HasChildren(*g) : g->entryLevel.empty() && HasAlias(*g, v.level)) return v;
 
     auto paths = std::make_shared<ViewPaths>();
     std::vector<PathStep> path;
-    CollectPaths(*g, v.level, cap, path, *paths);
+    CollectPaths(*g, v.level, cap, path, *paths, &v.cut);
     const size_t n = paths->size();
 
     auto flat = std::make_shared<Geometry>();
@@ -666,40 +778,71 @@ LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap)
     flat->idfn.resize(n);
     for (const BuiltinAttr& b : BuiltinAttrs()) flat->attrs.emplace(b.name, MakeColumn(b.type, n, b.dflt));
     Column& parentWorld = flat->attrs.emplace(kParentWorld, MakeColumn(Type::Xform, n, Value::X(Mat4{}))).first->second;
-    std::set<std::string> outward;
-    for (size_t r = 0; r < n; ++r) {
-        const std::vector<PathStep>& p = (*paths)[r];
-        const Geometry& own = *p.back().geo;
-        const size_t k = p.back().entry;
-        for (const auto& [name, col] : own.attrs) ColumnFor(*flat, name, col.type).Set(r, col.Get(k));
-        if (!own.attrs.count("#basis") && flat->attrs.count("#basis"))
-            flat->attrs.at("#basis").Set(r, flat->attrs.at("rotation").Get(r));
 
-        // outward: the nearest outer entry that has the name
+    // what a row copies depends only on the geometries along its path: worked out once per such path
+    struct Copy {
+        size_t step;
+        const Column* src;
+        Column* dst;
+    };
+    std::map<std::vector<const Geometry*>, std::vector<Copy>> plans;
+    std::set<std::string> outward;
+    auto planFor = [&](const std::vector<PathStep>& p) -> const std::vector<Copy>& {
+        std::vector<const Geometry*> sig;
+        for (const PathStep& s : p) sig.push_back(s.geo);
+        auto it = plans.find(sig);
+        if (it != plans.end()) return it->second;
+        std::vector<Copy> copies;
+        const size_t last = p.size() - 1;
+        const Geometry& own = *p.back().geo;
         std::set<std::string> found;
-        for (const auto& [name, col] : own.attrs) found.insert(name);
-        IdFn id;
-        Mat4 world;
-        for (size_t i = 0; i + 1 < p.size(); ++i) world = Mul(world, EntryTransform(*p[i].geo, p[i].entry));
-        for (size_t i = p.size(); i-- > 0;) {
-            id = i + 1 == p.size() ? EntryIdFn(*p[i].geo, p[i].entry) : Compose(EntryIdFn(*p[i].geo, p[i].entry), id);
-            if (i + 1 == p.size()) continue;
+        for (const auto& [name, col] : own.attrs) {
+            copies.push_back({last, &col, &ColumnFor(*flat, name, col.type)});
+            found.insert(name);
+        }
+        for (size_t i = last; i-- > 0;) {
             const Geometry& outer = *p[i].geo;
             for (const auto& [name, col] : outer.attrs) {
-                if (i + 2 == p.size() && name[0] != '#') ColumnFor(*flat, "parent." + name, col.type).Set(r, col.Get(p[i].entry));
-                if (!IsNamed(name) || !found.insert(name).second) continue;
-                ColumnFor(*flat, name, col.type).Set(r, col.Get(p[i].entry));
+                if (i + 1 == last && name[0] != '#') copies.push_back({i, &col, &ColumnFor(*flat, "parent." + name, col.type)});
+                if (!IsNamed(name) || !found.insert(name).second) continue;  // the nearest outer entry that has it
+                copies.push_back({i, &col, &ColumnFor(*flat, name, col.type)});
                 outward.insert(name);
             }
         }
-        parentWorld.Set(r, Value::X(world));
-        flat->idfn[r] = id;
-        flat->id[r] = PathId(id);
+        return plans.emplace(std::move(sig), std::move(copies)).first->second;
+    };
+
+    const std::vector<PathStep>* prev = nullptr;
+    const std::vector<Copy>* plan = nullptr;
+    Mat4 world;   // the parent's world transform (shared by the rows with the same parent path)
+    IdFn prefix;  // the parent path's ids composed
+    for (size_t r = 0; r < n; ++r) {
+        const std::vector<PathStep>& p = (*paths)[r];
+        bool sameGeos = prev && prev->size() == p.size(), sameParent = sameGeos;
+        for (size_t i = 0; sameGeos && i < p.size(); ++i) {
+            sameGeos = (*prev)[i].geo == p[i].geo;
+            if (i + 1 < p.size()) sameParent = sameParent && sameGeos && (*prev)[i].entry == p[i].entry;
+        }
+        if (!sameGeos) plan = &planFor(p);
+        if (!sameParent || !sameGeos) {
+            world = Mat4{};
+            for (size_t i = 0; i + 1 < p.size(); ++i) {
+                world = Mul(world, EntryTransform(*p[i].geo, p[i].entry));
+                const IdFn f = EntryIdFn(*p[i].geo, p[i].entry);
+                prefix = i == 0 ? f : Compose(prefix, f);
+            }
+        }
+        for (const Copy& c : *plan) CopyCell(*c.dst, r, *c.src, p[c.step].entry);
+        std::copy(world.m, world.m + 16, parentWorld.x[r].begin());
+        const IdFn own = EntryIdFn(*p.back().geo, p.back().entry);
+        flat->idfn[r] = p.size() > 1 ? Compose(prefix, own) : own;
+        flat->id[r] = PathId(flat->idfn[r]);
+        prev = &p;
     }
-    // a column only some rows have: the others keep its default (a #basis: their rotation)
+    // a #basis only some rows have: the others' is their rotation
     if (auto basis = flat->attrs.find("#basis"); basis != flat->attrs.end())
         for (size_t r = 0; r < n; ++r)
-            if (!(*paths)[r].back().geo->attrs.count("#basis")) basis->second.Set(r, flat->attrs.at("rotation").Get(r));
+            if (!(*paths)[r].back().geo->attrs.count("#basis")) basis->second.r[r] = flat->attrs.at("rotation").r[r];
     flat->viewPaths = paths;
     v.outward.assign(outward.begin(), outward.end());
     v.paths = paths;
@@ -708,7 +851,8 @@ LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap)
     return v;
 }
 
-GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep)
+GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep,
+                  const std::string& wrote)
 {
     if (v.whole) {
         auto out = std::make_shared<Geometry>(modified);
@@ -717,7 +861,7 @@ GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified,
         if (keep) out->Filter(*keep);
         return out;
     }
-    return LevelWriter(v, modified, keep).Rebuild(g);
+    return LevelWriter(v, modified, keep, wrote).Rebuild(g);
 }
 
 std::string LevelName(const Geometry& g, const std::string& ref)
@@ -739,7 +883,7 @@ ViewPaths PathsOf(const Geometry& ctx)
 
 bool AtLevel(const PathStep& s, const std::string& level)
 {
-    return level == "leaves" ? !ChildAt(*s.geo, s.entry) : s.geo->level == level;
+    return level == "leaves" ? !ChildAt(*s.geo, s.entry) : AnswersTo(*s.geo, s.entry, level);
 }
 
 // the outermost step of the path at `level` (-1 if none)
@@ -828,13 +972,14 @@ Numbering NumberRows(const Geometry& ctx, NumberScope scope, const std::string& 
     RangeCounter counter(inner);
     for (size_t r = 0; r < n; ++r) {
         const std::vector<PathStep>& p = paths[r];
+        // a path without K1 counts from the root (K1 as one); the index counts the same units as the count: the range
+        // ends below each earlier sibling (design v5 20.4.4)
         int start = StepAt(p, outer), end = StepAt(p, inner);
-        if (start < 0 && end < 0) continue;
-        if (start < 0) start = end;  // a missing level counts as one
+        if (start < 0) start = 0;
         if (end < start) end = static_cast<int>(p.size()) - 1;
         int64_t index = 0;
         for (int i = start; i <= end; ++i)
-            for (uint32_t j = 0; j < p[i].entry; ++j) index += i == end ? 1 : counter.Entry(*p[i].geo, j);
+            for (uint32_t j = 0; j < p[i].entry; ++j) index += counter.Entry(*p[i].geo, j);
         out.index[r] = index;
         out.count[r] = counter.Total(*p[start].geo);
     }

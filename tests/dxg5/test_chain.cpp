@@ -1,6 +1,9 @@
 // design v5 20.5.2 and 20.5.3: |>, kind#key, the keys of a chain and their matching to the previous graph, level: etc.
 #include "dxg5/eval.h"
+#include "dxg5/eval_internal.h"
 #include "dxg5/lang.h"
+#include "dxg5/tree.h"
+#include "graph/eval.h"
 #include "test.h"
 
 #include <map>
@@ -245,5 +248,35 @@ TEST(print_existing_graphs_unchanged)
         const std::string code = GraphToCode(g);
         CHECK(code.find("|>") == std::string::npos && code.find('#') == std::string::npos);
         if (code.find("|>") != std::string::npos) std::printf("%s", code.c_str());
+    }
+}
+
+// ---- final review fixes (I3, I4) ----
+
+TEST(flatten_levels_partial)
+{
+    // flatten(h, levels: K1..K2) collapses those levels only, and reads back from its code (I3)
+    const Graph g = MustRead("h = circle(count: 3) |> grid(cx: 2, cy: 1) |> repeat(count: 2)\n"
+                             "f = flatten(h, levels: h_grid..h_circle)\noutput(f)\n");
+    dxg::EvalResult res;
+    const EvalContext ctx;
+    Evaluator ev(g, ctx, res);
+    const GeoPtr f = ev.Geo(g.FindKey("f")->id, 0);
+    CHECK(f->count == 2 && LeafCount(*f, 1000) == 12);
+    CHECK(res.warnings.empty());
+    const std::string code = PrintBack(g);
+    CHECK(code.find("levels: h_grid..h_circle") != std::string::npos);
+    const Graph whole = MustRead("h = circle(count: 3) |> grid(cx: 2, cy: 1) |> repeat(count: 2)\noutput(h)\n");
+    CHECK(dxg::FormatElements(Evaluate(g, {})) == dxg::FormatElements(Evaluate(whole, {})));
+}
+
+TEST(print_chain_with_one_more_statement)
+{
+    // the chain's output feeds one more geometry statement: the chain is still one |> line (I4)
+    for (const char* tail : {"r = set_rotation(h, rot(0, 0, 9), level: h_circle)\noutput(r)\n", "f = flatten(h)\noutput(f)\n"}) {
+        const Graph g = MustRead(std::string("h = circle(count: 3) |> grid(cx: 2)\n") + tail);
+        const std::string code = PrintBack(g);
+        CHECK(HasLine(code, "h = circle(count: 3) |> grid(cx: 2)"));
+        if (!HasLine(code, "h = circle(count: 3) |> grid(cx: 2)")) std::printf("%s", code.c_str());
     }
 }

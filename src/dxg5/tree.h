@@ -23,9 +23,14 @@ GeoPtr Place(const GeoPtr& tmpl, const GeoPtr& x);
 // Concatenates the outer entries in input order, sharing their children.
 GeoPtr Merge(const std::vector<GeoPtr>& in);
 // Collapses an inclusive range of levels. Empty endpoints select the root and leaves respectively.
-GeoPtr FlattenSpan(const GeoPtr& g, const std::string& outer, const std::string& inner);
+// At most `cap` rows come of one collapsed part (*cut: some were left out).
+GeoPtr FlattenSpan(const GeoPtr& g, const std::string& outer, const std::string& inner,
+                   size_t cap = static_cast<size_t>(-1), bool* cut = nullptr);
 
 // ---- the level an operation works on (design v5 20.4) ----
+
+// Does entry k of g belong to `level` (its level, an alias flatten left, or the per-entry level a merge kept)?
+bool AnswersTo(const Geometry& g, size_t k, const std::string& level);
 
 // The names a view adds for reading only: never written back.
 constexpr const char* kParentWorld = "#parent_world";  // Xform: the parent's world transform
@@ -43,6 +48,7 @@ struct LevelView {
     GeoPtr flat;
     std::shared_ptr<const ViewPaths> paths;
     bool whole = true;
+    bool cut = false;                 // the cap left some of the level's entries out of the view
     std::string level;                // the resolved level ("leaves" or a level string)
     std::vector<std::string> outward; // named attributes some row read from an outer level
 };
@@ -51,8 +57,10 @@ LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap = static
 
 // `modified` has the rows of v.flat (same count and order). The levels from the root down to the viewed one are
 // rebuilt (each path its own copy); deeper levels stay shared. Ids stay the entries' own. With `keep`, rows whose
-// keep is 0 are removed (a parent whose children all go keeps an empty level, not a leaf).
-GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep = nullptr);
+// keep is 0 are removed (a parent whose children all go keeps an empty level, not a leaf). A named attribute read
+// from an outer level goes back only where the operation changed it, unless it is `wrote` (the one it set).
+GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep = nullptr,
+                  const std::string& wrote = "");
 
 // The level string `ref` names in g: "" if none, "leaves" for "leaves" (the call-key shorthand resolved).
 std::string LevelName(const Geometry& g, const std::string& ref);

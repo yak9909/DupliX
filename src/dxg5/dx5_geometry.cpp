@@ -135,6 +135,7 @@ void Geometry::Filter(const std::vector<char>& keep)
     pick(id);
     pick(child);
     pick(idfn);
+    pick(entryLevel);
     if (viewPaths && viewPaths->size() == count) {
         auto paths = std::make_shared<ViewPaths>(*viewPaths);
         pick(*paths);

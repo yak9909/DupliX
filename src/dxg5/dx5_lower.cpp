@@ -1262,6 +1262,7 @@ private:
             return true;
         }
         if (name == "levels") {
+            if (!numbering && d.name != "flatten") return Err(x.pos, "levels: is for index, count, rank, accumulate and flatten");
             std::string a, b;
             if (x.kind != Expr::Binary || x.text != ".." || !word(*x.args[0], &a) || !word(*x.args[1], &b))
                 return Err(x.pos, "write levels: <outer key>..<inner key>");

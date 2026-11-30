@@ -67,6 +67,12 @@ struct Geometry {
     std::vector<GeoPtr> subs;
     std::vector<IdFn> idfn;      // empty means all entries use their own IDs
     std::string level;          // key path of the placement that made this level
+    // the levels flatten collapsed into this one: a level: ref to any of them names it (design v5 20.4.1)
+    std::vector<std::string> aliases;
+    // a merge of entries different placements made: entry k answers to levelSets[entryLevel[k]] (empty: all entries
+    // answer to level and aliases)
+    std::vector<uint32_t> entryLevel;
+    std::vector<std::vector<std::string>> levelSets;
     // a level's view (ViewLevel): row k is the entry at the end of path k; empty for a tree's own outermost level
     std::shared_ptr<const ViewPaths> viewPaths;
     // Keeps the elements whose `keep` is true, in order (Delete).

@@ -111,7 +111,7 @@ bool Evaluator::ViewFor(const Node& n, const GeoPtr& g, LevelView* view)
         return false;
     }
     *view = ViewLevel(g, ref, ctx_.maxElements);
-    if (!view->whole && view->flat->count == ctx_.maxElements) Cap(ctx_.maxElements + 1);
+    if (view->cut) Cap(ctx_.maxElements + 1);  // the cut's warning
     return true;
 }
 
@@ -320,6 +320,19 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
     if (t == "merge") return Merge({InputGeo(n, "a"), InputGeo(n, "b")});
     if (t == "flatten") {
         const GeoPtr g = InputGeo(n, "geometry");
+        // flatten(g, levels: K1..K2): those levels only (design v5 20.4.4, 20.6)
+        const std::string ref = LevelRef(n);
+        if (const size_t dots = ref.find(".."); dots != std::string::npos) {
+            const std::string outer = LevelName(*g, ref.substr(0, dots)), inner = LevelName(*g, ref.substr(dots + 2));
+            if (outer.empty() || inner.empty()) {
+                Warn(n.key + ": On: target not found");
+                return g;
+            }
+            bool cut = false;
+            const GeoPtr out = FlattenSpan(g, outer, inner, ctx_.maxElements, &cut);
+            if (cut) Cap(ctx_.maxElements + 1);
+            return out;
+        }
         const size_t leaves = LeafCount(*g, ctx_.maxElements);
         const size_t count = Cap(leaves);
         if (count < leaves) return std::make_shared<Geometry>(FlattenLeaves(*g, count, nullptr));
@@ -334,7 +347,9 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         auto g = std::make_shared<Geometry>(*base);
         const size_t cnt = g->count;
         auto done = [&](const std::vector<char>* keep = nullptr) -> GeoPtr {
-            if (!view.whole) return WriteLevel(input, view, *g, keep);
+            // the attribute this node sets goes back even where it equals an outer one's
+            const std::string wrote = t == "store" ? n.text : t == "capture" ? "#capture:" + n.key : std::string();
+            if (!view.whole) return WriteLevel(input, view, *g, keep, wrote);
             if (keep) g->Filter(*keep);
             return g;
         };

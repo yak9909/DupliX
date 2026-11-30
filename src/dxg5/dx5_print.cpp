@@ -218,24 +218,43 @@ private:
         std::set<std::string> heads;
         for (const Node& n : g_.nodes) {
             if (prev.count(n.id) || !next.count(n.id)) continue;
-            Chain c;
+            std::vector<uint32_t> run;
             for (uint32_t id = n.id;; id = next[id]) {
-                c.stages.push_back(id);
+                run.push_back(id);
                 if (!next.count(id)) break;
             }
-            const Node& last = *g_.Find(c.stages.back());
-            c.head = HeadOf(last.key, last.type);
-            if (c.head.empty() || !Ident(c.head) || heads.count(c.head)) continue;
-            bool free = true;  // the head is no other key or name (the chain's own stages aside)
-            for (const Node& m : g_.nodes) {
-                if (std::find(c.stages.begin(), c.stages.end(), m.id) != c.stages.end()) continue;
-                free &= m.key != c.head && (Ident(m.key) ? m.key : IdentOf(m.key)) != c.head;
+            // the run split into chains: from each start, the longest part that qualifies (a statement after a chain
+            // that reads its result does not stop the chain from being written as one |> line)
+            for (size_t i = 0; i < run.size();) {
+                size_t j = run.size();
+                Chain c;
+                for (; j >= i + 2; --j) {
+                    c.stages.assign(run.begin() + i, run.begin() + j);
+                    if (Qualifies(c, heads)) break;
+                }
+                if (j < i + 2) {
+                    ++i;
+                    continue;
+                }
+                heads.insert(c.head);
+                for (size_t k = 0; k + 1 < c.stages.size(); ++k) absorbed_.insert(c.stages[k]);
+                chains_[c.stages.back()] = c;
+                i = j;
             }
-            if (!free) continue;
-            heads.insert(c.head);
-            for (size_t k = 0; k + 1 < c.stages.size(); ++k) absorbed_.insert(c.stages[k]);
-            chains_[c.stages.back()] = c;
         }
+    }
+
+    // a chain is written as one |> line when its last key is <head>_<kind>[_n] and the head is free (20.5.2)
+    bool Qualifies(Chain& c, const std::set<std::string>& heads) const
+    {
+        const Node& last = *g_.Find(c.stages.back());
+        c.head = HeadOf(last.key, last.type);
+        if (c.head.empty() || !Ident(c.head) || heads.count(c.head)) return false;
+        for (const Node& m : g_.nodes) {  // the head is no other key or name (the chain's own stages aside)
+            if (std::find(c.stages.begin(), c.stages.end(), m.id) != c.stages.end()) continue;
+            if (m.key == c.head || (Ident(m.key) ? m.key : IdentOf(m.key)) == c.head) return false;
+        }
+        return true;
     }
 
     // head = a(...) |> b(...): kind#key where the key is not the rule's name or the kind is there twice
@@ -377,7 +396,11 @@ private:
                 p.push_back("levels: " + RefText(n.level.substr(0, dots)) + ".." + RefText(n.level.substr(dots + 2)));
             return p;
         }
-        if (!n.level.empty()) p.push_back("level: " + RefText(n.level));
+        const size_t dots = n.level.find("..");
+        if (n.type == "flatten" && dots != std::string::npos)
+            p.push_back("levels: " + RefText(n.level.substr(0, dots)) + ".." + RefText(n.level.substr(dots + 2)));
+        else if (!n.level.empty())
+            p.push_back("level: " + RefText(n.level));
         if (n.space == 1) p.push_back("space: world");
         return p;
     }

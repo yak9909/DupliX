@@ -4,6 +4,7 @@
 #include "dxg5/tree.h"
 #include "test.h"
 
+#include <chrono>
 #include <cmath>
 #include <set>
 
@@ -406,4 +407,70 @@ TEST(later_weight_wins_and_order_defaults)
         CHECK(r.elements[k].s == (int)k);  // q and s: the leaves' own order (nobody set them)
         CHECK_NEAR(r.elements[k].q, k / 11.0, 1e-12);
     }
+}
+
+// ---- final review fixes (C1, I1, I2, I5, M1) ----
+
+TEST(level_leaves_big_tree_fast)
+{
+    // a level: leaves op on a tree past the cap (100000 x 1000 leaves): only the viewed rows are walked (C1, I1)
+    Graph g;
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph("i = points(1000)\nh = points(100000, elm: i)\ns = set_opacity(h, 0.5, level: leaves)\noutput(s)\n",
+                      Graph{}, &g, &errors, &notes));
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto r = Evaluate(g, {});
+    const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("  level: leaves on 100000 x 1000: %.2f s\n", sec);
+    CHECK(sec < 2.0);
+    CHECK(r.elements.size() == 100000);
+    if (!r.elements.empty()) CHECK_NEAR(r.elements.back().opacity, 0.5, 1e-12);
+}
+
+TEST(level_after_merge_and_flatten)
+{
+    // the placement that made each entry survives merge (per entry) and flatten (I2, v5 20.4.1)
+    auto r = EvalCode("c = circle(count: 3, radius: 10)\np = points(2)\nm = merge(c, p)\n"
+                      "h = grid(cx: 2, cy: 1, sx: 100, elm: m)\ns = set_opacity(h, 0.5, level: c)\noutput(s)\n");
+    CHECK(r.warnings.empty() && r.elements.size() == 10);
+    for (size_t k = 0; k < r.elements.size(); ++k) CHECK_NEAR(r.elements[k].opacity, k % 5 < 3 ? 0.5 : 1.0, 1e-12);
+    r = EvalCode("c = circle(count: 3, radius: 10)\nh = grid(cx: 2, cy: 1, sx: 100, elm: c)\nf = flatten(h)\n"
+                 "s = set_opacity(f, 0.5, level: c)\noutput(s)\n");
+    CHECK(r.warnings.empty() && r.elements.size() == 6);
+    for (const auto& e : r.elements) CHECK_NEAR(e.opacity, 0.5, 1e-12);
+}
+
+TEST(levels_numbering_ragged_unique)
+{
+    // index and count of levels: K1..K2 count the same units; a path without K1 counts from the root (I5)
+    for (const char* level : {", level: leaves", ""}) {
+        Graph g;
+        const auto r = EvalCode(std::string("c = circle(count: 3, radius: 10)\ng = grid(cx: 2, cy: 1, elm: c)\np = points(2)\n"
+                                            "m = merge(g, p)\na = store(m, \"n\", index(levels: g..leaves)") + level +
+                                    ")\ns = store(a, \"k\", count(levels: g..leaves)" + level + ")\noutput(s)\n",
+                                &g);
+        CHECK(r.warnings.empty());
+        dxg::EvalResult res;
+        const EvalContext ctx;
+        Evaluator ev(g, ctx, res);
+        const Geometry& top = *ev.Geo(g.FindKey("s")->id, 0);
+        const Geometry rows = *level ? FlattenLeaves(top, 1000, nullptr) : top;
+        std::set<int64_t> seen;
+        for (size_t k = 0; k < rows.count; ++k) {
+            const int64_t n = IntAt(rows, "n", k), c = IntAt(rows, "k", k);
+            CHECK(c == 8 && n >= 0 && n < c);
+            seen.insert(n);
+        }
+        CHECK(seen.size() == rows.count);
+    }
+}
+
+TEST(level_store_same_value_written)
+{
+    // the leaves store ix (equal to the grid's); a later store on the grid does not reach them (M1)
+    const auto r = EvalCode("c = circle(count: 6, radius: 20)\nh = grid(cx: 2, cy: 1, sx: 100, elm: c)\n"
+                            "o = store(h, \"ix\", index)\na = store(o, \"ix\", attr(\"ix\"), level: leaves)\n"
+                            "b = store(a, \"ix\", 7)\nd = set_opacity(b, attr(\"ix\") * 0.1, level: leaves)\noutput(d)\n");
+    CHECK(r.elements.size() == 12);
+    if (r.elements.size() == 12) CHECK_NEAR(r.elements[7].opacity, 0.1, 1e-12);
 }
