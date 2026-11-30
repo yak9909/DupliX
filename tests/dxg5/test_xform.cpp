@@ -201,6 +201,37 @@ TEST(xform_shear_reaches_output)
     checkOutput(printed);
 }
 
+TEST(xform_one_level_shear_to_output)
+{
+    const std::string code =
+        "a = affine(position: vec(1, 2, 3), rotation: rot(0, 0, 30), scale: vec(2, 1, 1))\n"
+        "b = affine(rotation: rot(0, 0, -30))\n"
+        "m = xform_mul(a, b)\n"
+        "s = set_conv(points(1), conv: m)\n"
+        "output(s)\n";
+    Graph graph;
+    std::vector<Diag> errors, notes;
+    const bool parsed = CodeToGraph(code, Graph{}, &graph, &errors, &notes);
+    CHECK(parsed);
+    if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
+    if (!parsed) return;
+
+    const auto result = Evaluate(graph, {});
+    CHECK(result.warnings.empty());
+    CHECK(result.elements.size() == 1);
+    if (result.elements.size() != 1) return;
+
+    const Mat4 expected = Mul(Affine({1, 2, 3}, RotXYZ(0, 0, 30), {2, 1, 1}, {}),
+                             Affine({}, RotXYZ(0, 0, -30), {1, 1, 1}, {}));
+    const auto& entry = result.elements[0];
+    for (int row = 0; row < 3; ++row) {
+        CHECK_NEAR(entry.pos[row], expected.m[row * 4 + 3], 1e-9);
+        CHECK_NEAR(entry.scale[row], 1, 1e-9);
+        for (int col = 0; col < 3; ++col)
+            CHECK_NEAR(entry.basis[row * 3 + col], expected.m[row * 4 + col], 1e-9);
+    }
+}
+
 TEST(xform_group_default_round_trip)
 {
     const std::string code =
