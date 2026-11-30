@@ -1,4 +1,20 @@
-# 引き継ぎメモ（最新: 2026-12-01 3 時（PC の時計）。再開はこの冒頭の「再開の手順」から）
+# 引き継ぎメモ（最新: 2026-12-01 3 時半（PC の時計）。再開はこの冒頭の「再開の手順」から）
+
+## 再開の手順（2026-12-01 3 時半、P1.5d の積み重ね表示が済み。利用者の追加の依頼: 無印 DupliX の Fast (2D) を DupliX 2 へ）
+
+- **利用者の指示（12/01 3 時）:** 「P1.5d から 5h か週枠の止めに入るまでぶっ通しで進める」。週間枠の止めは 97%（アカウント全体に設定済み）。止まったらセッションをクリアできる状態に。
+- **済み:** P1.5d の積み重ね表示（`0fcbf93` 核、`913dd86` エディターの Stack タブ）。行＝G → G の 1 段、上が上流、Merge・Place の 2 つめ以降の入力は字下げの枝、
+  2 か所で使う出力から上は「node graph」の 1 行。▸ で入力を開く（定数・マクロは打ち込み、専用の Expression は式を編集、ほかは読むだけでクリックで Nodes へ）。
+  「On:」（Auto (Grid) / 上流の配置 / Each copy）、「+」で下に行を足す（key は `<頭>_<種類>`）、右クリックで Move Up / Down・Remove・Show in Nodes、ホイールでスクロール。
+  試験: `dxg5_test` 2784 件 PASS（`tests/dxg5/test_stack.cpp`）、`run_editor.ps1 -Script tests/editor/stack_test.txt` 11 件 PASS、既存のエディター 34 件・古いグラフ 11 件 PASS、AE `run_dx2_graph.ps1 -Bpc 8`・`run_dx2_live.ps1` PASS。
+  単独のエディターが `WriteLiveNow` の未定義でリンクできなかったのも直した（`editor_app.cpp`）。
+- **まだのもの（積み重ね表示）:** 値のドラッグ（スクラブ）・マクロのドラッグでつなぐ・値のグループのチップ（P3 の Modulator と一緒に）・2 階層のグループの「Grid2 › 1」・問題の一覧に「On: の行が見つかりません」。利用者に見た目を見てもらう。
+- **利用者の追加の依頼（12/01 3 時、積み重ね表示の後に優先）:** 「無印 DupliX の 2D モードで 3D レイヤーを全部取得して自分で遮蔽処理する機能を含め、DupliX の 2D Fast モードを全部 DupliX 2 に取り入れる」。
+  助言者の方針: `src/core` の `RasterizeSamples` と `src/gpu` をそのまま使う（DupliX 2 の自前の正射影の描画を置き換える。未リリースなので絵は変わってよい）。
+  移すもの: カメラでの投影（仮想の 3D レイヤー・`CopyHomography`）、出力の範囲（コンプの大きさ・アンカー基準・シェイプ/テキストのずれ）、Canvas（Comp Size / Fit Copies）、
+  モーションブラー、GPU（CUDA）、キャッシュの鍵（`GuidMixInPtr`）、Hidden by 3D Layers（フックのテクスチャの取り込み: 2 つの aex を同時に読むときの差し替えの重なりを `src/hook` の `InstallHooks` を読んで確かめてから）、
+  World Transform と `FastToggled`（グラフの Xform で代わるかを設計書で確かめる）。新しいパラメータは今の Disk ID の後ろに足す。検証は無印 Fast と同じ場面で RGB 差 0（場面は回ごとに変える: ディスクキャッシュ）。
+  順番: フックのいらない部分（投影・範囲・Canvas・ブラー・GPU・鍵）→ 遮蔽。Render Mode の 3D Layers（P6）は触らない。
 
 ## 再開の手順（2026-12-01 3 時、live の試験の FAIL は試験の不具合と判明して直した。利用者の試用待ち）
 
