@@ -1,6 +1,7 @@
 // DupliX 2 (design v5, 4 and 20): one level of a geometry tree, kept as columns of attributes.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -18,9 +19,10 @@ struct Column {
     std::vector<int64_t> i;
     std::vector<Vec3> v;
     std::vector<Rot> r;
+    std::vector<std::array<double, 16>> x;
     size_t size() const;
     Value Get(size_t k) const;          // k is clamped to the last element (a column of 1 is a single value)
-    void Set(size_t k, const Value& x); // converted to the column's type (design v5 3)
+    void Set(size_t k, const Value& value); // converted to the column's type (design v5 3)
     void Resize(size_t n, const Value& fill);
 };
 Column MakeColumn(Type t, size_t n, const Value& fill);
@@ -57,5 +59,8 @@ struct Geometry {
 // n elements at the origin with the built-in attributes at their defaults; q and s are the Index order
 // (q = index / (n - 1), s = index). Ids are left 0 (the node that makes them sets them).
 Geometry MakePoints(size_t n);
+
+// The entry's local transform, including any residual linear matrix.
+Mat4 EntryTransform(const Geometry& g, size_t k);
 
 }  // namespace dx5

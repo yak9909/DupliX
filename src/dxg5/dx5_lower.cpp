@@ -9,6 +9,7 @@
 
 #include "dxg5/eval_internal.h"
 #include "dxg5/lang.h"
+#include "dxg5/xform.h"
 
 namespace dx5 {
 
@@ -26,7 +27,7 @@ struct Ref {
 };
 
 const char* kReaders[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
-                          "index",    "id",       "count", "time",    "seed"};
+                          "index",    "id",       "count", "time",    "seed", "conv"};
 bool IsReader(const std::string& s)
 {
     for (const char* r : kReaders)
@@ -38,6 +39,7 @@ Type ReaderType(const std::string& s, bool* field)
     *field = !(s == "count" || s == "time" || s == "seed");
     if (const BuiltinAttr* b = FindBuiltin(s)) return b->type;
     if (s == "time") return Type::Float;
+    if (s == "conv") return Type::Xform;
     return Type::Int;  // index, id, count, seed
 }
 
@@ -72,6 +74,7 @@ Value Dummy(Type t)
     case Type::Bool: return Value::B(true);
     case Type::Vector: return Value::V({1, 1, 1});
     case Type::Rotation: return Value::R(Rot{});
+    case Type::Xform: return Value::X(Mat4{});
     default: return Value::F(1);
     }
 }
@@ -184,7 +187,7 @@ public:
         std::string geoParam;
         for (const Param& prm : s.params) {
             Type t = WordType(prm.type.empty() ? "any" : prm.type);
-            Value dflt = Value::F(0);
+            Value dflt = t == Type::Xform ? Value::X(Mat4{}) : Value::F(0);
             if (prm.dflt) {
                 Value v;
                 if (!EvalConst(*prm.dflt, &v)) return Err(prm.pos, "a parameter's default must be a number");
@@ -282,6 +285,7 @@ public:
             else if (prm.type == "bool") t = Type::Bool;
             else if (prm.type == "vector") t = Type::Vector;
             else if (prm.type == "rotation") t = Type::Rotation;
+            else if (prm.type == "xform") t = Type::Xform;
             if (geo) {
                 geoAttrs_[{id, 0}] = {};
                 Bind(prm.name, Ref{id, 0, Type::Geometry});
@@ -583,12 +587,12 @@ private:
         }
     }
 
-    // r.<name> where r is a user's group node with an output of that name (design v5 12.1)
+    // r.<name> where r is a group or a Decompose node.
     bool GroupOutput(const Ref& v, const std::string& name, Ref* r) const
     {
         if (v.constant || !v.node) return false;
         const Node* n = g_.Find(v.node);
-        if (!n || !FindUserGroup(g_, n->type)) return false;
+        if (!n || (n->type != "decompose" && !FindUserGroup(g_, n->type))) return false;
         const std::vector<OutputDef> outs = OutputsOf(g_, *n);
         for (size_t k = 0; k < outs.size(); k++)
             if (outs[k].name == name) {

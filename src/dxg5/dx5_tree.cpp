@@ -1,5 +1,6 @@
 // DupliX 2 (design v5, 20): path IDs and flattening shared geometry.
 #include "dxg5/tree.h"
+#include "dxg5/xform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -70,16 +71,6 @@ Value Read(const Geometry& g, const char* name, size_t k, const Value& fallback)
 {
     const Column* col = FindColumn(g, name);
     return col ? col->Get(k) : fallback;
-}
-
-Rot ScaleAxes(Rot r, Vec3 s)
-{
-    for (int i = 0; i < 9; i += 3) {
-        r.m[i] *= s.x;
-        r.m[i + 1] *= s.y;
-        r.m[i + 2] *= s.z;
-    }
-    return r;
 }
 
 double Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -163,6 +154,7 @@ Geometry FlattenLevel(const Geometry& g, size_t count)
         copy(out.i, col.i);
         copy(out.v, col.v);
         copy(out.r, col.r);
+        copy(out.x, col.x);
     }
     flat.id.reserve(count);
     flat.idfn.reserve(count);
@@ -204,7 +196,7 @@ private:
         if (row_ == flat_.count) return;
         std::vector<const std::map<std::string, Column>::value_type*> named;
         for (const auto& attr : g.attrs)
-            if (!FindBuiltin(attr.first) && attr.first != "#basis") named.push_back(&attr);
+            if (!FindBuiltin(attr.first) && attr.first != "#basis" && attr.first != "#L") named.push_back(&attr);
 
         const size_t outerNames = names_.size();
         const bool stop = counter_.StopsAt(g);
@@ -225,7 +217,8 @@ private:
             const Rot localBasis = basis ? basis->Get(k).r : entry.rotation;
 
             if (child || parent) {
-                entry.rotation = ScaleAxes(localBasis, entry.scale);
+                const Mat4 m = EntryTransform(g, k);
+                for (int i = 0; i < 9; ++i) entry.rotation.m[i] = m.m[(i / 3) * 4 + i % 3];
                 entry.scale = {1, 1, 1};
             }
             if (parent) {
@@ -250,6 +243,12 @@ private:
                     WriteLeaf(g, k, entry, split ? nullptr : &linear);
                 } else {
                     WriteLeaf(g, k, entry, basis ? &localBasis : nullptr);
+                    if (const Column* l = FindColumn(g, "#L")) {
+                        auto it = flat_.attrs.find("#L");
+                        if (it == flat_.attrs.end())
+                            it = flat_.attrs.emplace("#L", MakeColumn(Type::Rotation, flat_.count, Value::R(Rot{}))).first;
+                        it->second.Set(row_ - 1, l->Get(k));
+                    }
                 }
             }
             names_.resize(outerNames);

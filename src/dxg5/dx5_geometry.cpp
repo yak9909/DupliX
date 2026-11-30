@@ -1,5 +1,6 @@
 // DupliX 2 (design v5, 4): geometry columns.
 #include "dxg5/geometry.h"
+#include "dxg5/xform.h"
 
 #include <algorithm>
 
@@ -13,6 +14,7 @@ size_t Column::size() const
     case Type::Bool: return i.size();
     case Type::Vector: return v.size();
     case Type::Rotation: return r.size();
+    case Type::Xform: return x.size();
     default: return 0;
     }
 }
@@ -32,20 +34,22 @@ Value Column::Get(size_t k) const
     case Type::Bool: return Value::B(i[k] != 0);
     case Type::Vector: return Value::V(v[k]);
     case Type::Rotation: return Value::R(r[k]);
+    case Type::Xform: return Value::X(x[k].data());
     default: return Value{};
     }
 }
 
-void Column::Set(size_t k, const Value& x)
+void Column::Set(size_t k, const Value& value)
 {
     Value c;
-    if (!Convert(x, type, &c)) return;
+    if (!Convert(value, type, &c)) return;
     switch (type) {
     case Type::Float: f[k] = c.f; break;
     case Type::Int:
     case Type::Bool: i[k] = type == Type::Bool ? (c.i != 0) : c.i; break;
     case Type::Vector: v[k] = c.v; break;
     case Type::Rotation: r[k] = c.r; break;
+    case Type::Xform: std::copy_n(c.x, 16, x[k].begin()); break;
     default: break;
     }
 }
@@ -60,6 +64,12 @@ void Column::Resize(size_t n, const Value& fill)
     case Type::Bool: i.resize(n, c.i); break;
     case Type::Vector: v.resize(n, c.v); break;
     case Type::Rotation: r.resize(n, c.r); break;
+    case Type::Xform: {
+        std::array<double, 16> matrix;
+        std::copy_n(c.x, 16, matrix.begin());
+        x.resize(n, matrix);
+        break;
+    }
     default: break;
     }
 }
@@ -118,6 +128,7 @@ void Geometry::Filter(const std::vector<char>& keep)
         case Type::Bool: pick(c.i); break;
         case Type::Vector: pick(c.v); break;
         case Type::Rotation: pick(c.r); break;
+        case Type::Xform: pick(c.x); break;
         default: break;
         }
     }
@@ -137,6 +148,24 @@ Geometry MakePoints(size_t n)
         s.i[k] = (int64_t)k;
     }
     return g;
+}
+
+Mat4 EntryTransform(const Geometry& g, size_t k)
+{
+    auto read = [&](const char* name, const Value& fallback) {
+        const auto it = g.attrs.find(name);
+        return it == g.attrs.end() ? fallback : it->second.Get(k);
+    };
+    Trsl t;
+    t.position = read("position", Value::V({})).v;
+    t.rotation = read("#basis", read("rotation", Value::R(Rot{}))).r;
+    t.scale = read("scale", Value::V({1, 1, 1})).v;
+    const auto l = g.attrs.find("#L");
+    if (l != g.attrs.end()) {
+        t.L = l->second.Get(k).r;
+        t.hasL = true;
+    }
+    return Compose(t);
 }
 
 }  // namespace dx5

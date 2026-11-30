@@ -7,6 +7,7 @@
 #include <unordered_map>
 
 #include "dxg5/eval_internal.h"
+#include "dxg5/xform.h"
 #include "dxg5/lang.h"
 #include "graph/eval.h"
 
@@ -84,6 +85,11 @@ struct ExprEval {
         if (n.In(s)) return ev.Input(n, s, ctx);
         if (s == "true" || s == "false") return One(Value::B(s == "true"));
         const size_t cnt = ctx->count;
+        if (s == "conv") {
+            Column c = MakeColumn(Type::Xform, cnt, Value::X(Mat4{}));
+            for (size_t k = 0; k < cnt; ++k) c.Set(k, Value::X(EntryTransform(*ctx, k)));
+            return c;
+        }
         if (const BuiltinAttr* b = FindBuiltin(s)) {
             auto a = ctx->attrs.find(s);
             return a != ctx->attrs.end() ? a->second : MakeColumn(b->type, cnt, b->dflt);

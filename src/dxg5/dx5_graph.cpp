@@ -10,6 +10,7 @@
 #include <set>
 
 #include "dxg5/lang.h"
+#include "dxg5/xform.h"
 #include "graph/graph.h"
 
 namespace dx5 {
@@ -117,6 +118,14 @@ std::string ValueText(const Value& v)
     case Type::Int: return "i:" + std::to_string(v.i);
     case Type::Bool: return std::string("b:") + (v.i ? "1" : "0");
     case Type::Vector: return "v:" + Num(v.v.x) + "," + Num(v.v.y) + "," + Num(v.v.z);
+    case Type::Rotation:
+    case Type::Xform: {
+        const bool rotation = v.type == Type::Rotation;
+        const double* matrix = rotation ? v.r.m : v.x;
+        std::string s = rotation ? "r:" : "x:";
+        for (int i = 0; i < (rotation ? 9 : 16); ++i) s += (i ? "," : "") + Num(matrix[i]);
+        return s;
+    }
     default: return "";
     }
 }
@@ -149,6 +158,27 @@ bool ParseValue(const std::string& s, Value* v)
             !ParseNum(b.substr(c2 + 1), &x.z))
             return false;
         *v = Value::V({CleanFloat(x.x), CleanFloat(x.y), CleanFloat(x.z)});
+        return true;
+    }
+    case 'r':
+    case 'x': {
+        const bool rotation = s[0] == 'r';
+        const int size = rotation ? 9 : 16;
+        double matrix[16];
+        size_t begin = 0;
+        for (int i = 0; i < size; ++i) {
+            const size_t end = b.find(',', begin);
+            if ((end == std::string::npos) != (i == size - 1) ||
+                !ParseNum(b.substr(begin, end - begin), &matrix[i])) return false;
+            if (end != std::string::npos) begin = end + 1;
+        }
+        if (rotation) {
+            Rot r;
+            std::copy_n(matrix, 9, r.m);
+            *v = Value::R(r);
+        } else {
+            *v = Value::X(matrix);
+        }
         return true;
     }
     default: return false;
@@ -527,6 +557,7 @@ std::string TypeWord(Type t)
     case Type::Bool: return "bool";
     case Type::Vector: return "vector";
     case Type::Rotation: return "rotation";
+    case Type::Xform: return "xform";
     case Type::Float: return "float";
     default: return "any";
     }
@@ -538,6 +569,7 @@ Type WordType(const std::string& w)
     if (w == "bool") return Type::Bool;
     if (w == "vector") return Type::Vector;
     if (w == "rotation") return Type::Rotation;
+    if (w == "xform") return Type::Xform;
     if (w == "float") return Type::Float;
     return Type::Any;
 }

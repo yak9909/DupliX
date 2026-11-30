@@ -22,6 +22,7 @@ const char* TypeName(Type t)
     case Type::Vector: return "Vector";
     case Type::Rotation: return "Rotation";
     case Type::Color: return "Color";
+    case Type::Xform: return "Xform";
     case Type::Any: return "Any";
     }
     return "?";

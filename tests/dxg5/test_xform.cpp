@@ -1,0 +1,168 @@
+#include "dxg5/eval_internal.h"
+#include "dxg5/lang.h"
+#include "dxg5/xform.h"
+#include "test.h"
+
+using namespace dx5;
+
+namespace {
+
+void CheckMatrix(const Mat4& actual, const Mat4& expected)
+{
+    for (int k = 0; k < 16; ++k) CHECK_NEAR(actual.m[k], expected.m[k], 1e-9);
+}
+
+}  // namespace
+
+TEST(xform_affine_pivot)
+{
+    const Mat4 m = Affine({10, 0, 0}, RotXYZ(0, 0, 90), {2, 2, 2}, {1, 0, 0});
+    const Vec3 p = Apply(m, {1, 0, 0});
+    CHECK_NEAR(p.x, 10, 1e-9);
+    CHECK_NEAR(p.y, 0, 1e-9);
+    CHECK_NEAR(p.z, 0, 1e-9);
+}
+
+TEST(xform_decompose_round_trip)
+{
+    const Mat4 m = Affine({1, 2, 3}, RotXYZ(10, 20, 30), {2, -3, 0.5}, {});
+    const Trsl t = Decompose(m);
+    CHECK_NEAR(t.scale.x, -2, 1e-9);
+    CHECK_NEAR(t.scale.y, 3, 1e-9);
+    CHECK_NEAR(t.scale.z, 0.5, 1e-9);
+    CHECK(!t.hasL && !t.singularShear);
+    CheckMatrix(Compose(t), m);
+}
+
+TEST(xform_decompose_shear)
+{
+    const Mat4 m = Mul(Affine({}, RotXYZ(0, 0, 30), {2, 1, 1}, {}),
+                      Affine({}, RotXYZ(0, 0, -30), {1, 1, 1}, {}));
+    const Trsl t = Decompose(m);
+    CHECK(t.hasL && !t.singularShear);
+    CheckMatrix(Compose(t), m);
+}
+
+TEST(xform_decompose_singular)
+{
+    const Mat4 m = Affine({}, Rot{}, {1, 0, 1}, {});
+    const Trsl t = Decompose(m);
+    CHECK(!t.hasL && !t.singularShear);
+    CHECK(t.scale.x == 1 && t.scale.y == 0 && t.scale.z == 1);
+    CheckMatrix(Compose(t), m);
+    CheckMatrix(Compose({{}, t.rotation, {1, 1, 1}}), Mat4{});
+
+    const Mat4 sheared = Mul(m, Affine({}, RotXYZ(0, 0, 45), {1, 1, 1}, {}));
+    const Trsl singular = Decompose(sheared);
+    CHECK(singular.singularShear && !singular.hasL);
+    CHECK(singular.scale.y == 0);
+}
+
+TEST(xform_pow_negative_singular)
+{
+    Mat4 out;
+    CHECK(!Pow(Affine({}, Rot{}, {1, 0, 1}, {}), -1, &out));
+    const Mat4 step = Affine({5, 0, 0}, Rot{}, {1, 1, 1}, {});
+    CHECK(Pow(step, 3, &out));
+    CHECK_NEAR(out.m[3], 15, 1e-9);
+    CHECK(Pow(step, -3, &out));
+    CHECK_NEAR(out.m[3], -15, 1e-9);
+    CHECK(Pow(Mat4{}, INT64_MIN, &out));
+    CheckMatrix(out, Mat4{});
+}
+
+TEST(xform_set_conv_then_read)
+{
+    const std::string code =
+        "a = affine(position: vec(1, 2, 3), rotation: rot(0, 0, 45))\n"
+        "s = set_conv(points(1), conv: a)\n"
+        "p = xform_apply(conv(), vec(2, 0, 0))\n"
+        "g = set_position(s, position: p)\n"
+        "output(g)\n";
+    Graph graph;
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph(code, Graph{}, &graph, &errors, &notes));
+    if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
+    if (!graph.OutputNode()) return;
+    const Mat4 expected = Affine({1, 2, 3}, RotXYZ(0, 0, 45), {1, 1, 1}, {});
+    const Node* set = graph.FindKey("s");
+    CHECK(set != nullptr);
+    if (!set) return;
+    const uint32_t setId = set->id;
+    const uint32_t conv = AddNode(graph, "conv", "read_conv", 0, 0);
+    const EvalContext ctx;
+    dxg::EvalResult result;
+    Evaluator ev(graph, ctx, result);
+    const GeoPtr geometry = ev.Geo(setId, 0);
+    const Column read = ev.Field(conv, 0, geometry);
+    CHECK(read.type == Type::Xform && read.size() == 1);
+    CheckMatrix(AsXform(read.Get(0)), expected);
+
+    const Vec3 point = Apply(expected, {2, 0, 0});
+    auto checkOutput = [&](const Graph& g) {
+        const auto r = Evaluate(g, ctx);
+        CHECK(r.warnings.empty() && r.elements.size() == 1);
+        if (r.elements.size() != 1) return;
+        CHECK_NEAR(r.elements[0].pos[0], point.x, 1e-9);
+        CHECK_NEAR(r.elements[0].pos[1], point.y, 1e-9);
+        CHECK_NEAR(r.elements[0].pos[2], point.z, 1e-9);
+    };
+    checkOutput(graph);
+    Graph saved, printed;
+    CHECK(Parse(Serialize(graph), &saved));
+    checkOutput(saved);
+    CHECK(CodeToGraph(GraphToCode(graph), graph, &printed, &errors, &notes));
+    if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
+    checkOutput(printed);
+}
+
+TEST(xform_shear_reaches_output)
+{
+    Graph g;
+    const std::string code =
+        "a = affine(rotation: rot(0, 0, 30), scale: vec(2, 1, 1))\n"
+        "b = affine(rotation: rot(0, 0, -30))\n"
+        "m = xform_mul(a, b)\n"
+        "d = decompose(m)\n"
+        "p = points(1, elm: points(1))\n"
+        "s = set_conv(p, conv: m)\n"
+        "t = set_rotation(s, rotation: d.rotation)\n"
+        "output(t)\n";
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph(code, Graph{}, &g, &errors, &notes));
+    if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
+    const Mat4 expected = Mul(Affine({}, RotXYZ(0, 0, 30), {2, 1, 1}, {}),
+                             Affine({}, RotXYZ(0, 0, -30), {1, 1, 1}, {}));
+    auto checkOutput = [&](const Graph& graph) {
+        const auto result = Evaluate(graph, {});
+        CHECK(result.elements.size() == 1 && result.warnings.empty());
+        if (result.elements.size() != 1) return;
+        const auto& entry = result.elements[0];
+        for (int i = 0; i < 9; ++i)
+            CHECK_NEAR(entry.basis[i] * entry.scale[i % 3], expected.m[(i / 3) * 4 + i % 3], 1e-9);
+    };
+    checkOutput(g);
+    Graph printed;
+    CHECK(CodeToGraph(GraphToCode(g), g, &printed, &errors, &notes));
+    if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
+    checkOutput(printed);
+}
+
+TEST(xform_group_default_round_trip)
+{
+    const std::string code =
+        "group move(geometry: geometry, transform: xform) {\n"
+        "  g = set_conv(geometry, conv: transform)\n"
+        "  return g\n"
+        "}\n"
+        "g = move(points(1))\n"
+        "output(g)\n";
+    Graph graph, printed;
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph(code, Graph{}, &graph, &errors, &notes));
+    if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
+    CHECK(CodeToGraph(GraphToCode(graph), graph, &printed, &errors, &notes));
+    if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
+    const auto result = Evaluate(printed, {});
+    CHECK(result.warnings.empty() && result.elements.size() == 1);
+}

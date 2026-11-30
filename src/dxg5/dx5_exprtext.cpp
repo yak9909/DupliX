@@ -7,6 +7,7 @@
 
 #include "dxg5/eval_internal.h"
 #include "dxg5/lang.h"
+#include "dxg5/xform.h"
 
 namespace dx5 {
 
@@ -146,6 +147,10 @@ bool EvalConst(const Expr& e, Value* out)
         return true;
     }
     case Expr::Call: {
+        if (e.text == "affine" && e.args.empty() && e.named.empty()) {
+            *out = Value::X(Mat4{});
+            return true;
+        }
         if (!IsMathFunction(e.text) || !e.named.empty() || e.args.size() > 3) return false;
         Value a[3];
         for (size_t k = 0; k < e.args.size(); k++)
@@ -178,7 +183,7 @@ bool IsMacroWord(const std::string& s)
 bool IsFormulaBuiltinName(const std::string& s)
 {
     if (s == "true" || s == "false" || s == "index" || s == "id" || s == "count" || s == "time" || s == "seed") return true;
-    if (FindBuiltin(s)) return true;
+    if (FindBuiltin(s) || s == "conv") return true;
     return IsMacroWord(s);
 }
 

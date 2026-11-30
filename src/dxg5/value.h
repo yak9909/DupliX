@@ -8,7 +8,7 @@ namespace dx5 {
 
 // Any: a math node's input or output, whose type follows its inputs (Int + Int = Int, a Float makes it Float,
 // a Vector makes it Vector, a comparison is Bool).
-enum class Type { Geometry, Float, Int, Bool, Vector, Rotation, Color, Any };
+enum class Type { Geometry, Float, Int, Bool, Vector, Rotation, Color, Any, Xform };
 const char* TypeName(Type t);
 
 struct Vec3 {
@@ -30,19 +30,26 @@ Rot operator*(const Rot& a, const Rot& b);
 Vec3 operator*(const Rot& r, Vec3 v);
 Rot Inverse(const Rot& r);  // the transpose (a rotation)
 
+struct Mat4;
+
 struct Value {
     Type type = Type::Float;
     double f = 0;
     int64_t i = 0;  // Int, and Bool as 0 / 1
     Vec3 v;
     Rot r;
+    double x[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     static Value F(double x) { Value a; a.type = Type::Float, a.f = x; return a; }
     static Value I(int64_t x) { Value a; a.type = Type::Int, a.i = x; return a; }
     static Value B(bool x) { Value a; a.type = Type::Bool, a.i = x ? 1 : 0; return a; }
     static Value V(Vec3 x) { Value a; a.type = Type::Vector, a.v = x; return a; }
     static Value R(const Rot& x) { Value a; a.type = Type::Rotation, a.r = x; return a; }
+    static Value X(const double* x);
+    static Value X(const Mat4& x);
     bool b() const { return i != 0; }
 };
+
+Mat4 AsXform(const Value& v);
 
 // Structural inputs round halves away from zero (design v4 8.1).
 int64_t RoundHalfAway(double v);

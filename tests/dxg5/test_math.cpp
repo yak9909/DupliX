@@ -1,4 +1,4 @@
-// Plan P1.5e Task 1: the math nodes are five families with an operator (design v5 6.2).
+// The math nodes are families with an operator (design v5 6.2 and 20.3.1).
 #include <cmath>
 #include <string>
 
@@ -55,10 +55,10 @@ TEST(math_family_ops)
     CHECK(d && d->family == "vmath" && d->op == "dot" && d->out == Type::Float);
     CHECK(FindMathOpByCodeName("math_vec") && FindMathOpByCodeName("math_vec")->family == "vmath");
     CHECK(!MathOps("boolmath").empty() && !MathOps("rotate").empty());
-    // the add menu lists the five families, not one entry per operation
+    // The add menu lists the families, with one entry per family.
     int families = 0, perOp = 0;
     for (const NodeDef& n : AllDefs()) families += IsMathFamily(n.name), perOp += n.name.rfind("math_", 0) == 0;
-    CHECK(families == 5 && perOp == 0);
+    CHECK(families == 6 && perOp == 0);
 }
 
 TEST(math_node_eval_by_op)

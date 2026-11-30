@@ -1,5 +1,6 @@
 // DupliX 2 (design v5, 6.2): the basic nodes. Changing a name breaks saved graphs and code: add new ones instead.
 #include "dxg5/nodes.h"
+#include "dxg5/xform.h"
 
 namespace dx5 {
 
@@ -63,6 +64,7 @@ std::vector<NodeDef> Base()
     d.push_back(Set("set_position", "Set Position", "position", Type::Vector, Value::V({0, 0, 0})));
     d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Rot{})));
     d.push_back(Set("set_scale", "Set Scale", "scale", Type::Vector, Value::V({1, 1, 1})));
+    d.push_back(Set("set_conv", "Set Conv", "conv", Type::Xform, Value::X(Mat4{})));
     d.push_back(Set("set_opacity", "Set Opacity", "opacity", Type::Float, Value::F(1)));
     d.push_back(Set("set_source", "Set Source", "source", Type::Int, Value::I(-1)));
     d.push_back(Set("set_visible", "Set Visible", "visible", Type::Bool, Value::B(true)));
@@ -90,6 +92,7 @@ std::vector<NodeDef> Base()
     d.push_back(Read("count", "Count", Type::Int, false));
     d.push_back(Read("rotation", "Rotation", Type::Rotation));
     d.push_back(Read("scale", "Scale", Type::Vector));
+    d.push_back(Read("conv", "Conv", Type::Xform));
     d.push_back(Read("opacity", "Opacity", Type::Float));
     d.push_back(Read("source", "Source", Type::Int));
     d.push_back(Read("visible", "Visible", Type::Bool));
@@ -118,9 +121,20 @@ std::vector<NodeDef> Base()
         d.push_back(e);
     }
 
-    // math: five families, the operator chosen on the node (design v5 6.2; the Expression node holds a formula)
+    d.push_back(Def("affine", "Affine", "Math",
+                    {Field("position", Type::Vector, Value::V({}), ""),
+                     Field("rotation", Type::Rotation, Value::R(Rot{}), ""),
+                     Field("scale", Type::Vector, Value::V({1, 1, 1}), ""),
+                     Field("pivot", Type::Vector, Value::V({}), "")},
+                    {Out("value", Type::Xform, true)}));
+    d.push_back(Def("decompose", "Decompose", "Math", {Field("conv", Type::Xform, Value::X(Mat4{}), "")},
+                    {Out("position", Type::Vector, true), Out("rotation", Type::Rotation, true),
+                     Out("scale", Type::Vector, true), Out("L", Type::Rotation, true)}));
+
+    // The operator is chosen on the node (design v5 6.2).
     for (const auto& f : std::vector<std::pair<const char*, const char*>>{
-             {"math", "Math"}, {"vmath", "Vector Math"}, {"compare", "Compare"}, {"boolmath", "Boolean Math"}, {"rotate", "Rotate"}}) {
+             {"math", "Math"}, {"vmath", "Vector Math"}, {"compare", "Compare"}, {"boolmath", "Boolean Math"},
+             {"rotate", "Rotate"}, {"xform", "Xform Math"}}) {
         NodeDef m = Math(f.first, f.second, 3);
         m.text = "op";
         d.push_back(m);
@@ -191,6 +205,11 @@ const std::vector<MathOpDef>& Ops()
         add("rotate", "rot_mul", {R, R}, R);
         add("rotate", "rot_apply", {R, V}, V);
         add("rotate", "inverse", {R}, R);
+        const Type X = Type::Xform;
+        add("xform", "mul", {X, X}, X, "xform_mul");
+        add("xform", "inverse", {X}, X, "xform_inverse");
+        add("xform", "pow", {X, Type::Int}, X, "xform_pow");
+        add("xform", "apply", {X, V}, V, "xform_apply");
         // the editor's names and menu columns (Blender's Math and Vector Math menus: the user, 11/30)
         struct Lab {
             const char *fam, *op, *label, *column;
@@ -223,6 +242,8 @@ const std::vector<MathOpDef>& Ops()
             {"rotate", "rot_mul", "Combine Rotations", "Rotation"},
             {"rotate", "rot_apply", "Rotate Vector", "Rotation"},
             {"rotate", "inverse", "Invert Rotation", "Rotation"},
+            {"xform", "mul", "Multiply", "Functions"}, {"xform", "inverse", "Inverse", "Functions"},
+            {"xform", "pow", "Power", "Functions"}, {"xform", "apply", "Apply to Point", "Functions"},
         };
         for (MathOpDef& m : o) {
             m.label = m.op, m.column = "Functions";
@@ -253,7 +274,7 @@ const std::vector<NodeDef>& OpDefs()
 
 bool IsMathFamily(const std::string& t)
 {
-    return t == "math" || t == "vmath" || t == "compare" || t == "boolmath" || t == "rotate";
+    return t == "math" || t == "vmath" || t == "compare" || t == "boolmath" || t == "rotate" || t == "xform";
 }
 
 const MathOpDef* FindMathOp(const std::string& family, const std::string& op)
@@ -272,7 +293,7 @@ const MathOpDef* FindMathOpByCodeName(const std::string& name)
     if (const MathOpDef* m = FindMathOp(fam, op)) return m;
     if (fam != "math") return nullptr;
     for (const MathOpDef& m : Ops())  // the older math_<op> of the other families
-        if (m.op == op) return &m;
+        if (m.op == op && m.family != "xform") return &m;
     return nullptr;
 }
 
@@ -289,6 +310,7 @@ std::string DefaultMathOp(const std::string& family)
     if (family == "compare") return "lt";
     if (family == "boolmath") return "and";
     if (family == "rotate") return "rot";
+    if (family == "xform") return "mul";
     return "add";
 }
 

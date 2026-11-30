@@ -25,7 +25,7 @@ bool Num(const std::string& s, double* v)
 bool IsReaderName(const std::string& t)
 {
     static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
-                              "index",    "id",       "count", "time",    "seed"};
+                              "index",    "id",       "count", "time",    "seed", "conv"};
     for (const char* x : r)
         if (t == x) return true;
     return false;
@@ -279,6 +279,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     if (!s || !std::isfinite(v)) return false;
     v = CleanFloat(v);  // the decimal the edit stands for (a drag of 0.1 steps, a typed 0.1 + 0.2)
     const InputDef* d = DefOf(g, id, input);
+    if (MathInputType(g, *n, static_cast<int>(s - n->inputs.data())) == Type::Xform) return false;
     Value x = Value::F(v);
     if (d) {
         if (!d->choices.empty()) {
@@ -311,7 +312,7 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
     Value v;
     if (!EvalConst(*e, &v)) return no("a formula goes in an Expression node");
     const InputDef* def = DefOf(g, id, input);
-    if (v.type == Type::Vector) {
+    if (v.type == Type::Vector || v.type == Type::Xform) {
         InputSlot* s = n->In(input);
         Value c;
         if (def && !Convert(v, def->type, &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
@@ -544,7 +545,8 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
     InputSlot* s = n ? n->In(input) : nullptr;
     const InputDef* d = DefOf(g, id, input);
     if (!s || !d || s->link.from || !d->choices.empty() || d->type == Type::Geometry || d->type == Type::Vector ||
-        d->type == Type::Bool || d->type == Type::Rotation)
+        d->type == Type::Bool || d->type == Type::Rotation ||
+        MathInputType(g, *n, static_cast<int>(s - n->inputs.data())) == Type::Xform)
         return false;
     const bool isInt = d->type == Type::Int || d->structural;
     const int k = FreeMacro(g, isInt);
@@ -696,6 +698,7 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
         const Node* n = g.Find(id);
         if (!n) return false;
         const std::string& t = n->type;
+        if (t == "xform") return false;
         if (!(IsMathFamily(t) || t == "expr" || IsReaderName(t) || t == "attr" || t == "random")) return false;
     }
     // the outputs used outside the set, in order (one line of the formula each)

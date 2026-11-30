@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "dxg5/eval_internal.h"
+#include "dxg5/xform.h"
 
 namespace dx5 {
 
@@ -77,6 +78,31 @@ bool MathOp(const std::string& op, const Value* a, int n, Value* out, std::strin
     const Value& x = a[0];
     const Value y = n > 1 ? a[1] : Value::F(0);
     bool ok = false;
+    if (op == "xform_mul" || op == "xform_apply" || op == "xform_inverse" || op == "xform_pow") {
+        if (x.type != Type::Xform) return Fail(err, op, a, n);
+        const Mat4 m = AsXform(x);
+        if (op == "xform_mul" && n >= 2 && y.type == Type::Xform) {
+            *out = Value::X(Mul(m, AsXform(y)));
+            return true;
+        }
+        if (op == "xform_apply" && n >= 2) {
+            Value p;
+            if (!Convert(y, Type::Vector, &p)) return Fail(err, op, a, n);
+            *out = Value::V(Apply(m, p.v));
+            return true;
+        }
+        if (op == "xform_inverse" || (op == "xform_pow" && n >= 2 && Scalar(y))) {
+            Mat4 result;
+            const bool inverted = op == "xform_inverse" ? Invert(m, &result) : Pow(m, AsInt(y), &result);
+            if (!inverted) {
+                if (err) *err = "transform has no inverse";
+                return false;
+            }
+            *out = Value::X(result);
+            return true;
+        }
+        return Fail(err, op, a, n);
+    }
     if (op == "add") ok = Arith(x, y, out, true, [](double p, double q) { return p + q; });
     else if (op == "sub") ok = Arith(x, y, out, true, [](double p, double q) { return p - q; });
     else if (op == "mul") {

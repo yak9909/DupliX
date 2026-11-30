@@ -2,6 +2,7 @@
 // it feeds, over that node's geometry (design v5 5), column by column.
 #include "dxg5/eval_internal.h"
 #include "dxg5/tree.h"
+#include "dxg5/xform.h"
 
 #include <algorithm>
 #include <cmath>
@@ -200,6 +201,30 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         }
         std::string attr = t == "store" ? n.text : t.substr(4);
         const Column v = Input(n, t == "store" ? "value" : attr, base);
+        if (t == "set_conv") {
+            if (v.type != Type::Xform) {
+                if (cnt) Warn(n.key + ": conv wants Xform, got " + TypeName(v.type));
+                return g;
+            }
+            Column& pos = g->attrs.at("position");
+            Column& rot = g->attrs.at("rotation");
+            Column& scale = g->attrs.at("scale");
+            auto basis = g->attrs.find("#basis");
+            auto l = g->attrs.find("#L");
+            for (size_t k = 0; k < cnt; ++k) {
+                if (AsFloat(where.Get(k)) == 0) continue;
+                const Trsl trsl = Decompose(AsXform(v.Get(k)));
+                pos.v[k] = trsl.position;
+                rot.r[k] = trsl.rotation;
+                scale.v[k] = trsl.scale;
+                if (basis != g->attrs.end()) basis->second.r[k] = trsl.rotation;
+                if (trsl.hasL && l == g->attrs.end())
+                    l = g->attrs.emplace("#L", MakeColumn(Type::Rotation, cnt, Value::R(Rot{}))).first;
+                if (l != g->attrs.end()) l->second.r[k] = trsl.L;
+                if (trsl.singularShear) Warn(n.key + ": shear dropped (singular transform)");
+            }
+            return g;
+        }
         if (attr.empty()) {
             Warn(n.key + ": Store needs a name");
             return g;
@@ -218,8 +243,16 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
             Warn(n.key + ": " + attr + " wants " + TypeName(c.type) + ", got " + TypeName(v.type));
             return g;
         }
-        for (size_t k = 0; k < cnt; k++)
-            if (AsFloat(where.Get(k)) != 0) c.Set(k, v.Get(k));
+        auto basis = t == "set_rotation" ? g->attrs.find("#basis") : g->attrs.end();
+        for (size_t k = 0; k < cnt; k++) {
+            if (AsFloat(where.Get(k)) == 0) continue;
+            if (basis != g->attrs.end()) {
+                const Rot previous = c.Get(k).r;
+                Rot& current = basis->second.r[k];
+                if (std::equal(previous.m, previous.m + 9, current.m)) basis->second.Set(k, v.Get(k));
+            }
+            c.Set(k, v.Get(k));
+        }
         return g;
     }
     if (t == "each") return output == 1 ? InputGeo(n, "geometry") : InputGeo(n, "body");
@@ -277,6 +310,41 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
 {
     const std::string& t = n.type;
     const size_t cnt = ctx->count;
+    if (t == "conv") {
+        Column c = MakeColumn(Type::Xform, cnt, Value::X(Mat4{}));
+        for (size_t k = 0; k < cnt; ++k) c.Set(k, Value::X(EntryTransform(*ctx, k)));
+        return c;
+    }
+    if (t == "affine") {
+        const Column pos = Input(n, "position", ctx), rot = Input(n, "rotation", ctx),
+                     scale = Input(n, "scale", ctx), pivot = Input(n, "pivot", ctx);
+        const size_t size = pos.size() == 1 && rot.size() == 1 && scale.size() == 1 && pivot.size() == 1 ? 1 : cnt;
+        Column c = MakeColumn(Type::Xform, size, Value::X(Mat4{}));
+        for (size_t k = 0; k < size; ++k) {
+            Value p = Value::V({}), s = Value::V({1, 1, 1}), pivotValue = Value::V({});
+            Convert(pos.Get(k), Type::Vector, &p);
+            Convert(scale.Get(k), Type::Vector, &s);
+            Convert(pivot.Get(k), Type::Vector, &pivotValue);
+            c.Set(k, Value::X(Affine(p.v, rot.Get(k).r, s.v, pivotValue.v)));
+        }
+        return c;
+    }
+    if (t == "decompose") {
+        const Column conv = Input(n, "conv", ctx);
+        const Type type = output == 1 || output == 3 ? Type::Rotation : Type::Vector;
+        Column c = MakeColumn(type, Size(conv, cnt), Value{});
+        for (size_t k = 0; k < c.size(); ++k) {
+            const Trsl trsl = Decompose(AsXform(conv.Get(k)));
+            if (trsl.singularShear) Warn(n.key + ": shear dropped (singular transform)");
+            switch (output) {
+            case 0: c.v[k] = trsl.position; break;
+            case 1: c.r[k] = trsl.rotation; break;
+            case 2: c.v[k] = trsl.scale; break;
+            case 3: c.r[k] = trsl.L; break;
+            }
+        }
+        return c;
+    }
     if (FindBuiltin(t)) {
         auto a = ctx->attrs.find(t);
         if (a != ctx->attrs.end()) return a->second;
@@ -337,6 +405,10 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
             // a wire that does not fit the operator's input is kept but not read (design v5 6.2)
             if (LinkActive(g_, n, k)) in[k] = Input(n, n.inputs[k].name, ctx);
             else in[k] = MakeColumn(n.inputs[k].value.type, 1, n.inputs[k].value);
+            if (m->inTypes[k] == Type::Xform &&
+                (!n.inputs[k].link.from || !LinkActive(g_, n, k)) &&
+                (in[k].type == Type::Float || in[k].type == Type::Int) && AsFloat(in[k].Get(0)) == 0)
+                in[k] = One(Value::X(Mat4{}));  // the operator family's empty slot
             if (in[k].size() != 1) size = cnt;
         }
         std::vector<Value> out(size);
@@ -347,10 +419,10 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
             std::string err;
             if (!MathOp(op, a, na, &out[e], &err)) {
                 Warn(n.key + ": " + err);
-                out[e] = Value::F(0);
+                out[e].type = m->out == Type::Any ? Type::Float : m->out;
             }
         }
-        return FromValues(out, Type::Float);
+        return FromValues(out, m->out);
     }
     if (t == "at") {
         const GeoPtr h = InputGeo(n, "geometry");
@@ -446,6 +518,7 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
                  *vis = col("visible"), *wt = col("weight"), *q = col("q"), *s = col("s");
     // In a mixed result #basis carries the effective basis of every row, with unit scale for shear rows.
     if (const Column* basis = col("#basis")) rot = basis;
+    const Column* residual = col("#L");
     res.elements.resize(n);
     for (size_t k = 0; k < n; k++) {
         dxg::Element& e = res.elements[k];
@@ -455,6 +528,15 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
         if (rot)
             for (int i = 0; i < 9; i++) e.basis[i] = rot->r[k].m[i];
         if (scl) e.scale[0] = scl->v[k].x, e.scale[1] = scl->v[k].y, e.scale[2] = scl->v[k].z;
+        if (residual) {
+            const Rot identity;
+            const Rot& l = residual->r[k];
+            if (!std::equal(l.m, l.m + 9, identity.m)) {
+                const Mat4 m = EntryTransform(G, k);
+                for (int i = 0; i < 9; ++i) e.basis[i] = m.m[(i / 3) * 4 + i % 3];
+                e.scale[0] = e.scale[1] = e.scale[2] = 1;
+            }
+        }
         if (op) e.opacity = std::clamp(op->f[k], 0.0, 1.0);
         if (src) e.source = (int)src->i[k];
         if (vis) e.visible = vis->i[k] != 0;
