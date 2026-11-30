@@ -27,7 +27,8 @@ struct Ref {
 };
 
 const char* kReaders[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
-                          "index",    "id",       "count", "time",    "seed", "conv"};
+                          "index",    "id",       "count", "time",    "seed", "conv",
+                          "world_position", "world_rotation", "world_scale"};
 bool IsReader(const std::string& s)
 {
     for (const char* r : kReaders)
@@ -40,6 +41,8 @@ Type ReaderType(const std::string& s, bool* field)
     if (const BuiltinAttr* b = FindBuiltin(s)) return b->type;
     if (s == "time") return Type::Float;
     if (s == "conv") return Type::Xform;
+    if (s == "world_position" || s == "world_scale") return Type::Vector;
+    if (s == "world_rotation") return Type::Rotation;
     return Type::Int;  // index, id, count, seed
 }
 
@@ -521,8 +524,9 @@ private:
                 *out = std::move(c);
                 return true;
             }
-            if (b.kind == Expr::Name && b.text == "parent") {
-                *type = Type::Any;
+            if (b.kind == Expr::Name && (b.text == "parent" || (b.text == "world" && IsReader("world_" + e.text)))) {
+                bool field = true;
+                *type = b.text == "world" ? ReaderType("world_" + e.text, &field) : Type::Any;
                 f.field = true, f.names = true;
                 c->args.push_back(Clone(b));
                 *out = std::move(c);
@@ -696,7 +700,7 @@ private:
                 return Err(at(lineNo, 1), "unknown name '" + s + "' in expr { }");
             }
             case Expr::Member:
-                if (x.args[0]->kind == Expr::Name && x.args[0]->text == "parent") {
+                if (x.args[0]->kind == Expr::Name && (x.args[0]->text == "parent" || x.args[0]->text == "world")) {
                     field = true;
                     return true;
                 }
@@ -808,6 +812,12 @@ private:
         if (e.kind == Expr::Member && e.args[0]->kind == Expr::Name)
             if (const Ref* v = Var(e.args[0]->text))
                 if (ExprOutput(*v, e.text, r) || GroupOutput(*v, e.text, r)) return true;
+        // world.position / rotation / scale: the World readers (design v5 20.4.2)
+        if (e.kind == Expr::Member && e.args[0]->kind == Expr::Name && e.args[0]->text == "world" && !Var("world") &&
+            IsReader("world_" + e.text)) {
+            if (!env.lambda.empty()) return Err(e.pos, "inside (" + env.lambda + ") => write " + env.lambda + ".world." + e.text);
+            return ReaderNode("world_" + e.text, key, r);
+        }
         if (e.kind == Expr::Call && !IsMathFunction(e.text) && (Def(e.text) || programGroups_.count(e.text) || e.text == groupName_)) return Call(e, key, env, r);
         if (e.kind == Expr::Member && e.args[0]->kind == Expr::Call && !IsMathFunction(e.args[0]->text)) {
             const Expr& call = *e.args[0];

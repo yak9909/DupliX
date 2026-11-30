@@ -30,7 +30,7 @@ bool IsGeoNode(const Graph& g, const Node& n)
 bool IsReaderType(const std::string& t)
 {
     static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
-                              "index",    "id",       "count", "time",    "seed", "conv"};
+                              "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale"};
     for (const char* x : r)
         if (t == x) return true;
     return false;

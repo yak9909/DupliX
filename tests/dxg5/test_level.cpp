@@ -1,0 +1,236 @@
+// design v5 20.4: the level an operation works on, space: world, world.*, parent.* and named attributes outward.
+#include "dxg5/eval_internal.h"
+#include "dxg5/lang.h"
+#include "dxg5/tree.h"
+#include "test.h"
+
+#include <cmath>
+#include <set>
+
+using namespace dx5;
+
+namespace {
+
+// h: a circle of 6 (radius 20) in each point of a 2 x 1 grid (spacing 100)
+const char* kScene = "c = circle(count: 6, radius: 20)\nh = grid(cx: 2, cy: 1, sx: 100, elm: c)\n";
+
+Graph Scene(const std::string& rest)
+{
+    Graph g;
+    std::vector<Diag> errors, notes;
+    const bool ok = CodeToGraph(std::string(kScene) + rest, Graph{}, &g, &errors, &notes);
+    CHECK(ok);
+    for (const auto& e : errors) std::printf("  line %d: %s\n", e.pos.line, e.msg.c_str());
+    return g;
+}
+
+void On(Graph& g, const std::string& key, const std::string& level, int space = 0)
+{
+    Node* n = g.FindKey(key);
+    CHECK(n != nullptr);
+    if (!n) return;
+    n->level = level;
+    n->space = space;
+}
+
+bool HasWarning(const dxg::EvalResult& r, const std::string& part)
+{
+    for (const auto& w : r.warnings)
+        if (w.find(part) != std::string::npos) return true;
+    return false;
+}
+
+void CheckSame(const dxg::EvalResult& a, const dxg::EvalResult& b)
+{
+    CHECK(a.elements.size() == b.elements.size());
+    if (a.elements.size() != b.elements.size()) return;
+    for (size_t k = 0; k < a.elements.size(); ++k) {
+        CHECK(a.elements[k].id == b.elements[k].id);
+        for (int i = 0; i < 3; ++i) CHECK_NEAR(a.elements[k].pos[i], b.elements[k].pos[i], 1e-9);
+        for (int i = 0; i < 9; ++i) CHECK_NEAR(a.elements[k].basis[i], b.elements[k].basis[i], 1e-9);
+    }
+}
+
+// the leaves of a node's geometry, flattened (named attributes: the nearest entry's)
+Geometry Leaves(const Graph& g, const std::string& key)
+{
+    dxg::EvalResult result;
+    const EvalContext ctx;
+    Evaluator ev(g, ctx, result);
+    const Node* n = g.FindKey(key);
+    if (!n) return Geometry{};
+    return FlattenLeaves(*ev.Geo(n->id, 0), 1000, nullptr);
+}
+
+Vec3 ElementPos(const dxg::Element& e) { return {e.pos[0], e.pos[1], e.pos[2]}; }
+
+}  // namespace
+
+TEST(set_rotation_outer_default)
+{
+    const auto base = Evaluate(Scene("output(h)\n"), {});
+    const auto circle = Evaluate(Scene("output(c)\n"), {});
+    const auto r = Evaluate(Scene("a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n"), {});
+    CHECK(r.warnings.empty() && r.elements.size() == 12 && base.elements.size() == 12 && circle.elements.size() == 6);
+    if (r.elements.size() != 12 || base.elements.size() != 12 || circle.elements.size() != 6) return;
+    const Vec3 c0 = ElementPos(circle.elements[0]);
+    const Vec3 grid0 = ElementPos(base.elements[0]) - c0;
+    const Vec3 want = grid0 + RotXYZ(0, 0, 90) * c0;
+    CHECK_NEAR(r.elements[0].pos[0], want.x, 1e-9);
+    CHECK_NEAR(r.elements[0].pos[1], want.y, 1e-9);
+    CHECK_NEAR(r.elements[0].pos[2], want.z, 1e-9);
+}
+
+TEST(set_rotation_leaves)
+{
+    const auto base = Evaluate(Scene("output(h)\n"), {});
+    Graph g = Scene("a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n");
+    On(g, "a", "leaves");
+    const auto r = Evaluate(g, {});
+    CHECK(r.warnings.empty() && r.elements.size() == 12);
+    if (r.elements.size() != 12 || base.elements.size() != 12) return;
+    for (size_t k = 0; k < 12; ++k) {
+        CHECK(r.elements[k].id == base.elements[k].id);
+        for (int i = 0; i < 3; ++i) CHECK_NEAR(r.elements[k].pos[i], base.elements[k].pos[i], 1e-9);
+    }
+    const Rot want = RotXYZ(0, 0, 90);
+    for (int i = 0; i < 9; ++i) CHECK_NEAR(r.elements[0].basis[i], want.m[i], 1e-9);
+}
+
+TEST(level_by_ref)
+{
+    const std::string code = "a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n";
+    const auto outer = Evaluate(Scene(code), {});
+    Graph leavesGraph = Scene(code);
+    On(leavesGraph, "a", "leaves");
+    const auto leaves = Evaluate(leavesGraph, {});
+
+    Graph byGrid = Scene(code);
+    On(byGrid, "a", "h");
+    const auto grid = Evaluate(byGrid, {});
+    CHECK(grid.warnings.empty());
+    CheckSame(grid, outer);
+
+    Graph byCircle = Scene(code);
+    On(byCircle, "a", "c");
+    const auto circle = Evaluate(byCircle, {});
+    CHECK(circle.warnings.empty());
+    CheckSame(circle, leaves);
+}
+
+TEST(level_missing_target_warns)
+{
+    const auto base = Evaluate(Scene("output(h)\n"), {});
+    Graph g = Scene("a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n");
+    On(g, "a", "nosuch");
+    const auto r = Evaluate(g, {});
+    CHECK(HasWarning(r, "a: On: target not found"));
+    CheckSame(r, base);
+}
+
+TEST(parent_attr_reads_outer)
+{
+    Graph g = Scene("o = store(h, \"ix\", index)\ns = store(o, \"px\", parent.ix)\noutput(s)\n");
+    On(g, "s", "leaves");
+    const Geometry leaves = Leaves(g, "s");
+    CHECK(leaves.count == 12);
+    auto px = leaves.attrs.find("px");
+    CHECK(px != leaves.attrs.end());
+    if (px == leaves.attrs.end() || leaves.count != 12) return;
+    CHECK_NEAR(AsFloat(px->second.Get(7)), 1, 1e-12);
+    CHECK_NEAR(AsFloat(px->second.Get(0)), 0, 1e-12);
+    CHECK(Evaluate(g, {}).warnings.empty());
+}
+
+TEST(parent_at_outermost_warns)
+{
+    const auto r = Evaluate(Scene("s = store(h, \"px\", parent.ix)\noutput(s)\n"), {});
+    CHECK(HasWarning(r, "no parent at the outermost level"));
+}
+
+TEST(world_position_read)
+{
+    const auto base = Evaluate(Scene("output(h)\n"), {});
+    Graph g = Scene("s = store(h, \"wp\", world.position)\noutput(s)\n");
+    On(g, "s", "leaves");
+    const Geometry leaves = Leaves(g, "s");
+    auto wp = leaves.attrs.find("wp");
+    CHECK(wp != leaves.attrs.end() && leaves.count == 12 && base.elements.size() == 12);
+    if (wp == leaves.attrs.end() || leaves.count != 12 || base.elements.size() != 12) return;
+    for (size_t k = 0; k < 12; ++k) {
+        const Vec3 p = wp->second.Get(k).v;
+        CHECK_NEAR(p.x, base.elements[k].pos[0], 1e-9);
+        CHECK_NEAR(p.y, base.elements[k].pos[1], 1e-9);
+        CHECK_NEAR(p.z, base.elements[k].pos[2], 1e-9);
+    }
+}
+
+TEST(space_world_set)
+{
+    Graph g = Scene("s = set_position(h, vec(0, 0, 0))\noutput(s)\n");
+    On(g, "s", "leaves", 1);
+    const auto r = Evaluate(g, {});
+    CHECK(r.warnings.empty() && r.elements.size() == 12);
+    for (const auto& e : r.elements)
+        for (int i = 0; i < 3; ++i) CHECK_NEAR(e.pos[i], 0, 1e-9);
+}
+
+TEST(leaves_random_differs_per_path)
+{
+    Graph g = Scene("s = store(h, \"r\", random())\noutput(s)\n");
+    On(g, "s", "leaves");
+    const Geometry leaves = Leaves(g, "s");
+    auto r = leaves.attrs.find("r");
+    CHECK(r != leaves.attrs.end() && leaves.count == 12);
+    if (r == leaves.attrs.end()) return;
+    std::set<double> values;
+    for (size_t k = 0; k < leaves.count; ++k) values.insert(AsFloat(r->second.Get(k)));
+    CHECK(values.size() == 12);
+}
+
+TEST(level_outward_not_written_back)
+{
+    // the leaves read ix from the grid; a later store on the grid wins over that read
+    Graph g = Scene("o = store(h, \"ix\", index)\ns = set_opacity(o, attr(\"ix\") * 0.5)\n"
+                    "t = store(s, \"ix\", 5)\noutput(t)\n");
+    On(g, "s", "leaves");
+    const Geometry leaves = Leaves(g, "t");
+    auto ix = leaves.attrs.find("ix");
+    CHECK(ix != leaves.attrs.end() && leaves.count == 12);
+    if (ix == leaves.attrs.end() || leaves.count != 12) return;
+    for (size_t k = 0; k < 12; ++k) CHECK_NEAR(AsFloat(ix->second.Get(k)), 5, 1e-12);
+    const auto r = Evaluate(g, {});
+    CHECK(r.elements.size() == 12);
+    if (r.elements.size() == 12) CHECK_NEAR(r.elements[7].opacity, 0.5, 1e-12);
+}
+
+TEST(level_delete_leaves_keeps_empty_level)
+{
+    Graph g = Scene("d = delete(h, where: position.x > -1000)\noutput(d)\n");
+    On(g, "d", "leaves");
+    const auto r = Evaluate(g, {});
+    CHECK(r.elements.empty());
+}
+
+TEST(level_group_call_key)
+{
+    // a group whose body makes one level is named by the call's key
+    Graph g;
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph("group two(elm: geometry) {\n  a = points(2, elm: elm)\n  b = points(3, elm: a)\n  return b\n}\n"
+                      "x = points(1)\ny = two(x)\ns = set_opacity(y, 0.5)\noutput(s)\n",
+                      Graph{}, &g, &errors, &notes));
+    dxg::EvalResult result;
+    const EvalContext ctx;
+    Evaluator ev(g, ctx, result);
+    const GeoPtr y = ev.Geo(g.FindKey("y")->id, 0);
+    std::string why;
+    CHECK(ResolveLevel(*y, "x", &why));
+    CHECK(!ResolveLevel(*y, "y", &why));  // two levels: name one of them
+    CHECK(why.find("more than one level") != std::string::npos);
+    CHECK(ResolveLevel(*y, "y/a", &why));
+    On(g, "s", "y/a");
+    const auto r = Evaluate(g, {});
+    CHECK(r.warnings.empty() && r.elements.size() == 6);
+    for (const auto& e : r.elements) CHECK_NEAR(e.opacity, 0.5, 1e-12);
+}

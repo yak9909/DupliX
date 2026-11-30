@@ -111,6 +111,7 @@ struct ExprEval {
         }
         auto a = ctx->attrs.find(s);
         if (a != ctx->attrs.end() && a->second.size() == cnt) return a->second;
+        if (s.rfind("parent.", 0) == 0 || s.rfind("world.", 0) == 0) return NamedColumn(ev, n, *ctx, s);
         if (cnt) ev.Warn(n.key + ": no attribute '" + s + "'");
         return MakeColumn(Type::Float, cnt, Value::F(0));
     }
@@ -121,7 +122,8 @@ struct ExprEval {
         case Expr::Num: return One(NumberValue(e.text));
         case Expr::Name: return Name(e.text);
         case Expr::Member: {
-            if (e.args[0]->kind == Expr::Name && e.args[0]->text == "parent") return Name("parent." + e.text);
+            if (e.args[0]->kind == Expr::Name && (e.args[0]->text == "parent" || e.args[0]->text == "world"))
+                return Name(e.args[0]->text + "." + e.text);
             if (e.text == "x" || e.text == "y" || e.text == "z") {
                 std::vector<Column> in = {Eval(*e.args[0])};
                 return Values(std::string("sep_") + e.text, in);

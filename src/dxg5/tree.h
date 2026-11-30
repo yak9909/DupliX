@@ -25,4 +25,37 @@ GeoPtr Merge(const std::vector<GeoPtr>& in);
 // Collapses an inclusive range of levels. Empty endpoints select the root and leaves respectively.
 GeoPtr FlattenSpan(const GeoPtr& g, const std::string& outer, const std::string& inner);
 
+// ---- the level an operation works on (design v5 20.4) ----
+
+// The names a view adds for reading only: never written back.
+constexpr const char* kParentWorld = "#parent_world";  // Xform: the parent's world transform
+bool IsViewOnlyName(const std::string& name);         // "#parent_world", "parent.*", "world.*"
+
+// Does `ref` name a level of g? "" (the outermost) and "leaves" always do. A key path names the levels made by that
+// placement; a call that makes one level may be named by the call's key alone (a group that makes more needs
+// "<call>/<inner>"). If a level shows twice on one path, the outer one is meant.
+bool ResolveLevel(const Geometry& g, const std::string& ref, std::string* why);
+
+struct LevelView {
+    // The level's entries as one level, in flatten order: their own attributes, the named attributes found outward
+    // (nearest first), "parent.<name>" and kParentWorld. flat->viewPaths holds the paths; for the outermost level
+    // (and leaves of a one-level tree) flat is g itself and `whole` is true.
+    GeoPtr flat;
+    std::shared_ptr<const ViewPaths> paths;
+    bool whole = true;
+    std::string level;                // the resolved level ("leaves" or a level string)
+    std::vector<std::string> outward; // named attributes some row read from an outer level
+};
+// At most `cap` rows (flatten order); the entries past it are not viewed and stay as they were.
+LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap = static_cast<size_t>(-1));
+
+// `modified` has the rows of v.flat (same count and order). The levels from the root down to the viewed one are
+// rebuilt (each path its own copy); deeper levels stay shared. Ids stay the entries' own. With `keep`, rows whose
+// keep is 0 are removed (a parent whose children all go keeps an empty level, not a leaf).
+GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep = nullptr);
+
+// world.position / world.rotation / world.scale of ctx's entries (which = 0, 1, 2): the product along the path
+// (kParentWorld), split as in 20.3.1; the entry's own values on the outermost level.
+Column WorldColumn(const Geometry& ctx, int which);
+
 }  // namespace dx5

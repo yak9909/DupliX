@@ -39,6 +39,13 @@ const BuiltinAttr* FindBuiltin(const std::string& name);
 struct Geometry;
 using GeoPtr = std::shared_ptr<const Geometry>;
 
+// One entry on the way from the root to a level's entry (design v5 20.4).
+struct PathStep {
+    const Geometry* geo;
+    uint32_t entry;
+};
+using ViewPaths = std::vector<std::vector<PathStep>>;
+
 struct IdFn {
     uint64_t a = 1, b = 0;
     uint32_t n = 0;  // number of entry IDs in the composition; zero uses the entry's own ID
@@ -52,6 +59,8 @@ struct Geometry {
     std::vector<GeoPtr> subs;
     std::vector<IdFn> idfn;      // empty means all entries use their own IDs
     std::string level;          // key path of the placement that made this level
+    // a level's view (ViewLevel): row k is the entry at the end of path k; empty for a tree's own outermost level
+    std::shared_ptr<const ViewPaths> viewPaths;
     // Keeps the elements whose `keep` is true, in order (Delete).
     void Filter(const std::vector<char>& keep);
 };

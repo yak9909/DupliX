@@ -98,6 +98,10 @@ std::vector<NodeDef> Base()
     d.push_back(Read("rotation", "Rotation", Type::Rotation));
     d.push_back(Read("scale", "Scale", Type::Vector));
     d.push_back(Read("conv", "Conv", Type::Xform));
+    // the product along the path (design v5 20.4.2); on the outermost level the entry's own values
+    d.push_back(Read("world_position", "World Position", Type::Vector));
+    d.push_back(Read("world_rotation", "World Rotation", Type::Rotation));
+    d.push_back(Read("world_scale", "World Scale", Type::Vector));
     d.push_back(Read("opacity", "Opacity", Type::Float));
     d.push_back(Read("source", "Source", Type::Int));
     d.push_back(Read("visible", "Visible", Type::Bool));

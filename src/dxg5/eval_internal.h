@@ -9,8 +9,13 @@
 
 #include "dxg5/eval.h"
 #include "dxg5/geometry.h"
+#include "dxg5/tree.h"
 
 namespace dx5 {
+
+class Evaluator;
+// A name read from the element: own / outer attributes, parent.<name>, world.* (design v5 20.4.2); 0 with a warning.
+Column NamedColumn(Evaluator& ev, const Node& n, const Geometry& ctx, const std::string& name);
 
 class Evaluator {
 public:
@@ -46,6 +51,14 @@ public:
     const UserGroup* UserGroupOf(const std::string& type) const;
 
 private:
+    // n's level of g (design v5 20.4.1); false (with the warning) when n.level names no level of g
+    bool ViewFor(const Node& n, const GeoPtr& g, LevelView* view);
+    // the entries a reading node (at, bounds, reduce) reads: n's level of g as one level (g itself if unresolved)
+    GeoPtr LevelOf(const Node& n, const GeoPtr& g);
+    // Set ... space: world: the values (world coordinates) in each entry's parent's coordinates; skip[k] when the
+    // parent's transform has no inverse
+    Column ToParentSpace(const Node& n, const Geometry& ctx, const std::string& attr, const Column& v,
+                         std::vector<char>* skip);
     GeoPtr OptionalGeo(const Node& n, const std::string& input);
     Column FieldUncached(const Node& n, int output, const GeoPtr& ctx);
     GeoPtr GeoUncached(const Node& n, int output);

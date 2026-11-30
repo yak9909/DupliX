@@ -40,6 +40,10 @@ struct Node {
     uint64_t salt = 0;        // Random's salt (0: from the key)
     uint32_t zone = 0;        // the Each zone it is inside (0: none)
     uint32_t legacyId = 0;    // from a version 1 graph: its element ids are P1's (design v5 11)
+    // the level an operation works on (design v5 20.4.1): "" = the outermost (follows upstream), "leaves", or the key
+    // path of the placement that made the level
+    std::string level;
+    int space = 0;            // Set nodes: 0 = the parent's coordinates, 1 = world (design v5 20.4.2)
 
     InputSlot* In(const std::string& name);
     const InputSlot* In(const std::string& name) const;

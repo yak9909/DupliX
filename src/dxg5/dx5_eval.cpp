@@ -35,6 +35,27 @@ Column One(const Value& v)
 
 size_t Size(const Column& c, size_t ctxCount) { return c.size() == 1 ? 1 : ctxCount; }
 
+}  // namespace
+
+// a name read from the element (design v5 20.4.2): its own or an outer entry's attribute (the view put those in ctx),
+// parent.<name>, world.position / rotation / scale
+Column NamedColumn(Evaluator& ev, const Node& n, const Geometry& ctx, const std::string& name)
+{
+    const size_t cnt = ctx.count;
+    auto a = ctx.attrs.find(name);
+    if (a != ctx.attrs.end() && a->second.size() == cnt) return a->second;
+    if (name == "world.position") return WorldColumn(ctx, 0);
+    if (name == "world.rotation") return WorldColumn(ctx, 1);
+    if (name == "world.scale") return WorldColumn(ctx, 2);
+    if (cnt && name.rfind("parent.", 0) == 0 && !ctx.attrs.count(kParentWorld))
+        ev.Warn(n.key + ": no parent at the outermost level");
+    else if (cnt)
+        ev.Warn("no attribute '" + name + "'");
+    return MakeColumn(Type::Float, cnt, Value::F(0));
+}
+
+namespace {
+
 // entry k's transform from a decomposed matrix: position, rotation, scale, and the shear's L when it has one
 void SetEntryTransform(Geometry& g, size_t k, const Trsl& trsl)
 {
@@ -63,6 +84,70 @@ size_t Evaluator::Cap(size_t n)
         return ctx_.maxElements;
     }
     return n;
+}
+
+bool Evaluator::ViewFor(const Node& n, const GeoPtr& g, LevelView* view)
+{
+    view->flat = g;
+    if (n.level.empty()) return true;
+    // inside a group's definition, a key names the body's own node (its level carries the call's key path)
+    const std::string ref = n.level == "leaves" || idPrefix_.empty() ? n.level : idPrefix_ + "/" + n.level;
+    std::string why;
+    if (!ResolveLevel(*g, ref, &why)) {
+        Warn(n.key + ": " + why);
+        return false;
+    }
+    *view = ViewLevel(g, ref, ctx_.maxElements);
+    if (!view->whole && view->flat->count == ctx_.maxElements) Cap(ctx_.maxElements + 1);
+    return true;
+}
+
+GeoPtr Evaluator::LevelOf(const Node& n, const GeoPtr& g)
+{
+    LevelView view;
+    if (!ViewFor(n, g, &view)) return g;
+    keep_.push_back(view.flat);  // fields over it are cached by its address
+    return view.flat;
+}
+
+Column Evaluator::ToParentSpace(const Node& n, const Geometry& ctx, const std::string& attr, const Column& v,
+                                std::vector<char>* skip)
+{
+    const size_t cnt = ctx.count;
+    auto pw = ctx.attrs.find(kParentWorld);
+    if (pw == ctx.attrs.end() || pw->second.size() != cnt) return v;  // the outermost level: world is the parent's
+    if (attr != "position" && attr != "rotation" && attr != "scale" && attr != "conv") return v;
+    skip->assign(cnt, 0);
+    Column out = MakeColumn(v.type, cnt, v.Get(0));
+    for (size_t k = 0; k < cnt; ++k) {
+        out.Set(k, v.Get(k));
+        const Mat4 parent = AsXform(pw->second.Get(k));
+        Mat4 inv;
+        if (!Invert(parent, &inv)) {
+            Warn(n.key + ": space: world needs a parent with an inverse");
+            (*skip)[k] = 1;
+            continue;
+        }
+        const Value x = v.Get(k);
+        if (attr == "position") {
+            Value p;
+            if (Convert(x, Type::Vector, &p)) out.Set(k, Value::V(Apply(inv, p.v)));
+        } else if (attr == "rotation") {
+            out.Set(k, Value::R(Decompose(Mul(inv, Affine({}, x.r, {1, 1, 1}, {}))).rotation));
+        } else if (attr == "scale") {
+            Value s;
+            if (!Convert(x, Type::Vector, &s)) continue;
+            const Vec3 ps = Decompose(parent).scale;
+            const double d[3] = {ps.x, ps.y, ps.z};
+            double r[3] = {s.v.x, s.v.y, s.v.z};
+            for (int i = 0; i < 3; ++i)
+                if (d[i] != 0) r[i] /= d[i];
+            out.Set(k, Value::V({r[0], r[1], r[2]}));
+        } else if (x.type == Type::Xform) {
+            out.Set(k, Value::X(Mul(inv, AsXform(x))));
+        }
+    }
+    return out;
 }
 
 uint64_t Evaluator::ElementId(const Node& n, size_t i, const std::string& inner) const
@@ -160,8 +245,10 @@ GeoPtr Evaluator::Geo(uint32_t node, int output)
     if (!n) {
         r = std::make_shared<Geometry>(MakePoints(0));
     } else if (n->type == "each" && output == 1) {
-        // where the chain inside starts: the zone's input only (the zone itself is being evaluated)
-        r = InputGeo(*n, "geometry");
+        // where the chain inside starts: the zone's input only (the zone itself is being evaluated), on its level
+        const GeoPtr input = InputGeo(*n, "geometry");
+        LevelView view;
+        r = ViewFor(*n, input, &view) ? view.flat : input;
     } else if (std::find(stack_.begin(), stack_.end(), node) != stack_.end()) {
         Warn("a loop at " + n->key);
         r = std::make_shared<Geometry>(MakePoints(0));
@@ -221,42 +308,53 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         return FlattenSpan(g, "", "");
     }
     if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete") {
-        const GeoPtr base = InputGeo(n, "geometry");
+        // the level the node works on (design v5 20.4.1): its entries as one level, written back after
+        const GeoPtr input = InputGeo(n, "geometry");
+        LevelView view;
+        if (!ViewFor(n, input, &view)) return input;
+        const GeoPtr base = view.flat;
         auto g = std::make_shared<Geometry>(*base);
         const size_t cnt = g->count;
+        auto done = [&](const std::vector<char>* keep = nullptr) -> GeoPtr {
+            if (!view.whole) return WriteLevel(input, view, *g, keep);
+            if (keep) g->Filter(*keep);
+            return g;
+        };
         if (t == "capture") {
-            if (output != 0) return g;
+            if (output != 0) return done();
             const Column v = Input(n, "value", base);
             Column c = MakeColumn(v.type, cnt, Value::F(0));
             for (size_t k = 0; k < cnt; k++) c.Set(k, v.Get(k));
             g->attrs["#capture:" + n.key] = c;
-            return g;
+            return done();
         }
         const Column where = Input(n, "where", base);
         if (t == "delete") {
             std::vector<char> keep(cnt);
             for (size_t k = 0; k < cnt; k++) keep[k] = !where.Get(k).b() && AsFloat(where.Get(k)) == 0;
-            g->Filter(keep);
-            return g;
+            return done(&keep);
         }
         std::string attr = t == "store" ? n.text : t.substr(4);
-        const Column v = Input(n, t == "store" ? "value" : attr, base);
+        Column v = Input(n, t == "store" ? "value" : attr, base);
+        std::vector<char> skip;
+        if (n.space == 1 && t != "store") v = ToParentSpace(n, *base, attr, v, &skip);
+        auto skipped = [&](size_t k) { return AsFloat(where.Get(k)) == 0 || (!skip.empty() && skip[k]); };
         if (t == "set_conv") {
             if (v.type != Type::Xform) {
                 if (cnt) Warn(n.key + ": conv wants Xform, got " + TypeName(v.type));
-                return g;
+                return done();
             }
             for (size_t k = 0; k < cnt; ++k) {
-                if (AsFloat(where.Get(k)) == 0) continue;
+                if (skipped(k)) continue;
                 const Trsl trsl = Decompose(AsXform(v.Get(k)));
                 SetEntryTransform(*g, k, trsl);
                 if (trsl.singularShear) Warn(n.key + ": shear dropped (singular transform)");
             }
-            return g;
+            return done();
         }
         if (attr.empty()) {
             Warn(n.key + ": Store needs a name");
-            return g;
+            return done();
         }
         auto it = g->attrs.find(attr);
         if (it == g->attrs.end() || (t == "store" && it->second.type != v.type)) {
@@ -270,11 +368,11 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         Value probe;
         if (cnt && !Convert(v.Get(0), c.type, &probe)) {
             Warn(n.key + ": " + attr + " wants " + TypeName(c.type) + ", got " + TypeName(v.type));
-            return g;
+            return done();
         }
         auto basis = t == "set_rotation" ? g->attrs.find("#basis") : g->attrs.end();
         for (size_t k = 0; k < cnt; k++) {
-            if (AsFloat(where.Get(k)) == 0) continue;
+            if (skipped(k)) continue;
             if (basis != g->attrs.end()) {
                 const Rot previous = c.Get(k).r;
                 Rot& current = basis->second.r[k];
@@ -282,9 +380,20 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
             }
             c.Set(k, v.Get(k));
         }
-        return g;
+        return done();
     }
-    if (t == "each") return output == 1 ? InputGeo(n, "geometry") : InputGeo(n, "body");
+    if (t == "each") {
+        const GeoPtr input = InputGeo(n, "geometry");
+        LevelView view;
+        if (!ViewFor(n, input, &view)) return input;
+        const GeoPtr body = InputGeo(n, "body");
+        if (view.whole) return body;
+        if (body->count != view.flat->count) {
+            Warn(n.key + ": On: the body changed the number of entries");
+            return input;
+        }
+        return WriteLevel(input, view, *body);
+    }
     if (t == "param_geo") {
         if (outer_) {
             if (n.text == "elm") usedElm_ = true;
@@ -393,12 +502,10 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         if (t == "macro") return One(Value::F(ctx_.macro ? ctx_.macro(k, ctx_.time) : 0));
         return One(Value::I(ctx_.intMacro ? ctx_.intMacro(k, ctx_.time) : 0));
     }
-    if (t == "attr") {
-        auto a = ctx->attrs.find(n.text);
-        if (a != ctx->attrs.end() && a->second.size() == cnt) return a->second;
-        if (cnt) Warn("no attribute '" + n.text + "'");
-        return MakeColumn(Type::Float, cnt, Value::F(0));
-    }
+    if (t == "world_position") return WorldColumn(*ctx, 0);
+    if (t == "world_rotation") return WorldColumn(*ctx, 1);
+    if (t == "world_scale") return WorldColumn(*ctx, 2);
+    if (t == "attr") return NamedColumn(*this, n, *ctx, n.text);
     if (t == "random") {
         const uint32_t salt = n.salt ? (uint32_t)n.salt : (uint32_t)HashStr(n.key);
         Column c = MakeColumn(Type::Float, cnt, Value::F(0));
@@ -454,7 +561,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         return FromValues(out, m->out);
     }
     if (t == "at") {
-        const GeoPtr h = InputGeo(n, "geometry");
+        const GeoPtr h = LevelOf(n, InputGeo(n, "geometry"));
         const Column idx = Input(n, "index", ctx);
         const Column val = Input(n, "value", h);
         std::vector<Value> out(Size(idx, cnt));
@@ -487,7 +594,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         return FromValues(out, v.type);
     }
     if (t == "bounds" || t == "reduce") {
-        const GeoPtr h = InputGeo(n, "geometry");
+        const GeoPtr h = LevelOf(n, InputGeo(n, "geometry"));
         const Column v = Input(n, "value", h);
         if (t == "bounds") {
             Vec3 lo{0, 0, 0}, hi{0, 0, 0};
