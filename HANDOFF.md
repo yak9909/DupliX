@@ -6,8 +6,10 @@
 - **台帳:** `.superpowers/sdd/2026-11-30-dx5-tree-core/progress.md`（`Task N: complete` の行が済み。`Ruling:` の行は最後の報告に全部並べる）。
 - **済み:** Task 1〜3（前のまま）、Task 4 `repeat`（`a0b85be`）、Task 5 level・space world・world.*・parent.*（`878a350`）、
   Task 6 採番（`ed17025`）、Task 7 後に設定したものが勝つ・source の未設定（`d693dec`）、Task 8 保存の版 3（`73c847d`）、
-  Task 9 コードの読み取り（`|>`・`#key`・鎖の key・`level:` など）。試験 2618 件 ALL PASS、v2・エディターのビルド OK。
-- **次の 1 手:** Task 10（コードの書き出しと往復）から。`task-start` で brief を読む。その後 Task 11（AE で確認）、最後に全体のレビュー（Opus）。
+  Task 9 コードの読み取り（`80a7630`）、Task 10 書き出しと往復（`94f460f`）、Task 11 AE で確認（場面 F を足した）。
+- **確かめた試験（すべて PASS）:** `dxg5_test` 2651 件、単独のエディター 34 件・古いグラフ 11 件（`-Graph tests/editor/old_graph.txt` を付ける）、
+  AE `run_dx2_graph.ps1` 8・16・32 bpc（16 bpc は 2 回目にマウスの 2 項目が落ちた。原因は未確定で dev-log のトラブルの表に記録。3 回目は PASS）、`run_dx2_p1_fixture.ps1`。
+- **次の 1 手:** 計画の最後の全体レビュー（Opus、`review-package` の束）→ Critical・Important を 1 回で直す → 利用者に報告（判断の一覧と後回しの軽微な指摘）。その後は積み重ね表示の計画（前の計画の Task 12）。
 - **気を付けること:** 改行コードだけ変わった 11 ファイルは commit しない（`git add` はファイルを指定）。ファイルを古いコピーで戻すと MSBuild が再コンパイルしない（更新時刻を今にする）。Bash の `cd` は作業フォルダを変えたまま残る。
 
 ## 再開の手順（2026-11-30 18 時前、P1.5f（木の核）を Subagent-driven で実行中。利用枠 95% で中断、リセット 18:50）

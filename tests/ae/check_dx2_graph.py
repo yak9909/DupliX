@@ -110,6 +110,12 @@ def main() -> int:
         got = b.get((35, 35, 0.0)) or []
         check("E Circle preset: the graph changed too", any(g == want for g in got),
               f"({want[0]}; got {[g[0] for g in got]})")
+        # F (design v5 P1.5f): circles in a grid, read from code with |> and level: leaves
+        tree = graph_of(script_for(5), tmp)
+        want = expected(tree, 0, {})
+        got = b.get((16, 16, 0.0)) or []
+        check("F circles in a grid (the tree), each copy turned", len(want) == 13 and any(g == want for g in got),
+              f"({want[0] if want else '-'}; {len(got)} blocks)")  # the header line and 12 elements
         jl = (d / "jsx.log").read_text(encoding="utf-8", errors="replace")
         check("C Macro 1 = 80 in AE", "c macro1 Macro 1 = 80 " in jl)
         # A: Count (Int Macro 1) 2 -> 4, Spacing 60 -> 100 over 0..2 s
@@ -150,6 +156,19 @@ def main() -> int:
     check("b_0 turned (no square corner)", near(px(d, "b_0", 214, 86), clear), str(px(d, "b_0", 214, 86)))
     # B t=2: radius 150, the first at (200, 0); the 4th (180 degrees) at (200, 300): neither centre at (200, 150)
     check("b_2 centre clear", near(px(d, "b_2", 200, 150), clear), str(px(d, "b_2", 200, 150)))
+    # F: grid points at x 120 and 280 (y 150), circles of radius 30: the first copy at the top of the left one
+    # (120, 120), a 16 px square turned 45 degrees: (130, 120) is inside the diamond (outside the square unturned),
+    # (127, 113) is outside it (inside the square unturned); the grid point itself is clear
+    # cyan as this depth writes 1.0 (the green reference's level: 255, or 25 at 32 bpc)
+    v = px(d, "f_0", 120, 120)
+    check("f_0 copy at the left circle's top", v is not None and green is not None and near(v, (0, green[1], green[1], 255), 1),
+          f"{v} want (0, {green[1] if green else '?'}, ..)")
+    v = px(d, "f_0", 130, 120)
+    check("f_0 turned (a corner on the axis)", v is not None and v[3] > 60, str(v))
+    check("f_0 turned (no square corner)", near(px(d, "f_0", 127, 113), clear), str(px(d, "f_0", 127, 113)))
+    check("f_0 grid point clear", near(px(d, "f_0", 120, 150), clear), str(px(d, "f_0", 120, 150)))
+    v = px(d, "f_0", 280, 120)
+    check("f_0 copy at the right circle's top", v is not None and v[3] > 200, str(v))
     # after the undos: the default 5 x 5 grid (spacing 100, Count 5): a copy at the centre, opaque
     v = px(d, "b_undo", 200, 150)
     check("b_undo default grid", near(v, green, 1), f"{v} want {green}")

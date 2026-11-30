@@ -72,6 +72,10 @@ function dx2(id) { return "DupliX2-" + ("000" + id).slice(-4); }  // a parameter
             var e = app.project.items.addComp("E", 400, 300, 1, 3, 30);
             var we = e.layers.addSolid([1, 1, 0], "YellowE", 35, 35, 1, 3);
             we.property("ADBE Effect Parade").addProperty("DupliX2").property(dx2(SEED)).setValue(4);
+            // F (design v5 P1.5f): circles in a grid, each copy turned on its own (seed 5: code with |> and level: leaves)
+            var f = app.project.items.addComp("F", 400, 300, 1, 3, 30);
+            var cf = f.layers.addSolid([0, 1, 1], "CyanF", 16, 16, 1, 3);
+            cf.property("ADBE Effect Parade").addProperty("DupliX2").property(dx2(SEED)).setValue(5);
             var dd = app.project.items.addComp("D", 400, 300, 1, 3, 30);
             var wd = dd.layers.addSolid([1, 1, 1], "WhiteD", 25, 25, 1, 3);
             wd.property("ADBE Effect Parade").addProperty("DupliX2").property(dx2(SEED)).setValue(3);
@@ -84,6 +88,7 @@ function dx2(id) { return "DupliX2-" + ("000" + id).slice(-4); }  // a parameter
             png(c, 0, "c_0");
             png(find("D"), 0, "d_0");
             png(find("E"), 0, "e_0");
+            png(find("F"), 0, "f_0");
             var fb = b.layer(1).property("ADBE Effect Parade").property(1);
             var m1 = fb.property(dx2(MACRO1));
             log("b macro1 " + m1.name + " = " + m1.value + " (the write sets 300)");
