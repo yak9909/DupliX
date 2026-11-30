@@ -43,6 +43,16 @@ const std::map<std::string, std::string>& Sources()
     g = set_rotation(d, rot(0, 0, angle), where: align == 1)
     return g
 })"},
+        // P2 (v4 1.1: concentric and radial): rings of `count`, the first at `radius`, `step` apart; 12 o'clock first,
+        // clockwise (as Circle)
+        {"polar", R"(group polar(rings: int structural = 3, count: int structural = 12, radius = 100, step = 100, elm: geometry) {
+    pts = points(rings * count, elm: elm)
+    a = store(pts, "ring", floordiv(index, count))
+    b = store(a, "ix", index % count)
+    c = store(b, "angle", 360 * ix / count)
+    g = set_position(c, vec((radius + ring * step) * sin(angle * 0.017453292519943295), -(radius + ring * step) * cos(angle * 0.017453292519943295), 0))
+    return g
+})"},
         {"line", R"(group line(count: int structural = 10, length = 800, angle = 0, elm: geometry) {
     pts = points(count, elm: elm)
     a = store(pts, "t", count <= 1 ? 0.5 : index / (count - 1))
@@ -200,6 +210,28 @@ bool Circle(Evaluator& ev, const Node& n, Geometry* out)
     return true;
 }
 
+bool Polar(Evaluator& ev, const Node& n, Geometry* out)
+{
+    In in{ev, n};
+    const int64_t lim = (int64_t)std::min<size_t>(ev.Ctx().maxElements + 1, 1000000);
+    const int64_t rings = in.I("rings", 0, lim), count = in.I("count", 0, lim);
+    const double r0 = in.F("radius"), step = in.F("step");
+    if (!in.ok) return false;
+    const size_t cnt = ev.Cap((size_t)std::min<int64_t>(rings * count, lim));
+    Geometry g = MakePoints(cnt);
+    Attr(g, "ring", Type::Int), Attr(g, "ix", Type::Int), Attr(g, "angle", Type::Float);
+    Column &pos = g.attrs["position"], &ring = g.attrs["ring"], &ix = g.attrs["ix"], &ang = g.attrs["angle"];
+    for (size_t i = 0; i < cnt; i++) {
+        const int64_t rg = (int64_t)i / count, k = (int64_t)i % count;
+        const double a = 360.0 * (double)k / (double)count, r = r0 + (double)rg * step;
+        g.id[i] = ev.ElementId(n, i, "pts");
+        pos.v[i] = {r * std::sin(a * kDeg), -r * std::cos(a * kDeg), 0};
+        ring.i[i] = rg, ix.i[i] = k, ang.f[i] = a;
+    }
+    *out = std::move(g);
+    return true;
+}
+
 bool Line(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
@@ -313,6 +345,7 @@ bool NativeGroup(Evaluator& ev, const Node& n, Geometry* out)
     const std::string& t = n.type;
     if (t == "grid") return Grid(ev, n, out);
     if (t == "circle") return Circle(ev, n, out);
+    if (t == "polar") return Polar(ev, n, out);
     if (t == "line") return Line(ev, n, out);
     if (t == "transform") return TransformG(ev, n, out);
     if (t == "modify") return ModifyG(ev, n, out);
@@ -456,6 +489,9 @@ std::vector<NodeDef> GroupDefs()
     d.push_back(Group("circle", "Circle", "Generate",
                       {I("count", 12, 1, 100), F("radius", 300, 0, 1000, "make"), F("start_angle", 0, -180, 180, "make"),
                        F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward"), G("elm")}));
+    d.push_back(Group("polar", "Polar", "Generate",
+                      {I("rings", 3, 1, 50), I("count", 12, 1, 100), F("radius", 100, 0, 1000, "make"), F("step", 100, 0, 1000, "make"),
+                       G("elm")}));
     d.push_back(Group("line", "Line", "Generate",
                       {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make"), G("elm")}));
     {

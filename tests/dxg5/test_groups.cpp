@@ -76,6 +76,9 @@ TEST(group_matches_native)
     Same("c = circle()\noutput(c)\n");
     Same("c = circle(count: 7, radius: 90, start_angle: 30, sweep: 180, align: 1)\noutput(c)\n");
     Same("c = circle(count: 1, sweep: -400, align: 1)\noutput(c)\n");
+    Same("p = polar()\noutput(p)\n");
+    Same("p = polar(rings: 4, count: 7, radius: 35.5, step: 60)\noutput(p)\n");
+    Same("p = polar(rings: 1, count: 1, radius: 0)\noutput(p)\n");
     Same("l = line()\noutput(l)\n");
     Same("l = line(count: 5, length: 300, angle: 33)\noutput(l)\n");
     Same("l = line(count: 1)\noutput(l)\n");
@@ -86,6 +89,21 @@ TEST(group_matches_native)
     Same("g = grid(cx: 4, cy: 2)\ns = source_layers(g, first: 2, layers: 3)\noutput(s)\n", 0x0Bu);
     Same("g = grid(cx: 4, cy: 2)\ns = source_layers(g, first: 1, layers: 8, assign: 1)\noutput(s)\n", 0xA5u, 7);
     Same("g = grid(cx: 4, cy: 2)\ns = source_layers(g, first: 3, layers: 2)\noutput(s)\n", 0x01u);
+}
+
+// P2 Task 1: Polar's places (ring r at radius + r * step, 12 o'clock first, clockwise)
+TEST(group_polar_places)
+{
+    Graph g;
+    CHECK(Read("p = polar(rings: 2, count: 4, radius: 10, step: 5)\noutput(p)\n", &g));
+    const dxg::EvalResult r = Evaluate(g, Ctx(false));
+    CHECK(r.elements.size() == 8);
+    if (r.elements.size() == 8) {
+        CHECK_NEAR(r.elements[0].pos[0], 0, 1e-9);
+        CHECK_NEAR(r.elements[0].pos[1], -10, 1e-9);
+        CHECK_NEAR(r.elements[5].pos[0], 15, 1e-9);  // ring 1, the second: 90 degrees
+        CHECK_NEAR(r.elements[5].pos[1], 0, 1e-9);
+    }
 }
 
 TEST(group_field_input)
