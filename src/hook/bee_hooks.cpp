@@ -1144,6 +1144,12 @@ void OccKeep(void* trace, void** world, const double* m3)
             return;
         }
     t_occ.push_back(t);
+    // AE took the Fast layer's frame from its cache (no SmartRender to take these): stop keeping on this thread
+    // until the next Fast PreRender (16 layers are all it uses)
+    if (t_occ.size() >= 64) {
+        OccDisposeAll(t_occ);
+        t_occCapture = false;
+    }
 }
 
 }  // namespace

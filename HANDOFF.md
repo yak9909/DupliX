@@ -1,5 +1,21 @@
 # 引き継ぎメモ（最新: 2026-11-30 3 時台（PC の時計）。再開はこの冒頭の「再開の手順」から）
 
+## 再開の手順（2026-11-30 12 時前、Hidden by 3D Layers とモーションブラー: 回帰を調査中に利用者の指示で中断）
+
+- **済み（commit）:** 下の節に加えて `9028237`（3D レイヤーの中身の変更でキャッシュを捨てる: OCC CACHE PASS）、`8a3183b`（ビューアー: OCC VIEWER PASS、aefonts に Tahoma）、
+  `c9620e8`（GPU: 遮るもの・モーションブラーを CUDA で、CPU は float で平均。GPU vs CPU 95 枚一致、gpu_test ALL PASS）、
+  最後の commit（OccKeep の上限、`run_occ_viewer.ps1 -Big` の計測: 1080p・300 枚・16 サンプル・板 1 枚で GPU 25〜72 ms、平均 53 ms）。
+- **確かめた試験:** unit ALL PASS（1777）、gpu_test GPU ALL PASS、fast_mode の occlude / occ_* / mb_* は CPU・GPU とも PASS、run_occ_cache / run_occ_viewer PASS。
+- **調査中の回帰（次の 1 手）:** `run_fast_mode.ps1` の全体で `fast_anim` / `fast_camonly` の「sequence vs single render」が FAIL（AE の中の `saveFrameToPng` の
+  1 枚が、aerender の連番と違う。半透明に重なった平均のような絵）。分かっていること:
+  (1) AE の中で DupliX が実際に描いた 5 枚（frame 3・17・0・11・8）がちょうど FAIL、キャッシュから出た 3 枚は正しい（`DUPLIX_OCC_TRACE=1` で確認、build/test/fast_t）。
+  (2) そのときシャッターは 0、モーションブラーの記録は「copies still」（BuildMotionBlur は関係なさそう）。
+  (3) `DUPLIX_CACHE_SALT` を新しくして回すと PASS する（キャッシュが絡む）。1a4732e の時点の全体は PASS していたので、その後の変更（69531fe 以降:
+  PiPL の I_USE_SHUTTER_ANGLE、FastSetup の時刻引数、RasterizeSamples、OccGeneration、GPU）のどれか。まず 1 つずつ戻して `-Cases fast_anim -Mfrs ON` で切り分ける。
+- **残り（その後）:** 回帰を直して全体（CPU・GPU）を通す、通常モード（merge）の回帰確認、上の並びの 3D レイヤーは AE の決まり（2D レイヤーが 3D をまとめて区切る）として報告、
+  ライト・影・被写界深度は依頼の範囲外と報告、dev-log（5 節）を書く。
+- **気を付けること:** 試験の AE は既定でフォントを絞る（aefonts）。改行コードだけ変わったファイルを編集したら、commit 前に HEAD と同じ LF にそろえる（gpu_raster.* でやった）。
+
 ## 再開の手順（2026-11-30 11 時台、Hidden by 3D Layers とモーションブラーを製品の機能に。作業中）
 
 - **利用者の指示:** モーションブラーを反映し、ほかの残り（スイッチ・GPU・キャッシュ・描画の経路ごとの順番・上の並びの 3D レイヤー）も解決して製品の機能にする。

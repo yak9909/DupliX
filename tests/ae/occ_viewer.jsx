@@ -21,9 +21,11 @@
     }
     try {
         app.beginSuppressDialogs();
+        // DUPLIX_OCC_BIG=1 (timing): 1920 x 1080, 300 copies, the front layer moving, motion blur (16 samples)
+        var big = $.getenv("DUPLIX_OCC_BIG") == "1";
         if (step == "setup") {
             app.newProject();
-            var W = 400, H = 300;
+            var W = big ? 1920 : 400, H = big ? 1080 : 300;
             var comp = app.project.items.addComp("viewer", W, H, 1, 1, 30);
             comp.layers.addSolid([0.1, 0.1, 0.12], "BG", W, H, 1);
             var front = comp.layers.addSolid([0.85, 0.2, 0.2], "Front", 220, 140, 1);
@@ -40,6 +42,26 @@
             fx.property(dx(10)).setValue(12);
             fx.property(dx(11)).setValue(20);
             fx.property(dx(40)).setValue(1);
+            if (big) {
+                fx.property(dx(2)).setValue(300);
+                fx.property(dx(4)).setValue(800);
+                fx.property(dx(5)).setValue(450);
+                fx.property(dx(6)).setValue(1500);
+                fx.property(dx(10)).setValue(40);
+                fx.property(dx(11)).setValue(90);
+                front.property("ADBE Transform Group").property("ADBE Scale").setValue([400, 400, 100]);
+                var fp = tg(front).property("ADBE Position");
+                fp.setValueAtTime(0, [W / 2 - 300, H / 2, 0]);
+                fp.setValueAtTime(1, [W / 2 + 300, H / 2, 0]);
+                comp.motionBlur = true;
+                comp.motionBlurSamplesPerFrame = 16;
+                T.motionBlur = true;
+                front.motionBlur = true;
+                var cp = tg(comp.layer("Cam")).property("ADBE Position");
+                var p0 = cp.value;
+                cp.setValueAtTime(0, [p0[0] - 200, p0[1], p0[2]]);
+                cp.setValueAtTime(1, [p0[0] + 200, p0[1], p0[2]]);
+            }
             comp.openInViewer();
         } else if (step == "half") {
             find("viewer").resolutionFactor = [2, 2];
@@ -48,6 +70,8 @@
         } else if (step == "full") {
             // (right after setup AE pre-renders the timeline's frames but the viewer had not drawn yet: 11/30)
             find("viewer").resolutionFactor = [1, 1];
+        } else if (/^f\d+$/.test(step)) {
+            find("viewer").time = Number(step.substring(1)) / 30;  // timing: the viewer at that frame
         } else if (step == "close") {
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         }

@@ -2,7 +2,10 @@
 # resolution, half, another frame) finds the 3D layer's texture of its frame (the plugin's "occ: fast draw" lines,
 # DUPLIX_OCC_TRACE=1: occluders > 0 and textures kept > 0).
 #   pwsh tests/ae/run_occ_viewer.ps1
-param([int]$WaitSec = 5)
+#   pwsh tests/ae/run_occ_viewer.ps1 -Big   timing: 1920 x 1080, 300 copies, motion blur 16 samples; the viewer at
+#                                          frames 3, 9, 15, 21, 27 at full resolution, the plugin's draw times
+param([int]$WaitSec = 5, [switch]$Big)
+$env:DUPLIX_OCC_BIG = if ($Big) { "1" } else { $null }
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $out = Join-Path $root "build\test\occ_viewer"
@@ -34,13 +37,21 @@ try {
     }
     if (-not $ready) { throw "AE did not finish starting" }
     Start-Sleep -Seconds 2
-    foreach ($s in "setup", "half", "time", "full") { Send-Step $s }
+    $steps = if ($Big) { @("setup", "full", "f3", "f9", "f15", "f21", "f27") } else { @("setup", "half", "time", "full") }
+    foreach ($s in $steps) { Send-Step $s }
     Send-Step "close"
 } finally {
     if (-not $ae.HasExited) { $null = Stop-AeHidden -Process $ae -TimeoutSec 20 }
     $null = Repair-AeCrashState
 }
 Get-Content (Join-Path $out "jsx.log")
+if ($Big) {
+    $d = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "occ: fast draw( \(gpu\))? 1920x1080.*: ([\d.]+) ms" | ForEach-Object { $_.Line -replace '^.*occ: ', '' })
+    $d
+    $ms = $d | ForEach-Object { if ($_ -match ': ([\d.]+) ms$') { [double]$Matches[1] } }
+    if ($ms) { "draws {0}, mean {1:N1} ms, min {2:N1}, max {3:N1}" -f $ms.Count, ($ms | Measure-Object -Average).Average, ($ms | Measure-Object -Minimum).Minimum, ($ms | Measure-Object -Maximum).Maximum }
+    exit 0
+}
 $step = ""; $res = @{}
 foreach ($l in Get-Content (Join-Path $out "plugin.log")) {
     if ($l -like "== step *") { $step = $l.Substring(8); $res[$step] = @(); continue }
