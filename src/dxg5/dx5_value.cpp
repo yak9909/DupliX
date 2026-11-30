@@ -59,7 +59,9 @@ Rot RotXYZ(double rx, double ry, double rz)
     const Rot X{{1, 0, 0, 0, cx, -sx, 0, sx, cx}};
     const Rot Y{{cy, 0, sy, 0, 1, 0, -sy, 0, cy}};
     const Rot Z{{cz, -sz, 0, sz, cz, 0, 0, 0, 1}};
-    return (Z * Y) * X;
+    // Z turns first, then Y, then X: After Effects' order (DupliX's copy matrix S Rz Ry Rx in row vectors, which
+    // matches AE's 3D layers pixel for pixel; 12/01: Z Y X here differed from DupliX's Fast when two axes turned)
+    return (X * Y) * Z;
 }
 
 int64_t RoundHalfAway(double v)

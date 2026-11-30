@@ -87,6 +87,16 @@ cl /nologo /D "MSWindows" /EP "$(IntDir)%(Filename).rrc" &gt; "$(IntDir)%(Filena
     <ClCompile Include="..\graph\*.cpp" />
     <ClCompile Include="..\dxg5\*.cpp" />
     <ClCompile Include="$(AESDK)\Util\AEFX_SuiteHelper.c" />
+    <!-- DupliX's Fast (2D) drawing (the camera, the rasterizer on the CPU and the GPU); raster_ref.cpp is the unit
+         tests' reference only -->
+    <ClCompile Include="..\core\*.cpp" Exclude="..\core\raster.cpp;..\core\tiles.cpp;..\core\raster_ref.cpp;..\core\merge_plan.cpp;..\core\merge_geom.cpp" />
+    <ClCompile Include="..\core\raster.cpp;..\core\tiles.cpp;..\core\merge_plan.cpp;..\core\merge_geom.cpp;..\gpu\*.cpp">
+      <Optimization>MaxSpeed</Optimization>
+      <BasicRuntimeChecks>Default</BasicRuntimeChecks>
+    </ClCompile>
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="DupliX2Ptx" BeforeTargets="ClCompile" Condition="!Exists('$(RepoRoot)src\gpu\fast_raster_ptx.h')">
+    <Exec Command="pwsh -NoProfile -File &quot;$(RepoRoot)tools\build_ptx.ps1&quot;" />
+  </Target>
 </Project>

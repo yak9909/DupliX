@@ -24,7 +24,8 @@ inline Vec3 operator/(Vec3 a, Vec3 b) { return {a.x / b.x, a.y / b.y, a.z / b.z}
 struct Rot {
     double m[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 };
-// R = Rz * Ry * Rx in degrees (After Effects' X / Y / Z Rotation; the same as dxg::RotationXYZ).
+// R = Rx * Ry * Rz in degrees (column vectors: Z turns first; After Effects' X / Y / Z Rotation, DupliX's copy matrix
+// S Rz Ry Rx in row vectors; the same as dxg::RotationXYZ).
 Rot RotXYZ(double rx, double ry, double rz);
 Rot operator*(const Rot& a, const Rot& b);
 Vec3 operator*(const Rot& r, Vec3 v);

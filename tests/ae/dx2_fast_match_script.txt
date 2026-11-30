@@ -1,0 +1,30 @@
+# the editor scripts of tests/ae/dx2_fast_match.jsx: one element turned and moved as DupliX's World Transform of the
+# same case (seed 11 + the case's number)
+== seed 11 ==
+code
+p = points(count: 1)
+r = set_rotation(p, rot(25, -30, 10))
+q = set_position(r, vec(0, -10, 0))
+output(q)
+end
+== seed 12 ==
+code
+p = points(count: 1)
+r = set_rotation(p, rot(0, 60, 0))
+q = set_position(r, vec(40, 20, -150))
+output(q)
+end
+== seed 13 ==
+code
+p = points(count: 1)
+r = set_rotation(p, rot(-40, 0, 0))
+q = set_position(r, vec(-60, 30, 300))
+output(q)
+end
+== seed 14 ==
+code
+p = points(count: 1)
+r = set_rotation(p, rot(10, 20, 30))
+q = set_position(r, vec(0, 0, 0))
+output(q)
+end

@@ -15,7 +15,8 @@ static_assert(DX2_EFFECT_VERSION ==
 static_assert(DX2_OUT_FLAGS == (PF_OutFlag_CUSTOM_UI | PF_OutFlag_DEEP_COLOR_AWARE | PF_OutFlag_SEND_UPDATE_PARAMS_UI),
               "dx2_flags.h: DX2_OUT_FLAGS");
 static_assert(DX2_OUT_FLAGS2 == (PF_OutFlag2_PARAM_GROUP_START_COLLAPSED_FLAG | PF_OutFlag2_SUPPORTS_SMART_RENDER |
-                                 PF_OutFlag2_FLOAT_COLOR_AWARE | PF_OutFlag2_SUPPORTS_THREADED_RENDERING),
+                                 PF_OutFlag2_FLOAT_COLOR_AWARE | PF_OutFlag2_I_MIX_GUID_DEPENDENCIES |
+                                 PF_OutFlag2_SUPPORTS_THREADED_RENDERING),
               "dx2_flags.h: DX2_OUT_FLAGS2");
 
 namespace {

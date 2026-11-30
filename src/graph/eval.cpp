@@ -263,9 +263,10 @@ void RotationXYZ(double rx, double ry, double rz, double out[9])
     const double X[9] = {1, 0, 0, 0, cx, -sx, 0, sx, cx};
     const double Y[9] = {cy, 0, sy, 0, 1, 0, -sy, 0, cy};
     const double Z[9] = {cz, -sz, 0, sz, cz, 0, 0, 0, 1};
+    // Z turns first, then Y, then X: After Effects' order (dxg5's RotXYZ, 12/01)
     double t[9];
-    Mul3(Z, Y, t);
-    Mul3(t, X, out);
+    Mul3(X, Y, t);
+    Mul3(t, Z, out);
 }
 
 std::string FormatElements(const EvalResult& r)
