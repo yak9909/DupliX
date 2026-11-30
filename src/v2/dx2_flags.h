@@ -11,8 +11,9 @@
 #define DX2_VERSION_BUILD 1
 #define DX2_EFFECT_VERSION 65537
 
-/* PF_OutFlag_CUSTOM_UI (1<<15) | PF_OutFlag_DEEP_COLOR_AWARE (1<<25) | PF_OutFlag_SEND_UPDATE_PARAMS_UI (1<<26) */
-#define DX2_OUT_FLAGS 0x06008000
+/* PF_OutFlag_CUSTOM_UI (1<<15) | PF_OutFlag_I_USE_SHUTTER_ANGLE (1<<19: its own motion blur, as DupliX's Fast) |
+   PF_OutFlag_DEEP_COLOR_AWARE (1<<25) | PF_OutFlag_SEND_UPDATE_PARAMS_UI (1<<26) */
+#define DX2_OUT_FLAGS 0x06088000
 
 /* PF_OutFlag2_PARAM_GROUP_START_COLLAPSED_FLAG (1<<3) | PF_OutFlag2_SUPPORTS_SMART_RENDER (1<<10) |
    PF_OutFlag2_FLOAT_COLOR_AWARE (1<<12) | PF_OutFlag2_I_MIX_GUID_DEPENDENCIES (1<<21: the camera, the comp and the

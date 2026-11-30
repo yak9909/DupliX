@@ -28,7 +28,10 @@
         // DupliX 2 on both sides, a Source on Layer 1: v1 one Source (seed 15), v2 two side by side in one image (16)
         {layer: true},
         // Canvas = Fit Copies: the copy outside the comp-sized frame, the layer at 50% (2D) so the grown drawing shows
-        {pos: [330, 40, 0], rot: [0, 0, 20], canvas: true, seed: 17}
+        {pos: [330, 40, 0], rot: [0, 0, 20], canvas: true, seed: 17},
+        // motion blur: X moves from -150 to 150 over a second (DupliX's World Position X, DupliX 2's M1), frame 10 with
+        // the comp's and the layer's Motion Blur on (shutter 180, phase -90, 16 samples)
+        {pos: [0, 0, 0], rot: [0, 0, 15], mb: true, seed: 18, t: 10 / 30}
     ];
     // a colour of its own on every run: the same frame again comes from AE's disk cache with no render (12/01)
     var tint = (new Date().getTime() % 997) / 99700;
@@ -82,6 +85,14 @@
         }
         // after Fast (2D) is on (switching it moves the layer's transform into DupliX's World Transform)
         if (c.canvas) tg(T).property("ADBE Scale").setValue([50, 50]);
+        if (c.mb) {
+            var fxs = T.property("ADBE Effect Parade");
+            var px = v2 ? fxs.property(2).property(dx2(5)) : fxs.property(2).property(dx(WPOS));
+            px.setValueAtTime(0, -150);
+            px.setValueAtTime(1, 150);
+            comp.motionBlur = true;
+            T.motionBlur = true;
+        }
         comp.openInViewer();
     }
     try {
@@ -96,7 +107,7 @@
             for (var n = 0; n < cases.length; n++)
                 for (var v = 1; v <= 2; v++) {
                     var f = new File(outDir + "/v" + v + "_" + n + ".png");
-                    find("v" + v + "_" + n).saveFrameToPng(0, f);
+                    find("v" + v + "_" + n).saveFrameToPng(cases[n].t || 0, f);
                     for (var t = 0; t < 100 && !f.exists; t++) $.sleep(100);
                 }
             log("render ok");

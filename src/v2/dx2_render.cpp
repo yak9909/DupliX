@@ -58,6 +58,14 @@ struct Pre {
     PF_LRect out = {0, 0, 0, 0};       // the result rect (output layer coordinates)
     SourceRect src[kLayers + 1];
     bool has[kLayers + 1] = {};
+    // motion blur (DupliX's BuildMotionBlur): the camera, the virtual layer and the copies at the shutter's sample
+    // times, the graph evaluated at each; empty when nothing moves across the shutter or this layer's blur is off
+    struct Sample {
+        rnd::CameraView cam{};
+        double W[16] = {};
+        std::vector<FastCopy> copies;
+    };
+    std::vector<Sample> mb;
 };
 void DeletePre(void* p) { delete (Pre*)p; }
 
@@ -126,6 +134,62 @@ bool FastSetup(PF_InData* in_data, A_long t, Pre* f)
     f->cam.dist = dist, f->cam.compW = (double)w, f->cam.compH = (double)h;
     rnd::InitialLayerToWorld(f->anchorX, f->anchorY, (double)w, (double)h, f->W);
     return true;
+}
+
+// Motion blur: the camera of a sample at layer time t is the one on at the frame, placed at t (DupliX's FrameCameraAt:
+// frame 0's samples before comp time 0 have no camera layer on). False (cam unchanged) when the effect's camera at t
+// is already the frame's.
+bool FrameCameraAt(PF_InData* in_data, const Pre& f, A_long t, rnd::CameraView* cam)
+{
+    SPBasicSuite* sp = in_data->pica_basicP;
+    Suite<AEGP_PFInterfaceSuite1> pfi(sp, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    Suite<AEGP_LayerSuite9> ls(sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_StreamSuite6> ss(sp, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
+    if (!pfi || !ls || !ss) return false;
+    A_Time ct0 = {0, 1}, ct = {0, 1};
+    AEGP_LayerH c0 = nullptr, c1 = nullptr;
+    if (pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, in_data->current_time, in_data->time_scale, &ct0) ||
+        pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, t, in_data->time_scale, &ct) ||
+        pfi->AEGP_GetEffectCamera(in_data->effect_ref, &ct0, &c0) || pfi->AEGP_GetEffectCamera(in_data->effect_ref, &ct, &c1) ||
+        c0 == c1)
+        return false;
+    if (!c0) {  // the frame has the default camera (it does not move)
+        *cam = f.cam;
+        return true;
+    }
+    A_Matrix4 m;
+    if (ls->AEGP_GetLayerToWorldXform(c0, &ct, &m)) return false;
+    double zoom = 0;
+    AEGP_StreamRefH s = nullptr;
+    if (!ss->AEGP_GetNewLayerStream(g_pluginId, c0, AEGP_LayerStream_ZOOM, &s) && s) {
+        AEGP_StreamValue2 v{};
+        if (!ss->AEGP_GetNewStreamValue(g_pluginId, s, AEGP_LTimeMode_CompTime, &ct, FALSE, &v)) {
+            zoom = v.val.one_d;
+            ss->AEGP_DisposeStreamValue(&v);
+        }
+        ss->AEGP_DisposeStream(s);
+    }
+    if (!(zoom > 0)) return false;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) cam->camToWorld[r * 4 + c] = m.mat[r][c];
+    cam->dist = zoom;
+    cam->compW = f.cam.compW, cam->compH = f.cam.compH;
+    return true;
+}
+
+// The comp's suggested motion blur samples (Samples Per Frame), 2..64.
+int MotionBlurSamples(PF_InData* in_data)
+{
+    SPBasicSuite* sp = in_data->pica_basicP;
+    Suite<AEGP_PFInterfaceSuite1> pfi(sp, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    Suite<AEGP_LayerSuite9> ls(sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_CompSuite12> cs(sp, kAEGPCompSuite, kAEGPCompSuiteVersion12);
+    AEGP_LayerH self = nullptr;
+    AEGP_CompH comp = nullptr;
+    A_long n = 16;
+    if (pfi && ls && cs && !pfi->AEGP_GetEffectLayer(in_data->effect_ref, &self) && !ls->AEGP_GetLayerParentComp(self, &comp))
+        cs->AEGP_GetCompSuggestedMotionBlurSamples(comp, &n);
+    return std::max(2, std::min(64, (int)n));
 }
 
 // Canvas = Fit Copies: the comp-sized frame grown to hold every copy (their screen bounds, a margin of 2 px for the
@@ -322,18 +386,53 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
 
     // the camera, the comp and the anchor (without them nothing is drawn, as in DupliX's Fast)
     const bool ok = FastSetup(in_data, in_data->current_time, pre);
-    for (const dxg::Element& e : res.elements) {
-        if (!ok) break;
-        if (!e.visible || !(e.opacity > 0)) continue;
-        const int si = (e.source >= 0 && e.source < kLayers) ? e.source : kOwn;
-        const SourceRect& s = src[si];
-        if (!s.has) continue;
-        FastCopy c;
-        c.src = si;
-        c.opacity = std::min(1.0, e.opacity);
-        ElementM4(e, res.copyScale, s.cx, s.cy, cx, cy, c.m4);
-        pre->copies.push_back(c);
-        pre->has[si] = true;
+    auto build = [&](const dxg::EvalResult& r, std::vector<FastCopy>* out) {
+        for (const dxg::Element& e : r.elements) {
+            if (!e.visible || !(e.opacity > 0)) continue;
+            const int si = (e.source >= 0 && e.source < kLayers) ? e.source : kOwn;
+            const SourceRect& s = src[si];
+            if (!s.has) continue;
+            FastCopy c;
+            c.src = si;
+            c.opacity = std::min(1.0, e.opacity);
+            ElementM4(e, r.copyScale, s.cx, s.cy, cx, cy, c.m4);
+            out->push_back(c);
+            pre->has[si] = true;
+        }
+    };
+    if (ok) build(res, &pre->copies);
+
+    // Motion blur (DupliX's BuildMotionBlur): this layer's shutter (0 when its Motion Blur, the comp's or the render
+    // settings' is off); the comp's Samples Per Frame, sample i at i / S of the shutter (as AE's 3D motion blur). Each
+    // sample has the camera, the anchor and the graph at its time; kept only when something moves.
+    const double angle = FIX_2_FLOAT(in_data->shutter_angle), phase = FIX_2_FLOAT(in_data->shutter_phase);
+    if (ok && angle > 0 && GetEnvironmentVariableA("DUPLIX_FAST_NOMB", nullptr, 0) == 0) {
+        const int S = MotionBlurSamples(in_data);
+        std::vector<Pre::Sample> samples;
+        bool moved = false;
+        for (int i = 0; i < S; i++) {
+            const A_long t = in_data->current_time + (A_long)std::llround((phase + angle * i / S) * in_data->time_step);
+            Pre at;
+            Pre::Sample s;
+            s.cam = pre->cam;
+            std::memcpy(s.W, pre->W, sizeof(s.W));
+            if (FastSetup(in_data, t, &at)) {
+                s.cam = at.cam;
+                std::memcpy(s.W, at.W, sizeof(s.W));
+                FrameCameraAt(in_data, *pre, t, &s.cam);
+            }
+            dx5::EvalContext ci = ctx;
+            ci.time = in_data->time_scale ? (double)t / in_data->time_scale : 0;
+            build(dx5::Evaluate(*g, ci), &s.copies);
+            moved |= std::memcmp(s.W, pre->W, sizeof(s.W)) != 0 ||
+                     std::memcmp(s.cam.camToWorld, pre->cam.camToWorld, sizeof(s.cam.camToWorld)) != 0 || s.cam.dist != pre->cam.dist ||
+                     s.copies.size() != pre->copies.size();
+            for (size_t k = 0; !moved && k < s.copies.size(); k++)
+                moved = s.copies[k].src != pre->copies[k].src || s.copies[k].opacity != pre->copies[k].opacity ||
+                        std::memcmp(s.copies[k].m4, pre->copies[k].m4, sizeof(s.copies[k].m4)) != 0;
+            samples.push_back(std::move(s));
+        }
+        if (moved) pre->mb = std::move(samples);
     }
 
     // the comp-sized area in (downsampled) layer px: screen (0, 0) is layer px anchor - comp centre (DupliX's Fast)
@@ -359,6 +458,19 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         extra->cb->GuidMixInPtr(in_data->effect_ref, (A_u_long)(sizeof(double) * n), key);
         const std::string& id = BuildId();
         extra->cb->GuidMixInPtr(in_data->effect_ref, (A_u_long)id.size(), id.data());
+        // motion blur: every sample's camera, virtual layer and copies (the macros at other times than the frame's)
+        const int nmb = (int)pre->mb.size();
+        extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(nmb), &nmb);
+        for (const Pre::Sample& s : pre->mb) {
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(s.cam.camToWorld), s.cam.camToWorld);
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(s.W), s.W);
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(s.cam.dist), &s.cam.dist);
+            for (const FastCopy& c : s.copies) {  // the values only (no padding bytes)
+                extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(c.m4), c.m4);
+                const double v[2] = {c.opacity, (double)c.src};
+                extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(v), v);
+            }
+        }
     }
     const PF_LRect& want = extra->input->output_request.rect;
     PF_LRect res_rect = {std::max(max.left, want.left), std::max(max.top, want.top), std::min(max.right, want.right),
@@ -433,33 +545,46 @@ bool DrawFast(PF_InData* in_data, const Pre& pre, PF_EffectWorld* const* worlds,
         }
         src = {atlas.data(), aw, ah, (long)rb, bpc, 0, 0};
     }
-    std::vector<rnd::RasterCopy> copies;
-    copies.reserve(pre.copies.size());
-    for (const FastCopy& c : pre.copies) {
-        const PF_EffectWorld* w = worlds[c.src];
-        if (!nu || !w || !w->data) continue;
-        const SourceRect& s = pre.src[c.src];
-        // the Source's checked-out pixels in full-resolution layer px
-        const double rect[4] = {s.rect.left / pre.dsX, s.rect.top / pre.dsY, (s.rect.left + w->width) / pre.dsX,
-                                (s.rect.top + w->height) / pre.dsY};
-        rnd::RasterCopy rc;
-        if (!rnd::CopyHomography(pre.cam, pre.W, c.m4, rect, rc.screenToSrc)) continue;  // at or behind the camera
-        rc.opacity = c.opacity;
-        rc.depth = rnd::CopyDepth(pre.cam, pre.W, c.m4, s.cx, s.cy);
-        // to src's buffer px (its origin 0): this Source's layer px u -> u + (its place in the atlas - rect.left) / ds
-        const double tx = ((nu > 1 ? offX[c.src] : 0) - s.rect.left) / pre.dsX, ty = (0.0 - s.rect.top) / pre.dsY;
-        for (int r = 0; r < 3; r++) {
-            double* h = rc.screenToSrc + r * 3;
-            h[0] += tx * h[2], h[1] += ty * h[2];
+    // one sample's copies as the rasterizer takes them (its camera and virtual layer)
+    auto list = [&](const rnd::CameraView& cam, const double* W, const std::vector<FastCopy>& in) {
+        std::vector<rnd::RasterCopy> copies;
+        copies.reserve(in.size());
+        for (const FastCopy& c : in) {
+            const PF_EffectWorld* w = worlds[c.src];
+            if (!nu || !w || !w->data) continue;
+            const SourceRect& s = pre.src[c.src];
+            // the Source's checked-out pixels in full-resolution layer px
+            const double rect[4] = {s.rect.left / pre.dsX, s.rect.top / pre.dsY, (s.rect.left + w->width) / pre.dsX,
+                                    (s.rect.top + w->height) / pre.dsY};
+            rnd::RasterCopy rc;
+            if (!rnd::CopyHomography(cam, W, c.m4, rect, rc.screenToSrc)) continue;  // at or behind the camera
+            rc.opacity = c.opacity;
+            rc.depth = rnd::CopyDepth(cam, W, c.m4, s.cx, s.cy);
+            // to src's buffer px (its origin 0): this Source's layer px u -> u + (its place in the atlas - rect.left) / ds
+            const double tx = ((nu > 1 ? offX[c.src] : 0) - s.rect.left) / pre.dsX, ty = (0.0 - s.rect.top) / pre.dsY;
+            for (int r = 0; r < 3; r++) {
+                double* h = rc.screenToSrc + r * 3;
+                h[0] += tx * h[2], h[1] += ty * h[2];
+            }
+            if (nu > 1) rc.clipX0 = offX[c.src], rc.clipY0 = 0, rc.clipX1 = offX[c.src] + (int)w->width, rc.clipY1 = (int)w->height;
+            copies.push_back(rc);
         }
-        if (nu > 1) rc.clipX0 = offX[c.src], rc.clipY0 = 0, rc.clipX1 = offX[c.src] + (int)w->width, rc.clipY1 = (int)w->height;
-        copies.push_back(rc);
+        return copies;
+    };
+    // the frame, or motion blur's samples (averaged)
+    std::vector<std::vector<rnd::RasterCopy>> lists;
+    if (pre.mb.empty()) lists.push_back(list(pre.cam, pre.W, pre.copies));
+    for (const Pre::Sample& s : pre.mb) lists.push_back(list(s.cam, s.W, s.copies));
+    std::vector<rnd::RasterSample> samples;
+    *drawn = 0;
+    for (std::vector<rnd::RasterCopy>& l : lists) {
+        samples.push_back({l.data(), (int)l.size(), nullptr, 0});
+        *drawn += l.size();
     }
-    *drawn = copies.size();
     const unsigned hw = std::thread::hardware_concurrency();
     // many large copies take long: stop when AE cancels (scrubbing, the render queue's stop)
     auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
-    return rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), pre.dsX, pre.dsY, dst, hw ? (int)hw : 4, aborted);
+    return rnd::RasterizeSamples(src, samples.data(), (int)samples.size(), pre.dsX, pre.dsY, dst, hw ? (int)hw : 4, aborted);
 }
 
 }  // namespace

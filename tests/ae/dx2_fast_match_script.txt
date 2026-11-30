@@ -48,6 +48,14 @@ r = set_rotation(p, rot(0, 0, 20))
 q = set_position(r, vec(330, 40, 0))
 output(q)
 end
+== seed 18 ==
+# case 6 (motion blur): X from M1 (keyed by the test)
+code
+p = points(count: 1)
+r = set_rotation(p, rot(0, 0, 15))
+q = set_position(r, vec(m1, 0, 0))
+output(q)
+end
 == seed 14 ==
 code
 p = points(count: 1)
