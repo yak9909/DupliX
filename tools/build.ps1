@@ -10,7 +10,8 @@
 #   pwsh tools/build.ps1 -Target dxg5    # tests\dxg5 -> build\dxg5\dxg5_test.exe (design v5's dx5 core)
 #   pwsh tools/build.ps1 -Target editor  # src\editor_app -> build\editor\DupliX2Editor.exe (the editor without AE)
 #   pwsh tools/build.ps1 -Target aefonts # tools\aefonts -> build\aefonts\aefonts.dll (tests: AE with fewer fonts)
-param([ValidateSet("effect", "v2", "p0", "unit", "dump", "gpu", "graph", "dxg5", "editor", "aefonts", "all")][string]$Target = "effect",
+#   pwsh tools/build.ps1 -Target ecw     # tests\ecw -> build\ecw\ecw_preview.exe (the Effect Controls drawn without AE)
+param([ValidateSet("effect", "v2", "p0", "unit", "dump", "gpu", "graph", "dxg5", "editor", "aefonts", "ecw", "all")][string]$Target = "effect",
       [string]$Configuration = "Release")  # the user's AE loads dev_plugins\DupliX.aex: Release unless debugging
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -52,6 +53,16 @@ foreach ($t in $targets) {
         "graph" { Invoke-Build (Join-Path $root "tests\graph\graph_test.vcxproj") (Join-Path $root "build\graph") }
         "dxg5" { Invoke-Build (Join-Path $root "tests\dxg5\dxg5_test.vcxproj") (Join-Path $root "build\dxg5") }
         "editor" { Invoke-Build (Join-Path $root "src\editor_app\editor_app.vcxproj") (Join-Path $root "build\editor") }
+        "ecw" {
+            # tests\ecw\ecw_preview.cpp -> build\ecw\ecw_preview.exe (the Effect Controls' custom UI drawn without AE)
+            $o = Join-Path $root "build\ecw"
+            New-Item -ItemType Directory -Force $o | Out-Null
+            $sdk = if ($env:AESDK) { $env:AESDK } else { "C:\AfterEffectsSDK\ae25.6_61.64bit.AfterEffectsSDK\Examples" }
+            cl /nologo /O2 /EHsc /std:c++17 /utf-8 /W3 /MD /DUNICODE /D_UNICODE /DNOMINMAX /DMSWindows /DWIN32 /D_WINDOWS /I "$sdk\Headers" /I "$sdk\Headers\SP" `
+                /I "$sdk\Headers\Win" /I "$sdk\Util" (Join-Path $root "tests\ecw\ecw_preview.cpp") /Fo"$o\\" /Fe"$o\ecw_preview.exe" /link gdiplus.lib user32.lib
+            if ($LASTEXITCODE -ne 0) { throw "cl failed: ecw ($LASTEXITCODE)" }
+            Get-Item (Join-Path $o "ecw_preview.exe") | Select-Object FullName, Length, LastWriteTime
+        }
         "aefonts" {
             $o = Join-Path $root "build\aefonts"
             New-Item -ItemType Directory -Force $o | Out-Null
