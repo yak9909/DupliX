@@ -1,5 +1,14 @@
 # 引き継ぎメモ（最新: 2026-11-30 3 時台（PC の時計）。再開はこの冒頭の「再開の手順」から）
 
+## 再開の手順（2026-11-30 9 時台、試験の AE をフォントを絞って起動。利用者の確認待ち）
+
+- **済み:** 試験の AE は既定でフォントを絞って起動する（約 40 秒 → 13〜15 秒）。`tools/aefonts`（`tools/build.ps1 -Target aefonts`、**未ビルドなら全フォントで起動**）を
+  `spike/tools/ae_bg.ps1` の `Start-AeHidden` がその AE にだけ読み込ませる。`DUPLIX_AE_FONTS` = 未設定・`none`（AE 自身の MS Gothic・Arial だけ）／
+  `"Yu Gothic;Times"`（そのフォントも）／`all`（すべて）。遅さの正体は CoolType が GDI で全フォントを列挙して中身を読むこと（dev-log の 3 節）。
+- **確かめた試験:** `run_ae_fonts.ps1` AE FONTS PASS、既定の状態で GRAPH 8・32、LIVE、DRAG、ECW、FIXTURE すべて PASS。
+- **利用者の回答待ち（前から）:** Effect Controls のマクロの行の名前（下の節）。
+- **気を付けること:** 特定のフォントの不具合を調べる試験では `DUPLIX_AE_FONTS` にそのフォントを入れる（入れないと AE はそのフォントを知らない）。
+
 ## 再開の手順（2026-11-30 4 時半、Copy Scale の廃止とマクロの行の名前。利用者の確認待ち）
 
 - **利用者の決定（4 時）:** Output の Copy Scale は廃止（Set Scale で同じことができる）。Effect Controls の「Macro n」が分かりにくいので、パラメータ名は変えずに

@@ -57,6 +57,34 @@ public class AeBg {
     CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
     return pi.dwProcessId;
   }
+  // Loads a DLL into a running process (LoadLibraryW on a thread of its own; kernel32 is at the same address in every
+  // process of a session). Returns false if it did not load.
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr VirtualAllocEx(IntPtr p, IntPtr a, UIntPtr n, uint t, uint pr);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern bool WriteProcessMemory(IntPtr p, IntPtr a, byte[] b, UIntPtr n, out UIntPtr w);
+  [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr CreateRemoteThread(IntPtr p, IntPtr sa, UIntPtr st, IntPtr fn, IntPtr arg, uint f, IntPtr id);
+  [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
+  [DllImport("kernel32.dll")] static extern bool GetExitCodeThread(IntPtr h, out uint code);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr GetModuleHandle(string n);
+  [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr m, string n);
+  public static bool Inject(int pid, string dll) {
+    IntPtr p = OpenProcess(0x1F0FFF, false, pid);
+    if (p == IntPtr.Zero) return false;
+    try {
+      byte[] path = Encoding.Unicode.GetBytes(dll + "\0");
+      IntPtr mem = VirtualAllocEx(p, IntPtr.Zero, (UIntPtr)path.Length, 0x3000, 0x04);
+      UIntPtr w;
+      if (mem == IntPtr.Zero || !WriteProcessMemory(p, mem, path, (UIntPtr)path.Length, out w)) return false;
+      IntPtr fn = GetProcAddress(GetModuleHandle("kernel32.dll"), "LoadLibraryW");
+      IntPtr t = CreateRemoteThread(p, IntPtr.Zero, UIntPtr.Zero, fn, mem, 0, IntPtr.Zero);
+      if (t == IntPtr.Zero) return false;
+      WaitForSingleObject(t, 10000);
+      uint code;
+      GetExitCodeThread(t, out code);
+      CloseHandle(t);
+      return code != 0;
+    } finally { CloseHandle(p); }
+  }
   public static string ClassOf(IntPtr h) { var s = new StringBuilder(256); GetClassName(h, s, 256); return s.ToString(); }
   public static string TitleOf(IntPtr h) { var s = new StringBuilder(512); GetWindowText(h, s, 512); return s.ToString(); }
   public static List<IntPtr> Windows(uint pid) {
@@ -183,7 +211,30 @@ function Send-AeScript([System.Diagnostics.Process]$Ae, [string]$Exe, [string]$J
 }
 
 function Start-AeHidden([string]$Exe, [string]$Arguments) {
-    $id = [AeBg]::Start($Exe, $Arguments, (Split-Path $Exe))
+    # Tests start AE with few fonts: its start was mostly CoolType reading every installed font through GDI (about 25 of
+    # 40 s here, 11/30). tools/aefonts (build: tools/build.ps1 -Target aefonts) is loaded into this AE only and hides
+    # the fonts not asked for; the machine is not touched. AE's own (MS Gothic, Arial) are always there.
+    #   DUPLIX_AE_FONTS unset or "none"   only AE's own fonts (the default)
+    #   DUPLIX_AE_FONTS="Yu Gothic;Times" those too (a part of the name, any case: a test of a font's own trouble)
+    #   DUPLIX_AE_FONTS="all"             every font (nothing loaded into AE)
+    # Not for a script sent to an AE already running ("-r" then only hands it over) nor aerender; "-r" starting a new
+    # AE (tests/ae/run_jsx.ps1) is a start like any.
+    $fonts = if ($env:DUPLIX_AE_FONTS) { $env:DUPLIX_AE_FONTS } else { "none" }
+    $handOver = $Arguments -match '(^|\s)-r\s' -and [bool](Get-Process AfterFX -ErrorAction SilentlyContinue)
+    $inject = $fonts -ne "all" -and -not $handOver -and (Split-Path $Exe -Leaf) -eq "AfterFX.exe"
+    $dll = Join-Path $PSScriptRoot "..\..\build\aefonts\aefonts.dll"
+    if ($inject -and -not (Test-Path $dll)) {
+        Write-Host "[bg] aefonts: not built (pwsh tools/build.ps1 -Target aefonts): AE starts with every font"
+        $inject = $false
+    }
+    $was = $env:DUPLIX_AE_FONTS
+    if ($inject) { $env:DUPLIX_AE_FONTS = $fonts }  # what the DLL reads in AE
+    try { $id = [AeBg]::Start($Exe, $Arguments, (Split-Path $Exe)) } finally { $env:DUPLIX_AE_FONTS = $was }
+    if ($inject) {
+        Start-Sleep -Milliseconds 150  # its kernel32 loaded; CoolType lists the fonts seconds later
+        if (-not [AeBg]::Inject($id, (Resolve-Path $dll).Path)) { Write-Host "[bg] aefonts: not loaded into AE (pid $id): every font" }
+        else { Write-Host "[bg] aefonts: AE starts with fonts: $fonts" }
+    }
     Get-Process -Id $id
 }
 

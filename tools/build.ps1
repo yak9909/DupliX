@@ -9,7 +9,8 @@
 #   pwsh tools/build.ps1 -Target graph   # tests\graph -> build\graph\graph_test.exe (design v4's graph core)
 #   pwsh tools/build.ps1 -Target dxg5    # tests\dxg5 -> build\dxg5\dxg5_test.exe (design v5's dx5 core)
 #   pwsh tools/build.ps1 -Target editor  # src\editor_app -> build\editor\DupliX2Editor.exe (the editor without AE)
-param([ValidateSet("effect", "v2", "p0", "unit", "dump", "gpu", "graph", "dxg5", "editor", "all")][string]$Target = "effect",
+#   pwsh tools/build.ps1 -Target aefonts # tools\aefonts -> build\aefonts\aefonts.dll (tests: AE with fewer fonts)
+param([ValidateSet("effect", "v2", "p0", "unit", "dump", "gpu", "graph", "dxg5", "editor", "aefonts", "all")][string]$Target = "effect",
       [string]$Configuration = "Release")  # the user's AE loads dev_plugins\DupliX.aex: Release unless debugging
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -23,7 +24,7 @@ function Invoke-Build([string]$proj, [string]$outDir) {
     if ($LASTEXITCODE -ne 0) { throw "msbuild failed: $proj ($LASTEXITCODE)" }
 }
 
-$targets = if ($Target -eq "all") { @("effect", "v2", "unit", "dump", "gpu", "graph", "dxg5", "editor") } else { @($Target) }
+$targets = if ($Target -eq "all") { @("effect", "v2", "unit", "dump", "gpu", "graph", "dxg5", "editor", "aefonts") } else { @($Target) }
 # The CUDA kernel as PTX embedded in a header (src/gpu/fast_raster_ptx.h), for the effect and the GPU test.
 if ($targets -contains "effect" -or $targets -contains "gpu") { & (Join-Path $PSScriptRoot "build_ptx.ps1") }
 foreach ($t in $targets) {
@@ -51,6 +52,14 @@ foreach ($t in $targets) {
         "graph" { Invoke-Build (Join-Path $root "tests\graph\graph_test.vcxproj") (Join-Path $root "build\graph") }
         "dxg5" { Invoke-Build (Join-Path $root "tests\dxg5\dxg5_test.vcxproj") (Join-Path $root "build\dxg5") }
         "editor" { Invoke-Build (Join-Path $root "src\editor_app\editor_app.vcxproj") (Join-Path $root "build\editor") }
+        "aefonts" {
+            $o = Join-Path $root "build\aefonts"
+            New-Item -ItemType Directory -Force $o | Out-Null
+            cl /nologo /LD /O2 /EHsc /std:c++17 /utf-8 /W3 /MT /DUNICODE /D_UNICODE (Join-Path $root "tools\aefonts\aefonts.cpp") `
+                /Fo"$o\\" /Fe"$o\aefonts.dll" /link advapi32.lib
+            if ($LASTEXITCODE -ne 0) { throw "cl failed: aefonts ($LASTEXITCODE)" }
+            Get-Item (Join-Path $o "aefonts.dll") | Select-Object FullName, Length, LastWriteTime
+        }
     }
 }
 Remove-Item env:AE_PLUGIN_BUILD_DIR -ErrorAction SilentlyContinue
