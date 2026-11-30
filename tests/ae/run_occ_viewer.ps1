@@ -1,0 +1,59 @@
+# Hidden by 3D Layers in the comp viewer (tests/ae/occ_viewer.jsx): each Fast (2D) draw the viewer asks for (full
+# resolution, half, another frame) finds the 3D layer's texture of its frame (the plugin's "occ: fast draw" lines,
+# DUPLIX_OCC_TRACE=1: occluders > 0 and textures kept > 0).
+#   pwsh tests/ae/run_occ_viewer.ps1
+param([int]$WaitSec = 5)
+$ErrorActionPreference = "Stop"
+$root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
+$out = Join-Path $root "build\test\occ_viewer"
+New-Item -ItemType Directory -Force $out | Out-Null
+Get-ChildItem $out -File | Remove-Item -Confirm:$false
+. (Join-Path $root "spike\tools\ae_bg.ps1")
+. (Join-Path $root "spike\tools\ae_guard.ps1")
+if (Get-Process AfterFX, aerender -ErrorAction SilentlyContinue) { throw "AfterFX/aerender is already running. Close it first." }
+$null = Repair-AeCrashState
+$exe = "C:\Program Files\Adobe\Adobe After Effects 2025\Support Files\AfterFX.exe"
+$jsx = Join-Path $env:TEMP "duplix_occ_viewer.jsx"
+Copy-Item (Join-Path $PSScriptRoot "occ_viewer.jsx") $jsx -Force
+$env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
+$env:DUPLIX_LOG = Join-Path $out "plugin.log"
+$env:DUPLIX_OCC_TRACE = "1"
+$ae = Start-AeHidden -Exe $exe -Arguments ""
+$env:DUPLIX_LOG = $null; $env:DUPLIX_OCC_TRACE = $null
+function Send-Step([string]$step) {
+    Set-Content -Encoding utf8NoBOM (Join-Path $out "step.txt") $step
+    Add-Content (Join-Path $out "plugin.log") "== step $step"
+    $null = Send-AeScript -Ae $ae -Exe $exe -Jsx $jsx -Done (Join-Path $out "step_done_$step.txt") -TimeoutSec 60
+    Start-Sleep -Seconds $WaitSec  # the viewer draws meanwhile
+}
+try {
+    $ready = $false
+    for ($j = 0; $j -lt 80 -and -not $ae.HasExited; $j++) {
+        Start-Sleep -Seconds 3
+        if (Get-AeHiddenWindows -ProcessId $ae.Id | Where-Object { $_.Visible -and $_.Class -like "AE_CApplication*" }) { $ready = $true; break }
+    }
+    if (-not $ready) { throw "AE did not finish starting" }
+    Start-Sleep -Seconds 2
+    foreach ($s in "setup", "half", "time", "full") { Send-Step $s }
+    Send-Step "close"
+} finally {
+    if (-not $ae.HasExited) { $null = Stop-AeHidden -Process $ae -TimeoutSec 20 }
+    $null = Repair-AeCrashState
+}
+Get-Content (Join-Path $out "jsx.log")
+$step = ""; $res = @{}
+foreach ($l in Get-Content (Join-Path $out "plugin.log")) {
+    if ($l -like "== step *") { $step = $l.Substring(8); $res[$step] = @(); continue }
+    if ($l -match "occ: fast draw (\d+)x(\d+) t=(\d+), \d+ sample\(s\), \d+ copies, (\d+) occluder\(s\) \((\d+) texture") {
+        $res[$step] += ,@([int]$Matches[1], [int]$Matches[2], [int]$Matches[3], [int]$Matches[4], [int]$Matches[5])
+    }
+}
+$ok = $true
+foreach ($s in "half", "time", "full") {
+    $d = $res[$s]
+    $txt = ($d | ForEach-Object { "{0}x{1} t={2} occ={3} tex={4}" -f $_[0], $_[1], $_[2], $_[3], $_[4] }) -join "; "
+    Write-Host ("{0}: {1}" -f $s, $(if ($txt) { $txt } else { "no draw" }))
+    if (-not $d -or ($d | Where-Object { $_[3] -lt 1 -or $_[4] -lt 1 })) { Write-Host "  WRONG: a draw without the 3D layer's texture"; $ok = $false }
+}
+Write-Host $(if ($ok) { "OCC VIEWER PASS" } else { "OCC VIEWER FAIL" })
+exit $(if ($ok) { 0 } else { 1 })

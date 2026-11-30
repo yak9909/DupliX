@@ -68,10 +68,11 @@ void Touch()
     g_last = t;
 }
 
-// the fonts After Effects needs to start, always shown (11/30, a Japanese Windows: without MS Gothic it stops at "Cannot
-// create font ＭＳ Ｐゴシック", without Arial at "Unknown BIB Error. Invalid, CT, 0 (83 :: 3)")
+// the fonts After Effects needs, always shown (11/30, a Japanese Windows: without MS Gothic it stops at "Cannot create
+// font ＭＳ Ｐゴシック", without Arial at "Unknown BIB Error. Invalid, CT, 0 (83 :: 3)", and a comp opened in the viewer
+// without Tahoma at "Cannot create font "Tahoma"")
 const wchar_t* const kAeOwn[] = {L"msgothic", L"ms gothic",     L"ms pgothic",      L"ms ui gothic", L"ＭＳ ゴシック",
-                                 L"ＭＳ Ｐゴシック", L"ＭＳ ＵＩ Gothic", L"arial"};
+                                 L"ＭＳ Ｐゴシック", L"ＭＳ ＵＩ Gothic", L"arial",           L"tahoma"};
 
 bool Allowed(const std::wstring& name)
 {
