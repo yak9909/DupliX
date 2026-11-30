@@ -10,6 +10,13 @@ namespace {
 
 constexpr double kRelative = 1e-9;
 
+bool IsFinite(const Mat4& m)
+{
+    for (double v : m.m)
+        if (!std::isfinite(v)) return false;
+    return true;
+}
+
 double Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 Vec3 Cross(Vec3 a, Vec3 b)
 {
@@ -230,8 +237,14 @@ bool Pow(const Mat4& m, int64_t k, Mat4* out)
     // Avoid signed overflow at INT64_MIN.
     for (uint64_t n = k < 0 ? uint64_t{0} - static_cast<uint64_t>(k) : static_cast<uint64_t>(k);
          n != 0; n >>= 1) {
-        if (n & 1) result = Mul(result, base);
-        if (n > 1) base = Mul(base, base);
+        if (n & 1) {
+            result = Mul(result, base);
+            if (!IsFinite(result)) return false;
+        }
+        if (n > 1) {
+            base = Mul(base, base);
+            if (!IsFinite(base)) return false;
+        }
     }
     *out = result;
     return true;

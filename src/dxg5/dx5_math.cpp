@@ -93,9 +93,10 @@ bool MathOp(const std::string& op, const Value* a, int n, Value* out, std::strin
         }
         if (op == "xform_inverse" || (op == "xform_pow" && n >= 2 && Scalar(y))) {
             Mat4 result;
-            const bool inverted = op == "xform_inverse" ? Invert(m, &result) : Pow(m, AsInt(y), &result);
-            if (!inverted) {
-                if (err) *err = "transform has no inverse";
+            const bool inverse = op == "xform_inverse";
+            const bool computed = inverse ? Invert(m, &result) : Pow(m, AsInt(y), &result);
+            if (!computed) {
+                if (err) *err = inverse ? "transform has no inverse" : "cannot compute transform power";
                 return false;
             }
             *out = Value::X(result);

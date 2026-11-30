@@ -1,7 +1,10 @@
+#include "dxg5/edit.h"
 #include "dxg5/eval_internal.h"
 #include "dxg5/lang.h"
 #include "dxg5/xform.h"
 #include "test.h"
+
+#include <limits>
 
 using namespace dx5;
 
@@ -69,6 +72,56 @@ TEST(xform_pow_negative_singular)
     CHECK_NEAR(out.m[3], -15, 1e-9);
     CHECK(Pow(Mat4{}, INT64_MIN, &out));
     CheckMatrix(out, Mat4{});
+}
+
+TEST(xform_pow_rejects_overflow)
+{
+    const double large = std::numeric_limits<double>::max();
+    const Mat4 m = Affine({}, Rot{}, {large, 1, 1}, {});
+    Mat4 out = Affine({5, 0, 0}, Rot{}, {1, 1, 1}, {});
+    const Mat4 original = out;
+    CHECK(!Pow(m, 2, &out));
+    CheckMatrix(out, original);
+
+    const Mat4 half = Affine({}, Rot{}, {0.5, 1, 1}, {});
+    CHECK(!Pow(half, -1024, &out));
+    CheckMatrix(out, original);
+
+    const Mat4 growing = Affine({}, Rot{}, {1e105, 1, 1}, {});
+    CHECK(!Pow(growing, 3, &out));
+    CheckMatrix(out, original);
+
+    const Value args[] = {Value::X(growing), Value::I(3)};
+    Value value;
+    std::string error;
+    CHECK(!MathOp("xform_pow", args, 2, &value, &error));
+    CHECK(error == "cannot compute transform power");
+
+    CHECK(Pow(m, 1, &out));
+    CHECK(out.m[0] == large);
+}
+
+TEST(xform_editor_rejects_scalar_edits)
+{
+    Graph g;
+    const uint32_t set = AddNode(g, "set_conv", "set", 0, 0);
+    const uint32_t split = AddNode(g, "decompose", "split", 0, 0);
+    const uint32_t affine = AddNode(g, "affine", "a", 0, 0);
+    for (const uint32_t id : {set, split}) {
+        const size_t nodes = g.nodes.size();
+        CHECK(!SetConst(g, id, "conv", 2));
+        CHECK(!SetConstText(g, id, "conv", "2", nullptr));
+        CHECK(!Expose(g, id, "conv", nullptr));
+        CHECK(LinkRefusal(g, id, "conv", Type::Float).find("Xform") != std::string::npos);
+        CHECK(!LinkMacro(g, id, "conv", false, 0));
+        CHECK(!LinkMacro(g, id, "conv", true, 0));
+        CHECK(g.nodes.size() == nodes);
+        CHECK(g.macros[0].name.empty() && g.intMacros[0].name.empty());
+        CHECK(g.Find(id)->In("conv")->value.type == Type::Xform);
+        CHECK(g.Find(id)->In("conv")->link.from == 0);
+        CHECK(LinkRefusal(g, id, "conv", Type::Xform).empty());
+        CHECK(Connect(g, affine, 0, id, "conv", nullptr));
+    }
 }
 
 TEST(xform_set_conv_then_read)

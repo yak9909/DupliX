@@ -279,7 +279,9 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     if (!s || !std::isfinite(v)) return false;
     v = CleanFloat(v);  // the decimal the edit stands for (a drag of 0.1 steps, a typed 0.1 + 0.2)
     const InputDef* d = DefOf(g, id, input);
-    if (MathInputType(g, *n, static_cast<int>(s - n->inputs.data())) == Type::Xform) return false;
+    if ((d && d->type == Type::Xform) ||
+        MathInputType(g, *n, static_cast<int>(s - n->inputs.data())) == Type::Xform)
+        return false;
     Value x = Value::F(v);
     if (d) {
         if (!d->choices.empty()) {
@@ -419,7 +421,10 @@ std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, T
     int k = -1;
     for (int i = 0; i < (int)n->inputs.size(); i++)
         if (n->inputs[i].name == input) k = i;
-    const Type want = MathInputType(g, *n, k);
+    Type want = MathInputType(g, *n, k);
+    if (want == Type::Any) {
+        if (const InputDef* d = DefOf(g, id, input)) want = d->type;
+    }
     if (TypeFits(from, want)) return "";
     const MathOpDef* m = MathOpOf(*n);
     return input + " of " + (m ? m->op : n->type) + " is a " + TypeName(want) + ": a " + TypeName(from) + " cannot go in";
@@ -545,17 +550,16 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
     InputSlot* s = n ? n->In(input) : nullptr;
     const InputDef* d = DefOf(g, id, input);
     if (!s || !d || s->link.from || !d->choices.empty() || d->type == Type::Geometry || d->type == Type::Vector ||
-        d->type == Type::Bool || d->type == Type::Rotation ||
-        MathInputType(g, *n, static_cast<int>(s - n->inputs.data())) == Type::Xform)
+        d->type == Type::Bool || d->type == Type::Rotation || d->type == Type::Xform)
         return false;
     const bool isInt = d->type == Type::Int || d->structural;
     const int k = FreeMacro(g, isInt);
     if (k < 0) return false;
     const double v = AsFloat(s->value);
+    if (!LinkMacro(g, id, input, isInt, k)) return false;
     MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
     m.name = Label(input);
     m.sliderMin = std::min(d->softMin, v), m.sliderMax = std::max(d->softMax, v);
-    LinkMacro(g, id, input, isInt, k);
     if (write) *write = {isInt, k, v};
     return true;
 }
