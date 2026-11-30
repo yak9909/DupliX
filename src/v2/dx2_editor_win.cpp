@@ -90,6 +90,15 @@ struct Frame {
     double panX = 30, panY = 30, zoom = 1;
 };
 
+// the stack view's clickable parts (design v5 14), made again on every paint
+enum class SHit { Toggle, Title, On, Add, AddInto, Value, Expr, OpenNodes, Code };
+struct StackHit {
+    RECT r;
+    SHit what;
+    uint32_t node = 0;
+    int input = -1;
+};
+
 struct Win {
     Session* s = nullptr;
     HWND wnd = nullptr, edit = nullptr;
@@ -148,6 +157,10 @@ struct Win {
     uint64_t dragSerial = 0;  // the drag going on (its writes are one undo step)
     int liveWrites = 0;       // written while that drag went on
     int saves = 0;            // changes written (tests)
+    // the stack view: the rows opened to show their inputs, the scroll, what can be clicked
+    std::set<uint32_t> stackOpen;
+    int stackScroll = 0, stackHeight = 0;
+    std::vector<StackHit> stackHits;
 } g_win;
 
 // keys held: the real ones, or those a test script holds
@@ -524,17 +537,155 @@ void PaintTabs(HDC dc, const RECT& client)
 void PaintNodes(HDC dc, const RECT& client);
 void PaintPanel(HDC dc, const RECT& client);
 
+// ---- the stack view (design v5 14): a row a G -> G function, top to bottom the |> chain ----
+constexpr int kSRowH = 26, kSInH = 22, kSIndent = 24;
+
+// What an input shows in the stack: a constant or a macro (typed into: a number, m3 / i2), a formula of its own (an
+// Expression with one output read only here: its formula is edited), else the code's text, read only (a click opens
+// the node view there).
+struct StackValue {
+    std::string text;
+    SHit what = SHit::Value;
+    uint32_t expr = 0;
+};
+StackValue StackValueOf(const dx5::Graph& g, const dx5::Node& n, int k)
+{
+    const dx5::InputSlot& s = n.inputs[k];
+    if (!s.link.from) return {ConstText(n, s), SHit::Value, 0};
+    const dx5::Node* f = g.Find(s.link.from);
+    if (!f) return {"?", SHit::OpenNodes, 0};
+    if (f->type == "macro" || f->type == "int_macro") {
+        const LinkShow ls = LinkShown(g, s);
+        return {ls.name + (ls.value.empty() ? "" : "  " + ls.value), SHit::Value, 0};
+    }
+    if (f->type == "expr") {
+        int uses = 0;
+        for (const dx5::Node& m : g.nodes)
+            for (const dx5::InputSlot& t : m.inputs) uses += t.link.from == f->id;
+        const bool own = uses == 1 && dx5::OutputsOf(g, *f).size() == 1;
+        return {dx5::ExprText(g, f->id, s.link.output), own ? SHit::Expr : SHit::OpenNodes, f->id};
+    }
+    return {"<- " + f->key + "  (open in Nodes)", SHit::OpenNodes, f->id};
+}
+
+// the value inputs a row shows (geometry inputs are the chain itself)
+std::vector<int> StackInputs(const dx5::Node& n)
+{
+    std::vector<int> r;
+    for (int k = 0; k < (int)n.inputs.size(); k++) {
+        const dx5::InputDef* d = InDef(n, n.inputs[k].name);
+        if (Shown(n, k) && !(d && d->type == dx5::Type::Geometry)) r.push_back(k);
+    }
+    return r;
+}
+
+void PaintStack(HDC dc)
+{
+    g_win.stackHits.clear();
+    const RECT c = CanvasRect();
+    HRGN clip = CreateRectRgn(c.left, c.top, c.right, c.bottom);
+    SelectClipRgn(dc, clip);
+    const dx5::Graph& g = g_win.s->graph;
+    const std::vector<dx5::StackRow> rows = dx5::StackRows(g);
+    const int x0 = c.left + 12, right = c.right - 12;
+    int y = c.top + 10 - g_win.stackScroll;
+    auto hit = [&](RECT r, SHit what, uint32_t node, int input = -1) { g_win.stackHits.push_back({r, what, node, input}); };
+    if (rows.empty()) Text(dc, "No Output: add one in the Nodes view.", {x0, y, right, y + kSRowH}, kDim, DT_LEFT);
+    for (const dx5::StackRow& row : rows) {
+        const dx5::Node* n = g.Find(row.node);
+        if (!n) continue;
+        const int x = x0 + row.depth * kSIndent;
+        if (n->type == "output") {
+            // "+ Add": a row at the bottom of the chain (into the Output)
+            const RECT a = {x, y, x + 90, y + 22};
+            Text(dc, "+ Add", a, kLinkC, DT_LEFT);
+            if (!n->inputs.empty()) hit(a, SHit::AddInto, n->id, 0);
+            y += 26;
+        }
+        const RECT h = {x, y, right, y + kSRowH};
+        FillRect(dc, h, row.collapsedGraph ? kPanelC : kNodeC);
+        FillRect(dc, {h.left, h.top, h.left + 4, h.bottom}, TitleColor(*n));
+        int tx = x + 10;
+        if (row.branchOf) {
+            const RECT b = {tx, y, tx + 70, y + kSRowH};
+            Text(dc, row.branchInput + ":", b, kDim, DT_LEFT);
+            tx += 70;
+        }
+        if (row.collapsedGraph) {
+            const RECT t = {tx, y, right - 8, y + kSRowH};
+            Text(dc, "(node graph from " + NodeTitle(g, *n) + " " + n->key + ": open in Nodes)", t, kDim, DT_LEFT);
+            hit(h, SHit::OpenNodes, n->id);
+            y += kSRowH + 4;
+            continue;
+        }
+        const std::vector<int> ins = StackInputs(*n);
+        const bool open = g_win.stackOpen.count(n->id) != 0;
+        if (!ins.empty()) {
+            const RECT t = {tx, y, tx + 16, y + kSRowH};
+            Text(dc, open ? "\xE2\x96\xBE" : "\xE2\x96\xB8", t, kText, DT_LEFT);  // ▾ / ▸
+            hit(t, SHit::Toggle, n->id);
+        }
+        tx += 18;
+        SelectObject(dc, g_win.bold);
+        const std::string title = NodeTitle(g, *n);
+        const RECT tr = {tx, y, tx + 150, y + kSRowH};
+        Text(dc, title, tr, kText, DT_LEFT);
+        SelectObject(dc, g_win.font);
+        hit({tx, y, tr.right, y + kSRowH}, SHit::Title, n->id);  // not over the ▸ (the last hit made wins)
+        int rx = right - 6;
+        if (n->type != "output") {
+            const RECT a = {rx - 22, y, rx, y + kSRowH};
+            Text(dc, "+", a, kLinkC, DT_CENTER);
+            hit(a, SHit::Add, n->id);
+            rx -= 28;
+        }
+        if (dx5::TakesLevel(g, *n)) {
+            const std::string on = "On: " + dx5::StackLevelLabel(g, n->id) + " \xE2\x96\xBE";
+            const RECT o = {rx - 170, y + 3, rx, y + kSRowH - 3};
+            FillRect(dc, o, kPanelC);
+            Text(dc, on, {o.left + 6, o.top, o.right - 4, o.bottom}, on.rfind("On: ?", 0) == 0 ? kWarn : kText, DT_LEFT);
+            hit(o, SHit::On, n->id);
+            rx = o.left - 6;
+        }
+        if (n->type == "each") {
+            const RECT e = {rx - 70, y, rx, y + kSRowH};
+            Text(dc, "\xE2\x9C\x8E code", e, kLinkC, DT_RIGHT);  // ✎
+            hit(e, SHit::Code, n->id);
+            rx = e.left - 6;
+        }
+        if (!open) {
+            // the inputs in short, after the title
+            std::string sum;
+            for (size_t i = 0; i < ins.size() && i < 4; i++)
+                sum += (i ? "   " : "") + n->inputs[ins[i]].name + " " + StackValueOf(g, *n, ins[i]).text;
+            if (ins.size() > 4) sum += "   ...";
+            Text(dc, sum, {tr.right + 6, y, rx, y + kSRowH}, kDim, DT_LEFT);
+        }
+        y += kSRowH + 2;
+        if (open)
+            for (int k : ins) {
+                const StackValue v = StackValueOf(g, *n, k);
+                Text(dc, n->inputs[k].name, {x + 34, y, x + 180, y + kSInH}, kDim, DT_LEFT);
+                const RECT vr = {x + 180, y + 2, std::min<int>(right - 6, x + 520), y + kSInH - 2};
+                FillRect(dc, vr, v.what == SHit::OpenNodes ? kPanelC : kBg);
+                Text(dc, v.text, {vr.left + 6, vr.top, vr.right - 4, vr.bottom}, v.what == SHit::OpenNodes ? kDim : kText, DT_LEFT);
+                hit(vr, v.what, v.what == SHit::OpenNodes && v.expr ? v.expr : n->id, k);
+                y += kSInH;
+            }
+        y += 4;
+    }
+    g_win.stackHeight = y + g_win.stackScroll - c.top;
+    SelectClipRgn(dc, nullptr);
+    DeleteObject(clip);
+}
+
 void Paint(HDC dc, const RECT& client)
 {
     FillRect(dc, client, kBg);
     SetBkMode(dc, TRANSPARENT);
     SelectObject(dc, g_win.font);
     if (g_win.view == View::Nodes) PaintNodes(dc, client);
-    else if (g_win.view == View::Stack) {
-        const RECT c = CanvasRect();
-        RECT m = {c.left + 16, c.top + 16, c.right - 16, c.top + 40};
-        Text(dc, "The stack view comes with the next build.", m, kDim, DT_LEFT);
-    }
+    else if (g_win.view == View::Stack && g_win.s) PaintStack(dc);
     PaintPanel(dc, client);
     PaintTabs(dc, client);
 }
@@ -1064,7 +1215,14 @@ void BeginEdit(const RECT& r, const std::string& text, HFONT font = nullptr, boo
     SendMessageW(g_win.edit, EM_SETSEL, 0, -1);
     SetFocus(g_win.edit);
 }
+void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font);
 void BeginValueEdit(const dx5::Node& n, int input)
+{
+    ZoomFonts();
+    BeginValueEditAt(n, input, ValueRect(n, input), g_win.zFont);
+}
+// a value's edit box at r (the node view's value, a stack row's input)
+void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font)
 {
     g_win.editNode = n.id, g_win.editInput = input, g_win.editMacro = -1, g_win.editExprText = false, g_win.editSearch = false;
     const dx5::InputSlot& s = n.inputs[input];
@@ -1074,8 +1232,7 @@ void BeginValueEdit(const dx5::Node& n, int input)
         text = f && f->type == "expr" ? dx5::ExprText(G(), f->id, 0) : LinkText(G(), s);
         if (f && (f->type == "macro" || f->type == "int_macro")) text = std::string(f->type == "macro" ? "m" : "i") + std::to_string(f->setting);
     }
-    ZoomFonts();
-    BeginEdit(ValueRect(n, input), text, g_win.zFont);
+    BeginEdit(r, text, font);
 }
 
 
@@ -1673,6 +1830,149 @@ void AddMenu(POINT client)
     Redraw();
 }
 
+// ---- the stack view's operations (design v5 14) ----
+const StackHit* StackHitAt(POINT p)
+{
+    if (!In(CanvasRect(), p)) return nullptr;
+    for (auto it = g_win.stackHits.rbegin(); it != g_win.stackHits.rend(); ++it)
+        if (In(it->r, p)) return &*it;
+    return nullptr;
+}
+
+// the node view, centred on the node
+void ShowInNodes(uint32_t id)
+{
+    SetView(View::Nodes);
+    const dx5::Node* n = G().Find(id);
+    if (!n) return;
+    g_win.selected = id, g_win.multi.clear();
+    const RECT c = CanvasRect();
+    g_win.panX = (c.left + c.right) / 2 - (n->x + kNodeW / 2) * g_win.zoom;
+    g_win.panY = (c.bottom - c.top) / 2 - n->y * g_win.zoom;
+    Redraw();
+}
+
+// "+": a row of the type picked, under `node` (or into the Output's input when `into`); typing searches
+void StackAdd(POINT client, uint32_t node, bool into)
+{
+    dx5::Graph& g = G();
+    const std::vector<std::string> types = dx5::StackAddTypes(g);
+    std::vector<MenuItem> items;
+    for (const char* cat : {"Set", "Geometry", "Generate", "Group"}) {
+        MenuItem c;
+        c.text = cat;
+        for (size_t i = 0; i < types.size(); i++) {
+            const dx5::NodeDef* d = dx5::DefFor(g, types[i]);
+            const bool yours = dx5::FindUserGroup(g, types[i]) != nullptr;
+            const std::string dc = yours ? "Group" : d ? d->category : "";
+            if (!d || dc != cat) continue;
+            MenuItem it;
+            it.text = yours ? types[i] : d->label, it.id = 1 + (int)i, it.alias = types[i];
+            if (yours) it.hint = "yours";
+            c.sub.push_back(it);
+        }
+        if (!c.sub.empty()) items.push_back(c);
+    }
+    const int id = PickMenu(client, items, true);
+    if (id < 1 || id > (int)types.size()) return Redraw();
+    std::string why;
+    const dx5::Node* n = g.Find(node);
+    const uint32_t added = !n ? 0 : into ? dx5::StackInsertInto(g, node, n->inputs[0].name, types[id - 1], &why)
+                                         : dx5::StackInsertAfter(g, node, types[id - 1], &why);
+    if (!added) return Refused(why);
+    g_win.stackOpen.insert(added);
+    Log("editor: stack: added %s", g.Find(added)->key.c_str());
+    Save("add row");
+    Redraw();
+}
+
+// "On:" (design v5 20.4.1): Auto, the placements upstream, Each copy
+void StackOn(POINT client, uint32_t node)
+{
+    dx5::Graph& g = G();
+    const dx5::Node* n = g.Find(node);
+    if (!n) return;
+    const std::vector<dx5::StackLevel> lv = dx5::StackLevels(g, node);
+    std::vector<MenuItem> items;
+    for (size_t i = 0; i < lv.size(); i++) {
+        MenuItem it;
+        it.text = lv[i].label, it.id = 1 + (int)i, it.checked = lv[i].ref == n->level;
+        items.push_back(it);
+    }
+    const int id = PickMenu(client, items, false);
+    if (id < 1 || id > (int)lv.size()) return Redraw();
+    std::string why;
+    if (!dx5::SetLevel(g, node, lv[id - 1].ref, &why)) return Refused(why);
+    Log("editor: stack: %s on %s", n->key.c_str(), lv[id - 1].ref.empty() ? "auto" : lv[id - 1].ref.c_str());
+    Save("on");
+    Redraw();
+}
+
+// right-click a row: move it, take it out, see it in the node view
+void StackRowMenu(POINT client, uint32_t node)
+{
+    dx5::Graph& g = G();
+    const dx5::Node* n = g.Find(node);
+    if (!n) return;
+    enum { UP = 1, DOWN, REMOVE, NODES };
+    std::vector<MenuItem> items;
+    auto add = [&](const char* t, int id, bool on) {
+        MenuItem it;
+        it.text = t, it.id = id, it.enabled = on;
+        items.push_back(it);
+    };
+    const bool out = n->type == "output";
+    dx5::Graph probe = g;
+    add("Move Up", UP, !out && dx5::StackMove(probe, node, -1, nullptr));
+    probe = g;
+    add("Move Down", DOWN, !out && dx5::StackMove(probe, node, +1, nullptr));
+    add("Remove", REMOVE, !out);
+    add("Show in Nodes", NODES, true);
+    const int id = PickMenu(client, items, false);
+    std::string why;
+    if (id == UP || id == DOWN) {
+        if (!dx5::StackMove(g, node, id == UP ? -1 : 1, &why)) return Refused(why);
+        Save("move row");
+    } else if (id == REMOVE) {
+        if (!dx5::StackRemove(g, node, &why)) return Refused(why);
+        g_win.stackOpen.erase(node);
+        Save("remove row");
+    } else if (id == NODES) {
+        return ShowInNodes(node);
+    }
+    Redraw();
+}
+
+void StackClick(POINT p)
+{
+    const StackHit* h = StackHitAt(p);
+    if (!h) return;
+    const StackHit hit = *h;  // the hits are made again when the menu's window paints
+    dx5::Graph& g = G();
+    const dx5::Node* n = g.Find(hit.node);
+    if (!n) return;
+    switch (hit.what) {
+    case SHit::Toggle:
+        if (!g_win.stackOpen.erase(hit.node)) g_win.stackOpen.insert(hit.node);
+        return Redraw();
+    case SHit::Title: return;
+    case SHit::On: return StackOn({hit.r.left, hit.r.bottom + 1}, hit.node);  // under the field: the press's release picks nothing
+    case SHit::Add: return StackAdd(p, hit.node, false);
+    case SHit::AddInto: return StackAdd(p, hit.node, true);
+    case SHit::Value: return BeginValueEditAt(*n, hit.input, hit.r, g_win.font);
+    case SHit::Expr: {
+        const dx5::Node* f = g.Find(n->inputs[hit.input].link.from);
+        if (!f) return;
+        g_win.editNode = f->id, g_win.editExprText = true, g_win.editMacro = -1, g_win.editInput = -1, g_win.editSearch = false;
+        RECT er = hit.r;
+        er.bottom = er.top + std::max<int>(er.bottom - er.top, kSInH * 3);
+        return BeginEdit(er, f->text, g_win.font, true);
+    }
+    case SHit::OpenNodes: return ShowInNodes(hit.node);
+    case SHit::Code: return SetView(View::Code);
+    }
+}
+
 void ValueMenu(POINT client, uint32_t node, int index)
 {
     Session* s = g_win.s;
@@ -2072,6 +2372,39 @@ void TestStep(const std::string& line)
         }
     } else if (c == "end") {
         TestEnd();
+    } else if (c == "point" && w.size() >= 4 && w[1] == "stack") {
+        // point stack KEY toggle|title|on|add|addinto|value INPUT|expr INPUT|open INPUT|code (as last painted)
+        static const std::map<std::string, SHit> kinds = {{"toggle", SHit::Toggle}, {"title", SHit::Title}, {"on", SHit::On},
+                                                          {"add", SHit::Add},       {"addinto", SHit::AddInto}, {"value", SHit::Value},
+                                                          {"expr", SHit::Expr},     {"open", SHit::OpenNodes}, {"code", SHit::Code}};
+        const dx5::Node* n = NodeByKey(w[2]);
+        auto kind = kinds.find(w[3]);
+        int input = -1;
+        if (n && w.size() > 4)
+            for (int k = 0; k < (int)n->inputs.size(); k++)
+                if (n->inputs[k].name == w[4]) input = k;
+        const StackHit* found = nullptr;
+        for (const StackHit& sh : g_win.stackHits)
+            if (n && kind != kinds.end() && sh.what == kind->second && (input < 0 || sh.input == input) &&
+                (sh.node == n->id || (input >= 0 && sh.input == input && G().Find(sh.node) && n->inputs[input].link.from == sh.node)))
+                found = &sh;
+        if (!found) return Check(false, "no such point: " + line);
+        g_test.cursor = {(found->r.left + found->r.right) / 2, (found->r.top + found->r.bottom) / 2};
+        PostMouse(WM_MOUSEMOVE, g_test.cursor);
+    } else if (c == "expect-stack") {
+        // the rows' keys: "(key)" a part shown as node graph, ">" per indent
+        std::string rows;
+        for (const dx5::StackRow& r : dx5::StackRows(G())) {
+            const dx5::Node* n = G().Find(r.node);
+            std::string k = n ? n->key : "?";
+            if (r.collapsedGraph) k = "(" + k + ")";
+            rows += (rows.empty() ? "" : " ") + std::string((size_t)r.depth, '>') + k;
+        }
+        Check(rows == Rest(line, 1), line + " (it is " + rows + ")");
+    } else if (c == "expect-level") {
+        const dx5::Node* n = w.size() > 2 ? NodeByKey(w[1]) : nullptr;
+        const std::string lv = n ? (n->level.empty() ? "auto" : n->level) : "(no node)";
+        Check(lv == Rest(line, 2), line + " (it is " + lv + ")");
     } else if (c == "point") {
         POINT p{};
         if (w.size() >= 3 && std::isdigit((unsigned char)w[1][0])) p = {(long)num(1), (long)num(2)};
@@ -2281,6 +2614,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (p.y < kTabH) {
             for (int i = 0; i < 3; i++)
                 if (In(TabRect((View)i), p) && g_win.view != (View)i) SetView((View)i);
+            return 0;
+        }
+        if (g_win.view == View::Stack) {
+            SetFocus(h);
+            StackClick(p);
             return 0;
         }
         if (g_win.view != View::Nodes) return 0;
@@ -2530,6 +2868,14 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MOUSEWHEEL: {
+        if (s && g_win.view == View::Stack) {
+            const RECT c = CanvasRect();
+            const int most = std::max(0, g_win.stackHeight - (int)(c.bottom - c.top) + 20);
+            g_win.stackScroll = std::clamp(g_win.stackScroll - GET_WHEEL_DELTA_WPARAM(w) * 40 / WHEEL_DELTA, 0, most);
+            if (g_win.edit) SetFocus(h);
+            Redraw();
+            return 0;
+        }
         if (!s || g_win.view != View::Nodes || g_win.drag != Drag::None) return 0;
         POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};  // screen coordinates
         ScreenToClient(h, &p);
@@ -2564,6 +2910,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         return 0;
     case WM_RBUTTONUP: {
+        if (s && g_win.view == View::Stack) {
+            const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+            if (const StackHit* sh = StackHitAt(p); sh && (sh->what == SHit::Title || sh->what == SHit::Toggle)) StackRowMenu(p, sh->node);
+            return 0;
+        }
         if (!s || g_win.view != View::Nodes) return 0;
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         const HitInfo hi = HitTest(p);

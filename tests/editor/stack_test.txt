@@ -1,0 +1,79 @@
+# DupliX 2 Editor: the stack view (design v5 14), as a user's hand does it (tests/editor/run_editor.ps1 -Script ...).
+# The default preset: g (grid, I1 Count, M2 Spacing) -> s (Set Scale, scale = m3 / 100) -> out.
+size 960 600
+wait 300
+# the Stack tab
+point 120 13
+click
+wait 200
+expect-stack g s out
+
+# a grid's input: M2 Spacing typed over with 150 (the macro's wire comes off)
+point stack g toggle
+click
+wait 150
+point stack g value sx
+click
+wait 150
+edit 150
+wait 200
+expect-const g sx 150.0
+expect-code-has sx: 150
+
+# "+" under s: a Set Opacity row (its key follows the chain: s_set_opacity)
+point stack s add
+click
+wait 200
+menu-hover Set
+wait 450
+menu-click Set Opacity
+wait 250
+expect-stack g s s_set_opacity out
+
+# On: Each copy
+point stack s_set_opacity on
+click
+wait 200
+menu-click Each copy
+wait 200
+expect-level s_set_opacity leaves
+expect-code-has level: leaves
+
+# right-click: up, then out
+point stack s_set_opacity title
+rclick
+wait 200
+menu-click Move Up
+wait 200
+expect-stack g s_set_opacity s out
+point stack s_set_opacity title
+rclick
+wait 200
+menu-click Remove
+wait 200
+expect-stack g s out
+
+# s's scale is a formula of its own: edited in the row (Ctrl+Enter applies)
+point stack s toggle
+click
+wait 150
+point stack s expr scale
+click
+wait 150
+hold ctrl
+edit m3 / 50
+wait 200
+release ctrl
+expect-code-has m3 / 50
+
+# "+ Add" at the bottom: into the Output
+point stack out addinto
+click
+wait 200
+menu-hover Set
+wait 450
+menu-click Set Position
+wait 250
+expect-stack g s s_set_position out
+expect-saves-min 0
+end

@@ -147,6 +147,9 @@ void WindowGone(Session*)
     PostQuitMessage(0);
 }
 
+// on its own the writes are made at once (Commit): no idle hook to ask for
+void WriteLiveNow() {}
+
 }  // namespace ed
 }  // namespace dx2
 
