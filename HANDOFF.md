@@ -20,8 +20,9 @@
 - **その後に済んだこと（4 時台後半）:** 無印を作り直して回帰（描画部の clip の影響）: 無印の `run_fast_mode.ps1`（identity・scatter・occlude・mb_world）FAST ALL PASS、
   `run_merge.ps1 -Cases scene_basic` MERGE ALL PASS。回転の順番を変えた影響: 角度を取り出す計算は dxg5・graph に無い（`Decompose` は行列のまま）ので影響なし。
   積み重ね表示: 値のドラッグ（スクラブ）とマクロのドラッグでつなぐ（`a61624b`、stack_test 12 件・エディター 34 件 PASS）。「On: target not found」は評価が問題の一覧に出している。
-- **P2 の進み:** Task 1 Polar 済み（組み込みのグループ `polar`: 定義と C++ が一致、`dxg5_test` 2802 件 PASS）。
-- **次の 1 手（利用者の指示「止めが入るまで続ける」の続き）:** P2 の計画 `docs/superpowers/plans/2026-12-01-dx5-p2.md` の Task 2（Sphere・Fibonacci）から。
+- **P2 の進み:** Task 1 Polar 済み、Task 2 の Fibonacci 済み（Disc / Sphere、黄金角。組み込みのグループ: 定義と C++ が一致、`dxg5_test` 2814 件 PASS）。
+- **次の 1 手（利用者の指示「止めが入るまで続ける」の続き）:** P2 の計画 `docs/superpowers/plans/2026-12-01-dx5-p2.md` の Task 2 の残り（Sphere: 緯度経度、極に 1 つずつ）から。
+  作り方は Polar・Fibonacci と同じ（`dx5_groups.cpp` の `Sources()` に定義、同じ計算の C++、`NativeGroup` と `GroupDefs` に登録、`test_groups.cpp` の `Same`）。
   計画の末尾の「利用者に聞くこと」（Path を P7 に回すか、Morph の形の数の上限）は、答えがなければ筆者の勧めで進める。
   積み重ね表示の残り: 2 階層のグループの「Grid2 › 1」だけ。
 

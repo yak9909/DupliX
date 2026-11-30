@@ -79,6 +79,9 @@ TEST(group_matches_native)
     Same("p = polar()\noutput(p)\n");
     Same("p = polar(rings: 4, count: 7, radius: 35.5, step: 60)\noutput(p)\n");
     Same("p = polar(rings: 1, count: 1, radius: 0)\noutput(p)\n");
+    Same("f = fibonacci()\noutput(f)\n");
+    Same("f = fibonacci(count: 57, radius: 120, shape: 1)\noutput(f)\n");
+    Same("f = fibonacci(count: 1, shape: 1)\noutput(f)\n");
     Same("l = line()\noutput(l)\n");
     Same("l = line(count: 5, length: 300, angle: 33)\noutput(l)\n");
     Same("l = line(count: 1)\noutput(l)\n");

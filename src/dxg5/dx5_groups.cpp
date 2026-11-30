@@ -53,6 +53,15 @@ const std::map<std::string, std::string>& Sources()
     g = set_position(c, vec((radius + ring * step) * sin(angle * 0.017453292519943295), -(radius + ring * step) * cos(angle * 0.017453292519943295), 0))
     return g
 })"},
+        // P2: the golden-angle spiral (Vogel) on a disc (shape 0) or a sphere (shape 1, from the top down); t = (i + 0.5) / count
+        {"fibonacci", R"(group fibonacci(count: int structural = 100, radius = 300, shape: int structural = 0, elm: geometry) {
+    pts = points(count, elm: elm)
+    a = store(pts, "angle", index * 137.50776405003785)
+    b = store(a, "t", (index + 0.5) / count)
+    c = store(b, "h", 1 - 2 * t)
+    g = set_position(c, shape == 0 ? vec(radius * sqrt(t) * sin(angle * 0.017453292519943295), -radius * sqrt(t) * cos(angle * 0.017453292519943295), 0) : vec(radius * sqrt(1 - h * h) * sin(angle * 0.017453292519943295), -radius * h, radius * sqrt(1 - h * h) * cos(angle * 0.017453292519943295)))
+    return g
+})"},
         {"line", R"(group line(count: int structural = 10, length = 800, angle = 0, elm: geometry) {
     pts = points(count, elm: elm)
     a = store(pts, "t", count <= 1 ? 0.5 : index / (count - 1))
@@ -232,6 +241,33 @@ bool Polar(Evaluator& ev, const Node& n, Geometry* out)
     return true;
 }
 
+bool Fibonacci(Evaluator& ev, const Node& n, Geometry* out)
+{
+    In in{ev, n};
+    const int64_t cnt0 = in.I("count", 0, (int64_t)std::min<size_t>(ev.Ctx().maxElements + 1, 1000000));
+    const double radius = in.F("radius");
+    const bool sphere = in.I("shape", 0, 1) == 1;
+    if (!in.ok) return false;
+    const size_t cnt = ev.Cap((size_t)cnt0);
+    Geometry g = MakePoints(cnt);
+    Attr(g, "angle", Type::Float), Attr(g, "t", Type::Float), Attr(g, "h", Type::Float);
+    Column &pos = g.attrs["position"], &ang = g.attrs["angle"], &tc = g.attrs["t"], &hc = g.attrs["h"];
+    for (size_t i = 0; i < cnt; i++) {
+        const double a = (double)i * 137.50776405003785, t = ((double)i + 0.5) / (double)cnt0, h = 1 - 2 * t;
+        const double s = std::sin(a * 0.017453292519943295), c = std::cos(a * 0.017453292519943295);
+        g.id[i] = ev.ElementId(n, i, "pts");
+        if (sphere) {
+            const double rr = radius * std::sqrt(1 - h * h);
+            pos.v[i] = {rr * s, -radius * h, rr * c};
+        } else {
+            pos.v[i] = {radius * std::sqrt(t) * s, -radius * std::sqrt(t) * c, 0};
+        }
+        ang.f[i] = a, tc.f[i] = t, hc.f[i] = h;
+    }
+    *out = std::move(g);
+    return true;
+}
+
 bool Line(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
@@ -346,6 +382,7 @@ bool NativeGroup(Evaluator& ev, const Node& n, Geometry* out)
     if (t == "grid") return Grid(ev, n, out);
     if (t == "circle") return Circle(ev, n, out);
     if (t == "polar") return Polar(ev, n, out);
+    if (t == "fibonacci") return Fibonacci(ev, n, out);
     if (t == "line") return Line(ev, n, out);
     if (t == "transform") return TransformG(ev, n, out);
     if (t == "modify") return ModifyG(ev, n, out);
@@ -492,6 +529,8 @@ std::vector<NodeDef> GroupDefs()
     d.push_back(Group("polar", "Polar", "Generate",
                       {I("rings", 3, 1, 50), I("count", 12, 1, 100), F("radius", 100, 0, 1000, "make"), F("step", 100, 0, 1000, "make"),
                        G("elm")}));
+    d.push_back(Group("fibonacci", "Fibonacci", "Generate",
+                      {I("count", 100, 1, 1000), F("radius", 300, 0, 1000, "make"), I("shape", 0, 0, 1, "Disc|Sphere"), G("elm")}));
     d.push_back(Group("line", "Line", "Generate",
                       {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make"), G("elm")}));
     {
