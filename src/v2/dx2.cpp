@@ -134,7 +134,7 @@ struct Builder {
         d.ui_height = (A_short)height;
         Add(d, at);
     }
-    // a macro's name row (dx2_ui.cpp draws the name small and a 1 px line under it): no name of its own, no data.
+    // a macro's name row, above the macro (dx2_ui.cpp draws the name small): no name of its own, no data.
     // Drawn in the row's title area (PF_PUI_TOPIC): a PF_PUI_CONTROL area got an empty title row of its own above
     // it from AE (31 px more, AE's log 11/30), and a NO_DATA row has no stopwatch or value for AE to draw over it
     void NameRow(int at)
@@ -173,9 +173,9 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
         // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write. AE's own row: a title
         // drawn by the effect (PF_PUI_TOPIC, with or without PF_PUI_DONT_ERASE_TOPIC) made AE drop the value and the
         // slider, and PF_PUI_DONT_ERASE_TOPIC alone gets no title events (11/30 evening, dev-log 8): the macros' names
-        // are in the Overview
-        b.Float(MacroParam(k), nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
+        // are on a row of their own above each macro (the user, 11/30 night)
         b.NameRow(MacroNameParam(k));
+        b.Float(MacroParam(k), nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
     }
     b.End(P_MACRO_TOPIC_END);
 
@@ -206,8 +206,8 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "Int Macro %d", k + 1);
-        b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
         b.NameRow(IntNameParam(k));
+        b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
     }
     b.End(P_INT_TOPIC_END);
     // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's

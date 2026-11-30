@@ -279,7 +279,7 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     std::vector<signed char> want(P_NUM, 0);
     // tests only: DUPLIX2_SHOW_ALL=1 shows every row (a script cannot set a hidden parameter)
     const bool all = GetEnvironmentVariableA("DUPLIX2_SHOW_ALL", nullptr, 0) > 0;
-    // rows `first`, `first + stride`, ...; with stride 2 the row after each (a macro's name row) follows it
+    // rows `first`, `first + stride`, ...; with stride 2 each is a pair (a macro's name row and the macro) shown together
     auto group = [&](int topic, int first, int count, auto shown, int stride = 1) {
         bool any = false;
         for (int k = 0; k < count; k++) {

@@ -466,7 +466,6 @@ int wmain(int argc, wchar_t** argv)
     g.Clear(kPanel);
     g_surface.g = &g;
     int y = 6, level = 0, events = 0;
-    bool skippedPrev = false;
     std::vector<bool> open;  // the topics we are in: shown or collapsed
     auto hidden = [&] { return std::find(open.begin(), open.end(), false) != open.end(); };
     auto send = [&](PF_EffectArea area, int index, int fx, int fy, int fw, int fh) {
@@ -500,14 +499,15 @@ int wmain(int argc, wchar_t** argv)
             if (topic) open.push_back(false), level++;
             continue;
         }
-        int k = 0;
-        // a macro row the plug-in would hide; a row with no name right after it (its name row) goes with it
-        const bool skipMacro = !showAll && (std::sscanf(name.c_str(), "Macro %d", &k) == 1 ||
-                                            std::sscanf(name.c_str(), "Int Macro %d", &k) == 1) &&
-                               !named(name.rfind("Int", 0) == 0, k);
-        const bool skipFollower = name.empty() && skippedPrev;
-        skippedPrev = skipMacro;
-        if (skipMacro || skipFollower) continue;
+        // a macro row the plug-in would hide; a row with no name right before it (its name row) goes with it
+        auto skipMacro = [&](size_t j) {
+            if (showAll || j >= g_params.size()) return false;
+            const std::string n = g_params[j].PF_DEF_NAME;
+            int k = 0;
+            return (std::sscanf(n.c_str(), "Macro %d", &k) == 1 || std::sscanf(n.c_str(), "Int Macro %d", &k) == 1) &&
+                   !named(n.rfind("Int", 0) == 0, k);
+        };
+        if (skipMacro(i) || (name.empty() && skipMacro(i + 1))) continue;
         const float indent = (float)(level * kIndent);
         if (topic) {
             const bool shown = !(d.flags & PF_ParamFlag_START_COLLAPSED);

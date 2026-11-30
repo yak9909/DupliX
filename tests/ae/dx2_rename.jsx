@@ -49,7 +49,7 @@
             var ref = 'thisComp.layer("S1").effect("' + fx.name + '")';
             c.layer("S1").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("Macro 3")';
             c.layer("S2").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("DupliX2-0007")';
-            c.layer("S3").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '(9)';  // Macro 3's index
+            c.layer("S3").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '(10)';  // Macro 3's index (its name row is 9, above it)
             c.openInViewer();
             s1.selected = true;
             fx.selected = true;

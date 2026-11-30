@@ -2,7 +2,7 @@
 // edited in the editor; the macros are what After Effects keys and drives with expressions.
 //
 // A parameter's index (its place in the Effect Controls, and its AEGP effect stream index) and its Disk ID (uu.id)
-// differ since 11/30 evening: each macro has a small row with its name under it (the user), inserted between the
+// differ since 11/30 evening: each macro has a small row with its name above it (the user), inserted between the
 // macros, but the Disk IDs the parameters had before stay (DiskId below), and the name rows take new ones at the end.
 // AE matches saved values and keys by Disk ID, and names a parameter's match name after it ("DupliX2-0005" is
 // Macro 1): saved projects and expressions naming "Macro 3" or "DupliX2-0007" keep working; an expression that names
@@ -25,7 +25,7 @@ enum Param {
     P_RENDER_MODE = 2,     // 3D Layers / Fast (2D)
     P_SEED = 3,
     P_MACRO_TOPIC = 4,
-    P_MACRO = 5,           // Macro 1, its name row, Macro 2, its name row, ... (MacroParam, MacroNameParam)
+    P_MACRO = 5,           // Macro 1's name row, Macro 1, Macro 2's name row, Macro 2, ... (MacroParam, MacroNameParam)
     P_MACRO_TOPIC_END = P_MACRO + 2 * kMacros,             // 69
     P_COLOR_TOPIC = P_MACRO_TOPIC_END + 1,                 // 70
     P_COLOR = P_COLOR_TOPIC + 1,                           // 71: Color Macro 1..8
@@ -38,7 +38,7 @@ enum Param {
     P_LAYER_TOPIC_END = P_LAYER + kLayers,                 // 99
     P_GRAPH = P_LAYER_TOPIC_END + 1,                       // 100: the graph data (Arbitrary Data)
     P_INT_TOPIC = P_GRAPH + 1,                             // 101 (design v5 4.4: appended)
-    P_INT = P_INT_TOPIC + 1,                               // 102: Int Macro 1, its name row, ... (IntParam, IntNameParam)
+    P_INT = P_INT_TOPIC + 1,                               // 102: Int Macro 1's name row, Int Macro 1, ... (IntParam, IntNameParam)
     P_INT_TOPIC_END = P_INT + 2 * kIntMacros,              // 166
     // the graph's revision, never shown: written with every graph write, because AE does not take a change of the
     // Arbitrary Data written by an AEGP as a reason to draw the frame again (a number's change it does: 11/29,
@@ -46,16 +46,16 @@ enum Param {
     P_REVISION = P_INT_TOPIC_END + 1,                      // 167
     P_NUM
 };
-constexpr int MacroParam(int k) { return P_MACRO + 2 * k; }
-constexpr int MacroNameParam(int k) { return P_MACRO + 2 * k + 1; }
-constexpr int IntParam(int k) { return P_INT + 2 * k; }
-constexpr int IntNameParam(int k) { return P_INT + 2 * k + 1; }
+constexpr int MacroParam(int k) { return P_MACRO + 2 * k + 1; }
+constexpr int MacroNameParam(int k) { return P_MACRO + 2 * k; }
+constexpr int IntParam(int k) { return P_INT + 2 * k + 1; }
+constexpr int IntNameParam(int k) { return P_INT + 2 * k; }
 // the name row a parameter is (Macro / Int Macro k+1's), or false
 inline bool NameRowOf(int index, bool* isInt, int* k)
 {
-    if (index > P_MACRO_TOPIC && index < P_MACRO_TOPIC_END && (index - P_MACRO) % 2 == 1)
+    if (index > P_MACRO_TOPIC && index < P_MACRO_TOPIC_END && (index - P_MACRO) % 2 == 0)
         return *isInt = false, *k = (index - P_MACRO) / 2, true;
-    if (index > P_INT_TOPIC && index < P_INT_TOPIC_END && (index - P_INT) % 2 == 1)
+    if (index > P_INT_TOPIC && index < P_INT_TOPIC_END && (index - P_INT) % 2 == 0)
         return *isInt = true, *k = (index - P_INT) / 2, true;
     return false;
 }
@@ -66,9 +66,9 @@ inline bool NameRowOf(int index, bool* isInt, int* k)
 constexpr int DiskId(int index)
 {
     return index < P_MACRO                ? index
-           : index < P_MACRO_TOPIC_END    ? ((index - P_MACRO) % 2 ? 104 : 5) + (index - P_MACRO) / 2
+           : index < P_MACRO_TOPIC_END    ? ((index - P_MACRO) % 2 ? 5 : 104) + (index - P_MACRO) / 2
            : index <= P_INT_TOPIC          ? index - kMacros
-           : index < P_INT_TOPIC_END      ? ((index - P_INT) % 2 ? 136 : 70) + (index - P_INT) / 2
+           : index < P_INT_TOPIC_END      ? ((index - P_INT) % 2 ? 70 : 136) + (index - P_INT) / 2
            : index - kMacros - kIntMacros;
 }
 static_assert(DiskId(MacroParam(0)) == 5 && DiskId(MacroParam(31)) == 36 && DiskId(MacroNameParam(0)) == 104 &&

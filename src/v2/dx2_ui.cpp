@@ -310,18 +310,17 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
     }
 }
 
-// A macro's name row, under the macro (the user, 11/30 evening): the name the graph gives it, small and dim, and a
-// 1 px line at the row's foot that closes the macro off from the next one
-// The row is its title area (PF_PUI_TOPIC, a full row): it starts 26 px left of where a stopwatch would be, and the
-// name lines up with the macro's name above it (19 px right of the stopwatch)
+// A macro's name row, above the macro (the user, 11/30 night): the name the graph gives it, small and dim, in the
+// middle of the row (AE draws its own line above the row: no line of ours). The row is its title area (PF_PUI_TOPIC,
+// a full row of AE's height): it starts 26 px left of where a stopwatch would be, and the name lines up with the
+// macro's name under it (19 px right of the stopwatch)
 void DrawNameRow(Canvas& c, const Rect& f, PF_ParamDef* params[], bool isInt, int k)
 {
     const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
     const float fs = std::max(8.0f, c.FontSize() * 0.85f);
-    const std::string& name = (isInt ? g->intMacros : g->macros)[k].name;  // none: only the line ("Macro 7" is above)
+    const std::string& name = (isInt ? g->intMacros : g->macros)[k].name;  // none: an empty row
     const float tx = f.x + 26 + 19;
-    c.Text(tx, f.y + f.h - 6, Wide(name), c.Dim(), fs, f.x + f.w - tx - 2);
-    c.FillRound({tx, f.y + f.h - 1, f.x + f.w - tx, 1}, 0, c.Shade(0.22f));
+    c.Text(tx, f.y + f.h * 0.5f + fs * 0.36f, Wide(name), c.Dim(), fs, f.x + f.w - tx - 2);
 }
 
 PF_Err Draw(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params[], PF_EventExtra* ev)
