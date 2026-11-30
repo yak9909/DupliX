@@ -39,7 +39,13 @@
         // rendered again by run_fast_mode.ps1 with DUPLIX_HOOKMASK=0 (compared with fm_fast_scatter)
         {name: "fast_nohooks", params: scatter, world: world, nohooks: true},
         // removing the effect while fast mode is on (same session): the plain layer again (PNGs only)
-        {name: "fast_remove", params: scatter, world: world, remove: true}
+        {name: "fast_remove", params: scatter, world: world, remove: true},
+        // a 3D layer among the copies (a red plane turned 30 degrees): Fast (2D) hides the copies behind it as the
+        // 3D Layers mode does (the user, 11/30)
+        {name: "fast_occlude", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world, front: true,
+         solid: true},
+        {name: "fast_occlude_half", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: "turned", half: true, solid: true}
     ];
 
     function setParams(fx, p, w, fast) {
@@ -65,6 +71,14 @@
             back.threeDLayer = true;
             tg(back).property("ADBE Position").setValue([200, 150, 900]);
         }
+        if (c.front) {
+            var front = comp.layers.addSolid([0.85, 0.2, 0.2], "Front", 220, 140, 1);
+            front.threeDLayer = true;
+            tg(front).property("ADBE Position").setValue([W / 2, H / 2, 0]);
+            // turned: some copies cross it (AE draws those through its order-dependent fragment buffer, Fast by the
+            // depth at each pixel: they differ there, 11/30); facing the camera: no copy crosses it
+            if (c.front === "turned") tg(front).property("ADBE Rotate Y").setValue(30);
+        }
         var cam = null;
         if (!c.noCam) {
             cam = comp.layers.addCamera("Cam", [200, 150]);
@@ -74,7 +88,8 @@
             }
         }
         if (!imgItem) imgItem = app.project.importFile(new ImportOptions(new File($.getenv("DUPLIX_FAST_IMAGE"))));
-        var T = comp.layers.add(imgItem);
+        // a plain source where the picture's fine checker would only show Fast's own minification (occlusion cases)
+        var T = c.solid ? comp.layers.addSolid([0.9, 0.85, 0.3], "Target", 160, 160, 1) : comp.layers.add(imgItem);
         T.name = "Target";
         // the initial state: anchor at the centre (default), position = comp centre, 100%, no rotation
         T.threeDLayer = !fast;
