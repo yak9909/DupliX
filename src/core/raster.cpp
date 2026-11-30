@@ -8,6 +8,7 @@
 #include <memory>
 #include <mutex>
 #include <emmintrin.h>
+#include <map>
 #include <thread>
 #include <vector>
 
@@ -396,6 +397,124 @@ bool Run(const RasterImage& src, const PreparedCopies& pc, double dsX, double ds
 }  // namespace
 
 void RasterTestFailWorkerScratch(bool fail) { g_testFailWorkerScratch = fail; }
+
+namespace {
+// a sample's picture (straight) added premultiplied to acc (4 floats a pixel: alpha, then the colour lanes, 0..1)
+template <class P>
+void AddPremultiplied(const RasterImage& im, std::vector<float>& acc)
+{
+    const float inv = 1.f / Traits<P>::kMax;
+    for (int y = 0; y < im.height; y++) {
+        const P* row = (const P*)((const char*)im.data + (size_t)y * im.rowBytes);
+        float* a = acc.data() + (size_t)y * im.width * 4;
+        for (int x = 0; x < im.width; x++, a += 4) {
+            float v[4];
+            _mm_storeu_ps(v, Traits<P>::Load(row + x));
+            const float al = v[0] * inv;
+            a[0] += al, a[1] += v[1] * inv * al, a[2] += v[2] * inv * al, a[3] += v[3] * inv * al;
+        }
+    }
+}
+// the samples' mean back to straight alpha, stored as RasterizeCopies stores
+template <class P>
+void StoreMean(const std::vector<float>& acc, int n, const RasterImage& dst)
+{
+    for (int y = 0; y < dst.height; y++) {
+        P* row = (P*)((char*)dst.data + (size_t)y * dst.rowBytes);
+        const float* a = acc.data() + (size_t)y * dst.width * 4;
+        for (int x = 0; x < dst.width; x++, a += 4) {
+            const float al = a[0] / n, k = a[0] > 0 ? 1.f / a[0] : 0.f;  // colour = sum(premultiplied) / sum(alpha)
+            Traits<P>::Store(row[x], _mm_set_ps(a[3] * k, a[2] * k, a[1] * k, al));
+        }
+    }
+}
+template <class P>
+bool Samples(const RasterImage& src, RasterSample* s, int ns, double dsX, double dsY, RasterImage& dst, int threads,
+             const std::function<bool()>& abort)
+{
+    std::vector<P> tmp((size_t)dst.width * dst.height);
+    std::vector<float> acc((size_t)dst.width * dst.height * 4, 0.f);
+    RasterImage one = dst;
+    one.data = tmp.data(), one.rowBytes = (long)(dst.width * sizeof(P));
+    for (int i = 0; i < ns; i++) {
+        if (!RasterizeCopies(src, s[i].copies, s[i].n, dsX, dsY, one, threads, abort, s[i].occ, s[i].nOcc)) return false;
+        AddPremultiplied<P>(one, acc);
+    }
+    StoreMean<P>(acc, ns, dst);
+    return true;
+}
+}  // namespace
+
+namespace {
+// an 8 / 16 bpc image as 32 bpc floats (0..1)
+template <class P>
+std::vector<PF> AsFloat(const void* data, int w, int h, long rowBytes)
+{
+    std::vector<PF> f((size_t)w * h);
+    const __m128 inv = _mm_set1_ps(1.f / Traits<P>::kMax);
+    for (int y = 0; y < h; y++) {
+        const P* row = (const P*)((const char*)data + (size_t)y * rowBytes);
+        for (int x = 0; x < w; x++) Traits<PF>::Store(f[(size_t)y * w + x], _mm_mul_ps(Traits<P>::Load(row + x), inv));
+    }
+    return f;
+}
+// motion blur at 8 / 16 bpc: the samples drawn in 32 bpc floats and averaged there (as the GPU does), rounded once
+// into dst (11/30: rounding every sample made the CPU differ from the GPU by up to 2 levels)
+template <class P>
+bool SamplesViaFloat(const RasterImage& src, RasterSample* s, int ns, double dsX, double dsY, RasterImage& dst, int threads,
+                     const std::function<bool()>& abort)
+{
+    std::vector<PF> srcF;
+    if (src.data && src.width > 0 && src.height > 0) srcF = AsFloat<P>(src.data, src.width, src.height, src.rowBytes);
+    RasterImage sf = src;
+    sf.data = srcF.empty() ? nullptr : srcF.data(), sf.rowBytes = (long)(src.width * sizeof(PF)), sf.bpc = 32;
+    std::map<const void*, std::vector<PF>> texF;
+    std::vector<std::vector<RasterOccluder>> occF(ns);
+    std::vector<RasterSample> ss(ns);
+    for (int i = 0; i < ns; i++) {
+        for (int k = 0; k < s[i].nOcc; k++) {
+            RasterOccluder o = s[i].occ[k];
+            if (o.bpc != dst.bpc || !o.data) continue;  // as RasterizeCopies: another depth is not read
+            std::vector<PF>& t = texF[o.data];
+            if (t.empty()) t = AsFloat<P>(o.data, o.width, o.height, o.rowBytes);
+            o.data = t.data(), o.rowBytes = (long)(o.width * sizeof(PF)), o.bpc = 32;
+            occF[i].push_back(o);
+        }
+        ss[i] = {s[i].copies, s[i].n, occF[i].data(), (int)occF[i].size()};
+    }
+    std::vector<PF> outF((size_t)dst.width * dst.height);
+    RasterImage df = dst;
+    df.data = outF.data(), df.rowBytes = (long)(dst.width * sizeof(PF)), df.bpc = 32;
+    if (!Samples<PF>(sf, ss.data(), ns, dsX, dsY, df, threads, abort)) return false;
+    for (int y = 0; y < dst.height; y++) {
+        P* row = (P*)((char*)dst.data + (size_t)y * dst.rowBytes);
+        for (int x = 0; x < dst.width; x++) Traits<P>::Store(row[x], Traits<PF>::Load(&outF[(size_t)y * dst.width + x]));
+    }
+    return true;
+}
+}  // namespace
+
+bool RasterizeSamples(const RasterImage& src, RasterSample* samples, int ns, double dsX, double dsY, RasterImage& dst,
+                      int threads, const std::function<bool()>& abort)
+{
+    if (ns <= 1) {
+        RasterSample none = {nullptr, 0, nullptr, 0};
+        const RasterSample& s = ns == 1 ? samples[0] : none;
+        return RasterizeCopies(src, s.copies, s.n, dsX, dsY, dst, threads, abort, s.occ, s.nOcc);
+    }
+    if (dst.width <= 0 || dst.height <= 0 || !dst.data) return true;
+    if (src.data && src.bpc != dst.bpc) {
+        RasterImage none = src;
+        none.data = nullptr;  // as RasterizeCopies: a source of another depth is not drawn
+        return RasterizeSamples(none, samples, ns, dsX, dsY, dst, threads, abort);
+    }
+    switch (dst.bpc) {
+    case 8: return SamplesViaFloat<P8>(src, samples, ns, dsX, dsY, dst, threads, abort);
+    case 16: return SamplesViaFloat<P16>(src, samples, ns, dsX, dsY, dst, threads, abort);
+    case 32: return Samples<PF>(src, samples, ns, dsX, dsY, dst, threads, abort);
+    default: return true;
+    }
+}
 
 bool RasterizeCopies(const RasterImage& src, RasterCopy* copies, int n, double dsX, double dsY, RasterImage& dst,
                      int threads, const std::function<bool()>& abort, const RasterOccluder* occ, int nOcc)

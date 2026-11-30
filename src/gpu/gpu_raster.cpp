@@ -107,6 +107,16 @@ struct GCopy {
 };
 static_assert(sizeof(GCopy) == 48, "GCopy layout is shared with the kernel");
 
+// Must match GOcc in fast_raster.cu (a 3D layer that hides copies: core/raster.h RasterOccluder).
+struct GOcc {
+    float h[9];
+    float l[9];
+    int texOffset, texPitch, texW, texH;
+    float opacity;
+    int pad;
+};
+static_assert(sizeof(GOcc) == 96, "GOcc layout is shared with the kernel");
+
 // Tile rows per launch: one launch stays short (well under the driver's ~2 s timeout) and AE's abort is asked
 // between launches.
 constexpr int kBandTileRows = 8;
@@ -124,6 +134,7 @@ struct Loaded {
     CUmodule mod = nullptr;
     CUfunction fn = nullptr;
     CUfunction toF = nullptr, fromF = nullptr;  // the merge's pixel conversions (null: that path draws on the CPU)
+    CUfunction finish = nullptr;                // motion blur's mean (null: motion blur draws on the CPU)
 };
 std::mutex g_moduleMutex;
 std::map<CUcontext, Loaded> g_functions;
@@ -143,8 +154,10 @@ const Loaded& LoadedFor(CUcontext ctx)
         l = Loaded{};
         g_failed = true;
         GpuLog("gpu raster: kernel load failed (CUresult %d): the fast mode draws on the CPU", (int)r);
-    } else if (cu.moduleGetFunction(&l.toF, l.mod, "ArgbToBgraF") || cu.moduleGetFunction(&l.fromF, l.mod, "BgraFToArgb")) {
-        l.toF = l.fromF = nullptr;
+    } else {
+        if (cu.moduleGetFunction(&l.toF, l.mod, "ArgbToBgraF") || cu.moduleGetFunction(&l.fromF, l.mod, "BgraFToArgb"))
+            l.toF = l.fromF = nullptr;
+        if (cu.moduleGetFunction(&l.finish, l.mod, "AccumFinish")) l.finish = nullptr;
     }
     return g_functions[ctx] = l;  // std::map: the reference stays valid until the entry is erased
 }
@@ -221,70 +234,136 @@ GpuRasterStatus GpuRasterize(void* cuContext, void* cuStream, const GpuImage& sr
                              const RasterCopy* copies, int n, double dsX, double dsY, const std::function<bool()>& abort,
                              const GpuAllocator* alloc)
 {
+    RasterSample one = {const_cast<RasterCopy*>(copies), n, nullptr, 0};
+    return GpuRasterizeSamples(cuContext, cuStream, src, dst, &one, 1, dsX, dsY, abort, alloc);
+}
+
+GpuRasterStatus GpuRasterizeSamples(void* cuContext, void* cuStream, const GpuImage& src, const GpuImage& dst,
+                                    const RasterSample* samples, int ns, double dsX, double dsY,
+                                    const std::function<bool()>& abort, const GpuAllocator* alloc)
+{
     t_launches = 0;
     const Api& cu = Cuda();
     if (!cu.ok) return kGpuFailed;
     if (!dst.devPtr || dst.width <= 0 || dst.height <= 0) return kGpuOk;
-    if (!(dsX > 0) || !(dsY > 0) || !src.devPtr) n = 0;
-    // The same copy lists as the CPU rasterizer (only the geometry of src / dst is used).
-    RasterImage s = {nullptr, src.width, src.height, src.rowBytes, 32, src.originX, src.originY};
-    RasterImage d = {nullptr, dst.width, dst.height, dst.rowBytes, 32, dst.originX, dst.originY};
-    d.screenShiftX = dst.screenShiftX;
-    d.screenShiftY = dst.screenShiftY;
-    PreparedCopies pc;
-    try {
-        PrepareCopies(s, copies, n, dsX, dsY, d, 16, &pc);
-    } catch (const std::bad_alloc&) {
-        return kGpuFailed;  // too many entries: the CPU fallback decides (it refuses the same way)
-    }
-    if (pc.tiles.index.size() > kGpuMaxEntries) return kGpuFailed;
-    // Fold the buffer <-> full-resolution px mappings into each homography (in double, then float):
-    // screen = (buffer + origin + 0.5) / ds + shift, src buffer = src px * ds - 0.5 - src origin.
-    std::vector<GCopy> g(pc.copies.size());
+    const bool haveSrc = (dsX > 0) && (dsY > 0) && src.devPtr;
+    const RasterSample none = {nullptr, 0, nullptr, 0};
+    if (ns < 1) samples = &none, ns = 1;
+    // buffer <-> full-resolution px, folded into each homography (in double, then float):
+    // screen = (buffer + origin + 0.5) / ds + shift, src buffer = src px * ds - 0.5 - src origin
     const double M[9] = {1 / dsX, 0, 0, 0, 1 / dsY, 0, (dst.originX + 0.5) / dsX + dst.screenShiftX,
                          (dst.originY + 0.5) / dsY + dst.screenShiftY, 1};
     const double N[9] = {dsX, 0, 0, 0, dsY, 0, -0.5 - src.originX, -0.5 - src.originY, 1};
-    for (size_t i = 0; i < g.size(); i++) {
-        const double* H = pc.copies[i].screenToSrc;
-        double MH[9], F[9];
+    auto mul3 = [](const double* a, const double* b, double* out) {
         for (int r = 0; r < 3; r++)
-            for (int c = 0; c < 3; c++) MH[r * 3 + c] = M[r * 3] * H[c] + M[r * 3 + 1] * H[3 + c] + M[r * 3 + 2] * H[6 + c];
-        for (int r = 0; r < 3; r++)
-            for (int c = 0; c < 3; c++) F[r * 3 + c] = MH[r * 3] * N[c] + MH[r * 3 + 1] * N[3 + c] + MH[r * 3 + 2] * N[6 + c];
-        for (int k = 0; k < 9; k++) g[i].h[k] = (float)F[k];
-        g[i].opacity = (float)pc.copies[i].opacity;
-        g[i].nearIz = pc.nearIz[i];
-        g[i].rank = pc.rank[i];
-    }
+            for (int c = 0; c < 3; c++) out[r * 3 + c] = a[r * 3] * b[c] + a[r * 3 + 1] * b[3 + c] + a[r * 3 + 2] * b[6 + c];
+    };
+    // the 3D layers' textures (host ARGB, shared by the samples): each once, converted on the GPU into one buffer
+    struct TexAt {
+        const void* data;
+        int offset;
+    };
+    std::vector<TexAt> texAt;
+    std::vector<const RasterOccluder*> texSrc;
+    size_t texTotal = 0;
+    for (int i = 0; i < ns; i++)
+        for (int k = 0; k < samples[i].nOcc; k++) {
+            const RasterOccluder& o = samples[i].occ[k];
+            bool have = false;
+            for (const TexAt& t : texAt) have |= t.data == o.data;
+            if (have || !o.data || o.width <= 0 || o.height <= 0) continue;
+            texAt.push_back({o.data, (int)texTotal});
+            texSrc.push_back(&o);
+            texTotal += (size_t)o.width * o.height;
+        }
+    if (texTotal > ((size_t)1 << 27)) return kGpuFailed;  // 2 GB of textures: the CPU draws
     CtxScope scope((CUcontext)cuContext);
     if (cuContext && !scope.pushed) return kGpuFailed;
-    CUfunction fn = FunctionFor((CUcontext)cuContext);
-    if (!fn) return kGpuFailed;
+    const Loaded fns = LoadedFor((CUcontext)cuContext);
+    if (!fns.fn || (!texAt.empty() && !fns.toF) || (ns > 1 && !fns.finish)) return kGpuFailed;
     CUstream stream = (CUstream)cuStream;
-    {
-        DevBuf bc(alloc), bs(alloc), bi(alloc);  // freed before the context is popped
+    DevBuf btex(alloc), bacc(alloc);  // freed before the context is popped
+    if (!btex.Put(nullptr, texTotal * 16, stream) ||
+        (ns > 1 && !bacc.Put(nullptr, (size_t)(dst.rowBytes / 16) * dst.height * 16, stream))) {
+        GpuLog("gpu raster: device allocation failed (textures %zu px): this frame on the CPU", texTotal);
+        return kGpuFailed;
+    }
+    for (size_t t = 0; t < texSrc.size(); t++) {
+        const RasterOccluder& o = *texSrc[t];
+        DevBuf raw(alloc);
+        if (!raw.Put(o.data, (size_t)o.rowBytes * o.height, stream)) return kGpuFailed;
+        CUdeviceptr in = raw.p, out = btex.p + (CUdeviceptr)texAt[t].offset * 16;
+        int pitchB = (int)o.rowBytes, w = o.width, h = o.height, bpc = o.bpc, fPitch = o.width;
+        void* a[] = {&in, &pitchB, &w, &h, &bpc, &out, &fPitch};
+        if (cu.launch(fns.toF, (unsigned)((w + 15) / 16), (unsigned)((h + 15) / 16), 1, 16, 16, 1, 0, stream, a, nullptr) ||
+            cu.streamSync(stream))  // (raw is freed at the end of this iteration)
+            return g_failed = true, kGpuFailed;
+    }
+    for (int si = 0; si < ns; si++) {
+        const RasterSample& smp = samples[si];
+        RasterImage s = {nullptr, src.width, src.height, src.rowBytes, 32, src.originX, src.originY};
+        RasterImage d = {nullptr, dst.width, dst.height, dst.rowBytes, 32, dst.originX, dst.originY};
+        d.screenShiftX = dst.screenShiftX;
+        d.screenShiftY = dst.screenShiftY;
+        PreparedCopies pc;
+        try {
+            PrepareCopies(s, smp.copies, haveSrc ? smp.n : 0, dsX, dsY, d, 16, &pc);
+        } catch (const std::bad_alloc&) {
+            return kGpuFailed;  // too many entries: the CPU fallback decides (it refuses the same way)
+        }
+        if (pc.tiles.index.size() > kGpuMaxEntries) return kGpuFailed;
+        std::vector<GCopy> g(pc.copies.size());
+        for (size_t i = 0; i < g.size(); i++) {
+            double MH[9], F[9];
+            mul3(M, pc.copies[i].screenToSrc, MH);
+            mul3(MH, N, F);
+            for (int k = 0; k < 9; k++) g[i].h[k] = (float)F[k];
+            g[i].opacity = (float)pc.copies[i].opacity;
+            g[i].nearIz = pc.nearIz[i];
+            g[i].rank = pc.rank[i];
+        }
+        // the sample's 3D layers: dst buffer px -> layer px (w = 1 / z), layer px -> texture px - 0.5
+        std::vector<GOcc> go;
+        const double T[9] = {1, 0, 0, 0, 1, 0, -0.5, -0.5, 1};
+        for (int k = 0; k < smp.nOcc && (int)go.size() < kMaxOccluders; k++) {
+            const RasterOccluder& o = smp.occ[k];
+            int off = -1;
+            for (const TexAt& t : texAt)
+                if (t.data == o.data) off = t.offset;
+            if (off < 0 || !(o.bpc == 8 || o.bpc == 16 || o.bpc == 32)) continue;
+            GOcc q{};
+            double H[9], L[9];
+            mul3(M, o.screenToLayer, H);
+            mul3(o.layerToTex, T, L);
+            for (int j = 0; j < 9; j++) q.h[j] = (float)H[j], q.l[j] = (float)L[j];
+            q.texOffset = off, q.texPitch = o.width, q.texW = o.width, q.texH = o.height, q.opacity = (float)o.opacity;
+            go.push_back(q);
+        }
+        DevBuf bc(alloc), bs(alloc), bi(alloc), bo(alloc);
         if (!bc.Put(g.data(), g.size() * sizeof(GCopy), stream) ||
             !bs.Put(pc.tiles.start.data(), pc.tiles.start.size() * sizeof(int), stream) ||
-            !bi.Put(pc.tiles.index.empty() ? nullptr : pc.tiles.index.data(), pc.tiles.index.size() * sizeof(int),
-                    stream)) {
+            !bi.Put(pc.tiles.index.empty() ? nullptr : pc.tiles.index.data(), pc.tiles.index.size() * sizeof(int), stream) ||
+            !bo.Put(go.empty() ? nullptr : go.data(), go.size() * sizeof(GOcc), stream)) {
             // out of device memory (not a broken driver): this frame only
             GpuLog("gpu raster: device allocation failed (%zu entries): this frame on the CPU", pc.tiles.index.size());
             return kGpuFailed;
         }
         CUdeviceptr srcPtr = (CUdeviceptr)src.devPtr, dstPtr = (CUdeviceptr)dst.devPtr;
-        int srcPitch = (int)(src.rowBytes / 16), srcW = n ? src.width : 0, srcH = n ? src.height : 0;
+        int srcPitch = (int)(src.rowBytes / 16), srcW = haveSrc && smp.n ? src.width : 0, srcH = haveSrc && smp.n ? src.height : 0;
         int dstPitch = (int)(dst.rowBytes / 16), dstW = dst.width, dstH = dst.height, tilesX = pc.tiles.tilesX;
-        CUdeviceptr pCopies = bc.p, pStart = bs.p, pIndex = bi.p;
+        CUdeviceptr pCopies = bc.p, pStart = bs.p, pIndex = bi.p, pOcc = bo.p, pTex = btex.p, pAcc = bacc.p;
+        int nOcc = (int)go.size(), accumMode = ns > 1 ? (si == 0 ? 1 : 2) : 0;
+        float accumW = 1.f / ns;
         int tileY0 = 0;
         void* args[] = {&srcPtr, &srcPitch, &srcW, &srcH, &dstPtr, &dstPitch, &dstW, &dstH, &pCopies, &pStart, &pIndex,
-                        &tilesX, &tileY0};
+                        &tilesX, &tileY0, &pOcc, &nOcc, &pTex, &pAcc, &accumMode, &accumW};
         for (; tileY0 < pc.tiles.tilesY; tileY0 += kBandTileRows) {
-            if (tileY0 > 0 && abort && abort()) {
+            if ((tileY0 > 0 || si > 0) && abort && abort()) {
                 cu.streamSync(stream);  // the launched bands still read the lists
                 return kGpuAborted;
             }
             const int rows = std::min(kBandTileRows, pc.tiles.tilesY - tileY0);
-            CUresult r = g_testFail ? 1 : cu.launch(fn, (unsigned)tilesX, (unsigned)rows, 1, 16, 16, 1, 0, stream, args, nullptr);
+            CUresult r = g_testFail ? 1 : cu.launch(fns.fn, (unsigned)tilesX, (unsigned)rows, 1, 16, 16, 1, 0, stream, args, nullptr);
             // one band at a time: the next abort check comes after this band has run
             if (!r) r = cu.streamSync(stream);
             t_launches++;
@@ -296,12 +375,28 @@ GpuRasterStatus GpuRasterize(void* cuContext, void* cuStream, const GpuImage& sr
             }
         }
     }
+    if (ns > 1) {
+        CUdeviceptr pAcc = bacc.p, dstPtr = (CUdeviceptr)dst.devPtr;
+        int pitch = (int)(dst.rowBytes / 16), w = dst.width, h = dst.height;
+        void* a[] = {&pAcc, &dstPtr, &pitch, &w, &h};
+        if (cu.launch(fns.finish, (unsigned)((w + 15) / 16), (unsigned)((h + 15) / 16), 1, 16, 16, 1, 0, stream, a, nullptr) ||
+            cu.streamSync(stream))
+            return g_failed = true, kGpuFailed;
+    }
     return kGpuOk;
 }
 
 GpuRasterStatus GpuRasterizeOnCpu(void* cuContext, void* cuStream, const GpuImage& src, const GpuImage& dst,
                                   const RasterCopy* copies, int n, double dsX, double dsY,
                                   const std::function<bool()>& abort)
+{
+    RasterSample one = {const_cast<RasterCopy*>(copies), n, nullptr, 0};
+    return GpuRasterizeSamplesOnCpu(cuContext, cuStream, src, dst, &one, 1, dsX, dsY, abort);
+}
+
+GpuRasterStatus GpuRasterizeSamplesOnCpu(void* cuContext, void* cuStream, const GpuImage& src, const GpuImage& dst,
+                                         const RasterSample* samples, int ns, double dsX, double dsY,
+                                         const std::function<bool()>& abort)
 {
     const Api& cu = Cuda();
     if (!cu.ok) return kGpuFailed;
@@ -334,9 +429,43 @@ GpuRasterStatus GpuRasterizeOnCpu(void* cuContext, void* cuStream, const GpuImag
     RasterImage di = {d.data(), dst.width, dst.height, (long)(dst.width * sizeof(F4)), 32, dst.originX, dst.originY};
     di.screenShiftX = dst.screenShiftX;
     di.screenShiftY = dst.screenShiftY;
-    std::vector<RasterCopy> cp(copies, copies + (n > 0 ? n : 0));
+    // the lists as given (copies sorted in place by the rasterizer: copies of them); the 3D layers' textures (the
+    // project's bit depth) as 32 bpc floats, the depth of these buffers
+    std::vector<std::vector<RasterCopy>> cps;
+    std::vector<std::vector<RasterOccluder>> ocs;
+    std::map<const void*, std::vector<F4>> asFloat;
+    std::vector<RasterSample> ss;
+    for (int i = 0; i < ns; i++) {
+        cps.emplace_back(samples[i].copies, samples[i].copies + (samples[i].n > 0 ? samples[i].n : 0));
+        ocs.emplace_back();
+        for (int k = 0; k < samples[i].nOcc; k++) {
+            RasterOccluder o = samples[i].occ[k];
+            if (o.bpc != 32 && o.data) {
+                std::vector<F4>& f = asFloat[o.data];
+                if (f.empty()) {
+                    f.resize((size_t)o.width * o.height);
+                    const float mx = o.bpc == 8 ? 255.f : 32768.f;
+                    for (int y = 0; y < o.height; y++)
+                        for (int x = 0; x < o.width; x++) {
+                            float v[4];
+                            if (o.bpc == 8) {
+                                const unsigned char* p = (const unsigned char*)o.data + (size_t)y * o.rowBytes + (size_t)x * 4;
+                                for (int c = 0; c < 4; c++) v[c] = p[c] / mx;
+                            } else {
+                                const unsigned short* p = (const unsigned short*)((const char*)o.data + (size_t)y * o.rowBytes) + (size_t)x * 4;
+                                for (int c = 0; c < 4; c++) v[c] = p[c] / mx;
+                            }
+                            f[(size_t)y * o.width + x] = {{v[0], v[1], v[2], v[3]}};
+                        }
+                }
+                o.data = f.data(), o.rowBytes = (long)(o.width * sizeof(F4)), o.bpc = 32;
+            }
+            ocs.back().push_back(o);
+        }
+    }
+    for (int i = 0; i < ns; i++) ss.push_back({cps[i].data(), (int)cps[i].size(), ocs[i].data(), (int)ocs[i].size()});
     unsigned hw = std::thread::hardware_concurrency();
-    if (!RasterizeCopies(si, cp.data(), (int)cp.size(), dsX, dsY, di, hw ? (int)hw : 4, abort)) return kGpuAborted;
+    if (!RasterizeSamples(si, ss.data(), (int)ss.size(), dsX, dsY, di, hw ? (int)hw : 4, abort)) return kGpuAborted;
     // dst: ARGB -> BGRA rows at the device pitch
     std::vector<char> raw((size_t)dst.rowBytes * dst.height, 0);
     for (int y = 0; y < dst.height; y++) {

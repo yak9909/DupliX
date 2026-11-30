@@ -55,6 +55,17 @@ bool RasterizeCopies(const RasterImage& src, RasterCopy* copies, int n, double d
                      int threads, const std::function<bool()>& abort = {}, const RasterOccluder* occ = nullptr,
                      int nOcc = 0);
 
+// Motion blur (the user, 11/30): several samples of the shutter (each its copies and its occluders' places), each
+// drawn as RasterizeCopies draws, dst their premultiplied mean (straight alpha). One sample: RasterizeCopies itself.
+struct RasterSample {
+    RasterCopy* copies;
+    int n;
+    const RasterOccluder* occ;
+    int nOcc;
+};
+bool RasterizeSamples(const RasterImage& src, RasterSample* samples, int ns, double dsX, double dsY, RasterImage& dst,
+                      int threads, const std::function<bool()>& abort = {});
+
 // For the unit tests only: worker threads (not the calling thread) fail to get their scratch memory.
 void RasterTestFailWorkerScratch(bool fail);
 

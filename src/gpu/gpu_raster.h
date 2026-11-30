@@ -58,6 +58,16 @@ GpuRasterStatus GpuRasterizeOnCpu(void* cuContext, void* cuStream, const GpuImag
                                   const RasterCopy* copies, int n, double dsX, double dsY,
                                   const std::function<bool()>& abort = {});
 
+// As RasterizeSamples (the 3D layers that hide copies, motion blur's samples averaged) on the GPU: the occluders'
+// textures are host images (AE's CPU worlds, ARGB 8 / 16 / 32 bpc), uploaded once for all the samples.
+GpuRasterStatus GpuRasterizeSamples(void* cuContext, void* cuStream, const GpuImage& src, const GpuImage& dst,
+                                    const RasterSample* samples, int ns, double dsX, double dsY,
+                                    const std::function<bool()>& abort = {}, const GpuAllocator* alloc = nullptr);
+// Its fallback inside AE's GPU render (as GpuRasterizeOnCpu).
+GpuRasterStatus GpuRasterizeSamplesOnCpu(void* cuContext, void* cuStream, const GpuImage& src, const GpuImage& dst,
+                                         const RasterSample* samples, int ns, double dsX, double dsY,
+                                         const std::function<bool()>& abort = {});
+
 // Host images (the merge's group textures: AE's CPU worlds, ARGB 8 / 16 / 32 bpc, straight alpha): the same drawing
 // as RasterizeCopies into dst, on the GPU in the device's primary context with a stream of its own (callers take
 // turns). src is uploaded, dst downloaded and rounded like the CPU rasterizer. kGpuFailed (dst undefined): draw with

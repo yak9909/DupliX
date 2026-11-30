@@ -1103,10 +1103,9 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
         extra->output->max_result_rect = full;
         extra->output->pre_render_data = f;
         extra->output->delete_pre_render_data_func = DeleteFastPre;
-        // (occlusion is drawn on the CPU only for now; DUPLIX_FAST_CPU=1, tests: always on the CPU)
+        // DUPLIX_FAST_CPU=1 (tests): always on the CPU
         static const bool cpuOnly = GetEnvironmentVariableA("DUPLIX_FAST_CPU", nullptr, 0) > 0;
-        if (extra->input->what_gpu == PF_GPU_Framework_CUDA && rnd::GpuRasterUsable() && f->occ.empty() && f->mb.empty() &&
-            !cpuOnly)
+        if (extra->input->what_gpu == PF_GPU_Framework_CUDA && rnd::GpuRasterUsable() && !cpuOnly)
             extra->output->flags |= PF_RenderOutputFlag_GPU_RENDER_POSSIBLE;
     } else {
         // Nothing to show (camera or comp unreadable): an empty output.
@@ -1234,37 +1233,56 @@ std::vector<rnd::RasterOccluder> OccludersFor(const FastPre& f, const rnd::Camer
     return occ;
 }
 
-// motion blur: a sample's picture (straight ARGB) added premultiplied to acc (4 floats a pixel, 0..1)
-template <class P>
-void AddPremultiplied(const rnd::RasterImage& im, float maxV, std::vector<float>& acc)
-{
-    for (int y = 0; y < im.height; y++) {
-        const P* row = (const P*)((const char*)im.data + (size_t)y * im.rowBytes);
-        float* a = acc.data() + (size_t)y * im.width * 4;
-        for (int x = 0; x < im.width; x++, a += 4) {
-            const float al = (float)row[x].alpha / maxV;
-            a[0] += al, a[1] += (float)row[x].red / maxV * al, a[2] += (float)row[x].green / maxV * al, a[3] += (float)row[x].blue / maxV * al;
-        }
+// Hidden by 3D Layers: the textures classic 3D asked for this frame on this thread, matched to f's 3D layers; disposed
+// when it goes (every Fast render takes them, so none is left for a later frame)
+struct KeptTextures {
+    PF_InData* in;
+    std::vector<rnd::OccTexture> texs;
+    std::vector<OccTexView> tex;
+    AEGP_WorldSuite3* ws = nullptr;
+    KeptTextures(PF_InData* i, const FastPre* f) : in(i)
+    {
+        if (!f || f->occ.empty()) return;
+        rnd::OccCaptureTake(&texs);
+        in->pica_basicP->AcquireSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3, (const void**)&ws);
+        tex = MatchOccTextures(*f, texs, ws);
     }
-}
-// the samples' mean, back to straight alpha in the output's own units
-template <class P, class C>
-void StoreMean(const std::vector<float>& acc, int n, float maxV, bool integer, const rnd::RasterImage& dst)
+    ~KeptTextures()
+    {
+        for (rnd::OccTexture& x : texs)
+            if (ws && x.world) ws->AEGP_Dispose(x.world);
+        if (ws) in->pica_basicP->ReleaseSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3);
+    }
+    KeptTextures(const KeptTextures&) = delete;
+    KeptTextures& operator=(const KeptTextures&) = delete;
+};
+
+// Each sample's copies and 3D layers (one sample when there is no motion blur): the lists both rasterizers draw
+struct SampleLists {
+    std::vector<std::vector<rnd::RasterCopy>> copies;
+    std::vector<std::vector<rnd::RasterOccluder>> occ;
+    std::vector<rnd::RasterSample> samples;  // pointing into the two above
+    size_t ncopies = 0, nocc = 0;
+};
+void BuildSampleLists(const FastPre& f, bool haveSrc, int inW, int inH, const std::vector<OccTexView>& tex, SampleLists* out)
 {
-    auto conv = [&](float v) {
-        if (!integer) return (C)v;
-        return (C)std::max(0.f, std::min(maxV, std::floor(v + 0.5f)));
+    auto add = [&](const FastPre& g, const rnd::CameraView& cam, const std::vector<FastPre::OccLayer>& places) {
+        out->copies.push_back(haveSrc ? BuildFastCopies(g, inW, inH) : std::vector<rnd::RasterCopy>{});
+        out->occ.push_back(OccludersFor(g, cam, places, tex));
+        out->ncopies += out->copies.back().size(), out->nocc += out->occ.back().size();
     };
-    for (int y = 0; y < dst.height; y++) {
-        P* row = (P*)((char*)dst.data + (size_t)y * dst.rowBytes);
-        const float* a = acc.data() + (size_t)y * dst.width * 4;
-        for (int x = 0; x < dst.width; x++, a += 4) {
-            const float al = a[0] / n;
-            const float k = al > 0 ? 1.f / a[0] : 0.f;  // colour = sum(premult) / sum(alpha)
-            row[x].alpha = conv(al * maxV);
-            row[x].red = conv(a[1] * k * maxV), row[x].green = conv(a[2] * k * maxV), row[x].blue = conv(a[3] * k * maxV);
+    if (f.mb.empty()) {
+        add(f, f.cam, f.occ);
+    } else {
+        for (const FastPre::MbSample& s : f.mb) {
+            FastPre g = f;
+            g.cam = s.cam, g.p = s.p, g.anchorX = s.anchorX, g.anchorY = s.anchorY;
+            std::memcpy(g.W, s.W, sizeof(g.W));
+            add(g, s.cam, s.occ);
         }
     }
+    for (size_t i = 0; i < out->copies.size(); i++)
+        out->samples.push_back({out->copies[i].data(), (int)out->copies[i].size(), out->occ[i].data(), (int)out->occ[i].size()});
 }
 
 PF_Err FastSmartRender(PF_InData* in_data, const FastPre* f, PF_EffectWorld* inW, PF_EffectWorld* outW)
@@ -1281,68 +1299,21 @@ PF_Err FastSmartRender(PF_InData* in_data, const FastPre* f, PF_EffectWorld* inW
     const bool haveSrc = f && inW && inW->data && WorldBpc(in_data, inW) == bpc;
     if (haveSrc) src = {inW->data, (int)inW->width, (int)inW->height, (long)inW->rowbytes, bpc, (int)f->inRect.left, (int)f->inRect.top};
     // Hidden by 3D Layers: the 3D layers' textures classic 3D asked for this frame on this thread (RasterOccluder)
-    std::vector<rnd::OccTexture> texs;
-    std::vector<OccTexView> tex;
-    AEGP_WorldSuite3* ws = nullptr;
-    if (f && !f->occ.empty()) {
-        rnd::OccCaptureTake(&texs);
-        in_data->pica_basicP->AcquireSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3, (const void**)&ws);
-        tex = MatchOccTextures(*f, texs, ws);
-    }
-    struct Release {
-        PF_InData* in;
-        std::vector<rnd::OccTexture>& t;
-        AEGP_WorldSuite3*& ws;
-        ~Release()
-        {
-            for (rnd::OccTexture& x : t)
-                if (ws && x.world) ws->AEGP_Dispose(x.world);
-            if (ws) in->pica_basicP->ReleaseSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3);
-        }
-    } release{in_data, texs, ws};
+    KeptTextures kept(in_data, f);
+    const std::vector<OccTexView>& tex = kept.tex;
+    const std::vector<rnd::OccTexture>& texs = kept.texs;
 
     unsigned hw = std::thread::hardware_concurrency();
     const int threads = hw ? (int)hw : 4;
     // Many large copies take long: stop when AE cancels (scrubbing, render queue stop).
     auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
     const auto t0 = std::chrono::steady_clock::now();
-    size_t ncopies = 0, nocc = 0;
-    if (!f || f->mb.empty()) {
-        std::vector<rnd::RasterCopy> copies;
-        std::vector<rnd::RasterOccluder> occ;
-        if (haveSrc) copies = BuildFastCopies(*f, (int)inW->width, (int)inW->height);
-        if (f) occ = OccludersFor(*f, f->cam, f->occ, tex);
-        ncopies = copies.size(), nocc = occ.size();
-        if (!rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), f ? f->dsX : 1.0, f ? f->dsY : 1.0, dst, threads, aborted,
-                                  occ.data(), (int)occ.size()))
-            return PF_Interrupt_CANCEL;
-    } else {
-        // motion blur: each sample drawn on its own (its copies, camera and 3D layers' places), their premultiplied mean
-        const size_t px = bpc == 8 ? sizeof(PF_Pixel8) : bpc == 16 ? sizeof(PF_Pixel16) : sizeof(PF_PixelFloat);
-        std::vector<char> tmp((size_t)dst.width * dst.height * px);
-        std::vector<float> acc((size_t)dst.width * dst.height * 4, 0.f);
-        rnd::RasterImage one = dst;
-        one.data = tmp.data(), one.rowBytes = (long)(dst.width * px);
-        for (const FastPre::MbSample& s : f->mb) {
-            FastPre g = *f;
-            g.cam = s.cam, g.p = s.p, g.anchorX = s.anchorX, g.anchorY = s.anchorY;
-            std::memcpy(g.W, s.W, sizeof(g.W));
-            std::vector<rnd::RasterCopy> copies;
-            if (haveSrc) copies = BuildFastCopies(g, (int)inW->width, (int)inW->height);
-            const std::vector<rnd::RasterOccluder> occ = OccludersFor(g, s.cam, s.occ, tex);
-            ncopies += copies.size(), nocc += occ.size();
-            if (!rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), f->dsX, f->dsY, one, threads, aborted, occ.data(),
-                                      (int)occ.size()))
-                return PF_Interrupt_CANCEL;
-            if (bpc == 8) AddPremultiplied<PF_Pixel8>(one, 255.f, acc);
-            else if (bpc == 16) AddPremultiplied<PF_Pixel16>(one, 32768.f, acc);
-            else AddPremultiplied<PF_PixelFloat>(one, 1.f, acc);
-        }
-        const int n = (int)f->mb.size();
-        if (bpc == 8) StoreMean<PF_Pixel8, A_u_char>(acc, n, 255.f, true, dst);
-        else if (bpc == 16) StoreMean<PF_Pixel16, A_u_short>(acc, n, 32768.f, true, dst);
-        else StoreMean<PF_PixelFloat, PF_FpShort>(acc, n, 1.f, false, dst);
-    }
+    SampleLists lists;
+    if (f) BuildSampleLists(*f, haveSrc, haveSrc ? (int)inW->width : 0, haveSrc ? (int)inW->height : 0, tex, &lists);
+    const size_t ncopies = lists.ncopies, nocc = lists.nocc;
+    if (!rnd::RasterizeSamples(src, lists.samples.data(), (int)lists.samples.size(), f ? f->dsX : 1.0, f ? f->dsY : 1.0, dst,
+                               threads, aborted))
+        return PF_Interrupt_CANCEL;
     {
         static const bool trace = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
         static std::atomic<int> logged{0};
@@ -1517,29 +1488,39 @@ PF_Err FastSmartRenderGpu(PF_InData* in_data, PF_SmartRenderExtra* extra, PF_Eff
                          f ? (int)f->inRect.left : 0, f ? (int)f->inRect.top : 0};
     rnd::GpuImage gout = {dst, (int)outW->width, (int)outW->height, (long)outW->rowbytes, (int)outW->origin_x,
                           (int)outW->origin_y};
-    std::vector<rnd::RasterCopy> copies;
-    if (f && src) {
+    // Hidden by 3D Layers: the 3D layers' textures (AE's CPU worlds, uploaded once) and motion blur's samples
+    KeptTextures kept(in_data, f);
+    SampleLists lists;
+    if (f) {
         gout.screenShiftX = f->cam.compW / 2 - f->anchorX;  // the output is in layer px (see FastSmartRender)
         gout.screenShiftY = f->cam.compH / 2 - f->anchorY;
-        copies = BuildFastCopies(*f, gin.width, gin.height);
+        BuildSampleLists(*f, src != nullptr, gin.width, gin.height, kept.tex, &lists);
     }
     auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
     const double dsX = f ? f->dsX : 1.0, dsY = f ? f->dsY : 1.0;
-    rnd::GpuRasterStatus st = rnd::GpuRasterize(info.contextPV, info.command_queuePV, gin, gout, copies.data(),
-                                                (int)copies.size(), dsX, dsY, aborted, &al);
+    const auto t0 = std::chrono::steady_clock::now();
+    rnd::GpuRasterStatus st = rnd::GpuRasterizeSamples(info.contextPV, info.command_queuePV, gin, gout, lists.samples.data(),
+                                                       (int)lists.samples.size(), dsX, dsY, aborted, &al);
     bool viaCpu = false;
     if (st == rnd::kGpuFailed) {
         // the GPU could not draw this frame (logged by gpu_raster): the CPU rasterizer draws it into AE's buffers
         viaCpu = true;
-        st = rnd::GpuRasterizeOnCpu(info.contextPV, info.command_queuePV, gin, gout, copies.data(), (int)copies.size(),
-                                    dsX, dsY, aborted);
+        st = rnd::GpuRasterizeSamplesOnCpu(info.contextPV, info.command_queuePV, gin, gout, lists.samples.data(),
+                                           (int)lists.samples.size(), dsX, dsY, aborted);
     }
     static std::atomic<int> logged{0};
     if (++logged <= 3 || st != rnd::kGpuOk || viaCpu)
         RLog("fast: gpu render ok=%d status %d via cpu %d in %dx%d rowbytes %d origin(%d,%d) out %dx%d rowbytes %d "
              "origin(%d,%d) copies %zu",
              (int)(st == rnd::kGpuOk), (int)st, (int)viaCpu, gin.width, gin.height, (int)gin.rowBytes, gin.originX,
-             gin.originY, gout.width, gout.height, (int)gout.rowBytes, gout.originX, gout.originY, copies.size());
+             gin.originY, gout.width, gout.height, (int)gout.rowBytes, gout.originX, gout.originY, lists.ncopies);
+    {
+        static const bool trace = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
+        if (trace)
+            RLog("occ: fast draw (gpu) %dx%d t=%d, %d sample(s), %zu copies, %zu occluder(s) (%zu texture(s) kept): %.1f ms",
+                 gout.width, gout.height, (int)in_data->current_time, (int)lists.samples.size(), lists.ncopies, lists.nocc,
+                 kept.texs.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
     if (st == rnd::kGpuAborted) return PF_Interrupt_CANCEL;
     return st == rnd::kGpuOk ? PF_Err_NONE : PF_Err_INTERNAL_STRUCT_DAMAGED;
 }
