@@ -2,6 +2,8 @@
 // classic-3D sub-layers. Spec: docs/superpowers/specs/2026-11-24-duplix-sublayer-design.md section 3.
 #pragma once
 
+#include <vector>
+
 #include "AE_GeneralPlug.h"
 #include "SPBasic.h"
 
@@ -41,5 +43,17 @@ bool ReadLayerParams(AEGP_LayerH L, const A_Time& t, ParamSnapshot* out, int* ef
                      int* otherActive = nullptr);
 SPBasicSuite* HookPica();
 AEGP_PluginID HookPluginId();
+
+// Occlusion in Fast (2D) (the user, 11/30): the textures classic 3D asks for its 3D layers while a frame is drawn,
+// kept for a Fast render later in that frame on the same thread (AE asks them after the Fast layer's PreRender and
+// before its SmartRender: tests/ae/occ_spike.jsx). Begin (from PreRender) empties this thread's list and keeps the
+// next textures; Take hands them over (the caller disposes each world with AEGP_WorldSuite) and stops keeping.
+struct OccTexture {
+    int compItemId = 0, layerId = 0;
+    AEGP_WorldH world = nullptr;  // a copy of AE's texture
+    double m3[9] = {};            // texture px -> the render's (downsampled) layer px, row vectors
+};
+void OccCaptureBegin();
+void OccCaptureTake(std::vector<OccTexture>* out);
 
 }  // namespace rnd

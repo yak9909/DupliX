@@ -81,7 +81,65 @@ struct TileScratch {
     float opaqueIz[kTilePx];  // the nearest fully opaque fragment so far (0: none): anything behind it is hidden
     __m128 back[kTilePx];     // fragments evicted past kMaxFrags, composited under one another
     float backNear[kTilePx];  // the nearest 1 / z in back (0: empty): anything farther also goes under it
+    // the occluders at this tile's pixels: 1 / z (0: none there) and alpha, occluder k at [k * kTilePx + p]
+    float occIz[kMaxOccluders * kTilePx];
+    float occA[kMaxOccluders * kTilePx];
 };
+
+struct Occluders {
+    const RasterOccluder* o = nullptr;
+    int n = 0;
+};
+
+// an occluder's alpha (0..1) at texture px (tx, ty): bilinear, outside its texture transparent
+template <class P>
+float OccAlpha(const RasterOccluder& o, double tx, double ty)
+{
+    const double bx = tx - 0.5, by = ty - 0.5;
+    if (!(bx > -1 && by > -1 && bx < o.width && by < o.height)) return 0.f;
+    const int ix = (int)(bx + 1.0) - 1, iy = (int)(by + 1.0) - 1;
+    const float fx = (float)(bx - ix), fy = (float)(by - iy);
+    const float ws[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
+    float a = 0.f;
+    for (int q = 0; q < 2; q++)
+        for (int i2 = 0; i2 < 2; i2++) {
+            const int qx = ix + i2, qy = iy + q;
+            if (qx < 0 || qy < 0 || qx >= o.width || qy >= o.height) continue;
+            const P* pp = (const P*)((const char*)o.data + (size_t)qy * o.rowBytes) + qx;
+            a += _mm_cvtss_f32(Traits<P>::Load(pp)) * ws[q * 2 + i2];
+        }
+    return std::min(1.f, std::max(0.f, a / Traits<P>::kMax));
+}
+
+// the occluders' 1 / z and alpha at the tile's pixels
+template <class P>
+void OccludersAtTile(const Occluders& oc, int px0, int py0, int pw, int ph, double dsX, double dsY, const RasterImage& dst,
+                     TileScratch& sc)
+{
+    for (int k = 0; k < oc.n; k++) {
+        const RasterOccluder& o = oc.o[k];
+        const double* H = o.screenToLayer;
+        const double* L = o.layerToTex;
+        for (int yy = 0; yy < ph; yy++)
+            for (int xx = 0; xx < pw; xx++) {
+                const int p = yy * kTile + xx;
+                const double sx = (px0 + xx + dst.originX + 0.5) / dsX + dst.screenShiftX;
+                const double sy = (py0 + yy + dst.originY + 0.5) / dsY + dst.screenShiftY;
+                const double a = sx * H[0] + sy * H[3] + H[6], b = sx * H[1] + sy * H[4] + H[7], w = sx * H[2] + sy * H[5] + H[8];
+                float iz = 0.f, al = 0.f;
+                if (w > 0) {
+                    const double u = a / w, v = b / w;
+                    const double ta = u * L[0] + v * L[3] + L[6], tb = u * L[1] + v * L[4] + L[7], tw = u * L[2] + v * L[5] + L[8];
+                    if (tw != 0) {
+                        al = OccAlpha<P>(o, ta / tw, tb / tw);
+                        if (al > 0.f) iz = (float)w;
+                    }
+                }
+                sc.occIz[k * kTilePx + p] = iz;
+                sc.occA[k * kTilePx + p] = al;
+            }
+    }
+}
 
 std::atomic<bool> g_testFailWorkerScratch{false};
 
@@ -118,7 +176,7 @@ inline __m128 Over(__m128 front, __m128 behind)
 // overlap in an order no per-copy depth gives; the user's orbiting camera, 11/24), equal depths by rank.
 template <class P>
 void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double dsX, double dsY,
-              const RasterImage& dst, TileScratch& sc)
+              const RasterImage& dst, TileScratch& sc, const Occluders& oc)
 {
     const TileLists& tl = pc.tiles;
     const int tx = tile % tl.tilesX, ty = tile / tl.tilesX;
@@ -132,6 +190,7 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
     }
     for (int i = 0; i < kTilePx; i++)
         sc.count[i] = 0, sc.opaqueIz[i] = 0.f, sc.back[i] = _mm_setzero_ps(), sc.backNear[i] = 0.f;
+    if (oc.n) OccludersAtTile<P>(oc, px0, py0, pw, ph, dsX, dsY, dst, sc);
     const float inv = 1.f / Traits<P>::kMax;
     const __m128 invv = _mm_set1_ps(inv), ones = _mm_set1_ps(1.f);
     auto Premul = [invv, ones](__m128 v) {
@@ -186,7 +245,11 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                             s = _mm_add_ps(s, _mm_mul_ps(Premul(Traits<P>::Load(pp)), _mm_set1_ps(ws[q * 2 + i2])));
                         }
                 }
-                s = _mm_mul_ps(s, _mm_set1_ps(op));  // premultiplied source x opacity, 0..1
+                float keep = op;  // premultiplied source x opacity, 0..1
+                // cut by the occluders nearer than this copy here (AE draws them; the hole shows them)
+                for (int k = 0; k < oc.n; k++)
+                    if (sc.occIz[k * kTilePx + p] > iz) keep *= 1.f - sc.occA[k * kTilePx + p];
+                s = _mm_mul_ps(s, _mm_set1_ps(keep));
                 if (_mm_movemask_ps(_mm_cmpneq_ps(s, _mm_setzero_ps())) == 0) continue;
                 Frag* fp = frags + p;  // this pixel's fragment k is fp[k * kTilePx]
                 int& n = sc.count[p];
@@ -265,7 +328,7 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
 
 template <class P>
 bool Run(const RasterImage& src, const PreparedCopies& pc, double dsX, double dsY, const RasterImage& dst,
-         int threads, const std::function<bool()>& abort)
+         int threads, const std::function<bool()>& abort, const Occluders& oc)
 {
     const int tiles = pc.tiles.tilesX * pc.tiles.tilesY;
     std::atomic<int> next{0};
@@ -288,7 +351,7 @@ bool Run(const RasterImage& src, const PreparedCopies& pc, double dsX, double ds
                 stop = true;
                 break;
             }
-            DrawTile<P>(src, pc, k, dsX, dsY, dst, sc);
+            DrawTile<P>(src, pc, k, dsX, dsY, dst, sc, oc);
         }
         ReturnScratch(std::move(scp));
     };
@@ -315,16 +378,22 @@ bool Run(const RasterImage& src, const PreparedCopies& pc, double dsX, double ds
 void RasterTestFailWorkerScratch(bool fail) { g_testFailWorkerScratch = fail; }
 
 bool RasterizeCopies(const RasterImage& src, RasterCopy* copies, int n, double dsX, double dsY, RasterImage& dst,
-                     int threads, const std::function<bool()>& abort)
+                     int threads, const std::function<bool()>& abort, const RasterOccluder* occ, int nOcc)
 {
     if (dst.width <= 0 || dst.height <= 0 || !dst.data) return true;
     if (!(dsX > 0) || !(dsY > 0) || src.bpc != dst.bpc || !src.data) n = 0;
     PreparedCopies pc;
     PrepareCopies(src, copies, n, dsX, dsY, dst, kTile, &pc);
+    Occluders oc;
+    // an occluder of another pixel depth than dst is not read (its pixels would be misread)
+    std::vector<RasterOccluder> same;
+    for (int k = 0; occ && k < nOcc && (int)same.size() < kMaxOccluders; k++)
+        if (occ[k].bpc == dst.bpc && occ[k].data && occ[k].width > 0 && occ[k].height > 0) same.push_back(occ[k]);
+    oc.o = same.data(), oc.n = (int)same.size();
     switch (dst.bpc) {
-    case 8: return Run<P8>(src, pc, dsX, dsY, dst, threads, abort);
-    case 16: return Run<P16>(src, pc, dsX, dsY, dst, threads, abort);
-    case 32: return Run<PF>(src, pc, dsX, dsY, dst, threads, abort);
+    case 8: return Run<P8>(src, pc, dsX, dsY, dst, threads, abort, oc);
+    case 16: return Run<P16>(src, pc, dsX, dsY, dst, threads, abort, oc);
+    case 32: return Run<PF>(src, pc, dsX, dsY, dst, threads, abort, oc);
     default: return true;
     }
 }

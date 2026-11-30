@@ -1110,10 +1110,73 @@ void DbgTintCopy(void* trace, AEGP_WorldH w)
                          (int)ww, (int)hh);
 }
 
+// ---- occlusion in Fast (2D): this thread's 3D layers' textures for the Fast render later in the frame ----
+thread_local bool t_occCapture = false;
+thread_local std::vector<OccTexture> t_occ;
+
+void OccDisposeAll(std::vector<OccTexture>& v)
+{
+    AEGP_WorldSuite3* ws = WorldSuite();
+    for (OccTexture& t : v)
+        if (ws && t.world) ws->AEGP_Dispose(t.world);
+    v.clear();
+}
+
+// a layer's own texture (not a copy's: sub-layer index -1) while a Fast render of this frame wants them
+void OccKeep(void* trace, void** world, const double* m3)
+{
+    if (!t_occCapture || !trace || !world || !*world || !m3) return;
+    char* v = *(char**)((char*)trace + bee::kTraceArtLayer);
+    const void* layer = v ? *(void**)(v + bee::kArtLayerToLayer) : nullptr;
+    if (!layer || *(int*)(v + bee::kArtLayerToSubIndex) >= 0) return;
+    LayerKey k{};
+    if (!KeyOf(layer, &k)) return;
+    OccTexture t;
+    t.compItemId = k.compItemId, t.layerId = k.layerId;
+    std::memcpy(t.m3, m3, sizeof(t.m3));
+    t.world = CopyOfWorld((AEGP_WorldH)*world);
+    if (!t.world) return;
+    for (OccTexture& x : t_occ)
+        if (x.layerId == t.layerId && x.compItemId == t.compItemId) {  // asked again (motion blur, ...): the last
+            AEGP_WorldSuite3* ws = WorldSuite();
+            if (ws && x.world) ws->AEGP_Dispose(x.world);
+            x = t;
+            return;
+        }
+    t_occ.push_back(t);
+}
+
+}  // namespace
+
+void OccCaptureBegin()
+{
+    OccDisposeAll(t_occ);
+    t_occCapture = true;
+}
+
+void OccCaptureTake(std::vector<OccTexture>* out)
+{
+    *out = std::move(t_occ);
+    t_occ.clear();
+    t_occCapture = false;
+}
+
+namespace {
+
 int HookTex(void* ctx, void* trace, unsigned u, double* v2, double* rect, void** world, double* m3)
 {
     static const bool s_gtr = GetEnvironmentVariableA("DUPLIX_GROUP_TRACE", nullptr, 0) > 0;
     if (s_gtr && t_inGroupIter) RLog("group trace: texture request (shared %zu)", t_shared.size());
+    // spike (11/30, occlusion in Fast 2D): when classic 3D asks each layer's texture, against the Fast render's time
+    static const bool s_occ = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
+    if (s_occ && trace) {
+        char* v = *(char**)((char*)trace + bee::kTraceArtLayer);
+        const void* layer = v ? *(void**)(v + bee::kArtLayerToLayer) : nullptr;
+        LayerKey k{};
+        if (layer && KeyOf(layer, &k))
+            RLog("occ: texture of layer %d (comp %d, sub %d) on thread %lu", k.layerId, k.compItemId,
+                 *(int*)(v + bee::kArtLayerToSubIndex), GetCurrentThreadId());
+    }
     DbgTexArgs("tex", trace, u, v2, rect, m3);
     if (const void* wt = WholeTextLayer(trace)) {
         const int r = DrawWholeText(wt, trace, [&] { return g_origTex(ctx, trace, u, v2, rect, world, m3); });
@@ -1156,6 +1219,7 @@ int HookTex(void* ctx, void* trace, unsigned u, double* v2, double* rect, void**
         }
     }
     int r = g_origTex(ctx, trace, u, v2, rect, world, m3);
+    if (!r) OccKeep(trace, world, m3);
     DbgTexArgs("tex out", trace, u, v2, rect, m3);
     if (!r && world && *world) DbgTintCopy(trace, (AEGP_WorldH)*world);
     if (shareLayer && !r && *world && t_shared.size() < 16) {
@@ -1187,6 +1251,7 @@ int HookTexRc(void* ctx, void* trace, unsigned u, short sh, double* v2, double* 
         return r;
     }
     int r = g_origTexRc(ctx, trace, u, sh, v2, rect, opts, mrect, world, m3);
+    if (!r) OccKeep(trace, world, m3);
     g_texGen++;
     LogTexTime(trace, "texrc", t0);
     if (!r) SwapGroupTexture(trace, world, m3, "texrc");

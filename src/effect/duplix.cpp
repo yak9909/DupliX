@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cstdarg>
 #include <cstring>
 #include <cstdio>
@@ -15,6 +16,7 @@
 #include "gpu/gpu_raster.h"
 #include "hook/bee_hooks.h"
 #include "core/fast_plane.h"
+#include "core/merge_geom.h"
 #include "core/raster.h"
 #include "hook/merge_scene.h"
 #include "hook/registry.h"
@@ -620,6 +622,13 @@ struct FastPre {
     int canvas = CV_COMP;       // Canvas
     double dsX, dsY;
     PF_LRect inRect;          // the input's result rect (downsampled layer px)
+    // occlusion (spike, DUPLIX_OCCLUDE=1): the comp's other 3D layers and their layer px -> world at this frame
+    struct OccLayer {
+        int layerId;
+        double toWorld[16];
+    };
+    std::vector<OccLayer> occ;
+    int compItemId = 0;
 };
 void DeleteFastPre(void* p) { delete (FastPre*)p; }
 
@@ -704,6 +713,53 @@ bool FastSetup(PF_InData* in_data, FastPre* f, int* compW, int* compH)
     return true;
 }
 
+// Occlusion (spike, 11/30): the comp's 3D layers other than this one that are on, with their layer px -> world at
+// the effect's time (comp time), as classic 3D places them. Cameras and lights have no pixels.
+bool OccludeOn()
+{
+    static const bool on = GetEnvironmentVariableA("DUPLIX_OCCLUDE", nullptr, 0) > 0;
+    return on;
+}
+
+void ReadOccLayers(PF_InData* in_data, FastPre* f)
+{
+    SPBasicSuite* sp = in_data->pica_basicP;
+    Suite<AEGP_PFInterfaceSuite1> pfi(sp, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    Suite<AEGP_LayerSuite9> ls(sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_CompSuite12> cs(sp, kAEGPCompSuite, kAEGPCompSuiteVersion12);
+    Suite<AEGP_ItemSuite9> is(sp, kAEGPItemSuite, kAEGPItemSuiteVersion9);
+    if (!pfi || !ls || !cs || !is) return;
+    A_Time ct = {0, 1};
+    AEGP_LayerH self = nullptr;
+    AEGP_CompH comp = nullptr;
+    AEGP_ItemH item = nullptr;
+    A_long n = 0, itemId = 0;
+    if (pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, in_data->current_time, in_data->time_scale, &ct) ||
+        pfi->AEGP_GetEffectLayer(in_data->effect_ref, &self) || ls->AEGP_GetLayerParentComp(self, &comp) ||
+        cs->AEGP_GetItemFromComp(comp, &item) || is->AEGP_GetItemID(item, &itemId) || ls->AEGP_GetCompNumLayers(comp, &n))
+        return;
+    f->compItemId = (int)itemId;
+    for (A_long i = 0; i < n && (int)f->occ.size() < rnd::kMaxOccluders; i++) {
+        AEGP_LayerH L = nullptr;
+        if (ls->AEGP_GetCompLayerByIndex(comp, i, &L) || !L || L == self) continue;
+        AEGP_LayerFlags fl = 0;
+        AEGP_ObjectType ot = AEGP_ObjectType_NONE;
+        A_Boolean on = FALSE;
+        if (ls->AEGP_GetLayerFlags(L, &fl) || !(fl & AEGP_LayerFlag_LAYER_IS_3D) || ls->AEGP_GetLayerObjectType(L, &ot) ||
+            !(ot == AEGP_ObjectType_AV || ot == AEGP_ObjectType_VECTOR || ot == AEGP_ObjectType_TEXT) ||
+            ls->AEGP_IsVideoActive(L, AEGP_LTimeMode_CompTime, &ct, &on) || !on)
+            continue;
+        A_Matrix4 m;
+        AEGP_LayerIDVal id = 0;
+        if (ls->AEGP_GetLayerToWorldXform(L, &ct, &m) || ls->AEGP_GetLayerID(L, &id)) continue;
+        FastPre::OccLayer o;
+        o.layerId = (int)id;
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 4; c++) o.toWorld[r * 4 + c] = m.mat[r][c];
+        f->occ.push_back(o);
+    }
+}
+
 // Canvas = Fit Copies: the comp-sized frame grown to hold every copy (their screen bounds, a margin of 2 px for
 // the edges' filtering), in (downsampled) layer px. The area is capped (kFitMaxPixels at full resolution): past it
 // the extent is cut around the comp-sized frame's centre.
@@ -741,8 +797,16 @@ PF_LRect FitCopiesRect(const FastPre& f, const PF_LRect& full)
             clampL(std::ceil(B * f.dsY))};
 }
 
+// spike (11/30, occlusion in Fast 2D): when the Fast render runs, against classic 3D's texture requests
+void OccTrace(const char* what, PF_InData* in_data)
+{
+    static const bool on = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
+    if (on) RLog("occ: fast %s t=%d/%d on thread %lu", what, (int)in_data->current_time, (int)in_data->time_scale, GetCurrentThreadId());
+}
+
 PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra)
 {
+    OccTrace("prerender", in_data);
     RegisterSelf(in_data, out_data, ParamSource::Aegp, nullptr, false);  // keeps the hooks off this layer
     auto* f = new FastPre();
     f->dsX = in_data->downsample_x.den ? (double)in_data->downsample_x.num / in_data->downsample_x.den : 1.0;
@@ -758,6 +822,11 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
     PF_Err err = extra->cb->checkout_layer(in_data->effect_ref, RP_INPUT, RP_INPUT, &req, in_data->current_time,
                                            in_data->time_step, in_data->time_scale, &in_result);
     f->inRect = in_result.result_rect;
+    if (ok && OccludeOn()) {
+        // occlusion: the 3D layers' places now; their textures are kept as classic 3D asks them before SmartRender
+        ReadOccLayers(in_data, f);
+        if (!f->occ.empty()) rnd::OccCaptureBegin();
+    }
     if (ok) {
         PF_ParamDef cd;
         AEFX_CLR_STRUCT(cd);
@@ -779,6 +848,11 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
     if (extra->cb->GuidMixInPtr) {
         MixBuildId(in_data, extra);
         extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(double) * n, key);
+        // the occluders' places (their pixels' own changes are not known here: spike)
+        for (const FastPre::OccLayer& o : f->occ) {
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.layerId), &o.layerId);
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.toWorld), o.toWorld);
+        }
     }
     if (err) {
         delete f;
@@ -800,7 +874,9 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
         extra->output->max_result_rect = full;
         extra->output->pre_render_data = f;
         extra->output->delete_pre_render_data_func = DeleteFastPre;
-        if (extra->input->what_gpu == PF_GPU_Framework_CUDA && rnd::GpuRasterUsable())
+        // (occlusion is drawn on the CPU only for now; DUPLIX_FAST_CPU=1, tests: always on the CPU)
+        static const bool cpuOnly = GetEnvironmentVariableA("DUPLIX_FAST_CPU", nullptr, 0) > 0;
+        if (extra->input->what_gpu == PF_GPU_Framework_CUDA && rnd::GpuRasterUsable() && f->occ.empty() && !cpuOnly)
             extra->output->flags |= PF_RenderOutputFlag_GPU_RENDER_POSSIBLE;
     } else {
         // Nothing to show (camera or comp unreadable): an empty output.
@@ -885,12 +961,72 @@ PF_Err FastSmartRender(PF_InData* in_data, const FastPre* f, PF_EffectWorld* inW
                  (int)f->inRect.top, (int)outW->width, (int)outW->height, (int)outW->origin_x, (int)outW->origin_y,
                  copies.size(), f->p.count);
     }
+    // occlusion (spike): the 3D layers' textures classic 3D drew this frame on this thread, as planes that cut the copies
+    std::vector<rnd::OccTexture> texs;
+    std::vector<rnd::RasterOccluder> occ;
+    AEGP_WorldSuite3* ws = nullptr;
+    if (f && !f->occ.empty()) {
+        rnd::OccCaptureTake(&texs);
+        in_data->pica_basicP->AcquireSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3, (const void**)&ws);
+        for (const FastPre::OccLayer& o : f->occ) {
+            const rnd::OccTexture* t = nullptr;
+            for (const rnd::OccTexture& x : texs)
+                if (x.layerId == o.layerId && x.compItemId == f->compItemId) t = &x;
+            if (!t || !ws) continue;
+            A_long w = 0, h = 0;
+            A_u_long rb = 0;
+            AEGP_WorldType type = AEGP_WorldType_NONE;
+            void* base = nullptr;
+            if (ws->AEGP_GetType(t->world, &type) || ws->AEGP_GetSize(t->world, &w, &h) || ws->AEGP_GetRowBytes(t->world, &rb))
+                continue;
+            int tb = 0;
+            if (type == AEGP_WorldType_8) {
+                PF_Pixel8* p = nullptr;
+                if (!ws->AEGP_GetBaseAddr8(t->world, &p)) base = p, tb = 8;
+            } else if (type == AEGP_WorldType_16) {
+                PF_Pixel16* p = nullptr;
+                if (!ws->AEGP_GetBaseAddr16(t->world, &p)) base = p, tb = 16;
+            } else if (type == AEGP_WorldType_32) {
+                PF_PixelFloat* p = nullptr;
+                if (!ws->AEGP_GetBaseAddr32(t->world, &p)) base = p, tb = 32;
+            }
+            if (!base) continue;
+            // the texture's px -> the render's (downsampled) layer px is m3: full-resolution layer px -> texture px
+            // is diag(ds) * m3^-1 (row vectors); its full-resolution layer rect for the camera check
+            double inv[9], texRect[4];
+            if (!rnd::Invert3(t->m3, inv)) continue;
+            rnd::TextureLayerRect(t->m3, (int)w, (int)h, texRect);
+            const double full[4] = {texRect[0] / f->dsX, texRect[1] / f->dsY, texRect[2] / f->dsX, texRect[3] / f->dsY};
+            rnd::RasterOccluder ro;
+            const double I4[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+            if (!rnd::CopyHomography(f->cam, o.toWorld, I4, full, ro.screenToLayer)) continue;  // reaches the camera
+            const double S[9] = {f->dsX, 0, 0, 0, f->dsY, 0, 0, 0, 1};
+            for (int r = 0; r < 3; r++)
+                for (int k = 0; k < 3; k++) ro.layerToTex[r * 3 + k] = S[r * 3] * inv[k] + S[r * 3 + 1] * inv[3 + k] + S[r * 3 + 2] * inv[6 + k];
+            ro.data = base, ro.width = (int)w, ro.height = (int)h, ro.rowBytes = (long)rb, ro.bpc = tb;
+            occ.push_back(ro);
+        }
+        static std::atomic<int> logged{0};
+        if (++logged <= 6)
+            RLog("occ: fast render t=%d: %zu 3D layer(s), %zu texture(s) kept, %zu occluder(s)", (int)in_data->current_time,
+                 f->occ.size(), texs.size(), occ.size());
+    }
     unsigned hw = std::thread::hardware_concurrency();
     // Many large copies take long: stop when AE cancels (scrubbing, render queue stop).
     auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
-    if (!rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), f ? f->dsX : 1.0, f ? f->dsY : 1.0, dst,
-                              hw ? (int)hw : 4, aborted))
-        return PF_Interrupt_CANCEL;
+    const auto t0 = std::chrono::steady_clock::now();
+    const bool done = rnd::RasterizeCopies(src, copies.data(), (int)copies.size(), f ? f->dsX : 1.0, f ? f->dsY : 1.0, dst,
+                                           hw ? (int)hw : 4, aborted, occ.data(), (int)occ.size());
+    {
+        static const bool trace = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
+        if (trace)
+            RLog("occ: fast draw %dx%d, %zu copies, %zu occluder(s): %.1f ms", dst.width, dst.height, copies.size(), occ.size(),
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
+    for (rnd::OccTexture& t : texs)
+        if (ws && t.world) ws->AEGP_Dispose(t.world);
+    if (ws) in_data->pica_basicP->ReleaseSuite(kAEGPWorldSuite, kAEGPWorldSuiteVersion3);
+    if (!done) return PF_Interrupt_CANCEL;
     return PF_Err_NONE;
 }
 
@@ -1093,6 +1229,7 @@ PF_Err SmartRenderGpu(PF_InData* in_data, PF_OutData*, PF_SmartRenderExtra* extr
     ERR(extra->cb->checkout_layer_pixels(in_data->effect_ref, RP_INPUT, &inW));
     ERR(extra->cb->checkout_output(in_data->effect_ref, &outW));
     if (!err && outW && FastModeOn(in_data)) {
+        OccTrace("smart render (gpu)", in_data);
         err = FastSmartRenderGpu(in_data, extra, inW, outW);
     } else if (!err && inW && outW) {
         Suite<PF_GPUDeviceSuite1> gs(in_data->pica_basicP, kPFGPUDeviceSuite, kPFGPUDeviceSuiteVersion1);
@@ -1123,6 +1260,7 @@ PF_Err SmartRender(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderExtra
     ERR(extra->cb->checkout_layer_pixels(in_data->effect_ref, RP_INPUT, &inW));
     ERR(extra->cb->checkout_output(in_data->effect_ref, &outW));
     if (!err && outW && FastModeOn(in_data)) {
+        OccTrace("smart render", in_data);
         err = FastSmartRender(in_data, (const FastPre*)extra->input->pre_render_data, inW, outW);
     } else if (!err && inW && outW) {
         PF_WorldTransformSuite1* wts = nullptr;
