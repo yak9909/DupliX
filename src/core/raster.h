@@ -28,9 +28,11 @@ struct RasterCopy {
     double depth;
 };
 
-// A plane in front of which copies are cut (the user, 11/30: Fast (2D) copies hidden by the 3D layers in front of them;
-// AE draws those layers, the holes show them). At a pixel where the plane is nearer than a copy, the copy keeps
-// (1 - the plane's alpha there).
+// A 3D layer that hides the copies behind it (the user, 11/30: Fast (2D) copies hidden by the 3D layers in front of
+// them). AE draws those layers under the Fast layer; at a pixel where such a layer is nearer than a copy, the copy's
+// fragment keeps its alpha c and takes the colour of the layers in front composited over it: c * (O over copy). Over
+// AE's own picture (O over the background) that is O over (the copy over the background) exactly, whatever the
+// alphas (Normal blend mode; 11/30: cutting the copy by (1 - alpha) went wrong at 50 % Opacity and feathered masks).
 struct RasterOccluder {
     double screenToLayer[9];  // full-resolution screen px -> its full-resolution layer px (as screenToSrc: w = 1 / z)
     double layerToTex[9];     // its full-resolution layer px -> its texture px (row vectors; pixel i covers [i, i + 1))
@@ -38,6 +40,7 @@ struct RasterOccluder {
     int width, height;
     long rowBytes;
     int bpc;
+    double opacity = 1;       // the layer's Opacity (classic 3D applies it apart from the texture), 0..1
 };
 constexpr int kMaxOccluders = 16;
 

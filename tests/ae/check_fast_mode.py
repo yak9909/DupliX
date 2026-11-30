@@ -56,7 +56,8 @@ def main() -> int:
         return ok
 
     cases = ["fast_identity", "fast_scatter", "fast_anim", "fast_camonly", "fast_half", "fast_nocam", "fast_count0", "fast_grow",
-             "fast_move2d", "fast_nohooks", "fast_remove", "fast_occlude", "fast_occlude_half"]
+             "fast_move2d", "fast_nohooks", "fast_remove", "fast_occlude", "fast_occlude_half", "fast_occ_opacity",
+             "fast_occ_text", "fast_occ_shape", "fast_occ_mask", "fast_occ_precomp"]
     for c in cases:
         if only and c not in only:
             continue
@@ -100,14 +101,14 @@ def main() -> int:
             near(c, a, b, 2.0, 0.01)
         elif c in ("fast_half", "fast_occlude_half") and not (a.shape[:2] == (H // 2, W // 2) and b.shape[:2] == (H // 2, W // 2)):
             report(c + " size", False, f"fast {a.shape[1]}x{a.shape[0]} normal {b.shape[1]}x{b.shape[0]} (want half)")
-        elif c in ("fast_occlude", "fast_occlude_half"):
+        elif c in ("fast_occlude", "fast_occlude_half") or c.startswith("fast_occ_"):
             # the copies behind the red plane hidden as AE's 3D hides them. Compared 3x3-averaged: the small copies'
             # checker differs by Fast's minification (not occlusion: 11/30), a copy wrongly shown or hidden stays
             # (without occlusion: hundreds of px > 32 after averaging)
             # fast_occlude_half's plane is turned: a few copies cross it, which AE draws through its order-dependent
             # fragment buffer and Fast by the depth at each pixel (11/30): room for those (without occlusion: 3.5%)
             db = np.abs(box3(a) - box3(b)).max(axis=2)
-            ok = (db > 32).mean() <= (0.0005 if c == "fast_occlude" else 0.004) and db.mean() <= 2.0
+            ok = (db > 32).mean() <= (0.004 if c == "fast_occlude_half" else 0.0005) and db.mean() <= 2.0
             report(c, ok, f"3x3-averaged fast vs normal max={db.max():.1f} mean={db.mean():.3f} >32={100.0 * (db > 32).mean():.3f}%")
         elif c == "fast_half":
             size_ok = a.shape[:2] == (H // 2, W // 2) and b.shape[:2] == (H // 2, W // 2)

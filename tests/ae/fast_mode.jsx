@@ -45,7 +45,18 @@
         {name: "fast_occlude", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world, front: true,
          solid: true},
         {name: "fast_occlude_half", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
-         front: "turned", half: true, solid: true}
+         front: "turned", half: true, solid: true},
+        // what the 3D layer in front is: its Opacity, a text, a shape, a feathered mask, a precomp (not collapsed)
+        {name: "fast_occ_opacity", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: "opacity", solid: true},
+        {name: "fast_occ_text", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: "text", solid: true},
+        {name: "fast_occ_shape", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: "shape", solid: true},
+        {name: "fast_occ_mask", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: "mask", solid: true},
+        {name: "fast_occ_precomp", params: {count: 80, seed: 7, pos: [170, 120, 600], scale: [12, 20]}, world: world,
+         front: "precomp", solid: true}
     ];
 
     function setParams(fx, p, w, fast) {
@@ -72,8 +83,37 @@
             tg(back).property("ADBE Position").setValue([200, 150, 900]);
         }
         if (c.front) {
-            var front = comp.layers.addSolid([0.85, 0.2, 0.2], "Front", 220, 140, 1);
+            var front;
+            if (c.front === "text") {
+                front = comp.layers.addText("DUPLIX");
+                var td = front.property("ADBE Text Properties").property("ADBE Text Document");
+                var doc = td.value;
+                doc.fontSize = 96, doc.fillColor = [0.85, 0.2, 0.2], doc.applyFill = true, doc.applyStroke = false;
+                td.setValue(doc);
+            } else if (c.front === "shape") {
+                front = comp.layers.addShape();
+                var grp = front.property("ADBE Root Vectors Group").addProperty("ADBE Vector Group");
+                var vs = grp.property("ADBE Vectors Group");
+                vs.addProperty("ADBE Vector Shape - Ellipse").property("ADBE Vector Ellipse Size").setValue([220, 150]);
+                vs.addProperty("ADBE Vector Graphic - Fill").property("ADBE Vector Fill Color").setValue([0.85, 0.2, 0.2]);
+            } else if (c.front === "precomp") {
+                var pre = app.project.items.addComp("pre_" + comp.name, 220, 140, 1, comp.duration, 30);
+                pre.layers.addSolid([0.85, 0.2, 0.2], "Inner", 160, 100, 1);
+                front = comp.layers.add(pre);
+            } else {
+                front = comp.layers.addSolid([0.85, 0.2, 0.2], "Front", 220, 140, 1);
+            }
+            front.name = "Front";
             front.threeDLayer = true;
+            if (c.front === "opacity") tg(front).property("ADBE Opacity").setValue(50);
+            if (c.front === "mask") {
+                var mk = front.property("ADBE Mask Parade").addProperty("ADBE Mask Atom");
+                var sh = new Shape();
+                sh.vertices = [[110, 10], [210, 70], [110, 130], [10, 70]];
+                sh.closed = true;
+                mk.property("ADBE Mask Shape").setValue(sh);
+                mk.property("ADBE Mask Feather").setValue([20, 20]);
+            }
             tg(front).property("ADBE Position").setValue([W / 2, H / 2, 0]);
             // turned: some copies cross it (AE draws those through its order-dependent fragment buffer, Fast by the
             // depth at each pixel: they differ there, 11/30); facing the camera: no copy crosses it
@@ -161,7 +201,9 @@
     try {
         app.beginSuppressDialogs();
         app.newProject();
-        app.project.bitsPerChannel = 8;
+        // DUPLIX_FAST_BPC: the project's bit depth (8 unless set: the occlusion cases are also run at 16 and 32)
+        app.project.bitsPerChannel = Number($.getenv("DUPLIX_FAST_BPC") || 8);
+        log("bpc " + app.project.bitsPerChannel);
         // DUPLIX_FAST_GPU: the project's GPU acceleration (SOFTWARE = CPU only, CUDA = the GPU path)
         var gpu = $.getenv("DUPLIX_FAST_GPU") || "SOFTWARE";
         app.project.gpuAccelType = GpuAccelType[gpu];

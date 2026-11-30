@@ -626,6 +626,7 @@ struct FastPre {
     struct OccLayer {
         int layerId;
         double toWorld[16];
+        double opacity;  // its Opacity, 0..1
     };
     std::vector<OccLayer> occ;
     int compItemId = 0;
@@ -728,6 +729,7 @@ void ReadOccLayers(PF_InData* in_data, FastPre* f)
     Suite<AEGP_LayerSuite9> ls(sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
     Suite<AEGP_CompSuite12> cs(sp, kAEGPCompSuite, kAEGPCompSuiteVersion12);
     Suite<AEGP_ItemSuite9> is(sp, kAEGPItemSuite, kAEGPItemSuiteVersion9);
+    Suite<AEGP_StreamSuite6> ss(sp, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
     if (!pfi || !ls || !cs || !is) return;
     A_Time ct = {0, 1};
     AEGP_LayerH self = nullptr;
@@ -745,15 +747,40 @@ void ReadOccLayers(PF_InData* in_data, FastPre* f)
         AEGP_LayerFlags fl = 0;
         AEGP_ObjectType ot = AEGP_ObjectType_NONE;
         A_Boolean on = FALSE;
-        if (ls->AEGP_GetLayerFlags(L, &fl) || !(fl & AEGP_LayerFlag_LAYER_IS_3D) || ls->AEGP_GetLayerObjectType(L, &ot) ||
+        if (ls->AEGP_GetLayerFlags(L, &fl) || !(fl & AEGP_LayerFlag_LAYER_IS_3D) || (fl & AEGP_LayerFlag_ADJUSTMENT_LAYER) ||
+            ls->AEGP_GetLayerObjectType(L, &ot) ||
             !(ot == AEGP_ObjectType_AV || ot == AEGP_ObjectType_VECTOR || ot == AEGP_ObjectType_TEXT) ||
             ls->AEGP_IsVideoActive(L, AEGP_LTimeMode_CompTime, &ct, &on) || !on)
             continue;
+        // what cutting cannot give: a blend mode other than Normal (AE mixes it with the copies), a track matte
+        // (its texture is the unmatted layer), a collapsed precomp (AE draws its layers, not one texture)
+        AEGP_LayerTransferMode xfer{};
+        if (ls->AEGP_GetLayerTransferMode(L, &xfer) || xfer.mode != PF_Xfer_IN_FRONT ||
+            xfer.track_matte != AEGP_TrackMatte_NO_TRACK_MATTE)
+            continue;
+        if (fl & AEGP_LayerFlag_COLLAPSE) {
+            AEGP_ItemH src = nullptr;
+            AEGP_ItemType st = AEGP_ItemType_NONE;
+            if (!ls->AEGP_GetLayerSourceItem(L, &src) && src && !is->AEGP_GetItemType(src, &st) && st == AEGP_ItemType_COMP) continue;
+        }
         A_Matrix4 m;
         AEGP_LayerIDVal id = 0;
         if (ls->AEGP_GetLayerToWorldXform(L, &ct, &m) || ls->AEGP_GetLayerID(L, &id)) continue;
         FastPre::OccLayer o;
         o.layerId = (int)id;
+        o.opacity = 1;
+        if (ss) {
+            AEGP_StreamRefH s = nullptr;
+            if (!ss->AEGP_GetNewLayerStream(g_pluginId, L, AEGP_LayerStream_OPACITY, &s) && s) {
+                AEGP_StreamValue2 v{};
+                if (!ss->AEGP_GetNewStreamValue(g_pluginId, s, AEGP_LTimeMode_CompTime, &ct, FALSE, &v)) {
+                    o.opacity = std::max(0.0, std::min(1.0, v.val.one_d / 100.0));
+                    ss->AEGP_DisposeStreamValue(&v);
+                }
+                ss->AEGP_DisposeStream(s);
+            }
+        }
+        if (o.opacity <= 0) continue;
         for (int r = 0; r < 4; r++)
             for (int c = 0; c < 4; c++) o.toWorld[r * 4 + c] = m.mat[r][c];
         f->occ.push_back(o);
@@ -852,6 +879,7 @@ PF_Err FastPreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra
         for (const FastPre::OccLayer& o : f->occ) {
             extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.layerId), &o.layerId);
             extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.toWorld), o.toWorld);
+            extra->cb->GuidMixInPtr(in_data->effect_ref, sizeof(o.opacity), &o.opacity);
         }
     }
     if (err) {
@@ -1004,6 +1032,7 @@ PF_Err FastSmartRender(PF_InData* in_data, const FastPre* f, PF_EffectWorld* inW
             for (int r = 0; r < 3; r++)
                 for (int k = 0; k < 3; k++) ro.layerToTex[r * 3 + k] = S[r * 3] * inv[k] + S[r * 3 + 1] * inv[3 + k] + S[r * 3 + 2] * inv[6 + k];
             ro.data = base, ro.width = (int)w, ro.height = (int)h, ro.rowBytes = (long)rb, ro.bpc = tb;
+            ro.opacity = o.opacity;
             occ.push_back(ro);
         }
         static std::atomic<int> logged{0};

@@ -81,9 +81,10 @@ struct TileScratch {
     float opaqueIz[kTilePx];  // the nearest fully opaque fragment so far (0: none): anything behind it is hidden
     __m128 back[kTilePx];     // fragments evicted past kMaxFrags, composited under one another
     float backNear[kTilePx];  // the nearest 1 / z in back (0: empty): anything farther also goes under it
-    // the occluders at this tile's pixels: 1 / z (0: none there) and alpha, occluder k at [k * kTilePx + p]
+    // the occluders at this tile's pixels: 1 / z (0: none there) and premultiplied colour x Opacity (0..1, lane 0 =
+    // alpha), occluder k at [k * kTilePx + p]
     float occIz[kMaxOccluders * kTilePx];
-    float occA[kMaxOccluders * kTilePx];
+    __m128 occP[kMaxOccluders * kTilePx];
 };
 
 struct Occluders {
@@ -91,27 +92,32 @@ struct Occluders {
     int n = 0;
 };
 
-// an occluder's alpha (0..1) at texture px (tx, ty): bilinear, outside its texture transparent
+// an occluder's premultiplied colour (0..1, lane 0 = alpha) at texture px (tx, ty): bilinear, outside its texture
+// transparent
 template <class P>
-float OccAlpha(const RasterOccluder& o, double tx, double ty)
+__m128 OccSample(const RasterOccluder& o, double tx, double ty)
 {
     const double bx = tx - 0.5, by = ty - 0.5;
-    if (!(bx > -1 && by > -1 && bx < o.width && by < o.height)) return 0.f;
+    if (!(bx > -1 && by > -1 && bx < o.width && by < o.height)) return _mm_setzero_ps();
     const int ix = (int)(bx + 1.0) - 1, iy = (int)(by + 1.0) - 1;
     const float fx = (float)(bx - ix), fy = (float)(by - iy);
     const float ws[4] = {(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy};
-    float a = 0.f;
+    const float inv = 1.f / Traits<P>::kMax;
+    __m128 s = _mm_setzero_ps();
     for (int q = 0; q < 2; q++)
         for (int i2 = 0; i2 < 2; i2++) {
             const int qx = ix + i2, qy = iy + q;
             if (qx < 0 || qy < 0 || qx >= o.width || qy >= o.height) continue;
             const P* pp = (const P*)((const char*)o.data + (size_t)qy * o.rowBytes) + qx;
-            a += _mm_cvtss_f32(Traits<P>::Load(pp)) * ws[q * 2 + i2];
+            const __m128 v = Traits<P>::Load(pp);
+            const float a = _mm_cvtss_f32(v) * inv;  // straight -> premultiplied, 0..1
+            const __m128 pm = _mm_mul_ps(v, _mm_set_ps(a * inv, a * inv, a * inv, inv));
+            s = _mm_add_ps(s, _mm_mul_ps(pm, _mm_set1_ps(ws[q * 2 + i2])));
         }
-    return std::min(1.f, std::max(0.f, a / Traits<P>::kMax));
+    return _mm_min_ps(_mm_max_ps(s, _mm_setzero_ps()), _mm_set1_ps(1.f));
 }
 
-// the occluders' 1 / z and alpha at the tile's pixels
+// the occluders' 1 / z and premultiplied colour at the tile's pixels
 template <class P>
 void OccludersAtTile(const Occluders& oc, int px0, int py0, int pw, int ph, double dsX, double dsY, const RasterImage& dst,
                      TileScratch& sc)
@@ -126,17 +132,18 @@ void OccludersAtTile(const Occluders& oc, int px0, int py0, int pw, int ph, doub
                 const double sx = (px0 + xx + dst.originX + 0.5) / dsX + dst.screenShiftX;
                 const double sy = (py0 + yy + dst.originY + 0.5) / dsY + dst.screenShiftY;
                 const double a = sx * H[0] + sy * H[3] + H[6], b = sx * H[1] + sy * H[4] + H[7], w = sx * H[2] + sy * H[5] + H[8];
-                float iz = 0.f, al = 0.f;
+                float iz = 0.f;
+                __m128 pc = _mm_setzero_ps();
                 if (w > 0) {
                     const double u = a / w, v = b / w;
                     const double ta = u * L[0] + v * L[3] + L[6], tb = u * L[1] + v * L[4] + L[7], tw = u * L[2] + v * L[5] + L[8];
                     if (tw != 0) {
-                        al = OccAlpha<P>(o, ta / tw, tb / tw);
-                        if (al > 0.f) iz = (float)w;
+                        pc = _mm_mul_ps(OccSample<P>(o, ta / tw, tb / tw), _mm_set1_ps((float)o.opacity));
+                        if (_mm_cvtss_f32(pc) > 0.f) iz = (float)w;
                     }
                 }
                 sc.occIz[k * kTilePx + p] = iz;
-                sc.occA[k * kTilePx + p] = al;
+                sc.occP[k * kTilePx + p] = pc;
             }
     }
 }
@@ -245,12 +252,25 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                             s = _mm_add_ps(s, _mm_mul_ps(Premul(Traits<P>::Load(pp)), _mm_set1_ps(ws[q * 2 + i2])));
                         }
                 }
-                float keep = op;  // premultiplied source x opacity, 0..1
-                // cut by the occluders nearer than this copy here (AE draws them; the hole shows them)
-                for (int k = 0; k < oc.n; k++)
-                    if (sc.occIz[k * kTilePx + p] > iz) keep *= 1.f - sc.occA[k * kTilePx + p];
-                s = _mm_mul_ps(s, _mm_set1_ps(keep));
+                s = _mm_mul_ps(s, _mm_set1_ps(op));  // premultiplied source x opacity, 0..1
                 if (_mm_movemask_ps(_mm_cmpneq_ps(s, _mm_setzero_ps())) == 0) continue;
+                if (oc.n) {
+                    // the 3D layers nearer than this copy here, composited over it, farthest first: the fragment keeps
+                    // its alpha c and becomes c * (layers over the copy) (RasterOccluder)
+                    int idx[kMaxOccluders], m = 0;
+                    for (int k = 0; k < oc.n; k++)
+                        if (sc.occIz[k * kTilePx + p] > iz) {
+                            int j = m++;
+                            for (; j > 0 && sc.occIz[idx[j - 1] * kTilePx + p] > sc.occIz[k * kTilePx + p]; j--) idx[j] = idx[j - 1];
+                            idx[j] = k;
+                        }
+                    const float c = _mm_cvtss_f32(s);
+                    if (m && c > 0.f) {
+                        __m128 x = _mm_move_ss(_mm_mul_ps(s, _mm_set1_ps(1.f / c)), _mm_set1_ps(1.f));  // (1, copy colour)
+                        for (int j = 0; j < m; j++) x = Over(sc.occP[idx[j] * kTilePx + p], x);
+                        s = _mm_mul_ps(x, _mm_set1_ps(c));
+                    }
+                }
                 Frag* fp = frags + p;  // this pixel's fragment k is fp[k * kTilePx]
                 int& n = sc.count[p];
                 const bool opaque = _mm_cvtss_f32(s) >= kOpaqueAlpha;
