@@ -15,6 +15,16 @@
   モーションブラー、GPU（CUDA）、キャッシュの鍵（`GuidMixInPtr`）、Hidden by 3D Layers（フックのテクスチャの取り込み: 2 つの aex を同時に読むときの差し替えの重なりを `src/hook` の `InstallHooks` を読んで確かめてから）、
   World Transform と `FastToggled`（グラフの Xform で代わるかを設計書で確かめる）。新しいパラメータは今の Disk ID の後ろに足す。検証は無印 Fast と同じ場面で RGB 差 0（場面は回ごとに変える: ディスクキャッシュ）。
   順番: フックのいらない部分（投影・範囲・Canvas・ブラー・GPU・鍵）→ 遮蔽。Render Mode の 3D Layers（P6）は触らない。
+- **Fast (2D) の移植の進み（12/01 3 時台）:**
+  - 済み `e58979e`: 描画部に clip（`RasterCopy` の `clipX0..clipY1`、CPU・GPU。未設定なら前と同じ）。単体 82 件・GPU（`gpu_clip` を追加）PASS。
+  - 済み `62d19d1`: DupliX 2 の描画を無印 Fast と同じカメラ越しの描画に置き換え（`dx2_render.cpp`: `FastSetup`・`ElementM4`・`DrawFast`。
+    Source が 2 つ以上ならアトラスに横並び）。コンプの大きさの出力、カメラ・アンカー・ビルド ID をキャッシュの鍵に（`I_MIX_GUID_DEPENDENCIES` を PiPL に追加）。
+    `rot(x, y, z)` を AE の順（Z が先、列ベクトルで Rx·Ry·Rz）に直した（`dx5_value.cpp`・`graph/eval.cpp`。2 軸以上で無印と違っていた）。
+    新しい試験 `tests/ae/run_dx2_fast_match.ps1`: 無印 Fast（CPU に固定 `DUPLIX_FAST_CPU=1`）とコピー 1 枚の 4 場面で RGB 差 0。graph 8 bpc・fixture・dxg5 2784 件 PASS。
+  - **次:** (1) Layer 1〜8 の Source（アトラス）の AE の試験、(2) Canvas（Comp Size / Fit Copies）のパラメータ（Disk ID は後ろに足す）、(3) モーションブラー
+    （`I_USE_SHUTTER_ANGLE`、無印の `BuildMotionBlur` に合わせ、グラフを各サンプルの時刻で評価）、(4) GPU（CUDA。まず自分のレイヤーだけを Source にするときだけ GPU）、
+    (5) Hidden by 3D Layers（フック）。World Transform はなし（グラフの変形で足りる。DupliX 2 のレイヤーは 2D で使う前提: 3D だと AE がもう一度変形する）。
+  - 気を付けること: PowerShell の git は改行コードの設定が違い、改行だけ変わったファイルが大きな差分に見える。commit は Git Bash から（差分は正しい）。
 
 ## 再開の手順（2026-12-01 3 時、live の試験の FAIL は試験の不具合と判明して直した。利用者の試用待ち）
 
