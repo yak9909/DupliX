@@ -1,8 +1,9 @@
-// DupliX 2 (design v5, 4): a geometry is a list of elements kept as columns of attributes.
+// DupliX 2 (design v5, 4 and 20): one level of a geometry tree, kept as columns of attributes.
 #pragma once
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -33,10 +34,22 @@ struct BuiltinAttr {
 const std::vector<BuiltinAttr>& BuiltinAttrs();
 const BuiltinAttr* FindBuiltin(const std::string& name);
 
+struct Geometry;
+using GeoPtr = std::shared_ptr<const Geometry>;
+
+struct IdFn {
+    uint64_t a = 1, b = 0;
+    uint32_t n = 0;  // number of entry IDs in the composition; zero uses the entry's own ID
+};
+
 struct Geometry {
     size_t count = 0;
     std::vector<uint64_t> id;
     std::map<std::string, Column> attrs;  // the built-in ones always; named ones ("ix"), captures ("#capture:<key>")
+    std::vector<int32_t> child;  // -1 is a leaf, otherwise an index into subs; empty means all leaves
+    std::vector<GeoPtr> subs;
+    std::vector<IdFn> idfn;      // empty means all entries use their own IDs
+    std::string level;          // key path of the placement that made this level
     // Keeps the elements whose `keep` is true, in order (Delete).
     void Filter(const std::vector<char>& keep);
 };

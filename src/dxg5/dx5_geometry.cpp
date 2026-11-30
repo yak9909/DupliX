@@ -107,6 +107,8 @@ void Geometry::Filter(const std::vector<char>& keep)
         vec.resize(std::min(vec.size(), n));
     };
     pick(id);
+    pick(child);
+    pick(idfn);
     for (auto& kv : attrs) {
         Column& c = kv.second;
         if (c.size() != count) continue;  // a single value stays

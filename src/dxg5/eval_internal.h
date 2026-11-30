@@ -3,7 +3,6 @@
 #pragma once
 
 #include <map>
-#include <memory>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -12,8 +11,6 @@
 #include "dxg5/geometry.h"
 
 namespace dx5 {
-
-using GeoPtr = std::shared_ptr<const Geometry>;
 
 class Evaluator {
 public:

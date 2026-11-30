@@ -1,6 +1,7 @@
 // DupliX 2 (design v5, 5 and 13): the evaluator. Geometry nodes make whole lists; a field is evaluated by the node
 // it feeds, over that node's geometry (design v5 5), column by column.
 #include "dxg5/eval_internal.h"
+#include "dxg5/tree.h"
 
 #include <algorithm>
 #include <cmath>
@@ -399,15 +400,18 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
     Evaluator ev(g, ctx, res);
     // res.copyScale stays 1: the Output has no Copy Scale (a Set Scale does it: the user, 11/30)
     const GeoPtr geo = ev.InputGeo(*out, "geometry");
-    const Geometry& G = *geo;
-    const size_t n = std::min(G.count, ctx.maxElements);
-    if (G.count > n) ev.Warn("cut to " + std::to_string(ctx.maxElements) + " elements");
+    bool cut = false;
+    const Geometry G = FlattenLeaves(*geo, ctx.maxElements, &cut);
+    if (cut) ev.Warn("cut to " + std::to_string(ctx.maxElements) + " elements");
+    const size_t n = G.count;
     auto col = [&](const char* name) -> const Column* {
         auto it = G.attrs.find(name);
         return it != G.attrs.end() && it->second.size() == G.count ? &it->second : nullptr;
     };
     const Column *pos = col("position"), *rot = col("rotation"), *scl = col("scale"), *op = col("opacity"), *src = col("source"),
                  *vis = col("visible"), *wt = col("weight"), *q = col("q"), *s = col("s");
+    // In a mixed result #basis carries the effective basis of every row, with unit scale for shear rows.
+    if (const Column* basis = col("#basis")) rot = basis;
     res.elements.resize(n);
     for (size_t k = 0; k < n; k++) {
         dxg::Element& e = res.elements[k];
