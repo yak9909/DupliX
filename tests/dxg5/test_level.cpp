@@ -337,3 +337,73 @@ TEST(level_group_call_key)
     CHECK(r.warnings.empty() && r.elements.size() == 6);
     for (const auto& e : r.elements) CHECK_NEAR(e.opacity, 0.5, 1e-12);
 }
+
+namespace {
+
+dxg::EvalResult EvalCode(const std::string& code, Graph* out = nullptr)
+{
+    Graph g;
+    std::vector<Diag> errors, notes;
+    const bool ok = CodeToGraph(code, Graph{}, &g, &errors, &notes);
+    CHECK(ok);
+    for (const auto& e : errors) std::printf("  line %d: %s\n", e.pos.line, e.msg.c_str());
+    if (out) *out = g;
+    return Evaluate(g, {});
+}
+
+void CheckSources(const dxg::EvalResult& r, size_t n, int source)
+{
+    CHECK(r.warnings.empty() && r.elements.size() == n);
+    for (const auto& e : r.elements) CHECK(e.source == source);
+}
+
+}  // namespace
+
+TEST(later_source_wins_outer)
+{
+    // the circle's own source is set first; the grid's, set later, wins (v5 20.3.2)
+    CheckSources(EvalCode("c = circle(count: 3, radius: 10)\nc2 = set_source(c, 2)\n"
+                          "h = grid(cx: 2, cy: 1, sx: 100, elm: c2)\ns = set_source(h, 3)\noutput(s)\n"),
+                 6, 3);
+}
+
+TEST(later_source_wins_leaves)
+{
+    Graph g = Scene("a = set_source(h, 3)\nb = set_source(a, 4)\noutput(b)\n");
+    On(g, "b", "leaves");
+    CheckSources(Evaluate(g, {}), 12, 4);
+    Graph back = Scene("a = set_source(h, 4)\nb = set_source(a, 3)\noutput(b)\n");
+    On(back, "a", "leaves");
+    CheckSources(Evaluate(back, {}), 12, 3);  // the outer one, set later, wins over the leaves'
+}
+
+TEST(place_template_wins)
+{
+    CheckSources(EvalCode("x0 = points(2)\nx = set_source(x0, 4)\nt0 = points(3)\nt = set_source(t0, 3)\n"
+                          "p = place(elm: x, template: t)\noutput(p)\n"),
+                 6, 3);
+}
+
+TEST(unset_source_is_own_layer)
+{
+    CheckSources(EvalCode("g = grid(3, 2)\noutput(g)\n"), 6, -1);
+    CheckSources(Evaluate(Scene("output(h)\n"), {}), 12, -1);
+    // a field reads an unset source as -1
+    Graph g = Scene("s = set_opacity(h, source + 2)\noutput(s)\n");
+    const auto r = Evaluate(g, {});
+    CHECK(r.elements.size() == 12);
+    for (const auto& e : r.elements) CHECK_NEAR(e.opacity, 1, 1e-12);
+}
+
+TEST(later_weight_wins_and_order_defaults)
+{
+    Graph g = Scene("a = set_weight(h, 0.25)\noutput(a)\n");
+    On(g, "a", "leaves");
+    const auto r = Evaluate(g, {});
+    CHECK(r.elements.size() == 12);
+    for (size_t k = 0; k < r.elements.size(); ++k) {
+        CHECK_NEAR(r.elements[k].weight, 0.25, 1e-12);
+        CHECK(r.elements[k].s == (int)k);  // q and s: the leaves' own order (nobody set them)
+        CHECK_NEAR(r.elements[k].q, k / 11.0, 1e-12);
+    }
+}

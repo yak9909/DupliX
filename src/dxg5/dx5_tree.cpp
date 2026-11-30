@@ -126,6 +126,9 @@ bool SplitAxes(const Rot& linear, Rot& rotation, Vec3& scale)
     return true;
 }
 
+// source, weight, q, s: the value set last along the path wins (its execution number, "#ord:<name>")
+const char* const kOrdered[4] = {"source", "weight", "q", "s"};
+
 struct PathState {
     Vec3 position;
     Rot rotation;
@@ -133,7 +136,14 @@ struct PathState {
     double opacity = 1;
     bool visible = true;
     IdFn id;
+    int64_t ord[4] = {0, 0, 0, 0};  // 0: nobody set it on the path so far
+    Value ordered[4];
 };
+
+bool IsOrdColumn(const std::string& name)
+{
+    return name.rfind("#ord:", 0) == 0;
+}
 
 int32_t SubIndex(Geometry& g, const GeoPtr& sub, std::unordered_map<const Geometry*, int32_t>& indices)
 {
@@ -199,7 +209,8 @@ private:
         if (row_ == flat_.count) return;
         std::vector<const std::map<std::string, Column>::value_type*> named;
         for (const auto& attr : g.attrs)
-            if (!FindBuiltin(attr.first) && attr.first != "#basis" && attr.first != "#L") named.push_back(&attr);
+            if (!FindBuiltin(attr.first) && attr.first != "#basis" && attr.first != "#L" && !IsOrdColumn(attr.first))
+                named.push_back(&attr);
 
         const size_t outerNames = names_.size();
         const bool stop = counter_.StopsAt(g);
@@ -216,6 +227,13 @@ private:
             entry.opacity = Read(g, "opacity", k, Value::F(1)).f;
             entry.visible = Read(g, "visible", k, Value::B(true)).b();
             entry.id = EntryIdFn(g, k);
+            if (parent)
+                for (int a = 0; a < 4; ++a) entry.ord[a] = parent->ord[a], entry.ordered[a] = parent->ordered[a];
+            for (int a = 0; a < 4; ++a) {
+                const Column* ord = FindColumn(g, (std::string("#ord:") + kOrdered[a]).c_str());
+                const int64_t o = ord ? AsInt(ord->Get(k)) : 0;
+                if (o > entry.ord[a]) entry.ord[a] = o, entry.ordered[a] = Read(g, kOrdered[a], k, Value{});
+            }
             const Column* basis = FindColumn(g, "#basis");
             const Rot localBasis = basis ? basis->Get(k).r : entry.rotation;
 
@@ -266,8 +284,19 @@ private:
         attrs.at("scale").v[row_] = entry.scale;
         attrs.at("opacity").f[row_] = entry.opacity;
         attrs.at("visible").i[row_] = entry.visible;
-        for (const char* name : {"source", "weight", "q", "s"})
-            if (const Column* col = FindColumn(g, name)) attrs.at(name).Set(row_, col->Get(k));
+        (void)g, (void)k;
+        // set later wins; unset: source unset, weight 1, q and s the leaves' own order (design v5 20.3.2)
+        const double last = flat_.count > 1 ? static_cast<double>(flat_.count - 1) : 1.0;
+        const Value unset[4] = {Value::I(kSourceUnset), Value::F(1), Value::F(static_cast<double>(row_) / last),
+                                Value::I(static_cast<int64_t>(row_))};
+        for (int a = 0; a < 4; ++a) {
+            attrs.at(kOrdered[a]).Set(row_, entry.ord[a] ? entry.ordered[a] : unset[a]);
+            if (!entry.ord[a]) continue;
+            const std::string name = std::string("#ord:") + kOrdered[a];
+            auto it = attrs.find(name);
+            if (it == attrs.end()) it = attrs.emplace(name, MakeColumn(Type::Int, flat_.count, Value::I(0))).first;
+            it->second.i[row_] = entry.ord[a];
+        }
 
         if (basis && !basis_) basis_ = &attrs.emplace("#basis", attrs.at("rotation")).first->second;
         if (basis_) basis_->r[row_] = basis ? *basis : entry.rotation;
@@ -467,7 +496,7 @@ bool StartsWith(const std::string& s, const char* prefix)
 // a named attribute (looked up outward); the built-ins and the transform's own columns are not
 bool IsNamed(const std::string& name)
 {
-    return !FindBuiltin(name) && name != "#basis" && name != "#L" && !IsViewOnlyName(name);
+    return !FindBuiltin(name) && name != "#basis" && name != "#L" && !IsOrdColumn(name) && !IsViewOnlyName(name);
 }
 
 void CollectLevels(const Geometry& g, std::set<std::string>& out, std::unordered_set<const Geometry*>& seen)

@@ -89,13 +89,29 @@ const std::vector<BuiltinAttr>& BuiltinAttrs()
         {"rotation", Type::Rotation, Value::R(Rot{})},
         {"scale", Type::Vector, Value::V({1, 1, 1})},
         {"opacity", Type::Float, Value::F(1)},
-        {"source", Type::Int, Value::I(-1)},
+        {"source", Type::Int, Value::I(kSourceUnset)},  // read and drawn as -1 (design v5 20.3.2)
         {"visible", Type::Bool, Value::B(true)},
         {"weight", Type::Float, Value::F(1)},
         {"q", Type::Float, Value::F(0)},
         {"s", Type::Int, Value::I(0)},
     };
     return a;
+}
+
+bool IsOrderedAttr(const std::string& name)
+{
+    return name == "source" || name == "weight" || name == "q" || name == "s";
+}
+
+Column ReadBuiltin(const Geometry& g, const std::string& name)
+{
+    const BuiltinAttr* b = FindBuiltin(name);
+    auto a = g.attrs.find(name);
+    Column c = a != g.attrs.end() ? a->second : MakeColumn(b->type, g.count, b->dflt);
+    if (name == "source")
+        for (int64_t& s : c.i)
+            if (s == kSourceUnset) s = -1;
+    return c;
 }
 
 const BuiltinAttr* FindBuiltin(const std::string& name)

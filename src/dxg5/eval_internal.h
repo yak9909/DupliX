@@ -41,6 +41,9 @@ public:
     const Graph& G() const { return g_; }
     dxg::EvalResult& Result() { return res_; }
     size_t Cap(size_t n);  // n cut to maxElements (with the warning)
+    // the next execution number (design v5 20.3.2): from 1 over the whole evaluation; a group's evaluator uses the
+    // outer one's, so each call numbers its own operations
+    uint64_t NextExec();
     uint64_t ElementId(const Node& n, size_t i, const std::string& inner = "") const;
 
     // Evaluating a group's definition: this evaluator runs the group's graph; its param nodes read `node`'s inputs
@@ -76,6 +79,7 @@ private:
     const Node* outerNode_ = nullptr;
     std::string idPrefix_;         // the group node's key path
     uint32_t outerLegacy_ = 0;
+    uint64_t exec_ = 0;            // the last execution number given (NextExec)
     bool usedElm_ = false;
 };
 

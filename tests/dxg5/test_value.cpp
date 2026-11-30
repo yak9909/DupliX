@@ -44,7 +44,8 @@ TEST(points_defaults)
     CHECK(g.id.size() == 3);
     const Column& vis = g.attrs.at("visible");
     CHECK(vis.type == Type::Bool && vis.i.size() == 3 && vis.i[2] == 1);
-    CHECK(g.attrs.at("source").i[0] == -1);
+    CHECK(g.attrs.at("source").i[0] == kSourceUnset);  // unset: read and drawn as -1 (v5 20.3.2)
+    CHECK(ReadBuiltin(g, "source").i[0] == -1);
     CHECK_NEAR(g.attrs.at("q").f[0], 0, 0);
     CHECK_NEAR(g.attrs.at("q").f[1], 0.5, 0);
     CHECK_NEAR(g.attrs.at("q").f[2], 1, 0);

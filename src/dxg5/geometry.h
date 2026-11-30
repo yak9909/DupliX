@@ -34,6 +34,14 @@ struct BuiltinAttr {
     Value dflt;
 };
 const std::vector<BuiltinAttr>& BuiltinAttrs();
+// `source` nobody set (design v5 20.3.2): read and drawn as -1 (the effect's own layer)
+constexpr int64_t kSourceUnset = -2;
+// The attributes whose value set later along a path wins (design v5 20.3.2); the execution number that set one is
+// in the column "#ord:<name>" (0: not set there).
+bool IsOrderedAttr(const std::string& name);  // source, weight, q, s
+struct Geometry;
+// A built-in attribute as a field reads it (an unset source reads -1).
+Column ReadBuiltin(const Geometry& g, const std::string& name);
 const BuiltinAttr* FindBuiltin(const std::string& name);
 
 struct Geometry;

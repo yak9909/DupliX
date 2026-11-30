@@ -86,6 +86,11 @@ size_t Evaluator::Cap(size_t n)
     return n;
 }
 
+uint64_t Evaluator::NextExec()
+{
+    return outer_ ? outer_->NextExec() : ++exec_;
+}
+
 std::string Evaluator::LevelRef(const Node& n) const
 {
     // inside a group's definition, a key names the body's own node (its level carries the call's key path)
@@ -306,7 +311,12 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         }
         return Place(g, InputElm(n));
     }
-    if (t == "place") return Place(InputGeo(n, "template"), InputElm(n));
+    if (t == "place") {
+        // inputs in their order (design v5 20.3.2): what is put in first, the template after (its settings win)
+        const GeoPtr x = InputElm(n);
+        const GeoPtr tmpl = InputGeo(n, "template");
+        return Place(tmpl, x);
+    }
     if (t == "merge") return Merge({InputGeo(n, "a"), InputGeo(n, "b")});
     if (t == "flatten") {
         const GeoPtr g = InputGeo(n, "geometry");
@@ -387,6 +397,13 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
                 if (std::equal(previous.m, previous.m + 9, current.m)) basis->second.Set(k, v.Get(k));
             }
             c.Set(k, v.Get(k));
+        }
+        if (IsOrderedAttr(attr)) {
+            // set later wins along the path (design v5 20.3.2): the entries it set carry this execution number
+            const int64_t ord = (int64_t)NextExec();
+            Column& o = g->attrs.emplace("#ord:" + attr, MakeColumn(Type::Int, cnt, Value::I(0))).first->second;
+            for (size_t k = 0; k < cnt; k++)
+                if (!skipped(k)) o.i[k] = ord;
         }
         return done();
     }
@@ -491,11 +508,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         }
         return c;
     }
-    if (FindBuiltin(t)) {
-        auto a = ctx->attrs.find(t);
-        if (a != ctx->attrs.end()) return a->second;
-        return MakeColumn(FindBuiltin(t)->type, cnt, FindBuiltin(t)->dflt);
-    }
+    if (FindBuiltin(t)) return ReadBuiltin(*ctx, t);
     if (t == "id") {
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));
         for (size_t k = 0; k < cnt; k++) c.i[k] = (int64_t)ctx->id[k];
@@ -707,7 +720,7 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
             }
         }
         if (op) e.opacity = std::clamp(op->f[k], 0.0, 1.0);
-        if (src) e.source = (int)src->i[k];
+        if (src) e.source = src->i[k] == kSourceUnset ? -1 : (int)src->i[k];
         if (vis) e.visible = vis->i[k] != 0;
         if (wt) e.weight = wt->f[k];
         if (q) e.q = q->f[k];

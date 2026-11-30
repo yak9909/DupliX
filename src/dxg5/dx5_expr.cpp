@@ -90,10 +90,7 @@ struct ExprEval {
             for (size_t k = 0; k < cnt; ++k) c.Set(k, Value::X(EntryTransform(*ctx, k)));
             return c;
         }
-        if (const BuiltinAttr* b = FindBuiltin(s)) {
-            auto a = ctx->attrs.find(s);
-            return a != ctx->attrs.end() ? a->second : MakeColumn(b->type, cnt, b->dflt);
-        }
+        if (FindBuiltin(s)) return ReadBuiltin(*ctx, s);
         if (s == "index" || s == "id") {
             Column c = MakeColumn(Type::Int, cnt, Value::I(0));
             for (size_t k = 0; k < cnt; k++) c.i[k] = s == "index" ? (int64_t)k : (int64_t)ctx->id[k];

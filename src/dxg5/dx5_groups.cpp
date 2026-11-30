@@ -286,6 +286,8 @@ bool SourceG(Evaluator& ev, const Node& n, Geometry* out)
     }
     const size_t m = slots.size();
     Column& src = g.attrs["source"];
+    // set later wins along the path (design v5 20.3.2)
+    g.attrs["#ord:source"] = MakeColumn(Type::Int, g.count, Value::I((int64_t)ev.NextExec()));
     for (size_t i = 0; i < g.count; i++) {
         if (!m) {
             src.i[i] = -1;
