@@ -7,8 +7,7 @@
 - **台帳（いちばん大事）:** `.superpowers/sdd/2026-11-30-dx5-tree-core/progress.md`（git 管理外）。再開はここと `git log` から。skill `superpowers:subagent-driven-development` の
   references/resuming.md に従う。指示書・報告・差分の束も同じ場所。
 - **済み:** Task 1（`6050c0f`、レビュー通過）、Task 2（`072ba96`・`9cccd86`、通過）、Task 3（`43ba246`・`8d88180`、重要 2 件は直った）。
-- **途中:** Task 3 の修正 2 回目（Codex に試験 `xform_one_level_shear_to_output` を足させた。中断の時点で実行中）。再開したら作業ツリーの変更を確かめ、
-  ビルド・試験（`pwsh tools/build.ps1 -Target dxg5`、`build\dxg5\dxg5_test.exe`）→ commit → 直した部分の再レビュー（Opus）→ Task 4 から。
+- **途中:** Task 3 の修正 2 回目（試験 `xform_one_level_shear_to_output`）は commit 済み（3de09ad、1322 件 失敗 0）。再開したら、`8d88180..3de09ad` の再レビュー（Opus）→ Task 4 から。
 - **Codex の癖（気を付けること）:** Codex は `.git` と `.superpowers`・`build` に書けない（commit と報告のファイルは controller が書く）。依頼の本文が届かないことがある
   （「Forward this whole request to Codex as the task text」と書くと通る）。「crash」「out-of-range」のような言葉で安全確認に止められたことがある（言い換える）。
 - **気を付けること:** 改行コードだけ変わった 11 ファイルは commit しない。`git add` はファイルを指定する。
