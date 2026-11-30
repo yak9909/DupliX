@@ -222,10 +222,7 @@ dxg::EvalResult EvaluateNow(PF_InData* in_data, PF_ParamDef* params[], const dx5
     int64_t nowI[kIntMacros];
     for (int k = 0; k < kIntMacros; k++) nowI[k] = params[IntParam(k)]->u.sd.value;
     c.intMacro = [&](int k, double) { return nowI[k]; };
-    std::string names[kLayers];
-    LayerNames(in_data, names);
-    for (int k = 0; k < kLayers; k++)
-        if (!names[k].empty()) c.layersSet |= 1u << k;
+    c.layersSet = LayersSet(in_data);  // read in UPDATE_PARAMS_UI: no AEGP while drawing
     c.maxElements = 20000;  // the picture: enough to show the shape
     return dx5::Evaluate(g, c);
 }

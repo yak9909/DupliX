@@ -23,6 +23,9 @@ Session* Current();  // nullptr if no editor is open
 // `drag` (not 0) names a drag: its writes while it goes on (`live`) and the one when it ends are one undo step, and a
 // live write still queued is replaced by the next (the user, 11/30: a value dragged shows while it is dragged).
 void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros = {}, uint64_t drag = 0, bool live = false);
+// A drag's live write, done at once instead of in the idle hook (AE calls none while the mouse goes on moving),
+// at most every 33 ms. From the editor's window (AE's main thread).
+void WriteLiveNow();
 // AE's Undo / Redo, from the editor's Ctrl+Z / Ctrl+Shift+Z (run by the idle hook).
 void RequestUndo(bool redo);
 // The window of `s` was destroyed (WM_DESTROY).

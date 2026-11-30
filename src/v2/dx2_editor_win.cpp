@@ -34,6 +34,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace dx2 {
@@ -2106,6 +2107,24 @@ void TestStep(const std::string& line)
             PostMouse(WM_MOUSEMOVE, p);
             g_test.cursor = p;
         }
+    } else if (c == "drag") {
+        // "drag dx dy ms": the mouse moved without a stop, as a hand does: a move posted every 8 ms from another
+        // thread for ms milliseconds (the steps above post theirs at once, and AE's main loop gets idle between)
+        const POINT from = g_test.cursor;
+        const long dx = (long)num(1), dy = (long)num(2);
+        const int ms = std::max(8, (int)num(3)), steps = ms / 8;
+        const HWND to = g_win.wnd;
+        const WPARAM keys = MouseKeys();
+        std::thread([=] {
+            for (int i = 1; i <= steps; i++) {
+                Sleep(8);
+                const POINT p = {from.x + dx * i / steps, from.y + dy * i / steps};
+                PostMessageW(to, WM_MOUSEMOVE, keys, Pt(p));
+            }
+        }).detach();
+        g_test.cursor = {from.x + dx, from.y + dy};
+        g_test.waitUntil = GetTickCount64() + (ULONGLONG)ms + 50;
+        Log("editor test: drag %ld %ld over %d ms (%d moves)", dx, dy, ms, steps);
     } else if (c == "key") {
         const int vk = w.size() > 1 ? KeyCode(w[1]) : 0;
         PostMessageW(g_win.wnd, WM_KEYDOWN, (WPARAM)vk, 0);
@@ -2420,6 +2439,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 if (after && dx5::AsFloat(after->inputs[g_win.dragIndex].value) != dx5::AsFloat(before)) {
                     Save("drag value", g_win.dragSerial, true);
                     g_win.liveWrites++;
+                    WriteLiveNow();  // the idle hook does not come while the mouse goes on moving (12/01)
                 }
             }
         }

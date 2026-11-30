@@ -329,7 +329,9 @@ void EditorInstanceGone(A_u_longlong instance)
     g_gone.insert(instance);
 }
 
-A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleep)
+namespace {
+// The queued writes that are due, done now (main thread)
+void WriteDue()
 {
     std::vector<Write> todo;
     {
@@ -350,6 +352,28 @@ A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleep)
         DoWrite(w);
         if (w.ownsEff) DisposeEffect(w.eff);
     }
+}
+}  // namespace
+
+namespace ed {
+// A drag's write while the mouse moves: AE calls no idle hook while the mouse goes on moving (the writes waited for
+// it to stop, 12/01, run_dx2_drag_live.ps1). Written straight from the editor's window, AEGP refused (err 3) and AE
+// showed "{no current context}": the write stays in the idle hook, and AE is asked to call it now (the SDK: safe
+// from any thread). At most every 33 ms.
+void WriteLiveNow()
+{
+    static std::chrono::steady_clock::time_point last{};
+    const auto now = std::chrono::steady_clock::now();
+    if (now - last < std::chrono::milliseconds(33)) return;
+    last = now;
+    Suite<AEGP_UtilitySuite6> util(g_pica, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6);
+    if (util) util->AEGP_CauseIdleRoutinesToBeCalled();
+}
+}  // namespace ed
+
+A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleep)
+{
+    WriteDue();
     if (g_undo) {
         Suite<AEGP_CommandSuite1> cs(g_pica, kAEGPCommandSuite, kAEGPCommandSuiteVersion1);
         for (; cs && g_undo > 0; g_undo--) cs->AEGP_DoCommand(16);    // Edit > Undo

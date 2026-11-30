@@ -1,5 +1,5 @@
 // DupliX 2 (design v4): the parts that go through AEGP in UI commands (never in a render): the instance id, the
-// rows shown in the Effect Controls, the macros' slider ranges, the layers' names.
+// rows shown in the Effect Controls, the macros' slider ranges, which Layer rows are set.
 #include "v2/dx2.h"
 
 #include <atomic>
@@ -7,6 +7,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <map>
+#include <share.h>
 #include <mutex>
 #include <vector>
 
@@ -21,8 +22,12 @@ void Log(const char* fmt, ...)
     if (GetEnvironmentVariableA("DUPLIX2_LOG", path, sizeof(path)) == 0 &&
         GetEnvironmentVariableA("DUPLIX_LOG", path, sizeof(path)) == 0)
         return;
-    FILE* fp = nullptr;
-    if (fopen_s(&fp, path, "a") || !fp) return;
+    // shared: fopen_s denies a second writer, and a line logged by a render thread at the same time was lost (12/01:
+    // the drag test counted one live write less than the release undid)
+    static std::mutex mu;
+    std::lock_guard<std::mutex> lk(mu);
+    FILE* fp = _fsopen(path, "a", _SH_DENYNO);
+    if (!fp) return;
     SYSTEMTIME st;
     GetLocalTime(&st);
     fprintf(fp, "[%02d:%02d:%02d.%03d][tid %lu] dx2: ", st.wHour, st.wMinute, st.wSecond, st.wMilliseconds,
@@ -44,6 +49,10 @@ struct Instance {
 std::mutex g_mu;
 std::map<A_u_longlong, Instance> g_inst;
 std::atomic<A_u_longlong> g_nextId{1};
+// which Layer rows are set, per instance: read in UPDATE_PARAMS_UI (AEGP), shown by the Overview, which draws without
+// AEGP (AEGP from a custom UI's drawing: AE's alert "{no current context}" at times, 12/01)
+std::mutex g_layersMu;
+std::map<A_u_longlong, uint32_t> g_layersSet;
 
 struct SeqData {
     A_u_longlong magic;
@@ -261,6 +270,8 @@ void SequenceSetdown(PF_InData* in_data, PF_OutData* out_data)
         std::lock_guard<std::mutex> lk(g_mu);
         const A_u_longlong id = InstanceId(in_data);
         if (id) g_inst.erase(id);
+        std::lock_guard<std::mutex> lk2(g_layersMu);
+        if (id) g_layersSet.erase(id);
     }
     if (in_data->sequence_data) {
         PF_DISPOSE_HANDLE(in_data->sequence_data);
@@ -295,7 +306,14 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     group(P_INT_TOPIC, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(IntParam(k)); });
     group(P_COLOR_TOPIC, P_COLOR, kColorMacros, [&](int k) { return st.Animated(P_COLOR + k); });
     group(P_POINT_TOPIC, P_POINT, kPointMacros, [&](int k) { return st.Animated(P_POINT + k); });
-    group(P_LAYER_TOPIC, P_LAYER, kLayers, [&](int k) { return (usedL >> k & 1) || st.LayerId(in_data, P_LAYER + k) != 0; });
+    uint32_t layersSet = 0;
+    for (int k = 0; k < kLayers; k++)
+        if (st.LayerId(in_data, P_LAYER + k) != 0) layersSet |= 1u << k;
+    {
+        std::lock_guard<std::mutex> lk(g_layersMu);
+        g_layersSet[InstanceId(in_data)] = layersSet;
+    }
+    group(P_LAYER_TOPIC, P_LAYER, kLayers, [&](int k) { return (usedL >> k & 1) || (layersSet >> k & 1); });
     want[P_GRAPH] = 1;  // never shown (PF_PUI_NO_ECW_UI; the flag keeps it out of the timeline too)
     // the revision keeps the PF_PUI_INVISIBLE it was made with and never gets AEGP's HIDDEN (AE ignores the change of
     // a row AEGP hides: the frame was not drawn again, 11/29)
@@ -340,35 +358,11 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     return changed;
 }
 
-void LayerNames(PF_InData* in_data, std::string out[kLayers])
+uint32_t LayersSet(PF_InData* in_data)
 {
-    for (int k = 0; k < kLayers; k++) out[k].clear();
-    Streams st(in_data);
-    if (!st) return;
-    Suite<AEGP_LayerSuite9> ls(st.sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
-    Suite<AEGP_MemorySuite1> ms(st.sp, kAEGPMemorySuite, kAEGPMemorySuiteVersion1);
-    AEGP_LayerH self = nullptr;
-    AEGP_CompH comp = nullptr;
-    if (!ls || !ms || st.pfi->AEGP_GetEffectLayer(in_data->effect_ref, &self) || ls->AEGP_GetLayerParentComp(self, &comp))
-        return;
-    for (int k = 0; k < kLayers; k++) {
-        const A_long id = st.LayerId(in_data, P_LAYER + k);
-        AEGP_LayerH L = nullptr;
-        if (!id || ls->AEGP_GetLayerFromLayerID(comp, id, &L) || !L) continue;
-        AEGP_MemHandle nameH = nullptr, srcH = nullptr;
-        if (ls->AEGP_GetLayerName(g_pluginId, L, &nameH, &srcH)) continue;
-        for (AEGP_MemHandle h : {nameH, srcH}) {
-            if (!h) continue;
-            A_UTF16Char* p = nullptr;
-            if (out[k].empty() && !ms->AEGP_LockMemHandle(h, (void**)&p)) {
-                out[k] = Utf8(p);
-                ms->AEGP_UnlockMemHandle(h);
-            }
-        }
-        if (nameH) ms->AEGP_FreeMemHandle(nameH);
-        if (srcH) ms->AEGP_FreeMemHandle(srcH);
-        if (out[k].empty()) out[k] = "Layer " + std::to_string(k + 1);
-    }
+    std::lock_guard<std::mutex> lk(g_layersMu);
+    const auto it = g_layersSet.find(InstanceId(in_data));
+    return it == g_layersSet.end() ? 0 : it->second;
 }
 
 }  // namespace dx2

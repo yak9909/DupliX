@@ -82,8 +82,8 @@ A_u_longlong OriginId(PF_InData* in_data);
 // Hides the macro and layer rows the graph does not use (rows with keys or expressions stay), and gives the
 // macros their slider ranges from the graph. Returns true if a row changed (then PF_OutFlag_REFRESH_UI).
 bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[]);
-// The layer names of Layer 1..8 ("" if none), for the Overview and the editor.
-void LayerNames(PF_InData* in_data, std::string out[kLayers]);
+// Bit k: Layer k+1 is set (as the last UPDATE_PARAMS_UI read it), for the Overview: no AEGP while it draws.
+uint32_t LayersSet(PF_InData* in_data);
 // Tests: DUPLIX2_TEST_RENAME="<name>" and Random Seed set to 7 try to show Macro 3 under that name (logged).
 void MaybeTestRename(PF_InData* in_data, PF_ParamDef* params[], int changed, int seed);
 // The problems the last evaluation of an instance's graph found (any thread: PreRender reports, the editor reads).
