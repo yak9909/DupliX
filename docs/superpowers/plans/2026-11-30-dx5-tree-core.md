@@ -14,6 +14,7 @@
 
 - `src/dxg5` は AE・Win32 のヘッダーを含まない。`src/dxg5` の .cpp の名前は `dx5_` で始める。
 - **保存済みのグラフ（版 1・版 2）は、同じ要素・同じ ID・同じ値になる**（v5 20.5.1・20.7）。既存の `dxg5_test` はすべて通ったまま（今 840 件）。
+  ただし利用者の決定（2026-11-30）: **DupliX 2 はまだリリースしていないので、保存済みの絵が変わってもよい。** 設計どおりなら変わらないので試験は残すが、互換を保つために設計を曲げたり大きな手間をかけたりしない。変えたときは報告に書く。
 - 経路の ID の定数（v5 20.5.1。この計画で決め、Task 1 の後に v5 20.5.1 に書く。以後変えない）: `c = 0x9E3779B97F4A7C15`、`a_u = dxg::MixId(u, HashStr("dx5.path.a")) | 1`、`b_u = u − a_u·c`（mod 2⁶⁴）、`mix` ＝ splitmix64 の最後のかき混ぜ（`z ^= z >> 30; z *= 0xBF58476D1CE4E5B9; z ^= z >> 27; z *= 0x94D049BB133111EB; z ^= z >> 31`）、merge の 2 つめ以降の入力 k の関数は `IdFnOf(dxg::MixId(HashStr("dx5.merge"), k))`。
 - 経路の ID: n（合成した自分の ID の数の和）が 1 なら `f(c)`、2 以上なら `mix(f(c))`（v5 20.5.1）。
 - 誤差の判定は相対 1e-9（v5 20.2.3・20.3.1）。
@@ -66,6 +67,7 @@
   - `IdFn EntryIdFn(const Geometry& g, size_t k);`（`idfn` が空か n = 0 なら `IdFnOf(g.id[k])`）
   - `size_t LeafCount(const Geometry& g, size_t cap);`（展開せずに積で数える。cap を超えたら cap + 1）
   - `Geometry FlattenLeaves(const Geometry& g, size_t cap, bool* cut);`（葉だけの 1 階層。位置・回転・大きさは世界の値、`opacity` は積、`visible` は AND、名前付きの属性は内側が勝つ、ID は経路の ID、`idfn` は経路の合成。深さ 1 の葉は値をそのまま写す）
+  - エントリの変換はこの Task では `T(position)·R(rotation)·S(scale)`。残りの行列 L（列 `"#L"`）は Task 3 が足す。
   - 2 階層以上の葉で、世界の線形部分が「回転 × 対角」にならないときは、列 `"#basis"`（Rotation 型の列に一般の 3×3 を入れる）を作り、`scale` を (1,1,1) にする（v5 20.2.3）。
 
 - [ ] **Step 1: Write the failing tests** — `tests/dxg5/test_tree.cpp`
@@ -259,7 +261,7 @@ TEST(space_world_set)            // set_position(h, vec(0,0,0), level leaves, sp
 TEST(index_default_flat)         // leaves: index of element 7 == 7, count == 12
 TEST(index_within_parent)        // setting 1: index of element 7 == 1, count(within) of element 7 == 6
 TEST(index_level_ref)            // setting 2, level = grid key: index of element 7 == 1 (the grid point it is in)
-TEST(index_levels_range)         // setting 3, "circle..grid" keys: index of element 7 == 7
+TEST(index_levels_range)         // setting 3, "<grid key>..<circle key>" (K1 outer, K2 inner: v5 20.4.4): index of element 7 == 7
 TEST(rank_by_value)              // rank(world_position.x) on leaves: the leftmost element has 0, ties keep flatten order
 TEST(one_level_numbering_same)   // grid(3x2) one level: every setting gives index 0..5 and count 6
 ```
@@ -281,7 +283,7 @@ TEST(one_level_numbering_same)   // grid(3x2) one level: every setting gives ind
 - [ ] **Step 1: Write the failing tests**
 
 ```cpp
-TEST(later_source_wins_outer)    // circle --elm--> set_source(circle, 2, level leaves) then grid then set_source(3) (outer): all leaves source 3
+TEST(later_source_wins_outer)    // c = circle(count 3) -> set_source(2); h = c --elm--> grid(cx 2); h -> set_source(3) (outer, later): all 6 leaves source 3
 TEST(later_source_wins_leaves)   // grid then set_source(3) outer then set_source(4, level leaves): all leaves source 4
 TEST(place_template_wins)        // x = points(2) |> set_source(4); t = points(3) |> set_source(3); x |> place(t): source 3
 TEST(unset_source_is_own_layer)  // one-level grid with no set_source: every element source -1 (as before)
