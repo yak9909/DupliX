@@ -6,7 +6,7 @@ from pathlib import Path
 from PIL import Image, ImageChops
 
 
-def main(out: Path) -> int:
+def main(out: Path, gpu: bool) -> int:
     ok = True
     for i in range(7):
         a, b = out / f"v1_{i}.png", out / f"v2_{i}.png"
@@ -22,7 +22,9 @@ def main(out: Path) -> int:
         # the copy is there at all (not a blank picture on both sides)
         bg = ia.getpixel((2, 2))
         drawn = sum(1 for p in ia.getdata() if max(abs(p[k] - bg[k]) for k in range(3)) > 30)
-        same = n == 0
+        # on the GPU the homography is held in floats: DupliX's and DupliX 2's, built in another order, round some
+        # pixels the other way (+-1 in 8 bpc, as DupliX's GPU against its CPU); on the CPU the same pixels
+        same = n == 0 or (gpu and worst <= 1)
         print(f"case {i}: {n} pixel(s) differ, largest difference {worst}, copy pixels {drawn}: {'ok' if same and drawn > 500 else 'WRONG'}")
         ok &= same and drawn > 500
     print("DX2 FAST MATCH PASS" if ok else "DX2 FAST MATCH FAIL")
@@ -30,4 +32,4 @@ def main(out: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1])))
+    sys.exit(main(Path(sys.argv[1]), len(sys.argv) > 2 and sys.argv[2] == "gpu"))

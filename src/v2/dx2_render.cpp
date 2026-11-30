@@ -13,9 +13,11 @@
 // Tests: DUPLIX2_DUMP=<file> appends "t <seconds>" and the elements (graph::FormatElements) on every PreRender.
 #include "v2/dx2.h"
 
+#include "AE_EffectGPUSuites.h"
 #include "core/fast_plane.h"
 #include "core/raster.h"
 #include "core/world.h"
+#include "gpu/gpu_raster.h"
 
 #include <immintrin.h>
 #include <ppl.h>
@@ -481,6 +483,13 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     extra->output->max_result_rect = max;
     extra->output->solid = FALSE;
     extra->output->flags = PF_RenderOutputFlag_RETURNS_EXTRA_PIXELS;
+    // the GPU (DupliX's Fast): CUDA and one Source (several are put side by side on the CPU only); DUPLIX_FAST_CPU=1
+    // (tests) never
+    int sources = 0;
+    for (int k = 0; k <= kLayers; k++) sources += pre->has[k] ? 1 : 0;
+    static const bool cpuOnly = GetEnvironmentVariableA("DUPLIX_FAST_CPU", nullptr, 0) > 0;
+    if (extra->input->what_gpu == PF_GPU_Framework_CUDA && sources <= 1 && !cpuOnly && rnd::GpuRasterUsable())
+        extra->output->flags |= PF_RenderOutputFlag_GPU_RENDER_POSSIBLE;
     static std::atomic<int> logged{0};
     if (logged.fetch_add(1) < 200)
         Log("prerender: t %.3f, %zu elements, %zu copies drawn, out (%d,%d)-(%d,%d), request (%d,%d)-(%d,%d), ds %.3f/%.3f%s",
@@ -507,6 +516,50 @@ int WorldBpc(PF_InData* in_data, PF_EffectWorld* w)
 }
 
 size_t PxBytes(int bpc) { return bpc == 8 ? 4 : bpc == 16 ? 8 : 16; }
+
+// The frame's copies, or motion blur's samples (averaged), as the rasterizers (CPU and GPU) take them.
+struct SampleLists {
+    std::vector<std::vector<rnd::RasterCopy>> copies;
+    std::vector<rnd::RasterSample> samples;  // pointing into copies
+    size_t n = 0;
+};
+// srcW / srcH: each Source's checked-out size (0: not there); offX: its place in the atlas when `atlas` (several
+// Sources side by side in one image), else every Source's buffer starts at 0. The homography is moved to the buffer
+// (src's origin 0): on the CPU the same pixels as DupliX's Fast (12/01: its origin given instead, 2 px of 12,517
+// rounded the other way).
+void BuildLists(const Pre& pre, const int* srcW, const int* srcH, const int* offX, bool atlas, SampleLists* out)
+{
+    auto list = [&](const rnd::CameraView& cam, const double* W, const std::vector<FastCopy>& in) {
+        std::vector<rnd::RasterCopy> copies;
+        copies.reserve(in.size());
+        for (const FastCopy& c : in) {
+            const int w = srcW[c.src], h = srcH[c.src];
+            if (w <= 0 || h <= 0) continue;
+            const SourceRect& s = pre.src[c.src];
+            // the Source's checked-out pixels in full-resolution layer px
+            const double rect[4] = {s.rect.left / pre.dsX, s.rect.top / pre.dsY, (s.rect.left + w) / pre.dsX, (s.rect.top + h) / pre.dsY};
+            rnd::RasterCopy rc;
+            if (!rnd::CopyHomography(cam, W, c.m4, rect, rc.screenToSrc)) continue;  // at or behind the camera
+            rc.opacity = c.opacity;
+            rc.depth = rnd::CopyDepth(cam, W, c.m4, s.cx, s.cy);
+            // to src's buffer px (its origin 0): this Source's layer px u -> u + (its place in the atlas - rect.left) / ds
+            const double tx = ((atlas ? offX[c.src] : 0) - s.rect.left) / pre.dsX, ty = (0.0 - s.rect.top) / pre.dsY;
+            for (int r = 0; r < 3; r++) {
+                double* hm = rc.screenToSrc + r * 3;
+                hm[0] += tx * hm[2], hm[1] += ty * hm[2];
+            }
+            if (atlas) rc.clipX0 = offX[c.src], rc.clipY0 = 0, rc.clipX1 = offX[c.src] + w, rc.clipY1 = h;
+            copies.push_back(rc);
+        }
+        return copies;
+    };
+    if (pre.mb.empty()) out->copies.push_back(list(pre.cam, pre.W, pre.copies));
+    for (const Pre::Sample& s : pre.mb) out->copies.push_back(list(s.cam, s.W, s.copies));
+    for (std::vector<rnd::RasterCopy>& l : out->copies) {
+        out->samples.push_back({l.data(), (int)l.size(), nullptr, 0});
+        out->n += l.size();
+    }
+}
 
 // The copies drawn into outW by DupliX's Fast rasterizer (src/core/raster.h: far to near, bilinear, straight alpha in
 // and out). Every Source has outW's depth (AE converts the layers to the project's). One Source is read as it is;
@@ -545,49 +598,111 @@ bool DrawFast(PF_InData* in_data, const Pre& pre, PF_EffectWorld* const* worlds,
         }
         src = {atlas.data(), aw, ah, (long)rb, bpc, 0, 0};
     }
-    // one sample's copies as the rasterizer takes them (its camera and virtual layer)
-    auto list = [&](const rnd::CameraView& cam, const double* W, const std::vector<FastCopy>& in) {
-        std::vector<rnd::RasterCopy> copies;
-        copies.reserve(in.size());
-        for (const FastCopy& c : in) {
-            const PF_EffectWorld* w = worlds[c.src];
-            if (!nu || !w || !w->data) continue;
-            const SourceRect& s = pre.src[c.src];
-            // the Source's checked-out pixels in full-resolution layer px
-            const double rect[4] = {s.rect.left / pre.dsX, s.rect.top / pre.dsY, (s.rect.left + w->width) / pre.dsX,
-                                    (s.rect.top + w->height) / pre.dsY};
-            rnd::RasterCopy rc;
-            if (!rnd::CopyHomography(cam, W, c.m4, rect, rc.screenToSrc)) continue;  // at or behind the camera
-            rc.opacity = c.opacity;
-            rc.depth = rnd::CopyDepth(cam, W, c.m4, s.cx, s.cy);
-            // to src's buffer px (its origin 0): this Source's layer px u -> u + (its place in the atlas - rect.left) / ds
-            const double tx = ((nu > 1 ? offX[c.src] : 0) - s.rect.left) / pre.dsX, ty = (0.0 - s.rect.top) / pre.dsY;
-            for (int r = 0; r < 3; r++) {
-                double* h = rc.screenToSrc + r * 3;
-                h[0] += tx * h[2], h[1] += ty * h[2];
-            }
-            if (nu > 1) rc.clipX0 = offX[c.src], rc.clipY0 = 0, rc.clipX1 = offX[c.src] + (int)w->width, rc.clipY1 = (int)w->height;
-            copies.push_back(rc);
-        }
-        return copies;
-    };
-    // the frame, or motion blur's samples (averaged)
-    std::vector<std::vector<rnd::RasterCopy>> lists;
-    if (pre.mb.empty()) lists.push_back(list(pre.cam, pre.W, pre.copies));
-    for (const Pre::Sample& s : pre.mb) lists.push_back(list(s.cam, s.W, s.copies));
-    std::vector<rnd::RasterSample> samples;
-    *drawn = 0;
-    for (std::vector<rnd::RasterCopy>& l : lists) {
-        samples.push_back({l.data(), (int)l.size(), nullptr, 0});
-        *drawn += l.size();
-    }
+    int sw[kLayers + 1] = {}, sh[kLayers + 1] = {};
+    for (int i = 0; i < nu; i++) sw[used[i]] = (int)worlds[used[i]]->width, sh[used[i]] = (int)worlds[used[i]]->height;
+    SampleLists lists;
+    BuildLists(pre, sw, sh, offX, nu > 1, &lists);
+    *drawn = lists.n;
     const unsigned hw = std::thread::hardware_concurrency();
     // many large copies take long: stop when AE cancels (scrubbing, the render queue's stop)
     auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
-    return rnd::RasterizeSamples(src, samples.data(), (int)samples.size(), pre.dsX, pre.dsY, dst, hw ? (int)hw : 4, aborted);
+    return rnd::RasterizeSamples(src, lists.samples.data(), (int)lists.samples.size(), pre.dsX, pre.dsY, dst, hw ? (int)hw : 4,
+                                 aborted);
 }
 
+// CUDA devices AE has set up for this effect whose kernel loaded (GPU_DEVICE_SETUP)
+std::atomic<int> g_cudaDevices{0};
+
 }  // namespace
+
+PF_Err GpuDeviceSetup(PF_InData* in_data, PF_OutData* out_data, PF_GPUDeviceSetupExtra* extra)
+{
+    // DupliX's Fast on the GPU: CUDA only (the kernel is loaded now, so a driver that cannot run it is known before the
+    // first frame: the frames are drawn on the CPU then). gpu_data = the context, for setdown.
+    if (extra->input->what_gpu != PF_GPU_Framework_CUDA) return PF_Err_NONE;
+    Suite<PF_GPUDeviceSuite1> gs(in_data->pica_basicP, kPFGPUDeviceSuite, kPFGPUDeviceSuiteVersion1);
+    PF_GPUDeviceInfo info;
+    AEFX_CLR_STRUCT(info);
+    if (!gs || gs->GetDeviceInfo(in_data->effect_ref, extra->input->device_index, &info)) return PF_Err_NONE;
+    const bool ok = rnd::GpuRasterPrepare(info.contextPV);
+    extra->output->gpu_data = info.contextPV;
+    if (ok) {
+        g_cudaDevices++;
+        out_data->out_flags2 = PF_OutFlag2_SUPPORTS_GPU_RENDER_F32;
+    }
+    Log("gpu: device %u (CUDA): the kernel %s", (unsigned)extra->input->device_index, ok ? "loaded" : "not loaded (the CPU draws)");
+    return PF_Err_NONE;
+}
+
+PF_Err GpuDeviceSetdown(PF_GPUDeviceSetdownExtra* extra)
+{
+    if (extra->input->what_gpu == PF_GPU_Framework_CUDA) {
+        if (g_cudaDevices > 0) g_cudaDevices--;
+        rnd::GpuRasterForget(extra->input->gpu_data);
+    }
+    return PF_Err_NONE;
+}
+
+// The GPU render (PreRender offers it for CUDA and one Source only): AE's GPU worlds are BGRA float, straight alpha, as
+// the GPU rasterizer takes them; on its failure the CPU rasterizer draws into AE's buffers (DupliX's FastSmartRenderGpu).
+PF_Err SmartRenderGpu(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderExtra* extra)
+{
+    (void)out_data;
+    const Pre* pre = (const Pre*)extra->input->pre_render_data;
+    if (!pre || extra->input->what_gpu != PF_GPU_Framework_CUDA) return PF_Err_INTERNAL_STRUCT_DAMAGED;
+    int si = -1;
+    for (int k = 0; k <= kLayers; k++)
+        if (pre->has[k]) si = k;
+    PF_EffectWorld* inW = nullptr;
+    PF_EffectWorld* outW = nullptr;
+    PF_Err err = PF_Err_NONE;
+    if (si >= 0) err = extra->cb->checkout_layer_pixels(in_data->effect_ref, si == kOwn ? kInputId : 1 + si, &inW);
+    if (!err) err = extra->cb->checkout_output(in_data->effect_ref, &outW);
+    Suite<PF_GPUDeviceSuite1> gs(in_data->pica_basicP, kPFGPUDeviceSuite, kPFGPUDeviceSuiteVersion1);
+    PF_GPUDeviceInfo info;
+    AEFX_CLR_STRUCT(info);
+    void* src = nullptr;
+    void* dst = nullptr;
+    if (!err && (!gs || !outW)) err = PF_Err_INTERNAL_STRUCT_DAMAGED;
+    if (!err) err = gs->GetDeviceInfo(in_data->effect_ref, extra->input->device_index, &info);
+    if (!err) err = gs->GetGPUWorldData(in_data->effect_ref, outW, &dst);
+    if (!err && inW) err = gs->GetGPUWorldData(in_data->effect_ref, inW, &src);
+    if (!err) {
+        // the copy lists in AE's GPU memory (AE can purge its caches for them when memory is short)
+        rnd::GpuAllocator al;
+        const PF_ProgPtr ref = in_data->effect_ref;
+        const A_u_long dev = extra->input->device_index;
+        PF_GPUDeviceSuite1* gsp = gs.s;
+        al.alloc = [gsp, ref, dev](size_t bytes) -> void* {
+            void* p = nullptr;
+            return gsp->AllocateDeviceMemory(ref, dev, bytes, &p) ? nullptr : p;
+        };
+        al.free = [gsp, ref, dev](void* p) { gsp->FreeDeviceMemory(ref, dev, p); };
+        // origin 0: BuildLists moves the homography to the Source's buffer
+        rnd::GpuImage gin = {src, inW ? (int)inW->width : 0, inW ? (int)inW->height : 0, inW ? (long)inW->rowbytes : 0, 0, 0};
+        rnd::GpuImage gout = {dst, (int)outW->width, (int)outW->height, (long)outW->rowbytes, (int)outW->origin_x, (int)outW->origin_y};
+        gout.screenShiftX = pre->cam.compW / 2 - pre->anchorX;
+        gout.screenShiftY = pre->cam.compH / 2 - pre->anchorY;
+        int sw[kLayers + 1] = {}, sh[kLayers + 1] = {}, offX[kLayers + 1] = {};
+        if (si >= 0 && inW) sw[si] = (int)inW->width, sh[si] = (int)inW->height;
+        SampleLists lists;
+        BuildLists(*pre, sw, sh, offX, false, &lists);
+        auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
+        rnd::GpuRasterStatus st = rnd::GpuRasterizeSamples(info.contextPV, info.command_queuePV, gin, gout, lists.samples.data(),
+                                                           (int)lists.samples.size(), pre->dsX, pre->dsY, aborted, &al);
+        const bool viaCpu = st == rnd::kGpuFailed;
+        if (viaCpu)
+            st = rnd::GpuRasterizeSamplesOnCpu(info.contextPV, info.command_queuePV, gin, gout, lists.samples.data(),
+                                               (int)lists.samples.size(), pre->dsX, pre->dsY, aborted);
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1) < 50 || st != rnd::kGpuOk || viaCpu)
+            Log("render (gpu): %zu copies, %zu sample(s), status %d%s, output %d x %d", lists.n, lists.samples.size(), (int)st,
+                viaCpu ? " (drawn on the CPU)" : "", (int)outW->width, (int)outW->height);
+        err = st == rnd::kGpuOk ? PF_Err_NONE : st == rnd::kGpuAborted ? PF_Interrupt_CANCEL : PF_Err_INTERNAL_STRUCT_DAMAGED;
+    }
+    if (inW) extra->cb->checkin_layer_pixels(in_data->effect_ref, si == kOwn ? kInputId : 1 + si);
+    return err;
+}
 
 PF_Err SmartRender(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderExtra* extra)
 {

@@ -1,7 +1,10 @@
 # DupliX 2 draws as DupliX's Fast (2D): the same one copy, turned and moved, seen by a moved camera (dx2_fast_match.jsx),
 # compared pixel for pixel (check_dx2_fast_match.py). AE runs hidden; the steps are sent to the running AE so its
 # idle hook writes each case's DupliX 2 editor script between them.
-#   pwsh tests/ae/run_dx2_fast_match.ps1
+#   pwsh tests/ae/run_dx2_fast_match.ps1 [-Gpu]
+# -Gpu: both draw on the GPU (CUDA) where they can (DupliX 2: one Source); +-1 in 8 bpc is allowed then (the GPU holds
+# the homography in floats; DupliX's GPU differs from its CPU so too). Without it both draw on the CPU: no difference.
+param([switch]$Gpu)
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $out = Join-Path $root "build\test\dx2_fast_match"
@@ -18,7 +21,7 @@ $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_fast_match_script.txt"
 # DupliX on the CPU, as DupliX 2 draws for now (DupliX's GPU differs from its CPU by a rounding: +-1 in 8 bpc)
-$env:DUPLIX_FAST_CPU = "1"
+if (-not $Gpu) { $env:DUPLIX_FAST_CPU = "1" }
 $env:DUPLIX2_SHOW_ALL = "1"  # Layer 1 is set by the script before the graph reads it (a hidden row takes no value)
 $ae = Start-AeHidden -Exe $exe -Arguments ""
 Remove-Item env:DUPLIX_LOG, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX_FAST_CPU, env:DUPLIX2_SHOW_ALL -ErrorAction SilentlyContinue
@@ -49,5 +52,7 @@ try {
 }
 Get-Content (Join-Path $out "jsx.log")
 Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: (write|test script|prerender|render:)" | Select-Object -First 30 | ForEach-Object { $_.Line }
-& (Join-Path $root "spike\.venv\Scripts\python.exe") -I (Join-Path $PSScriptRoot "check_dx2_fast_match.py") $out
+$gpuLines = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: render \(gpu\)").Count
+Write-Host "DupliX 2 renders on the GPU: $gpuLines"
+& (Join-Path $root "spike\.venv\Scripts\python.exe") -I (Join-Path $PSScriptRoot "check_dx2_fast_match.py") $out $(if ($Gpu) { "gpu" })
 exit $LASTEXITCODE

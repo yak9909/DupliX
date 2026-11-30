@@ -132,5 +132,9 @@ void ForgetRowNames(PF_InData* in_data);
 // ---- render (dx2_render.cpp) ----
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra);
 PF_Err SmartRender(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderExtra* extra);
+// DupliX's Fast on the GPU (CUDA; dx2_render.cpp)
+PF_Err GpuDeviceSetup(PF_InData* in_data, PF_OutData* out_data, PF_GPUDeviceSetupExtra* extra);
+PF_Err GpuDeviceSetdown(PF_GPUDeviceSetdownExtra* extra);
+PF_Err SmartRenderGpu(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderExtra* extra);
 
 }  // namespace dx2
