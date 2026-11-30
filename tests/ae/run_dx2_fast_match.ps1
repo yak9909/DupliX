@@ -19,8 +19,9 @@ $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_fast_match_script.txt"
 # DupliX on the CPU, as DupliX 2 draws for now (DupliX's GPU differs from its CPU by a rounding: +-1 in 8 bpc)
 $env:DUPLIX_FAST_CPU = "1"
+$env:DUPLIX2_SHOW_ALL = "1"  # Layer 1 is set by the script before the graph reads it (a hidden row takes no value)
 $ae = Start-AeHidden -Exe $exe -Arguments ""
-Remove-Item env:DUPLIX_LOG, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX_FAST_CPU -ErrorAction SilentlyContinue
+Remove-Item env:DUPLIX_LOG, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX_FAST_CPU, env:DUPLIX2_SHOW_ALL -ErrorAction SilentlyContinue
 function Send-Step([string]$step, [int]$sec) {
     Set-Content -Encoding utf8NoBOM (Join-Path $out "step.txt") $step
     $null = Send-AeScript -Ae $ae -Exe $exe -Jsx $jsx -Done (Join-Path $out "step_done_$step.txt") -TimeoutSec $sec
@@ -33,7 +34,7 @@ try {
     }
     if (-not $ready) { throw "AE did not finish starting" }
     Start-Sleep -Seconds 3
-    foreach ($i in 0..3) {
+    foreach ($i in 0..4) {
         Send-Step "case$i" 60
         Start-Sleep -Seconds 4  # the idle hook writes this case's editor script meanwhile
     }

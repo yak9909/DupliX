@@ -518,6 +518,16 @@ uint32_t UsedLayers(const Graph& g)
     uint32_t m = 0;
     for (const Node& n : g.nodes) {
         if (n.type == "layer_set") return (1u << kNumLayers) - 1;
+        // Set Source: Layer value + 1 (a wired value may be any layer; 12/01: a Source set this way was never checked
+        // out, so it drew nothing)
+        if (n.type == "set_source") {
+            const InputSlot* s = n.In("source");
+            if (!s) continue;
+            if (s->link.from) return (1u << kNumLayers) - 1;
+            const int64_t k = AsInt(s->value);
+            if (k >= 0 && k < kNumLayers) m |= 1u << k;
+            continue;
+        }
         if (n.type != "source_layers") continue;
         const InputSlot* f = n.In("first");
         const InputSlot* c = n.In("layers");

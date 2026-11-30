@@ -24,7 +24,9 @@
         {pos: [0, -10, 0], rot: [25, -30, 10]},
         {pos: [40, 20, -150], rot: [0, 60, 0]},
         {pos: [-60, 30, 300], rot: [-40, 0, 0]},
-        {pos: [0, 0, 0], rot: [10, 20, 30]}
+        {pos: [0, 0, 0], rot: [10, 20, 30]},
+        // DupliX 2 on both sides, a Source on Layer 1: v1 one Source (seed 15), v2 two side by side in one image (16)
+        {layer: true}
     ];
     // a colour of its own on every run: the same frame again comes from AE's disk cache with no render (12/01)
     var tint = (new Date().getTime() % 997) / 99700;
@@ -47,7 +49,19 @@
         ramp.property(3).setValue([160, 120]);  // end of ramp
         ramp.property(4).setValue([0.1, 0.4, 1]);
         tg(T).property("ADBE Position").setValue([W / 2, H / 2]);
-        if (v2) {
+        if (c.layer) {
+            // another Source: a 100 x 140 solid with a ramp of other colours, switched off (only read through Layer 1)
+            var L1 = comp.layers.addSolid([0.3, 0.9, 0.4], "Src", 100, 140, 1);
+            var r1 = L1.property("ADBE Effect Parade").addProperty("ADBE Ramp");
+            r1.property(1).setValue([0, 0]);
+            r1.property(2).setValue([0.2, 1, 0.3]);
+            r1.property(3).setValue([100, 140]);
+            r1.property(4).setValue([1, 0.9, 0.1]);
+            L1.enabled = false;
+            var f3 = T.property("ADBE Effect Parade").addProperty("DupliX2");
+            f3.property(dx2(59)).setValue(L1.index);  // Layer 1
+            f3.property(dx2(3)).setValue(v2 ? 16 : 15);
+        } else if (v2) {
             var f2 = T.property("ADBE Effect Parade").addProperty("DupliX2");
             f2.property(dx2(3)).setValue(11 + i);  // Random Seed: the editor script of this case
         } else {
