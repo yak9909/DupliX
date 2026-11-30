@@ -115,6 +115,11 @@ PF_Err HandleEvent(PF_InData* in_data, PF_OutData* out_data, PF_ParamDef* params
                    PF_EventExtra* extra);
 constexpr int kOverviewHeight = 132;
 
+// ---- an experiment (dx2_textprobe.cpp): with DUPLIX2_TEXT_PROBE=1 only, logs the texts AE draws (passed on
+// unchanged). GLOBAL_SETUP / GLOBAL_SETDOWN ----
+void InstallTextProbe();
+void RemoveTextProbe();
+
 // ---- render (dx2_render.cpp) ----
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra);
 PF_Err SmartRender(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderExtra* extra);

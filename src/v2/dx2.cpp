@@ -243,6 +243,7 @@ PF_Err GlobalSetup(PF_InData* in_data, PF_OutData* out_data)
     A_Err ei = (reg && !e) ? reg->AEGP_RegisterIdleHook(g_pluginId, IdleHook, nullptr) : -1;
     Log("GlobalSetup: %d parameters, plugin id %d (err %d), idle hook err %d", (int)P_NUM, (int)g_pluginId, (int)e,
         (int)ei);
+    InstallTextProbe();  // tests only (DUPLIX2_TEXT_PROBE=1)
     return PF_Err_NONE;
 }
 
@@ -259,6 +260,9 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
         switch (cmd) {
         case PF_Cmd_GLOBAL_SETUP:
             err = GlobalSetup(in_data, out_data);
+            break;
+        case PF_Cmd_GLOBAL_SETDOWN:
+            RemoveTextProbe();
             break;
         case PF_Cmd_ABOUT:
             PF_SPRINTF(out_data->return_msg, "DupliX 2 %d.%d.%d (preview)\rCopies of layers laid out by a graph.\rhttps://github.com/yak9909/DupliX",

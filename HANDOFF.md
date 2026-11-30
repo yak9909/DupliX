@@ -1,5 +1,19 @@
 # 引き継ぎメモ（最新: 2026-11-30 22 時（PC の時計）。再開はこの冒頭の「再開の手順」から）
 
+## 再開の手順（2026-11-30 23 時前、黒魔術でマクロの行に名前を出す: 記録の実験まで。利用者に報告）
+
+- **利用者の指示:** 他のエフェクトと併用しても壊れないよう、非破壊的に進める。
+- **済み（この節の commit）:** `src/v2/dx2_textprobe.cpp`（`DUPLIX2_TEXT_PROBE=1` のときだけ入る。読むだけで引数も結果も変えずに元へ渡す。
+  GLOBAL_SETDOWN で外す。ほかのフックが上書きしていたら戻さない）。`run_dx2_ecw.ps1` に環境変数を付けて回すと `build\test\dx2_ecw\plugin.log` に出る。
+- **分かったこと:** (1) Effect Controls の行の名前（Macro 2 など）は DirectWrite の `IDWriteFactory::CreateTextLayout` を通る（`dvaui::utils::DrawString` は通らない）。
+  `CreateTextLayout` は AE の画面の文字のほぼすべてが通る（文脈の情報なし。AE は省略の「..」付きの文字列も作って測る）。
+  (2) 呼び出し元: Effect Controls の行の名前は `AfterFXLib.dll+ab2b6a ← +ade9cb ← +adbb6d …`（Overview の見出しは `+aa5982`）。タイムラインの「不透明度」は `Properties Palette.aex` から。→ 経路で Effect Controls の行だけに絞れる。
+  (3) `AfterFXLib.dll` の `0x180AB2A50` の関数が行の名前を描く: `this`（行の UI の物）の仮想関数 `+0xE8` で名前の文字列（std::wstring）を作り、`0x1808EA700`（Drawbot・範囲・色・…・文字列）で描く（dumpbin /disasm /range で読んだ。IDA は使っていない）。
+- **残り（次の 1 手）:** どの DupliX 2 の何番目のパラメータの行かを、行の物（`this`）から取る方法を `AfterFXLib.dll` の該当の関数だけ逆アセンブルして探す。
+  そのうえで書き換えは: 「Macro N」「Int Macro N」と完全に一致・Effect Controls の行の経路・DupliX 2 の行のときだけ。AE の版が違えば（該当の命令のバイトが違えば）入れない。それ以外はそのまま渡す。
+- **確かめた試験（22 時 40 分、利用者の AE が閉じた後、dev_plugins にビルド）:** `run_dx2_ecw.ps1` PASS（凡例の題の範囲 5・71）、`run_dx2_graph.ps1 -Bpc 8` PASS、`run_dx2_p1_fixture.ps1` PASS、
+  `run_dx2_rename.ps1` は前と同じ事実の FAIL（番号 `(8)` は動く）。記録の実験を入れた状態でも ECW PASS。
+
 ## 再開の手順（2026-11-30 22 時台、マクロ名は各グループの一番上の凡例に。見た目の案を見せて利用者の選択待ち）
 
 - **利用者の決定:** マクロごとの名前の行はやめ、Macros・Int Macros の一番上に凡例（使っているマクロの名前）。見え方の案を 3 つ以上並べて見せる。
