@@ -117,7 +117,7 @@ def main() -> int:
         check("F circles in a grid (the tree), each copy turned", len(want) == 13 and any(g == want for g in got),
               f"({want[0] if want else '-'}; {len(got)} blocks)")  # the header line and 12 elements
         jl = (d / "jsx.log").read_text(encoding="utf-8", errors="replace")
-        check("C Macro 1 = 80 in AE", "c macro1 Macro 1 = 80 " in jl)
+        check("C M1 = 80 in AE", "c macro1 M1 = 80 " in jl)  # the row's name: "M1" since 11/30 night
         # A: Count (Int Macro 1) 2 -> 4, Spacing 60 -> 100 over 0..2 s
         for t in (0, 1, 2):
             want = expected(default, t, {"i1": 2 + t, "m2": 60 + 20 * t, "m3": 100})

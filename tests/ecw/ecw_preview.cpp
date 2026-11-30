@@ -12,7 +12,8 @@
 //   ecw_preview.exe <plugin.aex> <out.png> [--width 300] [--font 12] [--graph <graph text file>] [--show-all]
 //
 // Rows shown: everything AE would show, except that rows the plug-in hides through AEGP at run time (unused macros)
-// cannot be known here: a "Macro n" / "Int Macro n" row is shown when the graph names that macro (--show-all: all).
+// cannot be known here: an "Mn" / "In" row is shown when the graph names that macro (--show-all: all). The macros'
+// names AE shows beside them (dx2_rowname.cpp, inside AE) are not drawn here.
 #include "AEConfig.h"
 
 #include <windows.h>
@@ -502,8 +503,8 @@ int wmain(int argc, wchar_t** argv)
         // a macro row the plug-in would hide
         int k = 0;
         if (!showAll &&
-            (std::sscanf(name.c_str(), "Macro %d", &k) == 1 || std::sscanf(name.c_str(), "Int Macro %d", &k) == 1) &&
-            !named(name.rfind("Int", 0) == 0, k))
+            (std::sscanf(name.c_str(), "M%d", &k) == 1 || std::sscanf(name.c_str(), "I%d", &k) == 1) &&
+            !named(name[0] == 'I', k))
             continue;
         const float indent = (float)(level * kIndent);
         if (topic) {

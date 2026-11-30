@@ -19,8 +19,8 @@
         log("effect controls command " + id);
         if (id) app.executeCommand(id);
         // a value read by the name the parameter keeps (expressions name it so)
-        log("Macro 3 = " + fx.property("Macro 3").value + ", Int Macro 1 = " + fx.property("Int Macro 1").value);
-        s.property("Opacity").expression = 'effect("' + fx.name + '")("Macro 3")';
+        log("M3 = " + fx.property("M3").value + ", I1 = " + fx.property("I1").value);
+        s.property("Opacity").expression = 'effect("' + fx.name + '")("M3")';
         log("effect name " + fx.name);
         log("expression error: [" + s.property("Opacity").expressionError + "] value " + s.property("Opacity").valueAtTime(0, false));
         log("ecw ok");

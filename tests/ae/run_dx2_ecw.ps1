@@ -1,7 +1,7 @@
 # DupliX 2: the Effect Controls opened on DupliX 2 (the macro rows are AE's own; the Overview is the effect's).
 #   pwsh tests/ae/run_dx2_ecw.ps1
 # Opens the Effect Controls on a layer with DupliX 2 (dx2_ecw.jsx) and reads the plugin's log: AE asked the effect to
-# draw the Overview and no title area, and an expression that names "Macro 3" reads it. What the rows
+# draw the Overview and no title area, and an expression that names "M3" reads it. What the rows
 # look like is not checked here (no screen is captured): the user looks.
 param([int]$WaitSec = 6)
 $ErrorActionPreference = "Stop"
@@ -39,16 +39,14 @@ try {
     $null = Repair-AeCrashState
 }
 Get-Content (Join-Path $out "jsx.log")
-# the macro rows are AE's own (no PF_PUI_TOPIC, the user 11/30 evening); the legends at the top of the Macros (5)
-# and the Int Macros (71) are title areas (PF_PUI_TOPIC) in the default style (a): AE asks for those two, the
-# Overview is still drawn, and where AE lets each event draw is logged
+# the macro rows are AE's own (no PF_PUI_TOPIC; their names beside them: dx2_rowname.cpp, run_dx2_rownames.ps1):
+# AE asks for no title area, the Overview is drawn, and where AE lets each event draw is logged
 $areas = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "ui: area" | ForEach-Object { $_.Line -replace '^.*dx2: ', '' })
 $areas
 $ok = $true
-$titles = @($areas | Where-Object { $_ -match "^ui: area 1 param (\d+):" } | ForEach-Object { [int]($_ -replace '^ui: area 1 param (\d+):.*$', '$1') } | Sort-Object -Unique)
-if (($titles -join ",") -ne "5,71") { Write-Host ("WRONG: title areas asked for params [{0}], expected 5,71" -f ($titles -join ",")); $ok = $false }
+if (@($areas | Where-Object { $_ -match "^ui: area 1 " }).Count -gt 0) { Write-Host "WRONG: AE asked for a title area"; $ok = $false }
 if (@($areas | Where-Object { $_ -match "^ui: area 2 param 1:" }).Count -eq 0) { Write-Host "WRONG: the Overview was not drawn"; $ok = $false }
 $jl = Get-Content (Join-Path $out "jsx.log") -Raw
-if ($jl -notmatch "expression error: \[\]") { Write-Host "WRONG: the expression naming Macro 3 has an error"; $ok = $false }
+if ($jl -notmatch "expression error: \[\]") { Write-Host "WRONG: the expression naming M3 has an error"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 ECW PASS" } else { "DX2 ECW FAIL" })
 exit $(if ($ok) { 0 } else { 1 })

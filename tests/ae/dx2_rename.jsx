@@ -1,8 +1,8 @@
-// DupliX 2: can a macro row show another name while expressions keep reading it as "Macro 3"? (the user, 11/30)
+// DupliX 2: can a macro row show another name while expressions keep reading it as "M3"? (the user, 11/30)
 // run_dx2_rename.ps1 sends this three times (DUPLIX_TEST_STEP in step.txt): setup, check, reopen.
-//   setup   a comp with DupliX 2, Macro 3 = 42, expressions on three layers' Opacity naming Macro 3 by "Macro 3", by
-//           its match name and by index; then Random Seed = 7 (the effect tries to rename Macro 3: DUPLIX2_TEST_RENAME)
-//   check   the names AE now gives the row, the expressions' errors and values, a new "Macro 3" expression; saved
+//   setup   a comp with DupliX 2, M3 = 42, expressions on three layers' Opacity naming M3 by "M3", by
+//           its match name and by index; then Random Seed = 7 (the effect tries to rename M3: DUPLIX2_TEST_RENAME)
+//   check   the names AE now gives the row, the expressions' errors and values, a new "M3" expression; saved
 //   reopen  the saved project opened again: the same
 (function () {
     var outDir = $.getenv("DUPLIX_TEST_DIR");
@@ -25,8 +25,8 @@
         var p = fx.property("DupliX2-0007");
         log(tag + " row: name [" + p.name + "] match [" + p.matchName + "] value " + p.value);
         var byOld = null;
-        try { byOld = fx.property("Macro 3"); } catch (e) {}
-        log(tag + " script fx.property(\"Macro 3\"): " + (byOld ? "found, value " + byOld.value : "NOT FOUND"));
+        try { byOld = fx.property("M3"); } catch (e) {}
+        log(tag + " script fx.property(\"M3\"): " + (byOld ? "found, value " + byOld.value : "NOT FOUND"));
         var names = ["S1", "S2", "S3", "S4"];
         for (var i = 0; i < names.length; i++) {
             var L = c.layer(names[i]);
@@ -47,9 +47,9 @@
             var fx = s1.property("ADBE Effect Parade").addProperty("DupliX2");
             fx.property("DupliX2-0007").setValue(42);
             var ref = 'thisComp.layer("S1").effect("' + fx.name + '")';
-            c.layer("S1").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("Macro 3")';
+            c.layer("S1").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("M3")';
             c.layer("S2").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '("DupliX2-0007")';
-            c.layer("S3").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '(8)';  // Macro 3's index (the Macros' legend is 5)
+            c.layer("S3").property("ADBE Transform Group").property("ADBE Opacity").expression = ref + '(7)';  // M3's index
             c.openInViewer();
             s1.selected = true;
             fx.selected = true;
@@ -64,7 +64,7 @@
             var fx = c.layer("S1").property("ADBE Effect Parade").property(1);
             // a new expression written after the rename, by the old name
             c.layer("S4").property("ADBE Transform Group").property("ADBE Opacity").expression =
-                'thisComp.layer("S1").effect("' + fx.name + '")("Macro 3")';
+                'thisComp.layer("S1").effect("' + fx.name + '")("M3")';
             report("after+new");
             app.project.save(aep);
             log("saved " + aep.exists);

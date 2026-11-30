@@ -1,7 +1,7 @@
 // DupliX 2: the macros' names on their rows in the Effect Controls, next to other effects (run_dx2_rownames.ps1).
 // Steps (step.txt): setup  one layer with Fill, DupliX 2 "A", Slider Control, DupliX 2 "B" (Random Seed 5: the test
 //                          script gives it the Circle preset, other macro names), Transform; the Effect Controls open
-//                   check  expressions naming "Macro 3" on both read their values
+//                   check  expressions naming "M3" on both read their values
 //                   edit   B renamed, moved first, A deleted and the deletion undone; the Effect Controls again
 //                   rename A's Random Seed 6: the test script gives A the Circle preset (the panel stays open)
 //                   final  the expressions again
@@ -30,7 +30,7 @@
         var names = ["A", "B2"];
         for (var i = 0; i < names.length; i++) {
             var l = c.layer("E" + i);
-            l.property("Opacity").expression = 'thisComp.layer("S").effect("' + names[i] + '")("Macro 3")';
+            l.property("Opacity").expression = 'thisComp.layer("S").effect("' + names[i] + '")("M3")';
             log(tag + " " + names[i] + " expr error [" + l.property("Opacity").expressionError + "] value " + l.property("Opacity").valueAtTime(0, false));
         }
         var fx = c.layer("S").property("ADBE Effect Parade");

@@ -134,17 +134,6 @@ struct Builder {
         d.ui_height = (A_short)height;
         Add(d, at);
     }
-    // the legend at the top of the Macros / Int Macros (dx2_ui.cpp DrawLegend): no data. One line in the row's title
-    // area (PF_PUI_TOPIC: one row, AE draws no stopwatch or value on a NO_DATA row), or a control area under a title
-    // row of AE's that shows the name (AE puts one above every PF_PUI_CONTROL area: 27 px, AE's log 11/30)
-    void Legend(int at)
-    {
-        const int h = LegendHeight(LegendStyle());
-        if (h > 0) return Custom(at, "Names", h);
-        PF_ParamDef d = Def("", PF_Param_NO_DATA);
-        d.ui_flags = PF_PUI_TOPIC;
-        Add(d, at);
-    }
     void Graph(int at)
     {
         PF_ParamDef d = Def("Graph", PF_Param_ARBITRARY_DATA, PF_ParamFlag_CANNOT_TIME_VARY);
@@ -170,12 +159,10 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Slider(P_SEED, "Random Seed", 0, 1000000, 0, 1000, 0, true);
 
     b.Topic(P_MACRO_TOPIC, "Macros", false);
-    // the macros' names, at the top (the user, 11/30 night). AE's own macro rows: a title drawn by the effect
-    // (PF_PUI_TOPIC, with or without PF_PUI_DONT_ERASE_TOPIC) made AE drop the value and the slider, and
-    // PF_PUI_DONT_ERASE_TOPIC alone gets no title events (11/30 evening, dev-log 8)
-    b.Legend(P_MACRO_LEGEND);
+    // AE's own rows, "M1".."M32" (the user, 11/30 night); dx2_rowname.cpp shows each macro's name beside it. A title
+    // drawn by the effect (PF_PUI_TOPIC) made AE drop the value and the slider (11/30 evening, dev-log 8)
     for (int k = 0; k < kMacros; k++) {
-        snprintf(nm, sizeof(nm), "Macro %d", k + 1);
+        snprintf(nm, sizeof(nm), "M%d", k + 1);
         // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write
         b.Float(MacroParam(k), nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
     }
@@ -206,9 +193,8 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
 
     // design v5 4.4: appended after the graph (the earlier Disk IDs stay)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
-    b.Legend(P_INT_LEGEND);
     for (int k = 0; k < kIntMacros; k++) {
-        snprintf(nm, sizeof(nm), "Int Macro %d", k + 1);
+        snprintf(nm, sizeof(nm), "I%d", k + 1);
         b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
     }
     b.End(P_INT_TOPIC_END);
