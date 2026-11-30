@@ -776,6 +776,48 @@ bool OccPlaceAt(AEGP_LayerSuite9* ls, AEGP_StreamSuite6* ss, AEGP_LayerH L, cons
     return true;
 }
 
+// Motion blur: the camera of a sample at layer time t is the one on at the frame, placed at t (11/30: with phase -90,
+// frame 0's samples before comp time 0 have no camera layer on, and the effect's camera there was the default one: a
+// second, half-strength picture, while AE's 3D Layers mode keeps the frame's camera). False (cam unchanged) when the
+// effect's camera at t is already the frame's.
+bool FrameCameraAt(PF_InData* in_data, const FastPre& f, A_long t, rnd::CameraView* cam)
+{
+    SPBasicSuite* sp = in_data->pica_basicP;
+    Suite<AEGP_PFInterfaceSuite1> pfi(sp, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    Suite<AEGP_LayerSuite9> ls(sp, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_StreamSuite6> ss(sp, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
+    if (!pfi || !ls || !ss) return false;
+    A_Time ct0 = {0, 1}, ct = {0, 1};
+    AEGP_LayerH c0 = nullptr, c1 = nullptr;
+    if (pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, in_data->current_time, in_data->time_scale, &ct0) ||
+        pfi->AEGP_ConvertEffectToCompTime(in_data->effect_ref, t, in_data->time_scale, &ct) ||
+        pfi->AEGP_GetEffectCamera(in_data->effect_ref, &ct0, &c0) || pfi->AEGP_GetEffectCamera(in_data->effect_ref, &ct, &c1) ||
+        c0 == c1)
+        return false;
+    if (!c0) {  // the frame has the default camera (it does not move)
+        *cam = f.cam;
+        return true;
+    }
+    A_Matrix4 m;
+    if (ls->AEGP_GetLayerToWorldXform(c0, &ct, &m)) return false;
+    double zoom = 0;
+    AEGP_StreamRefH s = nullptr;
+    if (!ss->AEGP_GetNewLayerStream(g_pluginId, c0, AEGP_LayerStream_ZOOM, &s) && s) {
+        AEGP_StreamValue2 v{};
+        if (!ss->AEGP_GetNewStreamValue(g_pluginId, s, AEGP_LTimeMode_CompTime, &ct, FALSE, &v)) {
+            zoom = v.val.one_d;
+            ss->AEGP_DisposeStreamValue(&v);
+        }
+        ss->AEGP_DisposeStream(s);
+    }
+    if (!(zoom > 0)) return false;
+    for (int r = 0; r < 4; r++)
+        for (int c = 0; c < 4; c++) cam->camToWorld[r * 4 + c] = m.mat[r][c];
+    cam->dist = zoom;
+    cam->compW = f.cam.compW, cam->compH = f.cam.compH;
+    return true;
+}
+
 // The comp's 3D layers other than this one that are on, with their layer px -> world at the effect's time (comp
 // time), as classic 3D places them. Cameras and lights have no pixels.
 void ReadOccLayers(PF_InData* in_data, FastPre* f)
@@ -941,6 +983,7 @@ void BuildMotionBlur(PF_InData* in_data, FastPre* f)
             if (CheckoutScatterParams(in_data, &g.p, &g.world, t) && FastSetup(in_data, &g, &cw, &chh, t)) {
                 s.cam = g.cam, s.p = g.p, s.anchorX = g.anchorX, s.anchorY = g.anchorY;
                 std::memcpy(s.W, g.W, sizeof(s.W));
+                FrameCameraAt(in_data, *f, t, &s.cam);
             }
         }
         s.occ = f->occ;

@@ -3,7 +3,7 @@
 // normal mode: 3D layer in its initial state). The placement is in the World Transform parameters, so both
 // show the same copies. Both go in the render queue (TIFF r_<comp>_[#####].tif); fast.aep is saved.
 // In this AE session it also saves:
-//   fast_anim: single_<frame>.png  (fm_fast_anim frames rendered one by one, out of order)
+//   <case>_single_<frame>.png for the animated cases (fm_<case> frames rendered one by one, out of order)
 //   fast_remove: rm_on.png, rm_off.png (effect removed), rm_plain.png (never had it)
 // nohooks_rq.txt: the render queue index of fm_fast_nohooks (run_fast_mode.ps1 renders it again without hooks).
 // Env: DUPLIX_TEST_DIR (output), DUPLIX_FAST_IMAGE (png source), DUPLIX_FAST_ONLY (comma list, optional).
@@ -211,6 +211,7 @@
     }
     function png(comp, name, time) {
         var f = new File(outDir + "/" + name + ".png");
+        if (f.exists) f.remove();  // an older run's file would pass the wait below and be read
         comp.saveFrameToPng(time || 0, f);
         for (var k = 0; k < 100 && !f.exists; k++) $.sleep(100);
         log("png " + name + " exists=" + f.exists);
@@ -263,8 +264,9 @@
                 app.project.gpuAccelType = GpuAccelType[gpu];
             }
             if (c.anim || c.camAnim) {
+                // named per case (11/30: fast_mb_world / fast_mb_cam wrote over fast_anim's / fast_camonly's)
                 var order = [29, 3, 17, 0, 11, 24, 8, 21];
-                for (var k = 0; k < order.length; k++) png(fm, (c.anim ? "single_" : "camsingle_") + order[k], order[k] / 30);
+                for (var k = 0; k < order.length; k++) png(fm, c.name + "_single_" + order[k], order[k] / 30);
             }
             log("built " + c.name);
         }

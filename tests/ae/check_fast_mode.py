@@ -55,6 +55,21 @@ def main() -> int:
         report(name, ok, f"{tag}fast vs normal {stats(dd)}")
         return ok
 
+    def singles(c: str) -> None:
+        # the frames rendered one by one in the AE session (<case>_single_<frame>.png) against the sequence: the cache
+        # must not return another frame's picture
+        found = sorted(d.glob(c + "_single_*.png"))
+        if not found:
+            report(c + " singles", False, "no single renders")
+        for s in found:
+            f = int(s.stem.rsplit("_", 1)[1])
+            pa = frame(d, "fm_" + c, f)
+            if not pa.exists():
+                report(f"{c} f{f}", False, "missing sequence frame")
+                continue
+            dd = diff(load(pa), load(s))
+            report(f"{c} f{f}", dd.max() <= 1, f"sequence vs single render {stats(dd)}")
+
     cases = ["fast_identity", "fast_scatter", "fast_anim", "fast_camonly", "fast_half", "fast_nocam", "fast_count0", "fast_grow",
              "fast_move2d", "fast_nohooks", "fast_remove", "fast_occlude", "fast_occlude_half", "fast_occ_opacity",
              "fast_occ_text", "fast_occ_shape", "fast_occ_mask", "fast_occ_precomp", "fast_mb_world", "fast_mb_cam", "fast_mb_occ"]
@@ -100,10 +115,11 @@ def main() -> int:
         elif c in ("fast_scatter", "fast_nocam", "fast_grow"):
             near(c, a, b, 2.0, 0.01)
         elif c.startswith("fast_mb_"):
-            # motion blur against AE's own 3D motion blur, frames 5, 15 and 25 (3x3-averaged: the checker's
-            # minification is not what is checked)
+            # motion blur against AE's own 3D motion blur, frames 0, 5, 15 and 25 (3x3-averaged: the checker's
+            # minification is not what is checked). Frame 0: with phase -90 half the samples fall before the camera
+            # layer starts (11/30: Fast drew those with the default camera, mean 50)
             worst, bad = 0.0, []
-            for f in (5, 15, 25):
+            for f in (0, 5, 15, 25):
                 pa, pb = frame(d, "fm_" + c, f), frame(d, "nm_" + c, f)
                 if not pa.exists() or not pb.exists():
                     bad.append(f"{f}:missing")
@@ -116,6 +132,8 @@ def main() -> int:
                 if db.mean() > (1.5 if c == "fast_mb_occ" else 0.8) or (db > 32).mean() > (0.0005 if c == "fast_mb_occ" else 0.002):
                     bad.append(f"{f}")
             report(c, not bad, f"motion blur vs 3D Layers, worst >32={100.0 * worst:.3f}% {' '.join(bad)}")
+            if c in ("fast_mb_world", "fast_mb_cam"):  # animated: rendered one by one in the AE session too
+                singles(c)
         elif c in ("fast_half", "fast_occlude_half") and not (a.shape[:2] == (H // 2, W // 2) and b.shape[:2] == (H // 2, W // 2)):
             report(c + " size", False, f"fast {a.shape[1]}x{a.shape[0]} normal {b.shape[1]}x{b.shape[0]} (want half)")
         elif c in ("fast_occlude", "fast_occlude_half") or c.startswith("fast_occ_"):
@@ -147,14 +165,7 @@ def main() -> int:
                     bad.append(f"{f}:mean={dd.mean():.2f},>32={100 * (dd > 32).mean():.2f}%")
             report(c, not bad, f"30 frames fast vs normal: worst mean={worst_mean:.3f} >32={100 * worst_frac:.2f}% "
                                f"{' '.join(bad[:6])}")
-            for s in sorted(d.glob(("single_" if c == "fast_anim" else "camsingle_") + "*.png")):
-                f = int(s.stem.split("_")[1])
-                pa = frame(d, "fm_" + c, f)
-                if not pa.exists():
-                    report(f"{c} f{f}", False, "missing sequence frame")
-                    continue
-                dd = diff(load(pa), load(s))
-                report(f"{c} f{f}", dd.max() <= 1, f"sequence vs single render {stats(dd)}")
+            singles(c)
     print("FAST ALL PASS" if fails == 0 else f"FAST FAILURES: {fails}")
     return 0 if fails == 0 else 1
 
