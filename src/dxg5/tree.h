@@ -7,7 +7,11 @@ namespace dx5 {
 IdFn IdFnOf(uint64_t u);
 IdFn Compose(const IdFn& outer, const IdFn& inner);
 uint64_t PathId(const IdFn& f);
+// Missing compositions use the row's ID, which defaults to zero if absent.
 IdFn EntryIdFn(const Geometry& g, size_t k);
+
+// Returns an empty pointer for a leaf or an invalid child reference.
+const GeoPtr& ChildAt(const Geometry& g, size_t k);
 
 // Returns cap + 1 if the tree has more leaves than cap (saturates at SIZE_MAX).
 size_t LeafCount(const Geometry& g, size_t cap);

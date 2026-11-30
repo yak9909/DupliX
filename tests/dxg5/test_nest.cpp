@@ -159,6 +159,26 @@ TEST(nest_group_elm)
     CHECK(dxg::FormatElements(Evaluate(saved, {})) == dxg::FormatElements(r));
 }
 
+TEST(nest_group_skips_invalid_child_references)
+{
+    const Graph g = ReadNest("group wrapper(elm: geometry) {\n  p = points(1, elm: elm)\n  return p\n}\n"
+                             "x = points(3)\ny = wrapper(x)\noutput(y)\n");
+    const Node* x = g.FindKey("x");
+    const Node* y = g.FindKey("y");
+    if (!x || !y) return;
+    dxg::EvalResult result;
+    const EvalContext ctx;
+    Evaluator ev(g, ctx, result);
+    // Inject malformed child references into the evaluator's cached points.
+    const auto elm = std::const_pointer_cast<Geometry>(ev.Geo(x->id, 0));
+    elm->child = {0, 4};
+    elm->subs = {nullptr};
+
+    const auto out = ev.Geo(y->id, 0);
+    CHECK(out->level == "y");
+    CHECK(LeafCount(*out, 3) == 3);
+}
+
 TEST(legacy_ids_unchanged)
 {
     const auto preset = dxg::DefaultPreset();

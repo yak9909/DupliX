@@ -145,3 +145,33 @@ TEST(filter_keeps_tree_columns_aligned)
     const Geometry flat = FlattenLeaves(g, 1, nullptr);
     CHECK(flat.id == std::vector<uint64_t>{PathId(Compose(IdFnOf(2), IdFnOf(3)))});
 }
+
+TEST(tree_invariant_invalid_rows)
+{
+    auto root = std::make_shared<Geometry>(MakePoints(6));
+    auto child = std::make_shared<Geometry>(MakePoints(1));
+    child->id[0] = 7;
+    root->child = {0, -1, 9, 1, -2};
+    root->subs = {child, nullptr};
+    root->id = {11, 12, 13, 14, 15};
+    root->idfn = {IdFnOf(21), {}};
+
+    CHECK(EntryIdFn(*root, 0).n == 1 && PathId(EntryIdFn(*root, 0)) == 21);
+    CHECK(PathId(EntryIdFn(*root, 2)) == 13);
+    CHECK(PathId(EntryIdFn(*root, 5)) == 0);
+    CHECK(LeafCount(*root, 6) == 6);
+    const std::vector<uint64_t> ids{PathId(Compose(IdFnOf(21), IdFnOf(7))), 12, 13, 14, 15, 0};
+    CHECK(FlattenLeaves(*root, 6, nullptr).id == ids);
+    CHECK(FlattenSpan(root, "", "")->id == ids);
+
+    const auto merged = Merge({root});
+    CHECK(merged->child == (std::vector<int32_t>{0, -1, -1, -1, -1, -1}));
+    CHECK(merged->subs == (std::vector<GeoPtr>{child}));
+    CHECK(FlattenLeaves(*merged, 6, nullptr).id == ids);
+
+    const auto elm = std::make_shared<Geometry>(MakePoints(2));
+    const auto placed = Place(root, elm);
+    CHECK(placed->child.size() == placed->count);
+    CHECK(placed->subs.back() == elm);
+    CHECK(LeafCount(*placed, 12) == 12);
+}

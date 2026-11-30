@@ -344,10 +344,10 @@ namespace {
 
 bool HasInnerLevel(const Geometry& g, const std::string& prefix, std::unordered_set<const Geometry*>& seen)
 {
-    for (int32_t i : g.child) {
-        if (i < 0) continue;
-        const auto& child = g.subs[i];
-        if (seen.insert(child.get()).second &&
+    const size_t count = std::min(g.count, g.child.size());
+    for (size_t k = 0; k < count; ++k) {
+        const GeoPtr& child = ChildAt(g, k);
+        if (child && seen.insert(child.get()).second &&
             (child->level.compare(0, prefix.size(), prefix) == 0 || HasInnerLevel(*child, prefix, seen))) return true;
     }
     return false;
