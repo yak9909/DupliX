@@ -1,5 +1,6 @@
 // The rack view's rows and operations (design v5 14, 20.4.1; dx5_rack.cpp).
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -275,4 +276,180 @@ TEST(rack_remove_restores)
     CHECK(RackRemovePart(g, 0, 2, &why) && RackRemovePart(g, 0, 2, &why));
     CHECK(Kinds(g, 0) == "layer grid");
     CHECK(Stored(g) == before);
+}
+
+// ---- Turn and Pick (Rack design 2.4, 2.5) ----
+namespace {
+const char* kRings = "c = circle(count: 4, radius: 10)\ng = grid(count: vec(2, 1, 1), spacing: vec(100, 100, 100), elm: c)\noutput(g)\n";
+}  // namespace
+
+TEST(rack_turn_grid)
+{
+    Graph g;
+    CHECK(Code(&g, kRings));
+    const uint32_t grid = g.FindKey("g")->id;
+    const auto before = Evaluate(g, CtxS());
+    CHECK(RackTurn(g, grid) == 0);
+    const std::string stored = Stored(g);
+    CHECK(RackSetTurn(g, grid, 90));
+    CHECK(RackTurn(g, grid) == 90);
+    CHECK(Kinds(g, 0) == "layer circle grid");  // the Turn is the grid's own field
+    const auto after = Evaluate(g, CtxS());
+    CHECK(after.elements.size() == 8 && before.elements.size() == 8);
+    // the whole turns about the origin: (x, y) -> (-y, x); each copy's facing turns with it
+    for (size_t k = 0; k < after.elements.size() && k < before.elements.size(); k++) {
+        CHECK_NEAR(after.elements[k].pos[0], -before.elements[k].pos[1], 1e-9);
+        CHECK_NEAR(after.elements[k].pos[1], before.elements[k].pos[0], 1e-9);
+    }
+    // each copy's facing turned 90 too: its x axis is now +y
+    if (!after.elements.empty()) {
+        CHECK_NEAR(after.elements[0].basis[0], 0, 1e-9);
+        CHECK_NEAR(after.elements[0].basis[4], 0, 1e-9);
+        CHECK_NEAR(std::fabs(after.elements[0].basis[1]), 1, 1e-9);
+    }
+    // a changed value keeps the nodes; the stored graph reads back with the same Turn
+    CHECK(RackSetTurn(g, grid, 45) && RackTurn(g, grid) == 45);
+    Graph back;
+    std::string err;
+    CHECK(Parse(Serialize(g), &back, &err));
+    CHECK(RackTurn(back, back.FindKey("g")->id) == 45 && Kinds(back, 0) == "layer circle grid");
+    CHECK(RackSetTurn(g, grid, 0));
+    CHECK(Stored(g) == stored);  // back to 0: the nodes go
+}
+
+TEST(rack_pick_brackets)
+{
+    Graph g;
+    CHECK(Code(&g, kRings));
+    std::string why;
+    CHECK(RackAddPart(g, 0, -1, "rotate", &why) && RackAddPart(g, 0, -1, "scale", &why));
+    CHECK(RackAddPart(g, 0, 3, "pick", &why));
+    auto brackets = [&] {
+        std::string s;
+        for (const RackPart& p : RackParts(g, 0)) s += std::to_string(p.bracket);
+        return s;
+    };
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000013");
+    // an arrangement put inside the bracket closes it there
+    CHECK(RackAddPart(g, 0, 5, "circle", &why));
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate circle scale" && brackets() == "0000400");
+    CHECK(RackRemovePart(g, 0, 5, &why));
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000040");
+    // a part's place decides its bracket: the Scale moved up takes the Rotate's place in it
+    CHECK(RackMovePart(g, 0, 5, -1, &why));
+    CHECK(Kinds(g, 0) == "layer circle grid pick scale rotate" && brackets() == "000040");
+    CHECK(RackMovePart(g, 0, 5, -1, &why));
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000040");
+    // down across the Pick: in; up across it: out (the last one out: the Pick goes)
+    CHECK(!RackMovePart(g, 0, 3, +1, &why));  // a Pick does not move
+    CHECK(RackMovePart(g, 0, 4, -1, &why));
+    CHECK(Kinds(g, 0) == "layer circle grid rotate scale" && brackets() == "00000");
+    CHECK(!OfType(g, "index"));
+    // a Pick after a Pick: a new bracket
+    CHECK(RackAddPart(g, 0, 3, "pick", &why) && RackAddPart(g, 0, 5, "pick", &why));
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate pick scale" && brackets() == "0000404");
+    const std::vector<RackPart> ps = RackParts(g, 0);
+    CHECK(ps[4].pick && ps[6].pick && ps[4].pick != ps[6].pick);
+    CHECK(RackUnitNoun(g, 0, 5) == "ring");
+    // the kinds: Every 2 from 1, Random 100 % / 0 %, read back
+    CHECK(SetConst(g, ps[4].expr, "z", 90));
+    RackPick pk;
+    pk.mode = 0, pk.a = 2, pk.b = 1;
+    CHECK(RackSetPick(g, 0, 3, pk));
+    auto turned = [&](size_t k) {
+        const auto r = Evaluate(g, CtxS());
+        return k < r.elements.size() && std::fabs(r.elements[k].basis[0]) < 1e-9;
+    };
+    CHECK(!turned(0) && turned(4));
+    RackPick back;
+    CHECK(RackPickOf(g, 0, 3, &back) && back.mode == 0 && back.a == 2 && back.b == 1);
+    pk.mode = 1, pk.a = 100, pk.seed = 7;
+    CHECK(RackSetPick(g, 0, 3, pk));
+    CHECK(turned(0) && turned(4));
+    pk.a = 0;
+    CHECK(RackSetPick(g, 0, 3, pk));
+    CHECK(!turned(0) && !turned(4));
+    CHECK(RackPickOf(g, 0, 3, &back) && back.mode == 1 && back.a == 0 && back.seed == 7);
+    pk.mode = 3, pk.a = 1, pk.b = 1;
+    CHECK(RackSetPick(g, 0, 3, pk));
+    CHECK(!turned(0) && turned(4));
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate pick scale");
+    // the stored graph reads back as the same parts
+    Graph stored;
+    std::string err;
+    CHECK(Parse(Serialize(g), &stored, &err));
+    CHECK(Kinds(stored, 0) == "layer circle grid pick rotate pick scale");
+    // ... and so does the code (the editor's code view), with a Turn on the grid
+    CHECK(RackSetTurn(stored, stored.FindKey("g")->id, 30));
+    Graph code;
+    CHECK(Code(&code, GraphToCode(stored)));
+    CHECK(Kinds(code, 0) == "layer circle grid pick rotate pick scale");
+    CHECK(RackTurn(code, code.FindKey("g")->id) == 30);
+    if (Kinds(code, 0) != "layer circle grid pick rotate pick scale") std::printf("%s", GraphToCode(stored).c_str());
+    // taking a Pick out frees its parts
+    CHECK(RackRemovePart(g, 0, 5, &why));
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000040");
+}
+
+TEST(rack_turn_circle)
+{
+    Graph g;
+    CHECK(Code(&g, kRings));
+    const uint32_t circle = g.FindKey("c")->id;
+    const auto before = Evaluate(g, CtxS());
+    CHECK(RackSetTurn(g, circle, 90));
+    CHECK(Kinds(g, 0) == "layer circle grid");
+    const auto after = Evaluate(g, CtxS());
+    // each ring turns about its own grid point: the cell centre stays
+    for (int cell = 0; cell < 2; cell++) {
+        double cb[2] = {0, 0}, ca[2] = {0, 0};
+        for (int k = 0; k < 4; k++)
+            for (int a = 0; a < 2; a++) cb[a] += before.elements[cell * 4 + k].pos[a] / 4, ca[a] += after.elements[cell * 4 + k].pos[a] / 4;
+        CHECK_NEAR(ca[0], cb[0], 1e-9);
+        CHECK_NEAR(ca[1], cb[1], 1e-9);
+    }
+    // a copy moved a quarter round its ring
+    const double rx = before.elements[0].pos[0] - (-50), ry = before.elements[0].pos[1];
+    CHECK_NEAR(after.elements[0].pos[0] - (-50), -ry, 1e-9);
+    CHECK_NEAR(after.elements[0].pos[1], rx, 1e-9);
+}
+
+TEST(rack_pick)
+{
+    Graph g;
+    CHECK(Code(&g, kRings));
+    std::string why;
+    CHECK(RackAddPart(g, 0, -1, "rotate", &why));
+    // Pick above the Rotate: it counts what the Grid made (rings), every 2nd
+    CHECK(RackAddPart(g, 0, 3, "pick", &why));
+    CHECK(Kinds(g, 0) == "layer circle grid pick rotate");
+    CHECK(RackUnitNoun(g, 0, 3) == "ring");
+    const std::vector<RackPart> parts = RackParts(g, 0);
+    CHECK(parts[4].bracket != 0 && parts[3].bracket == 0);
+    CHECK(SetConst(g, parts[4].expr, "z", 90));
+    const auto r = Evaluate(g, CtxS());
+    CHECK(r.elements.size() == 8);
+    // ring 0 turned (every 2nd from the first), ring 1 not
+    if (r.elements.size() == 8) {
+        CHECK(std::fabs(r.elements[0].basis[0]) < 1e-9);       // cos 90
+        CHECK(std::fabs(r.elements[4].basis[0] - 1) < 1e-9);   // untouched
+    }
+    // counting copies instead: a Pick under the Circle
+    Graph h;
+    CHECK(Code(&h, "g = grid(count: vec(4, 1, 1))\noutput(g)\n"));
+    CHECK(RackAddPart(h, 0, -1, "fade", &why));
+    CHECK(RackAddPart(h, 0, 2, "pick", &why));
+    CHECK(RackUnitNoun(h, 0, 2) == "copy");
+    RackPick pk;
+    pk.mode = 2, pk.a = 1;  // First 1
+    CHECK(RackSetPick(h, 0, 2, pk));
+    CHECK(SetConst(h, RackParts(h, 0)[3].expr, "percent", 0));
+    const auto s = Evaluate(h, CtxS());
+    CHECK(s.elements.size() == 4);
+    if (s.elements.size() == 4) CHECK(s.elements[0].opacity == 0 && s.elements[1].opacity == 1 && s.elements[3].opacity == 1);
+    // an arrangement put inside the bracket closes it; a Pick with nothing under it is refused
+    CHECK(!RackAddPart(h, 0, -1, "pick", &why) && !why.empty());
+    CHECK(RackRemovePart(h, 0, 2, &why));
+    CHECK(Kinds(h, 0) == "layer grid fade");
+    CHECK(Evaluate(h, CtxS()).elements[0].opacity == 0);  // the Fade now acts on every copy
 }

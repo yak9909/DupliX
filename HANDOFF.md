@@ -7,9 +7,11 @@
 - **進み:** Task 1 `34344c3`（表示名・`M2 (Spacing)`・Input > Macro のサブメニュー・空き所へのドラッグ）、Task 2 `6c6df51`（X/Y/Z を 1 つのベクトルの入力に、要素の線、古い名前 cx などは読み替え）、
   Task 3 `13f35cb`（ノード表示の波括弧と X/Y/Z の行、アダプター）、Task 4 `f01d66f`（式の m3 を入口に、Macro ノードをつなぐ）。Task 5 `081b9a6`（Merge の入力 a..z）、Task 6 `8ef69ff`（Stack→Rack の改名）・`7658660`（ラックの核: 鎖・部品の認識・追加/削除/移動・名前）。
   台帳 `.superpowers/sdd/2026-12-01-rack/progress.md`（Ruling の行あり）。試験: dxg5 ALL PASS、エディター 3 本 PASS。
-- **中断（12/01 昼、利用枠 95%、リセット 14:00）:** Task 7（Turn と Pick）の途中。**試験だけ書いた（RED、未 commit）:** `tests/dxg5/test_rack.cpp` の末尾の
-  `rack_turn_grid`・`rack_turn_circle`・`rack_pick`（`RackTurn`・`RackSetTurn`・`RackPick`・`RackSetPick`・`RackUnitNoun` が未定義でビルドが通らない）。
-- **次の 1 手:** Task 7 の実装（`src/dxg5/dx5_rack.cpp`・`edit.h`）。筆者の決めた形:
+- **Task 7 済み（12/01 午後）:** Turn と Pick（`RackTurn`・`RackSetTurn`・`RackSetPick`・`RackPickOf`・`RackUnitNoun`、括弧を整える `Tidy`）。判断は台帳の Task 7 の Ruling の行。
+  試験: dxg5 ALL PASS（3120 件。`rack_turn_*`・`rack_pick`・`rack_pick_brackets`。保存とコード表示の読み直しでも部品が残る）、エディター `editor_test.txt`・`rack_test.txt` PASS（エディターを作り直して確認）。
+- **次の 1 手:** Task 8（Layer・Choose・Index Table・Weighted Random と Source の廃止。計画の 164 行目から）。
+- **気を付けること:** 作業ツリーに改行コード（CRLF）だけ変わった 24 ファイルがある（以前の checkout の名残、中身は同じ）。commit しない（`git add` はファイルを指定）。
+- （済み）Task 7 の筆者の決めた形（実装もこのとおり）:
   - Turn: 配置 P の直後に Set Position（level = P の key）→ Set Rotation（同）、両方に 1 つの Expression（出口 2 つ: `p = rot(0, 0, turn) * position`、`r = rot(0, 0, turn) * rotation`、入口 turn）。
     0 以外にした時に作り、0 に戻したら消す。部品の認識は配置の部品に吸収（`RackPart` に `bottom` を足して PartBottom を直す）。複数行の式の比較は行ごとに PrintExpr で正規化。
   - Pick: Set 部品の `where` につながる Expression（Bool）。U = `parent.` × j + `index`（j = すぐ上の配置の、上から数えた順番。0 なら copy）。

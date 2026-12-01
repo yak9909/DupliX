@@ -3,6 +3,7 @@
 // dx5_print.cpp), further geometry inputs (Merge, Place) are branches under their node.
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <map>
 #include <set>
 
@@ -357,13 +358,120 @@ int ValueUses(const Graph& g, uint32_t id)
     return u;
 }
 
-// the Set part a node is the main of (null: none)
-const SetTemplate* SetPartOf(const Graph& g, const Node& n, uint32_t* expr)
+bool IsSetKind(const std::string& kind)
+{
+    for (const SetTemplate& t : SetTemplates())
+        if (kind == t.kind) return true;
+    return false;
+}
+
+// a formula in one written form, line by line ("name = expr\n" each)
+std::string NormalLines(const std::string& text)
+{
+    std::vector<FormulaLine> lines;
+    Diag d;
+    if (!ParseFormula(text, &lines, &d)) return text;
+    std::string s;
+    for (const FormulaLine& l : lines) s += l.name + " = " + PrintExpr(*l.expr) + "\n";
+    return s;
+}
+
+bool HasOnly(const Node& n, std::initializer_list<const char*> names)
+{
+    if (n.inputs.size() != names.size()) return false;
+    for (const char* x : names)
+        if (!n.In(x)) return false;
+    return true;
+}
+
+int OutputIndex(const Graph& g, const Node& n, const std::string& name)
+{
+    const std::vector<OutputDef> outs = OutputsOf(g, n);
+    for (int k = 0; k < (int)outs.size(); k++)
+        if (outs[k].name == name) return k;
+    return -1;
+}
+
+bool WhereOpen(const Node& n)
+{
+    const InputSlot* w = n.In("where");
+    return w && !w->link.from && !HasAdapter(*w) && w->value.b();
+}
+
+// ---- Turn (Rack design 2.4): placement -> Set Position -> Set Rotation, on the placement's level ----
+const char* const kTurnFormula = "p = rot(0, 0, turn) * position\nr = rot(0, 0, turn) * rotation";
+struct TurnNodes {
+    uint32_t pos = 0, rot = 0, expr = 0;
+};
+bool FindTurn(const Graph& g, const Node& p, TurnNodes* t)
+{
+    auto setOn = [&](uint32_t from, const char* type) -> const Node* {
+        const auto u = Users(g, from);
+        if (u.size() != 1 || u[0].second != "geometry") return nullptr;
+        const Node* s = g.Find(u[0].first);
+        return s && s->type == type && s->level == p.key && s->space == 0 && WhereOpen(*s) ? s : nullptr;
+    };
+    const Node* sp = setOn(p.id, "set_position");
+    const Node* sr = sp ? setOn(sp->id, "set_rotation") : nullptr;
+    if (!sr) return false;
+    const InputSlot* a = sp->In("position");
+    const InputSlot* b = sr->In("rotation");
+    if (!a || !b || !a->link.from || a->link.from != b->link.from || HasAdapter(*a) || HasAdapter(*b)) return false;
+    const Node* e = g.Find(a->link.from);
+    if (!e || e->type != "expr" || !HasOnly(*e, {"turn"}) || ValueUses(g, e->id) != 2) return false;
+    if (NormalLines(e->text) != NormalLines(kTurnFormula)) return false;
+    if (a->link.output != OutputIndex(g, *e, "p") || b->link.output != OutputIndex(g, *e, "r")) return false;
+    *t = {sp->id, sr->id, e->id};
+    return true;
+}
+
+// ---- Pick (Rack design 2.5): Index -> Expression (Bool) -> the bracket's Set nodes' where ----
+struct PickForm {
+    const char* formula;
+    std::initializer_list<const char*> inputs;
+};
+const PickForm& PickFormOf(int mode)
+{
+    static const PickForm forms[] = {
+        {"unit >= start && (unit - start) % n == 0", {"unit", "start", "n"}},
+        // the unit's own random number from the unit and the key (seed is a built-in name)
+        {"_h = sin((unit + 1) * 12.9898 + key * 78.233) * 43758.5453\nvalue = (_h - floor(_h)) * 100 < percent",
+         {"unit", "key", "percent"}},
+        {"unit < n", {"unit", "n"}},
+        {"unit >= first && unit <= last", {"unit", "first", "last"}},
+    };
+    return forms[std::clamp(mode, 0, 3)];
+}
+struct PickNodes {
+    uint32_t expr = 0, index = 0;
+    int mode = -1;
+};
+bool FindPick(const Graph& g, uint32_t exprId, PickNodes* pk)
+{
+    const Node* e = g.Find(exprId);
+    if (!e || e->type != "expr") return false;
+    const InputSlot* u = e->In("unit");
+    const Node* ix = u && u->link.from && u->link.output == 0 && !HasAdapter(*u) ? g.Find(u->link.from) : nullptr;
+    if (!ix || ix->type != "index" || (ix->setting != 0 && ix->setting != 2) || ValueUses(g, ix->id) != 1) return false;
+    const std::string text = NormalLines(e->text);
+    for (int m = 0; m < 4; m++)
+        if (HasOnly(*e, PickFormOf(m).inputs) && text == NormalLines(PickFormOf(m).formula)) {
+            *pk = {exprId, ix->id, m};
+            return true;
+        }
+    return false;
+}
+
+// the Set part a node is the main of (null: none); `pick`: the Pick feeding its where (0: none)
+const SetTemplate* SetPartOf(const Graph& g, const Node& n, uint32_t* expr, uint32_t* pick)
 {
     for (const SetTemplate& t : SetTemplates()) {
         if (n.type != t.set || n.level != "leaves" || n.space != t.space) continue;
         const InputSlot* w = n.In("where");
-        if (!w || w->link.from || HasAdapter(*w) || !w->value.b()) continue;
+        if (!w || HasAdapter(*w)) continue;
+        PickNodes pn;
+        if (w->link.from ? w->link.output != 0 || !FindPick(g, w->link.from, &pn) : !w->value.b()) continue;
+        *pick = w->link.from;
         const InputSlot* v = n.In(t.input);
         const Node* e = v && v->link.from ? g.Find(v->link.from) : nullptr;
         if (!e || e->type != "expr" || v->link.output != 0 || ValueUses(g, e->id) != 1) continue;
@@ -447,36 +555,56 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
     }
     for (size_t i = 0; i < seg.size(); i++) {
         const Node* n = g.Find(seg[i]);
-        uint32_t e = 0;
+        const bool free = !(shared && i == 0);
+        uint32_t e = 0, pick = 0;
         RackPart p;
-        if (!(shared && i == 0) && IsPlacement(n->type)) {
-            p = {n->type, {n->id}, n->id, 0, 0};
-        } else if (const SetTemplate* t = !(shared && i == 0) ? SetPartOf(g, *n, &e) : nullptr) {
-            p = {t->kind, {n->id, e}, n->id, e, 0};
+        TurnNodes t;
+        if (free && IsPlacement(n->type)) {
+            p.kind = n->type, p.nodes = {n->id}, p.main = p.bottom = n->id;
+            // its Turn nodes, when they come right after it on the chain
+            if (FindTurn(g, *n, &t) && i + 2 < seg.size() && seg[i + 1] == t.pos && seg[i + 2] == t.rot) {
+                p.nodes = {n->id, t.pos, t.rot, t.expr}, p.bottom = t.rot;
+                i += 2;
+            }
+        } else if (const SetTemplate* st = free ? SetPartOf(g, *n, &e, &pick) : nullptr) {
+            if (pick && (parts.empty() || parts.back().pick != pick)) {
+                PickNodes pn;
+                FindPick(g, pick, &pn);
+                RackPart k;
+                k.kind = "pick", k.nodes = {pn.index, pick}, k.main = pick;
+                parts.push_back(k);
+            }
+            p.kind = st->kind, p.nodes = {n->id, e}, p.main = p.bottom = n->id, p.expr = e, p.pick = pick;
         } else {
             if (!parts.empty() && parts.back().kind == "nodes") {
                 parts.back().nodes.push_back(n->id);
+                parts.back().bottom = n->id;
                 continue;
             }
-            p = {"nodes", {n->id}, n->id, 0, 0};
+            p.kind = "nodes", p.nodes = {n->id}, p.main = p.bottom = n->id;
         }
         parts.push_back(p);
+    }
+    // the brackets: the Set parts under each Pick that it feeds
+    for (size_t k = 0; k < parts.size(); k++) {
+        if (parts[k].kind != "pick") continue;
+        size_t b = k + 1;
+        while (b < parts.size() && parts[b].pick == parts[k].main) b++;
+        for (size_t j = k + 1; j < b; j++) parts[j].bracket = b - k == 2 ? 4 : j == k + 1 ? 1 : j + 1 == b ? 3 : 2;
     }
     return parts;
 }
 
-// a part's top and bottom chain nodes (its Set node is both for a Set part)
-uint32_t PartTop(const RackPart& p) { return p.nodes.empty() ? 0 : p.nodes.front(); }
-uint32_t PartBottom(const RackPart& p)
-{
-    if (p.nodes.empty()) return 0;
-    return p.expr ? p.main : p.nodes.back();
-}
+// a part's top and bottom chain nodes (its Set node is both for a Set part; a pick has none)
+uint32_t PartTop(const RackPart& p) { return p.kind == "pick" || p.nodes.empty() ? 0 : p.nodes.front(); }
+uint32_t PartBottom(const RackPart& p) { return p.bottom; }
 
-// where part `at` of the list starts: its top node's first geometry input (nothing: the chain's end)
+// where part `at` of the list starts: its top node's first geometry input (nothing: the chain's end). A Pick
+// starts where the first part of its bracket does.
 bool InsertPoint(const Graph& g, const RackChain& c, const std::vector<RackPart>& parts, int at, uint32_t* consumer,
                  std::string* input)
 {
+    while (at >= 0 && at < (int)parts.size() && parts[at].kind == "pick") at++;
     if (at < 0 || at >= (int)parts.size()) {
         *consumer = c.into, *input = c.input;
         return true;
@@ -577,6 +705,58 @@ bool ChainAt(const Graph& g, int chain, RackChain* c, std::vector<RackPart>* par
     *parts = RackParts(g, chain);
     return true;
 }
+
+std::set<uint32_t> PicksIn(const std::vector<RackPart>& parts)
+{
+    std::set<uint32_t> r;
+    for (const RackPart& p : parts)
+        if (p.kind == "pick") r.insert(p.main);
+    return r;
+}
+
+// After an operation: a bracket ends at the first part that is not in it (a Set part of the same Pick further
+// down leaves it), each Pick counts the nearest arrangement above it, and a Pick of `picks` that feeds nothing now
+// goes (its Expression and Index).
+void Tidy(Graph& g, int chain, const std::set<uint32_t>& picks)
+{
+    RackChain c;
+    std::vector<RackPart> parts;
+    if (ChainAt(g, chain, &c, &parts, nullptr)) {
+        std::set<uint32_t> closed, aimed;
+        uint32_t open = 0;
+        std::string place;  // the nearest arrangement above (its key)
+        for (const RackPart& p : parts) {
+            if (p.kind == "pick") {
+                if (!aimed.insert(p.main).second) continue;
+                Node* ix = g.Find(p.nodes[0]);
+                const int setting = place.empty() ? 0 : 2;
+                if (ix && (ix->setting != setting || ix->level != place)) ix->setting = setting, ix->level = place;
+                continue;
+            }
+            if (IsPlacement(p.kind)) place = g.Find(p.main)->key;
+            if (p.pick) {
+                if (p.pick == open) continue;
+                if (closed.count(p.pick)) {
+                    g.Find(p.main)->In("where")->link = {};
+                    continue;
+                }
+                if (open) closed.insert(open);
+                open = p.pick;
+                continue;
+            }
+            if (open) closed.insert(open), open = 0;
+        }
+    }
+    for (uint32_t e : picks) {
+        if (!g.Find(e) || ValueUses(g, e) != 0) continue;
+        PickNodes pn;
+        if (FindPick(g, e, &pn)) RemoveNode(g, pn.index);
+        RemoveNode(g, e);
+    }
+}
+
+// the part's Set node's where (a Set part)
+InputSlot* WhereOf(Graph& g, const RackPart& p) { return g.Find(p.main)->In("where"); }
 }  // namespace
 
 uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::string* why)
@@ -601,11 +781,32 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
     if (head.empty()) head = FreshHead(g);
     const Node* cn = g.Find(consumer);
     const double x = up ? (up->x + cn->x) / 2 : cn->x - 240, y = (up ? std::max(up->y, cn->y) : cn->y) + 90;
+    const std::set<uint32_t> picks = PicksIn(parts);
     if (IsPlacement(kind)) {
         const uint32_t id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
         g.Find(id)->In("elm")->link = before;
         g.Find(consumer)->In(input)->link = {id, 0};
+        Tidy(g, chain, picks);  // put inside a bracket: the bracket ends above it
         return id;
+    }
+    if (kind == "pick") {
+        // its bracket: the Set parts from here down to the first part of another kind
+        std::vector<uint32_t> sets;
+        for (int k = at; k < (int)parts.size() && IsSetKind(parts[k].kind); k++) sets.push_back(parts[k].main);
+        if (sets.empty()) return fail("put a Pick above a Rotate, Scale, Move or Fade");
+        const uint32_t ix = AddNode(g, "index", UniqueKey(g, head + "_pick_index"), x - 440, y);
+        const uint32_t e = AddNode(g, "expr", UniqueKey(g, head + "_pick"), x - 220, y);
+        std::string w;
+        if (!SetFormula(g, e, PickFormOf(0).formula, &w)) {
+            RemoveNode(g, ix), RemoveNode(g, e);
+            return fail(w);
+        }
+        Node* en = g.Find(e);
+        en->In("unit")->link = {ix, 0};
+        en->In("n")->value = Value::I(2), en->In("start")->value = Value::I(0);
+        for (uint32_t s : sets) g.Find(s)->In("where")->link = {e, 0};
+        Tidy(g, chain, picks);  // aims the Index; a Pick whose whole bracket moved here goes
+        return e;
     }
     for (const SetTemplate& t : SetTemplates()) {
         if (kind != t.kind) continue;
@@ -621,6 +822,14 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
             if (InputSlot* x = g.Find(e)->In(in.first)) x->value = Value::F(in.second);
         g.Find(set)->In(t.input)->link = {e, 0};
         g.Find(consumer)->In(input)->link = {set, 0};
+        // put right under a Pick, or between two parts of its bracket: in the bracket
+        if (at > 0) {
+            const RackPart& above = parts[at - 1];
+            uint32_t into = above.kind == "pick" ? above.main : 0;
+            if (above.pick && at < (int)parts.size() && parts[at].pick == above.pick) into = above.pick;
+            if (into) g.Find(set)->In("where")->link = {into, 0};
+        }
+        Tidy(g, chain, picks);
         return set;
     }
     return fail("no part " + kind);
@@ -638,6 +847,13 @@ bool RackRemovePart(Graph& g, int chain, int part, std::string* why)
     if (part < 0 || part >= (int)parts.size()) return fail("no such part");
     const RackPart& p = parts[part];
     if (p.kind == "layer") return fail("the layer stays");
+    const std::set<uint32_t> picks = PicksIn(parts);
+    if (p.kind == "pick") {
+        // its parts stay, on every copy again (their where is unwired)
+        for (uint32_t id : p.nodes) RemoveNode(g, id);
+        Tidy(g, chain, picks);
+        return true;
+    }
     // what fed its top feeds what its bottom fed
     const Node* top = g.Find(PartTop(p));
     const InputSlot* in = top ? FirstGeo(g, *top) : nullptr;
@@ -647,6 +863,7 @@ bool RackRemovePart(Graph& g, int chain, int part, std::string* why)
     if (part + 1 < (int)parts.size()) InsertPoint(g, c, parts, part + 1, &consumer, &input);
     g.Find(consumer)->In(input)->link = up;
     for (uint32_t id : p.nodes) RemoveNode(g, id);
+    Tidy(g, chain, picks);  // the last part of a bracket gone: its Pick goes too
     return true;
 }
 
@@ -662,7 +879,20 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
     const int a = dir < 0 ? part - 1 : part, b = a + 1;  // a above b
     if (a < 0 || b >= (int)parts.size() || parts[a].kind == "layer" || parts[b].kind == "layer")
         return fail(dir < 0 ? "this part cannot move up" : "this part cannot move down");
+    if (part >= 0 && part < (int)parts.size() && parts[part].kind == "pick") return fail("a Pick does not move");
+    const std::set<uint32_t> picks = PicksIn(parts);
+    // across a Pick: a Set part goes out of its bracket (up) or into it (down); the chain stays
+    if (parts[a].kind == "pick" || parts[b].kind == "pick") {
+        const bool in = parts[b].kind == "pick";
+        const RackPart& s = in ? parts[a] : parts[b];
+        if (!IsSetKind(s.kind)) return fail("only a Rotate, Scale, Move or Fade goes in or out of a Pick");
+        WhereOf(g, s)->link = in ? Link{parts[b].main, 0} : Link{};
+        Tidy(g, chain, picks);
+        return true;
+    }
     const RackPart A = parts[a], B = parts[b];
+    // two Set parts: the place decides the bracket (the moved one takes the other's)
+    if (IsSetKind(A.kind) && IsSetKind(B.kind) && A.pick != B.pick) std::swap(WhereOf(g, A)->link, WhereOf(g, B)->link);
     // ... -> A -> B -> next  becomes  ... -> B -> A -> next
     InputSlot* aIn = const_cast<InputSlot*>(FirstGeo(g, *g.Find(PartTop(A))));
     InputSlot* bIn = const_cast<InputSlot*>(FirstGeo(g, *g.Find(PartTop(B))));
@@ -673,6 +903,7 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
     bIn->link = intoA;
     aIn->link = {PartBottom(B), 0};
     g.Find(consumer)->In(input)->link = {PartBottom(A), 0};
+    Tidy(g, chain, picks);
     return true;
 }
 
@@ -712,6 +943,127 @@ bool RackSetChainName(Graph& g, int chain, const std::string& name)
     if (seg.empty()) return false;
     g.Find(seg[0])->label = name;
     return true;
+}
+
+// ---- Turn and Pick (Rack design 2.4, 2.5) ----
+double RackTurn(const Graph& g, uint32_t placement)
+{
+    const Node* p = g.Find(placement);
+    TurnNodes t;
+    if (!p || !FindTurn(g, *p, &t)) return 0;
+    return AsFloat(g.Find(t.expr)->In("turn")->value);
+}
+
+bool RackSetTurn(Graph& g, uint32_t placement, double degrees)
+{
+    const Node* p = g.Find(placement);
+    if (!p || !IsPlacement(p->type) || !std::isfinite(degrees)) return false;
+    TurnNodes t;
+    if (FindTurn(g, *p, &t)) {
+        if (degrees != 0) return SetConst(g, t.expr, "turn", degrees);
+        // back to 0: the nodes go, the arrangement feeds what they fed
+        for (const auto& [c, in] : Users(g, t.rot)) g.Find(c)->In(in)->link = {placement, 0};
+        RemoveNode(g, t.rot), RemoveNode(g, t.pos), RemoveNode(g, t.expr);
+        return true;
+    }
+    if (degrees == 0) return true;
+    const auto users = Users(g, placement);
+    if (users.size() != 1) return false;
+    const std::string key = p->key;
+    std::string head = ChainHead(*p);
+    if (head.empty()) head = key;
+    const double px = p->x, py = p->y;
+    const uint32_t sp = AddNode(g, "set_position", UniqueKey(g, head + "_set_position"), px + 120, py + 60);
+    const uint32_t sr = AddNode(g, "set_rotation", UniqueKey(g, head + "_set_rotation"), px + 240, py + 60);
+    const uint32_t e = AddNode(g, "expr", UniqueKey(g, g.Find(sp)->key + ".turn"), px + 60, py + 160);
+    std::string w;
+    if (!SetFormula(g, e, kTurnFormula, &w) || !SetConst(g, e, "turn", degrees)) {
+        RemoveNode(g, sp), RemoveNode(g, sr), RemoveNode(g, e);
+        return false;
+    }
+    const int po = OutputIndex(g, *g.Find(e), "p"), ro = OutputIndex(g, *g.Find(e), "r");
+    Node* a = g.Find(sp);
+    a->level = key;
+    a->In("geometry")->link = {placement, 0};
+    a->In("position")->link = {e, po};
+    Node* b = g.Find(sr);
+    b->level = key;
+    b->In("geometry")->link = {sp, 0};
+    b->In("rotation")->link = {e, ro};
+    g.Find(users[0].first)->In(users[0].second)->link = {sr, 0};
+    return true;
+}
+
+bool RackSetPick(Graph& g, int chain, int part, const RackPick& pick)
+{
+    RackChain c;
+    std::vector<RackPart> parts;
+    if (!ChainAt(g, chain, &c, &parts, nullptr) || part < 0 || part >= (int)parts.size() || parts[part].kind != "pick")
+        return false;
+    if (!std::isfinite(pick.a) || !std::isfinite(pick.b)) return false;
+    const uint32_t e = parts[part].main;
+    std::string w;
+    if (!SetFormula(g, e, PickFormOf(pick.mode).formula, &w)) return false;
+    Node* n = g.Find(e);
+    auto whole = [](double v) { return Value::I((int64_t)std::llround(v)); };
+    switch (std::clamp(pick.mode, 0, 3)) {
+    case 0:
+        n->In("n")->value = Value::I(std::max<int64_t>(1, std::llround(pick.a)));
+        n->In("start")->value = whole(pick.b);
+        break;
+    case 1:
+        n->In("percent")->value = Value::F(pick.a);
+        n->In("key")->value = Value::I((int64_t)(pick.seed & 0x7fffffffffffffffull));
+        break;
+    case 2: n->In("n")->value = whole(pick.a); break;
+    case 3:
+        n->In("first")->value = whole(pick.a);
+        n->In("last")->value = whole(pick.b);
+        break;
+    }
+    return true;
+}
+
+bool RackPickOf(const Graph& g, int chain, int part, RackPick* pick)
+{
+    RackChain c;
+    std::vector<RackPart> parts;
+    if (!ChainAt(g, chain, &c, &parts, nullptr) || part < 0 || part >= (int)parts.size() || parts[part].kind != "pick")
+        return false;
+    PickNodes pn;
+    if (!FindPick(g, parts[part].main, &pn)) return false;
+    const Node* n = g.Find(pn.expr);
+    auto at = [&](const char* name) { return AsFloat(n->In(name)->value); };
+    RackPick r;
+    r.mode = pn.mode;
+    switch (pn.mode) {
+    case 0: r.a = at("n"), r.b = at("start"); break;
+    case 1: r.a = at("percent"), r.seed = (uint64_t)at("key"); break;
+    case 2: r.a = at("n"), r.b = 0; break;
+    case 3: r.a = at("first"), r.b = at("last"); break;
+    }
+    *pick = r;
+    return true;
+}
+
+std::string RackUnitNoun(const Graph& g, int chain, int part)
+{
+    RackChain c;
+    std::vector<RackPart> parts;
+    if (!ChainAt(g, chain, &c, &parts, nullptr) || part < 0 || part >= (int)parts.size()) return "";
+    // the nearest arrangement above counts; what it holds is the unit (the next arrangement above it, else a copy)
+    int k = part - 1;
+    while (k >= 0 && !IsPlacement(parts[k].kind)) k--;
+    for (int j = k - 1; j >= 0; j--) {
+        if (!IsPlacement(parts[j].kind)) continue;
+        static const std::map<std::string, std::string> nouns = {{"grid", "grid"},     {"circle", "ring"},
+                                                                 {"line", "line"},     {"polar", "ring"},
+                                                                 {"sphere", "sphere"}, {"fibonacci", "spiral"},
+                                                                 {"point", "copy"}};
+        auto it = nouns.find(parts[j].kind);
+        return it == nouns.end() ? "copy" : it->second;
+    }
+    return "copy";
 }
 
 }  // namespace dx5

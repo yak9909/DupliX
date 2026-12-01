@@ -194,11 +194,13 @@ std::vector<RackChain> RackChains(const Graph& g);
 // A part: a fixed pattern of nodes (Rack design 3.2), found top to bottom; nodes that match no pattern are one
 // "nodes" part. "layer" (the source) is first in a duplication: with nothing in the top arrangement's elm, This Layer.
 struct RackPart {
-    std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, nodes
+    std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, pick, nodes
     std::vector<uint32_t> nodes; // every node of the part (top to bottom; a Set part's Expression after it)
     uint32_t main = 0;           // the node the part shows: the arrangement, the Set node
     uint32_t expr = 0;           // a Set part's Expression (its inputs are the fields)
-    int bracket = 0;             // inside a Pick's bracket: 1 first, 2 inside, 3 last (Task 7)
+    int bracket = 0;             // inside a Pick's bracket: 1 first, 2 inside, 3 last, 4 the only one
+    uint32_t pick = 0;           // a Set part in a bracket: the Pick's Expression (feeds its where); a "pick" part: 0
+    uint32_t bottom = 0;         // the part's last node on the chain (an arrangement's Turn nodes; 0: a pick or the layer)
 };
 // The parts of duplication `chain` (index into RackChains), or of the Merge (-1: what acts on them all).
 std::vector<RackPart> RackParts(const Graph& g, int chain);
@@ -214,5 +216,26 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why);
 // A new duplication (This Layer and a Grid) into the Merge (made when there is none). Returns its index.
 int RackAddChain(Graph& g);
 bool RackSetChainName(Graph& g, int chain, const std::string& name);
+
+// ---- Turn and Pick (Rack design 2.4, 2.5) ----
+// An arrangement's Turn (degrees about Z, about the arrangement's origin): right after it a Set Position and a Set
+// Rotation on its level, both fed by one Expression (p = rot(0, 0, turn) * position, r = ... * rotation). The nodes
+// are made at the first non-zero value and go at 0; they belong to the arrangement's part.
+double RackTurn(const Graph& g, uint32_t placement);
+bool RackSetTurn(Graph& g, uint32_t placement, double degrees);
+// A Pick: an Index (level: the nearest arrangement above) into an Expression whose Bool feeds the where of the Set
+// parts under it, up to the next arrangement, Pick or other part (the bracket). "+ Pick" with no Set part under it
+// is refused; a Pick does not move; taking it out frees its parts. Moving a Set part across the Pick takes it in or
+// out; a part's place decides its bracket.
+struct RackPick {
+    int mode = 0;       // 0 Every N (a = N, b = start), 1 Random % (a = percent, seed), 2 First N (a), 3 Range (a..b)
+    double a = 2, b = 0;
+    uint64_t seed = 0;
+};
+bool RackSetPick(Graph& g, int chain, int part, const RackPick& pick);
+bool RackPickOf(const Graph& g, int chain, int part, RackPick* pick);
+// The unit a Pick counts: "copy" when the nearest arrangement above holds the layer itself, else that arrangement's
+// content ("ring" for a Circle's, "grid" for a Grid's ...).
+std::string RackUnitNoun(const Graph& g, int chain, int part);
 
 }  // namespace dx5
