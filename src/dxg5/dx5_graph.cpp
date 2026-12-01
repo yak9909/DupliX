@@ -320,6 +320,26 @@ void FromV1(const dxg::Graph& v1, Graph* out)
             Node near = *g.Find(n.id);
             const NodeDef* d = FindDef(near.type);
             int idx = d ? d->Input(name) : -1;
+            // a value that is a vector's component now (Grid's countX -> cx -> count.x: Rack design 6.6)
+            std::string base;
+            int axis = -1;
+            if (idx < 0 && PartName(OldPartName(near.type, name), &base, &axis) && near.In(base)) {
+                int k = -1;
+                Link link;
+                if (PlainMacro(p.in, &k)) link = {macroNode(k, near), 0};
+                else if (std::any_of(p.in.links.begin(), p.in.links.end(), [](const dxg::Link& l) { return dxg::MacroIndex(l.src) >= 0; }))
+                    link = {exprNode(near.key + "." + base + "." + char('x' + axis), FormulaOf(p.in), near), 0};
+                InputSlot* s = g.Find(n.id)->In(base);
+                if (link.from) {
+                    s->part[axis] = link;
+                } else {
+                    Value vec;
+                    if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
+                    (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = p.in.base;
+                    s->value = vec;
+                }
+                continue;
+            }
             // the Output's Copy Scale (removed 11/30) is kept as an unknown input for MigrateCopyScale
             const bool copyScale = idx < 0 && near.type == "output" && name == "copy_scale";
             if (copyScale) {
@@ -636,6 +656,10 @@ std::string SerializeBody(const Graph& g, bool top)
             } else {
                 const std::string v = ValueText(in.value);
                 if (!v.empty()) s += "in " + std::to_string(n.id) + " " + in.name + " const " + v + "\n";
+                for (int a = 0; a < 3; a++)  // a vector input's wired components (version 4)
+                    if (in.part[a].from)
+                        s += "in " + std::to_string(n.id) + " " + in.name + "." + char('x' + a) + " link " +
+                             std::to_string(in.part[a].from) + " " + std::to_string(in.part[a].output) + "\n";
             }
         }
         if (!n.text.empty() && !math) s += "text " + std::to_string(n.id) + " " + EscapeLine(n.text) + "\n";
@@ -824,7 +848,23 @@ bool ParseBody(const std::string& text, Graph* gp)
             if (ok && t[3] == "const") ok = ParseValue(t[4], &s.value);
             else if (ok && t[3] == "link" && t.size() >= 6) ok = ParseInt(t[4], &s.link.from) && ParseInt(t[5], &s.link.output);
             else ok = false;
-            if (ok) {
+            // a component (`count.x`, version 4) or a name before 12/01 that is one now (`cx`: Rack design 6.6)
+            std::string base;
+            int axis = -1;
+            const std::string now = ok ? OldPartName(n->type, s.name) : "";
+            const bool part = ok && (PartName(now.empty() ? s.name : now, &base, &axis)) && n->In(base);
+            if (part) {
+                InputSlot* have = n->In(base);
+                if (s.link.from) {
+                    have->part[axis] = s.link, have->link = {};
+                } else {
+                    Value vec, c;
+                    if (!Convert(have->value, Type::Vector, &vec)) vec = Value::V({});
+                    const double x = Convert(s.value, Type::Float, &c) ? c.f : 0;
+                    (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = x;
+                    have->value = vec;
+                }
+            } else if (ok) {
                 if (InputSlot* have = n->In(s.name)) {
                     if (s.link.from) have->link = s.link;
                     else {
@@ -852,8 +892,11 @@ bool ParseBody(const std::string& text, Graph* gp)
     }
     // wires from nodes that are not there are dropped
     for (Node& n : g.nodes)
-        for (InputSlot& s : n.inputs)
+        for (InputSlot& s : n.inputs) {
             if (s.link.from && !g.Find(s.link.from)) s.link = {};
+            for (Link& p : s.part)
+                if (p.from && !g.Find(p.from)) p = {};
+        }
     for (const Node& n : g.nodes)
         if (n.id >= g.nextId) g.nextId = n.id + 1;
     for (Node& n : g.nodes)

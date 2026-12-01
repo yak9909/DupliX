@@ -13,7 +13,9 @@
 
 namespace dx5 {
 
-constexpr int kFormatVersion = 3;  // 3: a node's level= and space= (design v5 20.4); 2 reads the same
+// 3: a node's level= and space= (design v5 20.4); 4: a vector input's components (`in <id> count.x link ...`), X / Y /
+// Z inputs of one vector (Rack design 6.6). 2 and 3 read the same (their cx / sx / rotation_x ... become components).
+constexpr int kFormatVersion = 4;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumLayers = 8;
@@ -25,9 +27,12 @@ struct Link {
 
 struct InputSlot {
     std::string name;
-    Value value;  // used when no wire feeds it
+    Value value;  // used when no wire feeds it (a vector input: the components no wire feeds)
     Link link;
+    Link part[3];  // a vector input: wires into x / y / z (the adapter, Rack design 6.6); never with `link`
 };
+// A vector input with a wire into one of its components (the editor draws the adapter then).
+inline bool HasAdapter(const InputSlot& s) { return s.part[0].from || s.part[1].from || s.part[2].from; }
 
 struct Node {
     uint32_t id = 0;          // unique in the graph while the node lives (the stored wires refer to it)

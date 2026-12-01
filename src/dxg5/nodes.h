@@ -28,6 +28,12 @@ struct InputDef {
 // The code and the stored graph keep `name`.
 std::string InputLabel(const InputDef& in);
 
+// "count.x" -> ("count", 0): a vector input's component (Rack design 6.6). False for a name without .x / .y / .z.
+bool PartName(const std::string& name, std::string* base, int* axis);
+// The names before 12/01 that are now a vector input's component, for a node type ("grid", "cx" -> "count.x";
+// "transform", "rotation_z" -> "rotation.z"); "" when it is not one. Code, scripts and stored graphs read them.
+std::string OldPartName(const std::string& type, const std::string& name);
+
 struct OutputDef {
     std::string name;
     Type type = Type::Float;

@@ -51,7 +51,7 @@ TEST(circle_in_grid)
 
 TEST(elm_unwired_same)
 {
-    const auto r = Evaluate(ReadNest("g = grid(3, 2)\noutput(g)\n"), {});
+    const auto r = Evaluate(ReadNest("g = grid(count: vec(3, 2, 1))\noutput(g)\n"), {});
     CHECK(r.warnings.empty() && r.elements.size() == 6);
     for (size_t i = 0; i < r.elements.size(); ++i) {
         CHECK(r.elements[i].id == dxg::MixId(HashStr("g/pts"), i));
@@ -59,7 +59,7 @@ TEST(elm_unwired_same)
         CHECK_NEAR(r.elements[i].pos[1], (static_cast<double>(i / 3) - 0.5) * 100, 1e-9);
         CHECK_NEAR(r.elements[i].pos[2], 0, 1e-9);
     }
-    const auto empty = Evaluate(ReadNest("e = points(0)\ng = grid(3, 2, elm: e)\noutput(g)\n"), {});
+    const auto empty = Evaluate(ReadNest("e = points(0)\ng = grid(count: vec(3, 2, 1), elm: e)\noutput(g)\n"), {});
     CHECK(empty.warnings.empty() && empty.elements.empty());
 }
 
@@ -76,7 +76,7 @@ TEST(place_is_instance)
 
 TEST(merge_first_keeps_ids)
 {
-    const auto r = Evaluate(ReadNest("g = grid(2, 1)\np = points(3)\nm = merge(g, p)\noutput(m)\n"), {});
+    const auto r = Evaluate(ReadNest("g = grid(count: vec(2, 1, 1))\np = points(3)\nm = merge(g, p)\noutput(m)\n"), {});
     CHECK(r.warnings.empty() && r.elements.size() == 5);
     for (size_t i = 0; i < r.elements.size(); ++i) {
         if (i < 2) {
@@ -197,7 +197,7 @@ TEST(legacy_ids_unchanged)
 
 TEST(huge_nesting_cut)
 {
-    const std::string nested = "a = grid(1000, 1000)\nb = grid(1000, 1000, elm: a)\n";
+    const std::string nested = "a = grid(count: vec(1000, 1000, 1))\nb = grid(count: vec(1000, 1000, 1), elm: a)\n";
     for (const char* tail : {"output(b)\n", "f = flatten(b)\noutput(f)\n"}) {
         const Graph g = ReadNest(nested + tail);
         const auto start = std::chrono::steady_clock::now();

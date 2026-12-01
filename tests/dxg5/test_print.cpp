@@ -72,7 +72,8 @@ TEST(print_v1_default_preset)
     dxg::Graph v1 = dxg::DefaultPreset().graph;
     CHECK(Parse(dxg::Serialize(v1), &g, &err));
     const std::string code = GraphToCode(g);
-    CHECK(code.find("grid1 = grid(cx: m1 /*Count*/, cy: m1 /*Count*/, sx: m2 /*Spacing*/, sy: m2 /*Spacing*/)") != std::string::npos);
+    if (code.find("spacing: vec(m2 /*Spacing*/, m2 /*Spacing*/, 100))") == std::string::npos) std::printf("%s", code.c_str());
+    CHECK(code.find("grid1 = grid(count: vec(m1 /*Count*/, m1 /*Count*/, 1), spacing: vec(m2 /*Spacing*/, m2 /*Spacing*/, 100))") != std::string::npos);
     // the Output's Copy Scale (removed 11/30) is a Set Scale before it
     CHECK(code.find("copy_scale = set_scale(grid1, ") != std::string::npos && code.find("output(copy_scale)") != std::string::npos);
     if (code.find("output(copy_scale)") == std::string::npos) std::printf("%s", code.c_str());
@@ -86,7 +87,7 @@ TEST(print_v1_default_preset)
     Graph e;
     CHECK(Parse("DupliX graph 1\nnextid 3\nnode 1 Grid 0 0\nparam 1 spacingX 10 m2 2\nnode 2 Output 0 0\nwire 1 2 0\n", &e, &err));
     const std::string ec = GraphToCode(e);
-    CHECK(ec.find("sx: 10 + 2 * m2") != std::string::npos);
+    CHECK(ec.find("spacing: vec(10 + 2 * m2, 100, 100)") != std::string::npos);
 }
 
 TEST(expression_vs_math)

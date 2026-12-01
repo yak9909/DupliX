@@ -20,12 +20,12 @@ std::string LabelOf(const char* type, const char* input)
 
 TEST(labels_inputs)
 {
-    CHECK(LabelOf("grid", "cx") == "Count X");
-    CHECK(LabelOf("grid", "sy") == "Spacing Y");
+    CHECK(LabelOf("grid", "count") == "Count");
+    CHECK(LabelOf("grid", "spacing") == "Spacing");
     CHECK(LabelOf("set_rotation", "where") == "Selection");
     CHECK(LabelOf("circle", "start_angle") == "Start Angle");
     CHECK(LabelOf("set_position", "position") == "Position");
-    CHECK(LabelOf("transform", "rotation_z") == "Rotation Z");
+    CHECK(LabelOf("transform", "rotation") == "Rotation");
 }
 
 // a macro dropped on the canvas or picked in Input > Macro > M3: a new node there, also when one exists

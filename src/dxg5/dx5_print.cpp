@@ -76,7 +76,7 @@ bool IsDefault(const NodeDef* d, const InputSlot& s)
 {
     if (!d) return false;
     const int k = d->Input(s.name);
-    return k >= 0 && !s.link.from && ValueEqual(d->inputs[k].dflt, s.value) && d->inputs[k].dflt.type == s.value.type;
+    return k >= 0 && !s.link.from && !HasAdapter(s) && ValueEqual(d->inputs[k].dflt, s.value) && d->inputs[k].dflt.type == s.value.type;
 }
 
 class Printer {
@@ -84,8 +84,12 @@ public:
     explicit Printer(const Graph& g) : g_(g)
     {
         for (const Node& n : g.nodes)
-            for (const InputSlot& s : n.inputs)
+            for (const InputSlot& s : n.inputs) {
                 if (s.link.from) uses_[{s.link.from, s.link.output}]++, consumers_[s.link.from].push_back({n.id, s.name});
+                for (int a = 0; a < 3; a++)  // a vector input's components (Rack design 6.6)
+                    if (s.part[a].from)
+                        uses_[{s.part[a].from, s.part[a].output}]++, consumers_[s.part[a].from].push_back({n.id, s.name + "." + char('x' + a)});
+            }
     }
 
     std::string Code()
@@ -355,6 +359,16 @@ private:
     // ---- expressions ----
     std::string Arg(const Node&, const InputSlot& s, Out ctx, const std::string& lambda)
     {
+        if (HasAdapter(s)) {  // vec(i1, i1, 1): the components' wires (Rack design 6.6)
+            Value vec;
+            if (!Convert(s.value, Type::Vector, &vec)) vec = Value::V({});
+            const double c[3] = {vec.v.x, vec.v.y, vec.v.z};
+            std::string t = "vec(";
+            for (int a = 0; a < 3; a++)
+                t += (a ? ", " : "") +
+                     (s.part[a].from ? Val({s.part[a].from, s.part[a].output}, ctx, lambda) + MacroNote(s.part[a]) : ConstText(Value::F(c[a])));
+            return t + ")";
+        }
         if (!s.link.from) return ConstText(s.value);
         return Val({s.link.from, s.link.output}, ctx, lambda);
     }
@@ -370,9 +384,10 @@ private:
         return n->key;
     }
 
-    std::string MacroAnnotated(const InputSlot& s)
+    std::string MacroAnnotated(const InputSlot& s) { return MacroNote(s.link); }
+    std::string MacroNote(const Link& l)
     {
-        const Node* n = s.link.from ? g_.Find(s.link.from) : nullptr;
+        const Node* n = l.from ? g_.Find(l.from) : nullptr;
         if (!n || !IsMacro(*n)) return "";
         const bool isInt = n->type == "int_macro";
         const int k = n->setting - 1;

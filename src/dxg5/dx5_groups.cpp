@@ -22,7 +22,10 @@ constexpr double kDeg = 3.14159265358979323846 / 180.0;
 const std::map<std::string, std::string>& Sources()
 {
     static const std::map<std::string, std::string> s = {
-        {"grid", R"(group grid(cx: int structural = 5, cy: int structural = 5, cz: int structural = 1, sx = 100, sy = 100, sz = 100, elm: geometry) {
+        {"grid", R"(group grid(count: vector structural = vec(5, 5, 1), spacing: vector = vec(100, 100, 100), elm: geometry) {
+    cx = round(count.x)
+    cy = round(count.y)
+    cz = round(count.z)
     pts = points(cx * cy * cz, elm: elm)
     a = store(pts, "ix", index % cx)
     b = store(a, "iy", floordiv(index, cx) % cy)
@@ -30,7 +33,7 @@ const std::map<std::string, std::string>& Sources()
     d = store(c, "u", ix / max(cx - 1, 1))
     e = store(d, "v", iy / max(cy - 1, 1))
     f = store(e, "w", iz / max(cz - 1, 1))
-    g = set_position(f, vec((ix - (cx - 1) / 2) * sx, (iy - (cy - 1) / 2) * sy, (iz - (cz - 1) / 2) * sz))
+    g = set_position(f, vec((ix - (cx - 1) / 2) * spacing.x, (iy - (cy - 1) / 2) * spacing.y, (iz - (cz - 1) / 2) * spacing.z))
     return g
 })"},
         {"circle", R"(group circle(count: int structural = 12, radius = 300, start_angle = 0, sweep = 360, align: int structural = 0, elm: geometry) {
@@ -84,23 +87,23 @@ const std::map<std::string, std::string>& Sources()
     g = set_position(b, vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
     return g
 })"},
-        {"transform", R"(group transform(geometry: geometry, position: vector = vec(0, 0, 0), rotation_x = 0, rotation_y = 0, rotation_z = 0, scale = 100, pivot: int structural = 0) {
+        {"transform", R"(group transform(geometry: geometry, position: vector = vec(0, 0, 0), rotation: vector = vec(0, 0, 0), scale = 100, pivot: int structural = 0) {
     ep = (e) => e.position
     er = (e) => e.rotation
-    r = rot(rotation_x, rotation_y, rotation_z)
+    r = rot(rotation.x, rotation.y, rotation.z)
     c = pivot == 0 ? bounds(geometry, ep).center : vec(0, 0, 0)
     a = set_position(geometry, position + r * ((ep - c) * (scale / 100)))
     g = set_rotation(a, r * er)
     return g
 })"},
-        {"modify", R"(group modify(geometry: geometry, position: vector = vec(0, 0, 0), rotation_x = 0, rotation_y = 0, rotation_z = 0, scale = 0, opacity = 0) {
+        {"modify", R"(group modify(geometry: geometry, position: vector = vec(0, 0, 0), rotation: vector = vec(0, 0, 0), scale = 0, opacity = 0) {
     w = (e) => e.weight
     ep = (e) => e.position
     er = (e) => e.rotation
     es = (e) => e.scale
     eo = (e) => e.opacity
     a = set_position(geometry, ep + position * w)
-    b = set_rotation(a, er * rot(rotation_x * w, rotation_y * w, rotation_z * w), where: rotation_x != 0 || rotation_y != 0 || rotation_z != 0)
+    b = set_rotation(a, er * rot(rotation.x * w, rotation.y * w, rotation.z * w), where: rotation.x != 0 || rotation.y != 0 || rotation.z != 0)
     c = set_scale(b, es * max(0, 1 + scale / 100 * w))
     g = set_opacity(c, clamp(eo * max(0, 1 + opacity / 100 * w), 0, 1))
     return g
@@ -172,6 +175,11 @@ struct In {
         return Convert(c.Get(0), Type::Vector, &v) ? v.v : Vec3{};
     }
     int64_t I(const char* name, int64_t lo, int64_t hi) { return std::clamp<int64_t>(AsInt(ev.Single(n, name)), lo, hi); }
+    Vec3 SingleV(const char* name)  // a structural vector (Grid's Count): single values only
+    {
+        Value v;
+        return Convert(ev.Single(n, name), Type::Vector, &v) ? v.v : Vec3{};
+    }
 };
 
 void Attr(Geometry& g, const char* name, Type t)
@@ -183,8 +191,10 @@ bool Grid(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
     const int64_t cap = (int64_t)std::min<size_t>(ev.Ctx().maxElements, 1000000);
-    const int64_t cx = in.I("cx", 0, cap), cy = in.I("cy", 0, cap), cz = in.I("cz", 0, cap);
-    const double sx = in.F("sx"), sy = in.F("sy"), sz = in.F("sz");
+    const Vec3 count = in.SingleV("count"), spacing = in.V("spacing");
+    auto whole = [&](double v) { return std::clamp<int64_t>((int64_t)std::llround(v), 0, cap); };  // as round()
+    const int64_t cx = whole(count.x), cy = whole(count.y), cz = whole(count.z);
+    const double sx = spacing.x, sy = spacing.y, sz = spacing.z;
     if (!in.ok) return false;
     const double total = (double)cx * (double)cy * (double)cz;
     const size_t cnt = ev.Cap((size_t)std::min<double>(std::max(0.0, total), (double)ev.Ctx().maxElements + 1));
@@ -348,7 +358,8 @@ bool TransformG(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
     const Vec3 P = in.V("position");
-    const Rot R = RotXYZ(in.F("rotation_x"), in.F("rotation_y"), in.F("rotation_z"));
+    const Vec3 ra = in.V("rotation");
+    const Rot R = RotXYZ(ra.x, ra.y, ra.z);
     const double s = in.F("scale") / 100.0;
     const bool center = in.I("pivot", 0, 1) == 0;
     if (!in.ok) return false;
@@ -377,7 +388,8 @@ bool ModifyG(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
     const Vec3 dp = in.V("position");
-    const double dr[3] = {in.F("rotation_x"), in.F("rotation_y"), in.F("rotation_z")};
+    const Vec3 ra = in.V("rotation");
+    const double dr[3] = {ra.x, ra.y, ra.z};
     const double ds = in.F("scale") / 100.0, dop = in.F("opacity") / 100.0;
     if (!in.ok) return false;
     Geometry g = *ev.InputGeo(n, "geometry");
@@ -556,6 +568,20 @@ InputDef V(const char* n, const char* ctx)
     i.context = ctx;
     return i;
 }
+// a vector input with its default and slider (Rack design 6.6: one input for X / Y / Z)
+InputDef VD(const char* n, Vec3 d, double lo, double hi, const char* ctx)
+{
+    InputDef i = V(n, ctx);
+    i.dflt = Value::V(d), i.softMin = lo, i.softMax = hi;
+    return i;
+}
+// a structural vector (Grid's Count): single values, each component rounded
+InputDef SV(const char* n, Vec3 d, double lo, double hi)
+{
+    InputDef i = VD(n, d, lo, hi, "");
+    i.field = false, i.structural = true;
+    return i;
+}
 InputDef G(const char* name = "geometry")
 {
     InputDef i;
@@ -576,8 +602,7 @@ std::vector<NodeDef> GroupDefs()
 {
     std::vector<NodeDef> d;
     d.push_back(Group("grid", "Grid", "Generate",
-                      {I("cx", 5, 1, 50), I("cy", 5, 1, 50), I("cz", 1, 1, 20), F("sx", 100, 0, 400, "make"),
-                       F("sy", 100, 0, 400, "make"), F("sz", 100, 0, 400, "make"), G("elm")}));
+                      {SV("count", {5, 5, 1}, 1, 50), VD("spacing", {100, 100, 100}, 0, 400, "make"), G("elm")}));
     d.push_back(Group("circle", "Circle", "Generate",
                       {I("count", 12, 1, 100), F("radius", 300, 0, 1000, "make"), F("start_angle", 0, -180, 180, "make"),
                        F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward"), G("elm")}));
@@ -595,14 +620,13 @@ std::vector<NodeDef> GroupDefs()
         // Transform moves the layout as a whole: single values (design v3 2.3)
         InputDef p = V("position", "");
         p.field = false;
-        InputDef rx = F("rotation_x", 0, -180, 180, ""), ry = F("rotation_y", 0, -180, 180, ""), rz = F("rotation_z", 0, -180, 180, "");
+        InputDef r = VD("rotation", {0, 0, 0}, -180, 180, "");
         InputDef sc = F("scale", 100, 0, 200, "");
-        for (InputDef* x : {&rx, &ry, &rz, &sc}) x->field = false;
-        d.push_back(Group("transform", "Transform", "Set", {G(), p, rx, ry, rz, sc, I("pivot", 0, 0, 1, "Center|Origin")}));
+        for (InputDef* x : {&r, &sc}) x->field = false;
+        d.push_back(Group("transform", "Transform", "Set", {G(), p, r, sc, I("pivot", 0, 0, 1, "Center|Origin")}));
     }
     d.push_back(Group("modify", "Modify", "Set",
-                      {G(), V("position", "geometry"), F("rotation_x", 0, -180, 180, "geometry"),
-                       F("rotation_y", 0, -180, 180, "geometry"), F("rotation_z", 0, -180, 180, "geometry"),
+                      {G(), V("position", "geometry"), VD("rotation", {0, 0, 0}, -180, 180, "geometry"),
                        F("scale", 0, -100, 200, "geometry"), F("opacity", 0, -100, 100, "geometry")}));
     d.push_back(Group("source_layers", "Source", "Set",
                       {G(), I("first", 1, 1, 8), I("layers", 1, 1, 8), I("assign", 0, 0, 1, "Sequential|Random")}));

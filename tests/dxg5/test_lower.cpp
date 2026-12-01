@@ -191,7 +191,7 @@ TEST(expression_from_v1)
                 "node 2 Output 0 0\nwire 1 2 0\n",
                 &g, &err));
     // the group is evaluated from Task 7 on; here only the Expression node: 10 + 2 * m2 = 14
-    const Node* e = g.FindKey("grid1.sx");
+    const Node* e = g.FindKey("grid1.spacing.x");
     CHECK(e && e->type == "expr");
     Graph h;
     CHECK(Build("g = points(2)\ng = set_position(g, vec(10 + 2 * m2, 0, 0))\noutput(g)\n", &h));

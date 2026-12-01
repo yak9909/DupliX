@@ -953,6 +953,7 @@ private:
         }
         std::vector<std::pair<std::string, const Expr*>> disabled;
         std::vector<std::pair<std::string, const Expr*>> scope;  // level: space: within: levels: (design v5 20.4)
+        std::vector<std::pair<std::string, const Expr*>> parts;  // a vector input's components ("count.x": Rack design 6.6)
         for (const auto& a : e.named) {
             if (a.first == "|>") continue;
             if (a.first == "level" || a.first == "space" || a.first == "within" || a.first == "levels") {
@@ -976,6 +977,10 @@ private:
             if (a.first == "op" && d->setting == "op" && a.second->kind == Expr::Str) {
                 const std::string& o = a.second->text;
                 g_.Find(id)->setting = o == "min" ? 1 : o == "max" ? 2 : o == "mean" ? 3 : 0;
+                continue;
+            }
+            if (const std::string now = OldPartName(d->name, a.first); !now.empty()) {
+                parts.push_back({now, a.second.get()});  // a name before 12/01 (cx: 4 is count.x)
                 continue;
             }
             const int k = d->Input(a.first);
@@ -1015,6 +1020,26 @@ private:
                 sub.attrs = &ctxAttrs;
             }
             if (!in.context.empty()) sub.lambda.clear();
+            // vec(a, b, c) into a vector input, not all numbers: one wire per component (the adapter)
+            if (in.type == Type::Vector && x.second->kind == Expr::Call && x.second->text == "vec" && x.second->args.size() == 3 &&
+                x.second->named.empty()) {
+                // each component a number, a macro or a variable (Rack design 6.6); other formulas stay an Expression
+                auto simple = [&](const Expr& c) {
+                    bool isInt = false;
+                    int mk = 0;
+                    if (c.kind == Expr::Num) return true;
+                    if (c.kind == Expr::Unary && c.args.size() == 1 && c.args[0]->kind == Expr::Num) return true;
+                    if (c.kind != Expr::Name) return false;
+                    if (MacroName(c.text, &isInt, &mk)) return true;
+                    const Ref* r = Var(c.text);
+                    return r && !r->geo();
+                };
+                Value cv;
+                if (!EvalConst(*x.second, &cv) && simple(*x.second->args[0]) && simple(*x.second->args[1]) && simple(*x.second->args[2])) {
+                    for (int a = 0; a < 3; a++) parts.push_back({in.name + "." + char('x' + a), x.second->args[a].get()});
+                    continue;
+                }
+            }
             Ref v;
             if (!Value_(*x.second, nkey + "." + in.name, sub, &v)) return false;
             if (v.geo()) return Err(x.second->pos, "type mismatch: " + in.name + " wants " + TypeName(in.type) + ", got a Geometry");
@@ -1034,6 +1059,42 @@ private:
             if (in.type == Type::Any && (d->name == "at" || d->name == "accumulate" || d->name == "capture" || d->name == "reduce") &&
                 in.name == "value")
                 outType = v.type;
+        }
+        for (const auto& x : parts) {
+            std::string base;
+            int axis = -1;
+            PartName(x.first, &base, &axis);
+            const int k = d->Input(base);
+            if (k < 0 || d->inputs[k].type != Type::Vector) return Err(x.second->pos, e.text + "() has no input '" + x.first + "'");
+            const InputDef& in = d->inputs[k];
+            Env sub = env;
+            Attrs ctxAttrs;
+            if (in.context == "make") {
+                sub.attrs = nullptr;
+            } else if (!in.context.empty()) {
+                auto gi = geos.find(in.context);
+                if (gi != geos.end()) ctxAttrs = AttrsOf(gi->second);
+                sub.attrs = &ctxAttrs;
+            }
+            if (!in.context.empty()) sub.lambda.clear();
+            Ref v;
+            if (!Value_(*x.second, nkey + "." + x.first, sub, &v)) return false;
+            if (v.geo() || !(v.type == Type::Float || v.type == Type::Int || v.type == Type::Bool || v.type == Type::Any))
+                return Err(x.second->pos, "type mismatch: " + x.first + " wants a number, got " + TypeName(v.type));
+            if (v.field && (in.structural || !in.field)) return Err(x.second->pos, x.first + " cannot vary per element");
+            argField |= v.field;
+            InputSlot* s = g_.Find(id)->In(base);
+            if (v.constant) {
+                Value vec;
+                if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
+                const double c = AsFloat(v.value);
+                (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = in.structural ? (double)RoundHalfAway(c) : c;
+                s->value = vec;
+                s->part[axis] = {};
+            } else {
+                s->part[axis] = {v.node, v.output};
+                s->link = {};
+            }
         }
         for (const auto& x : disabled) {
             InputSlot* s = g_.Find(id)->In(x.first);

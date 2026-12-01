@@ -332,8 +332,7 @@ std::string InputLabel(const InputDef& in)
 {
     if (!in.label.empty()) return in.label;
     static const std::pair<const char*, const char*> fixed[] = {
-        {"cx", "Count X"},   {"cy", "Count Y"},     {"cz", "Count Z"},    {"sx", "Spacing X"},
-        {"sy", "Spacing Y"}, {"sz", "Spacing Z"},   {"where", "Selection"}, {"elm", "Element"},
+        {"where", "Selection"}, {"elm", "Element"},
         {"q", "Order Q"},    {"s", "Order Step"},   {"k", "Layer"},
     };
     for (const auto& f : fixed)
@@ -350,6 +349,30 @@ std::string InputLabel(const InputDef& in)
         up = false;
     }
     return r;
+}
+
+bool PartName(const std::string& name, std::string* base, int* axis)
+{
+    const size_t n = name.size();
+    if (n < 3 || name[n - 2] != '.' || name[n - 1] < 'x' || name[n - 1] > 'z') return false;
+    if (base) *base = name.substr(0, n - 2);
+    if (axis) *axis = name[n - 1] - 'x';
+    return true;
+}
+
+std::string OldPartName(const std::string& type, const std::string& name)
+{
+    static const struct {
+        const char *type, *old, *now;
+    } map[] = {
+        {"grid", "cx", "count.x"},           {"grid", "cy", "count.y"},           {"grid", "cz", "count.z"},
+        {"grid", "sx", "spacing.x"},         {"grid", "sy", "spacing.y"},         {"grid", "sz", "spacing.z"},
+        {"transform", "rotation_x", "rotation.x"}, {"transform", "rotation_y", "rotation.y"}, {"transform", "rotation_z", "rotation.z"},
+        {"modify", "rotation_x", "rotation.x"},    {"modify", "rotation_y", "rotation.y"},    {"modify", "rotation_z", "rotation.z"},
+    };
+    for (const auto& m : map)
+        if (type == m.type && name == m.old) return m.now;
+    return "";
 }
 
 int NodeDef::Input(const std::string& n) const

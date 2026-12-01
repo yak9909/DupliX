@@ -206,9 +206,9 @@ TEST(script_new_commands)
     const std::string gk = grid->key;
     CHECK(RunScript(g, "copygroup " + gk + "\n", &w, &err));
     CHECK(g.FindKey(gk) && g.FindKey(gk)->type == "grid_copy");
-    CHECK(RunScript(g, "connectexpr " + gk + " sx\n", &w, &err));
-    const InputSlot* sx = g.FindKey(gk)->In("sx");
-    CHECK(sx && sx->link.from && g.Find(sx->link.from)->type == "expr");
+    CHECK(RunScript(g, "connectexpr " + gk + " spacing.x\n", &w, &err));
+    const InputSlot* sx = g.FindKey(gk)->In("spacing");
+    CHECK(sx && sx->part[0].from && g.Find(sx->part[0].from)->type == "expr");
 }
 
 TEST(used_macros_inside_groups)

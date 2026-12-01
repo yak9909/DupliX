@@ -229,6 +229,25 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
         const int k = d ? d->Input(input) : -1;
         return One(k >= 0 ? d->inputs[k].dflt : Value::F(0));
     }
+    if (HasAdapter(*s)) {
+        // the components one by one (Rack design 6.6): a wired one from its wire, the others from the value
+        Value base;
+        if (!Convert(s->value, Type::Vector, &base)) base = Value::V({});
+        Column parts[3];
+        size_t n0 = 1;
+        for (int a = 0; a < 3; a++) {
+            const double v = a == 0 ? base.v.x : a == 1 ? base.v.y : base.v.z;
+            parts[a] = s->part[a].from ? Field(s->part[a].from, s->part[a].output, ctx) : One(Value::F(v));
+            n0 = std::max(n0, parts[a].size());
+        }
+        Column c = MakeColumn(Type::Vector, n0, Value::V({}));
+        for (size_t k = 0; k < n0; k++) {
+            double x[3];
+            for (int a = 0; a < 3; a++) x[a] = AsFloat(parts[a].Get(parts[a].size() == 1 ? 0 : k));
+            c.v[k] = {x[0], x[1], x[2]};
+        }
+        return c;
+    }
     if (!s->link.from) return One(s->value);
     return Field(s->link.from, s->link.output, ctx);
 }
@@ -237,8 +256,8 @@ Value Evaluator::Single(const Node& n, const std::string& input)
 {
     static const GeoPtr none = std::make_shared<Geometry>(MakePoints(0));
     const InputSlot* s = n.In(input);
-    if (!s || !s->link.from) return Input(n, input, none).Get(0);
-    const Column c = Field(s->link.from, s->link.output, none);
+    if (!s || (!s->link.from && !HasAdapter(*s))) return Input(n, input, none).Get(0);
+    const Column c = HasAdapter(*s) ? Input(n, input, none) : Field(s->link.from, s->link.output, none);
     if (c.size() != 1) {
         Warn(n.key + "." + input + " cannot vary per element");
         const NodeDef* d = Def(n.type);

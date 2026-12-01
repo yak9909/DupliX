@@ -225,6 +225,36 @@ bool MoveNode(Graph& g, uint32_t id, double x, double y)
     return true;
 }
 
+namespace {
+// A vector input's component named by `input` ("count.x", or a name before 12/01 such as "cx": Rack design 6.6).
+struct PartRef {
+    InputSlot* slot = nullptr;
+    int axis = -1;
+    const InputDef* def = nullptr;
+};
+bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
+{
+    Node* n = g.Find(id);
+    if (!n) return false;
+    std::string base;
+    int axis = -1;
+    const std::string now = OldPartName(n->type, input);
+    if (!PartName(now.empty() ? input : now, &base, &axis)) return false;
+    InputSlot* s = n->In(base);
+    const InputDef* d = DefOf(g, id, base);
+    if (!s || !d || d->type != Type::Vector) return false;
+    *r = {s, axis, d};
+    return true;
+}
+void SetComponent(InputSlot* s, int axis, double v)
+{
+    Value vec;
+    if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
+    (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = v;
+    s->value = vec;
+}
+}  // namespace
+
 bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why)
 {
     auto no = [&](const std::string& w) {
@@ -234,6 +264,18 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     const Node* a = g.Find(from);
     Node* b = g.Find(to);
     if (!a || !b || from == to) return no("no such node");
+    if (PartRef pr; ResolvePart(g, to, input, &pr)) {
+        // a wire into one component: the adapter (Rack design 6.6)
+        if (output < 0 || output >= (int)OutputsOf(g, *a).size()) return no(a->key + " has no output " + std::to_string(output));
+        const Type ot = OutputType(g, *a, output);
+        if (!(ot == Type::Float || ot == Type::Int || ot == Type::Bool || ot == Type::Any))
+            return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
+        if ((pr.def->structural || !pr.def->field) && IsField(g, from, output)) return no(input + " cannot vary per element");
+        if (Feeds(g, to, from)) return no("that would make a loop");
+        pr.slot->part[pr.axis] = {from, output};
+        pr.slot->link = {};
+        return true;
+    }
     const std::vector<OutputDef> outs = OutputsOf(g, *a);
     const InputDef* in = DefOf(g, to, input);
     InputSlot* slot = b->In(input);
@@ -257,6 +299,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     }
     if (Feeds(g, to, from)) return no("that would make a loop");
     slot->link = {from, output};
+    for (Link& p : slot->part) p = {};  // a whole vector takes off the components' wires
     return true;
 }
 
@@ -277,15 +320,28 @@ bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why)
 
 bool Disconnect(Graph& g, uint32_t to, const std::string& input)
 {
+    if (PartRef pr; ResolvePart(g, to, input, &pr)) {
+        if (!pr.slot->part[pr.axis].from) return false;
+        pr.slot->part[pr.axis] = {};
+        return true;
+    }
     Node* n = g.Find(to);
     InputSlot* s = n ? n->In(input) : nullptr;
-    if (!s || !s->link.from) return false;
+    if (!s || (!s->link.from && !HasAdapter(*s))) return false;
     s->link = {};
+    for (Link& p : s->part) p = {};
     return true;
 }
 
 bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
 {
+    if (PartRef pr; ResolvePart(g, id, input, &pr)) {
+        if (!std::isfinite(v)) return false;
+        v = CleanFloat(v);
+        SetComponent(pr.slot, pr.axis, pr.def->structural ? (double)RoundHalfAway(v) : v);
+        pr.slot->part[pr.axis] = {};
+        return true;
+    }
     Node* n = g.Find(id);
     InputSlot* s = n ? n->In(input) : nullptr;
     if (!s || !std::isfinite(v)) return false;
@@ -309,6 +365,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     }
     s->value = x;
     s->link = {};
+    for (Link& p : s->part) p = {};
     return true;
 }
 
@@ -319,12 +376,18 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
         return false;
     };
     Node* n = g.Find(id);
-    if (!n || !n->In(input)) return no("no such input");
+    PartRef pr;
+    const bool part = ResolvePart(g, id, input, &pr);
+    if (!n || (!n->In(input) && !part)) return no("no such input");
     std::unique_ptr<Expr> e;
     Diag d;
     if (!ParseExpr(text, &e, &d)) return no("col " + std::to_string(d.pos.col) + ": " + d.msg);
     Value v;
     if (!EvalConst(*e, &v)) return no("a formula goes in an Expression node");
+    if (part) {
+        if (v.type == Type::Vector || v.type == Type::Xform) return no(input + " is one number");
+        return SetConst(g, id, input, AsFloat(v)) || no("cannot set " + input);
+    }
     const InputDef* def = DefOf(g, id, input);
     if (v.type == Type::Vector || v.type == Type::Xform) {
         InputSlot* s = n->In(input);
@@ -414,6 +477,16 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
 
 bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
 {
+    if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component: an Expression into it (Rack design 6.6)
+        const Node* n = g.Find(id);
+        const std::string now = OldPartName(n->type, input).empty() ? input : OldPartName(n->type, input);
+        const uint32_t ex = AddNode(g, "expr", UniqueKey(g, n->key + "." + now), n->x - 220, n->y);
+        g.Find(ex)->text = "0";
+        ResolvePart(g, id, input, &pr);
+        pr.slot->part[pr.axis] = {ex, 0};
+        pr.slot->link = {};
+        return true;
+    }
     Node* n = g.Find(id);
     if (!n || !n->In(input)) return false;
     const InputDef* d = DefOf(g, id, input);
@@ -444,6 +517,15 @@ std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, T
 
 bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int k)
 {
+    if (PartRef pr; ResolvePart(g, id, input, &pr)) {
+        if (k < 0 || k >= 32) return false;
+        const Node* n = g.Find(id);
+        const uint32_t m = MacroNode(g, isInt, k, n->x, n->y);
+        ResolvePart(g, id, input, &pr);  // MacroNode may have moved the nodes
+        pr.slot->part[pr.axis] = {m, 0};
+        pr.slot->link = {};
+        return true;
+    }
     Node* n = g.Find(id);
     if (!n || !n->In(input) || k < 0 || k >= 32) return false;
     const InputDef* d = DefOf(g, id, input);
@@ -465,10 +547,11 @@ uint32_t UsedMacros(const Graph& g)
                 int k = 0;
                 if (MacroName(s, &isInt, &k) && !isInt && !n.In(s)) m |= 1u << k;
             }
-        for (const InputSlot& s : n.inputs) {
-            const Node* f = s.link.from ? g.Find(s.link.from) : nullptr;
-            if (f && f->type == "macro" && f->setting >= 1 && f->setting <= 32) m |= 1u << (f->setting - 1);
-        }
+        for (const InputSlot& s : n.inputs)
+            for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {  // with a vector's components
+                const Node* f = l.from ? g.Find(l.from) : nullptr;
+                if (f && f->type == "macro" && f->setting >= 1 && f->setting <= 32) m |= 1u << (f->setting - 1);
+            }
     }
     // the user's groups read them too (their rows must show in the Effect Controls)
     for (const UserGroup& u : g.groups)
@@ -486,10 +569,11 @@ uint32_t UsedIntMacros(const Graph& g)
                 int k = 0;
                 if (MacroName(s, &isInt, &k) && isInt && !n.In(s)) m |= 1u << k;
             }
-        for (const InputSlot& s : n.inputs) {
-            const Node* f = s.link.from ? g.Find(s.link.from) : nullptr;
-            if (f && f->type == "int_macro" && f->setting >= 1 && f->setting <= 32) m |= 1u << (f->setting - 1);
-        }
+        for (const InputSlot& s : n.inputs)
+            for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {
+                const Node* f = l.from ? g.Find(l.from) : nullptr;
+                if (f && f->type == "int_macro" && f->setting >= 1 && f->setting <= 32) m |= 1u << (f->setting - 1);
+            }
     }
     // the user's groups read them too (their rows must show in the Effect Controls)
     for (const UserGroup& u : g.groups)
@@ -568,6 +652,21 @@ int FreeMacro(const Graph& g, bool isInt)
 
 bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
 {
+    if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component (Rack design 6.6)
+        if (pr.slot->part[pr.axis].from) return false;
+        const bool isInt = pr.def->structural;
+        const int k = FreeMacro(g, isInt);
+        if (k < 0) return false;
+        Value vec;
+        if (!Convert(pr.slot->value, Type::Vector, &vec)) vec = Value::V({});
+        const double v = pr.axis == 0 ? vec.v.x : pr.axis == 1 ? vec.v.y : vec.v.z;
+        if (!LinkMacro(g, id, input, isInt, k)) return false;
+        MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
+        m.name = InputLabel(*pr.def) + " " + char('X' + pr.axis);
+        m.sliderMin = std::min(pr.def->softMin, v), m.sliderMax = std::max(pr.def->softMax, v);
+        if (write) *write = {isInt, k, v};
+        return true;
+    }
     Node* n = g.Find(id);
     InputSlot* s = n ? n->In(input) : nullptr;
     const InputDef* d = DefOf(g, id, input);
@@ -893,7 +992,7 @@ static Preset FromCode(const char* code)
 Preset DefaultPreset()
 {
     // the copies' size: a Set Scale in percent (Macro 3 = 100), not the Output's Copy Scale (removed 11/30)
-    Preset p = FromCode("g = grid(cx: i1, cy: i1, sx: m2, sy: m2)\ns = set_scale(g, scale: m3 / 100)\noutput(s)\n");
+    Preset p = FromCode("g = grid(count: vec(i1, i1, 1), spacing: vec(m2, m2, 100))\ns = set_scale(g, scale: m3 / 100)\noutput(s)\n");
     p.graph.intMacros[0] = {"Count", 1, 50};
     p.graph.macros[1] = {"Spacing", 0, 400};
     p.graph.macros[2] = {"Scale", 0, 200};

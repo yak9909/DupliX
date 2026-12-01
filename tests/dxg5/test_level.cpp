@@ -150,7 +150,7 @@ TEST(one_level_numbering_same)
     for (const auto& [setting, level] : settings) {
         Graph g;
         std::vector<Diag> errors, notes;
-        CHECK(CodeToGraph("g = grid(3, 2)\na = store(g, \"n\", index)\ns = store(a, \"c\", count)\noutput(s)\n", Graph{}, &g,
+        CHECK(CodeToGraph("g = grid(count: vec(3, 2, 1))\na = store(g, \"n\", index)\ns = store(a, \"c\", count)\noutput(s)\n", Graph{}, &g,
                           &errors, &notes));
         Numbered(g, "index", setting, level);
         Numbered(g, "count", setting, level);
@@ -387,7 +387,7 @@ TEST(place_template_wins)
 
 TEST(unset_source_is_own_layer)
 {
-    CheckSources(EvalCode("g = grid(3, 2)\noutput(g)\n"), 6, -1);
+    CheckSources(EvalCode("g = grid(count: vec(3, 2, 1))\noutput(g)\n"), 6, -1);
     CheckSources(Evaluate(Scene("output(h)\n"), {}), 12, -1);
     // a field reads an unset source as -1
     Graph g = Scene("s = set_opacity(h, source + 2)\noutput(s)\n");

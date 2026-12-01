@@ -77,7 +77,7 @@ TEST(v3_round_trip)
     g.Find(s)->space = 1;
     g.Find(o)->In("geometry")->link = {s, 0};
     const std::string text = Serialize(g);
-    CHECK(text.rfind("DupliX graph 3\n", 0) == 0);
+    CHECK(text.rfind("DupliX graph 4\n", 0) == 0);
     CHECK(text.find(" level=leaves space=world") != std::string::npos);
     Graph back;
     std::string err;
@@ -143,8 +143,8 @@ TEST(v1_default_preset_converts)
     const Node* out = g.FindKey("output2");
     const Node* m1 = g.FindKey("m1");
     CHECK(m1 && m1->type == "macro" && m1->setting == 1);
-    CHECK(grid->In("cx")->link.from == m1->id && grid->In("cy")->link.from == m1->id);
-    CHECK(grid->In("sx")->link.from == g.FindKey("m2")->id);
+    CHECK(grid->In("count")->part[0].from == m1->id && grid->In("count")->part[1].from == m1->id);
+    CHECK(grid->In("spacing")->part[0].from == g.FindKey("m2")->id);
     // the Output's Copy Scale (removed 11/30) is a Set Scale before it: scale * (m3 / 100)
     const Node* ss = g.FindKey("copy_scale");
     const Node* mul = g.FindKey("copy_scale_times");
@@ -154,7 +154,7 @@ TEST(v1_default_preset_converts)
     CHECK(mul && mul->type == "vmath" && mul->text == "scale" && ss && ss->In("scale")->link.from == mul->id);
     CHECK(mul && g.Find(mul->In("a")->link.from)->type == "scale");
     CHECK(pc && pc->text == "div" && pc->In("a")->link.from == g.FindKey("m3")->id && mul && mul->In("b")->link.from == pc->id);
-    CHECK(grid->In("cz")->value.type == Type::Int && grid->In("cz")->value.i == 1);
+    CHECK(grid->In("count")->value.v.z == 1);
     CHECK(g.macros[0].name == "Count" && g.macros[0].sliderMax == 50);
 }
 
@@ -169,9 +169,9 @@ TEST(v1_expression_link)
     const Node* grid = g.FindKey("grid1");
     CHECK(grid != nullptr);
     if (!grid) return;
-    const Node* e = g.Find(grid->In("sx")->link.from);
-    CHECK(e && e->type == "expr" && e->text == "10 + 2*m2" && e->key == "grid1.sx");
-    const Node* f = g.Find(grid->In("sy")->link.from);
+    const Node* e = g.Find(grid->In("spacing")->part[0].from);
+    CHECK(e && e->type == "expr" && e->text == "10 + 2*m2" && e->key == "grid1.spacing.x");
+    const Node* f = g.Find(grid->In("spacing")->part[1].from);
     CHECK(f && f->text == "-0.5*m2 + m3");
     const Node* tr = g.FindKey("transform2");
     CHECK(tr && tr->In("geometry")->link.from == grid->id);
