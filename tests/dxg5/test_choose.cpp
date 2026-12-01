@@ -247,6 +247,20 @@ TEST(random_over_every_copy_by_set_source)
     CHECK(!same && all.find('2') == std::string::npos && all.find('0') == std::string::npos);
 }
 
+TEST(random_inside_a_shared_g_repeats)
+{
+    // design v5 20.2: x |> grid puts the same x in each copy; a random() worked out inside x (the ring) is the same
+    // in every cell, as a Choose in the ring's elm is (Rack design 4.3 as built)
+    Graph g;
+    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\nr = set_opacity(c, random())\ng = grid(count: vec(3, 1, 1), elm: r)\noutput(g)\n"));
+    const auto e = Evaluate(g, Ctx8()).elements;
+    CHECK(e.size() == 18);
+    bool same = e.size() == 18;
+    for (size_t k = 0; k < 6 && same; k++) same &= e[k].opacity == e[6 + k].opacity && e[k].opacity == e[12 + k].opacity;
+    CHECK(same);
+    std::printf("  ring 1: %.3f %.3f ... ring 2: %.3f %.3f\n", e[0].opacity, e[1].opacity, e[6].opacity, e[7].opacity);
+}
+
 TEST(choose_code_round_trip)
 {
     Graph g;
