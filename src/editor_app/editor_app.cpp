@@ -7,6 +7,7 @@
 //     --log    the log (as the effect's; the test script's results go there)
 //     --test   runs that editor test script (dx2_editor_win.cpp) and closes; the exit code is the failures
 #include "v2/dx2_editor.h"
+#include "editor_app/preview_win.h"
 
 #include <chrono>
 #include <cstdarg>
@@ -54,9 +55,11 @@ void Evaluate()
     dx5::EvalContext ctx;
     ctx.macro = [](int k, double) { return k >= 0 && k < 32 ? g_macro[k] : 0.0; };
     ctx.intMacro = [](int k, double) { return k >= 0 && k < 32 ? g_intMacro[k] : (int64_t)0; };
+    ctx.layersSet = 0xff;  // the preview: every layer has something to show
     const dxg::EvalResult r = dx5::Evaluate(g_session.graph, ctx);
     g_problems = r.warnings;
     g_problemRevision = g_session.graph.revision;
+    preview::PreviewShow(r);
 }
 
 void Written(const char* why, bool live)
@@ -159,6 +162,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::string graphPath, testPath;
+    std::wstring shotPath;
+    std::vector<std::wstring> looks;  // --look N=WHAT (the preview: 0 This Layer, 1..8)
     auto u8 = [](const wchar_t* w) {
         const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
         std::string s((size_t)std::max(n - 1, 0), '\0');
@@ -171,6 +176,13 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         else if (k == "--out") g_outPath = v;
         else if (k == "--log") g_logPath = v;
         else if (k == "--test") testPath = v;
+        else if (k == "--shot") shotPath = argv[i + 1];
+        else if (k == "--look") looks.push_back(argv[i + 1]);
+    }
+    for (const std::wstring& lk : looks) {
+        const size_t eq = lk.find(L'=');
+        if (eq == std::wstring::npos || !preview::PreviewSetLook(_wtoi(lk.substr(0, eq).c_str()), lk.substr(eq + 1)))
+            Log("editor app: --look %s does not read", u8(lk.c_str()).c_str());
     }
     LocalFree(argv);
     if (g_outPath.empty()) g_outPath = graphPath;
@@ -182,7 +194,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         std::string err;
         dx5::Graph g;
         const std::string text = ReadFile(graphPath);
+        std::vector<dx5::Diag> errs, notes;
         if (!text.empty() && dx5::Parse(text, &g, &err)) g_session.graph = g;
+        else if (dx5::Graph c; !text.empty() && dx5::ApplyCode(c, text, &errs, &notes)) g_session.graph = c;  // its code
         else if (!text.empty()) Log("editor app: %s does not read (%s): the default preset instead", graphPath.c_str(), err.c_str());
     }
     g_history = {dx5::Serialize(g_session.graph)};
@@ -192,6 +206,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     g_session.wnd = ed::CreateEditorWindow(&g_session, nullptr);
     Log("editor app: opened (%s)", graphPath.empty() ? "the default preset" : graphPath.c_str());
     if (!g_session.wnd) return 2;
+    if (!shotPath.empty()) return preview::PreviewShot(shotPath) ? 0 : 4;  // the preview as a PNG, then out
     if (!testPath.empty()) ed::StartTestScript(testPath, true);
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
