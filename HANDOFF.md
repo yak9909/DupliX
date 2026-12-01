@@ -6,7 +6,9 @@
   いちばん上の Layer の部品は残し、配置の下に置ける **Assign Layers** の部品（kind `assign`: Set Source（leaves）← Index Table ← Weighted Random）を足した。設計書 4.3 節を改め、4.5.1 節を足した。
   `RackAssign`・`RackSetAssign`、試験 `rack_assign_layers`。dxg5 ALL PASS 3266、エディター 3 本 PASS。
 - **Task 11 済み（12/01 夜）:** エディターのラック表示（左に鎖の一覧、右に部品、Turn・Layer の行・Pick の括弧、マクロの欄のドラッグ）。`c344530`・`d3ffee7`。`rack_test.txt` を書き直し 28 件 PASS。
-- **次の 1 手:** Task 12（AE の回帰 `run_dx2_graph.ps1 -Bpc 8/16/32`・`run_dx2_live.ps1`・`run_dx2_p1_fixture.ps1`・`run_dx2_fast_match.ps1`、設計書 v5 の 14 節の頭に置き換えの注記、最終レビュー）。利用者の指示は「このまま最後まで進めて」。
+- **Task 12（12/01 夜）:** AE の回帰 `run_dx2_graph.ps1` 8・16・32 bpc、`run_dx2_live.ps1`、`run_dx2_p1_fixture.ps1`、`run_dx2_fast_match.ps1` すべて PASS（`b9db15d`。試験の側の直し 3 つは dev-log 6 節）。
+  無印との一致の場面 4 は Layer＋Choose で描き、無印と画素まで一致。設計書 v5 の 14 節に置き換えの注記（`d8b18d3`）。
+- **次の 1 手:** 最終レビュー（Opus のレビュー役 1 人、`a24a85b..HEAD`）の指摘を直す。済んだら利用者に報告と試用の依頼。利用者の指示は「このまま最後まで進めて」。
 - **Task 11 の始め方:** `src/v2/dx2_editor_win.cpp` の `PaintRack`（今は古い行の一覧 `RackRows` を描く、645 行目付近）を、左に鎖の一覧（`RackChains`）・右に選んだ鎖の部品（`RackParts`）の形に作り直す。
   エディターの中の古い `RackValue`/`RackValueOf`（614 行目、無名の名前空間）は `dx5::RackValueOf` と名前が重なるので置き換える。試験の台本 `tests/editor/rack_test.txt` は古い行（`expect-rack g s out`）で書かれているので、新しい表示に合わせて書き直す。
 
