@@ -93,9 +93,7 @@ TEST(group_matches_native)
     Same("g = grid(cx: 3, cy: 2)\nt = transform(g, position: vec(1, 2, 3), rotation_z: 45, scale: 50, pivot: 1)\noutput(t)\n");
     Same("c = circle(count: 5, align: 1)\nm = modify(c, position: vec(0, 5, 0), rotation_z: 20, scale: -50, opacity: -30)\noutput(m)\n");
     Same("c = circle(count: 5)\nc = set_weight(c, index / 4)\nm = modify(c, position: vec(10, 0, 0), scale: 100, opacity: 50)\noutput(m)\n");
-    Same("g = grid(cx: 4, cy: 2)\ns = source_layers(g, first: 2, layers: 3)\noutput(s)\n", 0x0Bu);
-    Same("g = grid(cx: 4, cy: 2)\ns = source_layers(g, first: 1, layers: 8, assign: 1)\noutput(s)\n", 0xA5u, 7);
-    Same("g = grid(cx: 4, cy: 2)\ns = source_layers(g, first: 3, layers: 2)\noutput(s)\n", 0x01u);
+    // (Source is gone: Layer + Choose, tests/dxg5/test_choose.cpp)
 }
 
 // P2 Task 1: Polar's places (ring r at radius + r * step, 12 o'clock first, clockwise)
@@ -162,7 +160,8 @@ TEST(v1_graphs_same_elements)
         const uint32_t s = dxg::AddNode(g, dxg::NodeType::Source, 0, 0);
         const uint32_t o = dxg::AddNode(g, dxg::NodeType::Output, 0, 0);
         dxg::Connect(g, l, s, 0), dxg::Connect(g, s, o, 0);
-        dxg::SetValue(g, s, "first", 2), dxg::SetValue(g, s, "count", 4), dxg::SetValue(g, s, "assign", 1);
+        // Sequential: the same order (a Source is a Layer and a Choose now; Random's order may differ, Rack design 4.2)
+        dxg::SetValue(g, s, "first", 2), dxg::SetValue(g, s, "count", 4), dxg::SetValue(g, s, "assign", 0);
         graphs.push_back(g);
     }
     // the copies as drawn: the Copy Scale (v1's, removed from v5 on 11/30) folded into each element's scale

@@ -217,7 +217,7 @@ const char* MapKey(const std::string& v1Type, const std::string& key)
         {"Line", {{"count", "count"}, {"length", "length"}, {"angle", "angle"}}},
         {"Transform", {{"rotX", "rotation_x"}, {"rotY", "rotation_y"}, {"rotZ", "rotation_z"}, {"scale", "scale"}, {"pivot", "pivot"}}},
         {"Modify", {{"rotX", "rotation_x"}, {"rotY", "rotation_y"}, {"rotZ", "rotation_z"}, {"scale", "scale"}, {"opacity", "opacity"}}},
-        {"Source", {{"first", "first"}, {"count", "layers"}, {"assign", "assign"}}},
+        {"Source", {{"first", "layer"}, {"count", "count"}}},  // a Layer now (assign: FromV1's Choose)
         {"Output", {{"copyScale", "copy_scale"}}},
     };
     for (const auto& m : maps) {
@@ -283,7 +283,7 @@ void FromV1(const dxg::Graph& v1, Graph* out)
         m.id = n.id;
         m.legacyId = n.id;
         m.type = LowerName(n.typeName);
-        if (m.type == "source") m.type = "source_layers";  // `source` reads the element's attribute
+        if (m.type == "source") m.type = "layer";  // a Source: its Layer (made a Choose below)
         m.key = m.type + std::to_string(n.id);
         m.x = n.x, m.y = n.y;
         FillInputs(m, g);
@@ -392,6 +392,42 @@ void FromV1(const dxg::Graph& v1, Graph* out)
         Node* to = g.Find(w.to);
         if (!to || !g.Find(w.from)) continue;
         if (InputSlot* s = to->In("geometry")) s->link = {w.from, 0};
+    }
+    // a Source (there is no Source node now, Rack design 4.2): right after an arrangement with nothing in its elm, a
+    // Choose of its Layer goes in that elm (Sequential: the copy's index, which wraps over the set layers as before;
+    // Random: equal weights, another order); elsewhere it is left out (the copies are this layer)
+    for (const dxg::Node& n : v1.nodes) {
+        if (n.typeName != "Source" || !g.Find(n.id)) continue;
+        uint32_t from = 0;
+        for (const dxg::Wire& w : v1.wires)
+            if (w.to == n.id && g.Find(w.from)) from = w.from;
+        for (Node& u : g.nodes)
+            for (InputSlot& s : u.inputs)
+                if (s.link.from == n.id) s.link = {from, 0};
+        Node* layer = g.Find(n.id);
+        if (!n.Find("first")) layer->In("layer")->value = Value::I(1);  // version 1's default
+        const int64_t count = std::max<int64_t>(1, AsInt(layer->In("count")->value));
+        Node* p = g.Find(from);
+        InputSlot* elm = p ? p->In("elm") : nullptr;
+        if (!elm || elm->link.from) {
+            g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& x) { return x.id == n.id; }), g.nodes.end());
+            continue;
+        }
+        const dxg::Param* assign = n.Find("assign");
+        const bool random = assign && assign->in.base >= 0.5;
+        Node c;
+        c.id = g.nextId++, c.type = "choose", c.key = "choose" + std::to_string(n.id), c.x = n.x, c.y = n.y + 60;
+        FillInputs(c, g);
+        Node ix;
+        ix.id = g.nextId++, ix.type = random ? "weighted_random" : "index", ix.key = ix.type + std::to_string(n.id);
+        ix.x = n.x - 160, ix.y = n.y + 120;
+        FillInputs(ix, g);
+        for (int64_t k = 0; random && k < count; k++) ix.text += k ? " 1" : "1";
+        c.In("in0")->link = {n.id, 0};
+        c.In("index")->link = {ix.id, 0};
+        elm->link = {c.id, 0};
+        g.nodes.push_back(c);
+        g.nodes.push_back(ix);
     }
     *out = g;
 }

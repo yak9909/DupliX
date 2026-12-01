@@ -144,6 +144,36 @@ TEST(choose_once_a_frame)
     std::printf("  %s / %s\n", at0.c_str(), Sources(g, later).c_str());
 }
 
+TEST(choose_from_v1_source)
+{
+    // a version 1 Source after a Grid: a Layer (first, count) and a Choose in the grid's elm. Sequential keeps its
+    // order (copy i takes set layer i mod their number), also with an empty field
+    const std::string v1 = "DupliX graph 1\nnextid 4\nnode 1 Grid 0 0\nparam 1 countX 5\nparam 1 countY 1\n"
+                           "node 2 Source 0 0\nparam 2 first 2\nparam 2 count 3\nnode 3 Output 0 0\nwire 1 2 0\nwire 2 3 0\n";
+    Graph g;
+    std::string err;
+    CHECK(Parse(v1, &g, &err));
+    for (const Node& n : g.nodes) CHECK(n.type != "source_layers");
+    CHECK(Sources(g, Ctx8()) == "2 3 4 2 3");
+    EvalContext hole = Ctx8();
+    hole.layersSet = 0b1010;  // Layer 2 and Layer 4 set
+    CHECK(Sources(g, hole) == "2 4 2 4 2");
+    CHECK(UsedLayers(g) == 0b1110u);
+    // Random: each copy one of the set layers (the order may differ from version 1's)
+    Graph r;
+    CHECK(Parse("DupliX graph 1\nnextid 4\nnode 1 Grid 0 0\nparam 1 countX 20\nparam 1 countY 1\nnode 2 Source 0 0\n"
+                "param 2 first 1\nparam 2 count 2\nparam 2 assign 1\nnode 3 Output 0 0\nwire 1 2 0\nwire 2 3 0\n",
+                &r, &err));
+    const std::string s = Sources(r, Ctx8());
+    CHECK(s.find('1') != std::string::npos && s.find('2') != std::string::npos && s.find('3') == std::string::npos);
+    // a Layer in code: the layers it may read
+    Graph l;
+    CHECK(Code(&l, "s = layer(2, count: 2)\ng = grid(elm: s)\noutput(g)\n"));
+    CHECK(UsedLayers(l) == 0b0110u);
+    // Source is gone from the nodes
+    CHECK(!FindDef("source_layers"));
+}
+
 TEST(choose_code_round_trip)
 {
     Graph g;

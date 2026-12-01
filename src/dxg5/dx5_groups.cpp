@@ -108,29 +108,6 @@ const std::map<std::string, std::string>& Sources()
     g = set_opacity(c, clamp(eo * max(0, 1 + opacity / 100 * w), 0, 1))
     return g
 })"},
-        {"source_layers", R"(group source_layers(geometry: geometry, first: int structural = 1, layers: int structural = 1, assign: int structural = 0) {
-    o0 = layers > 0 && layer_set(first)
-    o1 = layers > 1 && layer_set(first + 1)
-    o2 = layers > 2 && layer_set(first + 2)
-    o3 = layers > 3 && layer_set(first + 3)
-    o4 = layers > 4 && layer_set(first + 4)
-    o5 = layers > 5 && layer_set(first + 5)
-    o6 = layers > 6 && layer_set(first + 6)
-    o7 = layers > 7 && layer_set(first + 7)
-    c0 = o0 + 0
-    c1 = c0 + o1
-    c2 = c1 + o2
-    c3 = c2 + o3
-    c4 = c3 + o4
-    c5 = c4 + o5
-    c6 = c5 + o6
-    c7 = c6 + o7
-    rr = random(salt: 0x5352)
-    pick = (e) => c7 == 0 ? 0 : (assign == 1 ? floor(rr * c7) % c7 : e.index % c7)
-    src = (e) => c7 == 0 ? -1 : (pick < c0 ? first - 1 : pick < c1 ? first : pick < c2 ? first + 1 : pick < c3 ? first + 2 : pick < c4 ? first + 3 : pick < c5 ? first + 4 : pick < c6 ? first + 5 : first + 6)
-    g = set_source(geometry, src)
-    return g
-})"},
     };
     return s;
 }
@@ -406,33 +383,6 @@ bool ModifyG(Evaluator& ev, const Node& n, Geometry* out)
     return true;
 }
 
-bool SourceG(Evaluator& ev, const Node& n, Geometry* out)
-{
-    In in{ev, n};
-    const int64_t first = in.I("first", 1, kNumLayers), count = in.I("layers", 1, kNumLayers);
-    const bool random = in.I("assign", 0, 1) == 1;
-    Geometry g = *ev.InputGeo(n, "geometry");
-    std::vector<int> slots;
-    for (int64_t i = 0; i < count; i++) {
-        const int64_t k = first - 1 + i;
-        if (k < kNumLayers && (ev.Ctx().layersSet >> k & 1)) slots.push_back((int)k);
-    }
-    const size_t m = slots.size();
-    Column& src = g.attrs["source"];
-    // set later wins along the path (design v5 20.3.2)
-    g.attrs["#ord:source"] = MakeColumn(Type::Int, g.count, Value::I((int64_t)ev.NextExec()));
-    for (size_t i = 0; i < g.count; i++) {
-        if (!m) {
-            src.i[i] = -1;
-            continue;
-        }
-        const size_t j = random ? (size_t)(dxg::Rand01(g.id[i], ev.Ctx().seed, 0x5352u) * (double)m) % m : i % m;
-        src.i[i] = slots[j];
-    }
-    *out = std::move(g);
-    return true;
-}
-
 }  // namespace
 
 const std::string* GroupSource(const std::string& name)
@@ -453,7 +403,6 @@ bool NativeGroup(Evaluator& ev, const Node& n, Geometry* out)
     if (t == "line") return Line(ev, n, out);
     if (t == "transform") return TransformG(ev, n, out);
     if (t == "modify") return ModifyG(ev, n, out);
-    if (t == "source_layers") return SourceG(ev, n, out);
     return false;
 }
 
@@ -628,8 +577,7 @@ std::vector<NodeDef> GroupDefs()
     d.push_back(Group("modify", "Modify", "Set",
                       {G(), V("position", "geometry"), VD("rotation", {0, 0, 0}, -180, 180, "geometry"),
                        F("scale", 0, -100, 200, "geometry"), F("opacity", 0, -100, 100, "geometry")}));
-    d.push_back(Group("source_layers", "Source", "Set",
-                      {G(), I("first", 1, 1, 8), I("layers", 1, 1, 8), I("assign", 0, 0, 1, "Sequential|Random")}));
+    // no Source: a Layer (count) and a Choose in the arrangement's elm (Rack design 4.2; version 1 graphs: FromV1)
     return d;
 }
 

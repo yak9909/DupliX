@@ -129,7 +129,7 @@ std::string V1Input(const Node& n, const std::string& key)
         {"countX", "cx"},       {"countY", "cy"},          {"countZ", "cz"},          {"spacingX", "sx"},
         {"spacingY", "sy"},     {"spacingZ", "sz"},        {"startAngle", "start_angle"}, {"rotX", "rotation_x"},
         {"rotY", "rotation_y"}, {"rotZ", "rotation_z"},    {"copyScale", "copy_scale"}};
-    if (n.type == "source_layers" && key == "count") return "layers";
+    if (n.type == "layer" && key == "first") return "layer";  // a version 1 Source's first layer (add Source: a Layer)
     auto it = m.find(key);
     return it == m.end() ? key : it->second;
 }
@@ -695,12 +695,14 @@ uint32_t UsedLayers(const Graph& g)
             if (k >= 0 && k < kNumLayers) m |= 1u << k;
             continue;
         }
-        if (n.type != "source_layers") continue;
-        const InputSlot* f = n.In("first");
-        const InputSlot* c = n.In("layers");
+        // a Layer: its field and the next count - 1 (Rack design 4.2)
+        if (n.type != "layer") continue;
+        const InputSlot* f = n.In("layer");
+        const InputSlot* c = n.In("count");
         if (!f || !c) continue;
         if (f->link.from || c->link.from) return (1u << kNumLayers) - 1;
         const int64_t first = AsInt(f->value), count = AsInt(c->value);
+        if (first < 1) continue;  // this layer
         for (int64_t i = 0; i < count; i++) {
             const int64_t k = first - 1 + i;
             if (k >= 0 && k < kNumLayers) m |= 1u << k;
@@ -1176,7 +1178,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
         } else if (c == "add" && t.size() >= 4) {
             std::string type;
             for (char ch : t[1]) type += (ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
-            if (type == "source") type = "source_layers";
+            if (type == "source") type = "layer";  // the Source group is gone (Rack design 4.2)
             if (!Num(t[2], &x) || !Num(t[3], &y)) return fail("bad add");
             const uint32_t id = AddNodeAt(g, type, x, y);
             if (!id) return fail("cannot add");
