@@ -576,6 +576,168 @@ TEST(rack_layer_random_and_reset)
     CHECK(!OfType(h, "expr"));
 }
 
+// ---- the fixes from the final review (12/01) ----
+TEST(rack_shared_chain)
+{
+    // one node into two Merge inputs: no duplication of its own; its parts are not taken out or moved
+    Graph g;
+    CHECK(Code(&g, "g = grid(count: vec(2, 1, 1))\nm = merge(g, g)\noutput(m)\n"));
+    const std::string before = Stored(g);
+    std::string why;
+    CHECK(RackChains(g).size() == 2);
+    std::printf("  shared: [%s] [%s]\n", Kinds(g, 0).c_str(), Kinds(g, 1).c_str());
+    for (int c = 0; c < 2; c++) {
+        const int n = (int)RackParts(g, c).size();
+        for (int p = 0; p < n; p++) {
+            CHECK(!RackRemovePart(g, c, p, &why));
+            CHECK(!RackMovePart(g, c, p, -1, &why) && !RackMovePart(g, c, p, +1, &why));
+        }
+    }
+    CHECK(Stored(g) == before);
+    CHECK(Evaluate(g, CtxS()).elements.size() == 4);
+    // a node above two Set Opacities: the part holding it stays, the others do not change it
+    Graph h;
+    CHECK(Code(&h, "h = grid(count: vec(2, 1, 1))\na = set_opacity(h, 0.5)\nb = set_opacity(h, 1)\nm = merge(a, b)\noutput(m)\n"));
+    std::printf("  above: [%s] [%s]\n", Kinds(h, 0).c_str(), Kinds(h, 1).c_str());
+    const std::vector<RackPart> ps = RackParts(h, 0);
+    const uint32_t hid = h.FindKey("h")->id;
+    for (int p = 0; p < (int)ps.size(); p++)
+        if (std::find(ps[p].nodes.begin(), ps[p].nodes.end(), hid) != ps[p].nodes.end()) {
+            CHECK(!RackRemovePart(h, 0, p, &why) && !why.empty());
+            CHECK(!RackMovePart(h, 0, p, +1, &why));
+        }
+    CHECK(h.FindKey("h") && h.FindKey("b") && h.FindKey("b")->In("geometry")->link.from == hid);
+}
+
+TEST(rack_keeps_one_arrangement)
+{
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    const std::string before = Stored(g);
+    std::string why;
+    CHECK(!RackRemovePart(g, 0, 1, &why) && !why.empty());
+    CHECK(Stored(g) == before);
+    // with two, either may go
+    CHECK(RackAddPart(g, 0, 1, "circle", &why) && Kinds(g, 0) == "layer circle grid");
+    CHECK(RackRemovePart(g, 0, 2, &why) && Kinds(g, 0) == "layer circle");
+    CHECK(!RackRemovePart(g, 0, 1, &why));
+    CHECK(Evaluate(g, CtxS()).elements.size() == 12);
+}
+
+TEST(rack_name_kept)
+{
+    // the name sits on the first arrangement: the Layer part made anew and a code Apply keep it
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    CHECK(RackSetChainName(g, 0, "Stars"));
+    RackLayerSpec s;
+    s.rows = {{1, 1}, {2, 1}};
+    CHECK(RackSetLayer(g, 0, s));
+    CHECK(RackChains(g)[0].name == "Stars" && RackChains(g)[0].named);
+    s.random = true, s.rows = {{1, 50}, {3, 50}};
+    CHECK(RackSetLayer(g, 0, s));
+    CHECK(RackChains(g)[0].name == "Stars");
+    CHECK(Code(&g, GraphToCode(g)));
+    CHECK(RackChains(g)[0].name == "Stars" && RackChains(g)[0].named);
+    // renamed: one label only
+    CHECK(RackSetChainName(g, 0, "Moons"));
+    int labels = 0;
+    for (const Node& n : g.nodes) labels += !n.label.empty();
+    CHECK(labels == 1 && RackChains(g)[0].name == "Moons");
+}
+
+TEST(rack_merge_rack)
+{
+    // the Merge's rack with no Merge: one is made; Set parts may sit above an arrangement there
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    std::string why;
+    CHECK(RackAddPart(g, -1, -1, "fade", &why));
+    CHECK(OfType(g, "merge") && RackChains(g).size() == 1);
+    CHECK(Kinds(g, 0) == "layer grid" && Kinds(g, -1) == "fade");
+    CHECK(Evaluate(g, CtxS()).elements.size() == 6);
+    CHECK(RackAddPart(g, -1, -1, "circle", &why));
+    CHECK(RackAddPart(g, -1, 0, "rotate", &why));
+    CHECK(Kinds(g, -1) == "rotate fade circle");
+    CHECK(RackMovePart(g, -1, 1, +1, &why) && Kinds(g, -1) == "rotate circle fade");
+    CHECK(RackMovePart(g, -1, 2, -1, &why) && Kinds(g, -1) == "rotate fade circle");
+    CHECK(Evaluate(g, CtxS()).elements.size() == 6 * 12);
+}
+
+TEST(rack_remove_takes_its_macros)
+{
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    const std::string before = Stored(g);
+    std::string why;
+    CHECK(RackAddPart(g, 0, -1, "rotate", &why) && RackAddPart(g, 0, -1, "scale", &why));
+    const std::vector<RackPart> ps = RackParts(g, 0);
+    // M3 read by both, M4 by the Rotate only
+    CHECK(LinkMacro(g, ps[2].expr, "z", false, 3) && LinkMacro(g, ps[3].expr, "percent", false, 3));
+    CHECK(LinkMacro(g, ps[2].expr, "x", false, 4));
+    auto macros = [&] {
+        int n = 0;
+        for (const Node& x : g.nodes) n += x.type == "macro";
+        return n;
+    };
+    CHECK(macros() == 2);
+    CHECK(RackRemovePart(g, 0, 2, &why));
+    CHECK(macros() == 1 && Kinds(g, 0) == "layer grid scale");
+    CHECK(RackRemovePart(g, 0, 2, &why));
+    CHECK(macros() == 0 && Stored(g) == before);
+    // a whole macro wire takes the rows' wires off
+    Graph h;
+    CHECK(Code(&h, "g = grid(count: vec(3, 2, 1), spacing: vec(m3, 100, 100))\noutput(g)\n"));
+    const uint32_t grid = h.FindKey("g")->id;
+    CHECK(h.Find(grid)->In("spacing")->part[0].from != 0);
+    CHECK(LinkMacro(h, grid, "spacing", false, 4));
+    const InputSlot* sp = h.Find(grid)->In("spacing");
+    CHECK(sp->link.from && !sp->part[0].from && !sp->part[1].from && !sp->part[2].from);
+}
+
+TEST(rack_random_rows_keep_inputs)
+{
+    // Rack design 4.4: a Random row keeps its Choose input; the other rows' copies stay when one goes or comes
+    Graph g;
+    CHECK(Code(&g, "g = grid(count: vec(60, 1, 1))\noutput(g)\n"));
+    RackLayerSpec s;
+    s.random = true, s.seed = 5;
+    s.rows = {{1, 40}, {2, 30}, {3, 30}};
+    CHECK(RackSetLayer(g, 0, s));
+    RackLayerSpec back;
+    CHECK(RackLayer(g, 0, &back) && back.rows.size() == 3);
+    CHECK(back.rows[0].key == 0 && back.rows[1].key == 1 && back.rows[2].key == 2);
+    const std::string was = Shown(g);
+    CHECK(was.find('2') != std::string::npos);
+    // the middle row out: in1 empty, the others where they were
+    RackLayerSpec less = back;
+    less.rows.erase(less.rows.begin() + 1);
+    CHECK(RackSetLayer(g, 0, less));
+    const Node* c = OfType(g, "choose");
+    CHECK(c && c->In("in0")->link.from && !c->In("in1")->link.from && c->In("in2")->link.from);
+    CHECK(RackLayer(g, 0, &back) && RowsOf(back) == "random 1x40 3x30");
+    CHECK(back.rows.size() == 2 && back.rows[0].key == 0 && back.rows[1].key == 2);
+    const std::string now = Shown(g);
+    CHECK(now.size() == was.size() && now.find('2') == std::string::npos);
+    for (size_t k = 0; k < was.size() && k < now.size(); k += 2)
+        if (was[k] != '2') CHECK(now[k] == was[k]);
+    // a new row takes the free input
+    back.rows.push_back({4, 20});
+    CHECK(RackSetLayer(g, 0, back));
+    RackLayerSpec more;
+    CHECK(RackLayer(g, 0, &more) && more.rows.size() == 3);
+    bool four = false;
+    for (const RackLayerRow& r : more.rows) four |= r.layer == 4 && r.key == 1;
+    CHECK(four);
+    const std::string after = Shown(g);
+    for (size_t k = 0; k < now.size() && k < after.size(); k += 2)
+        if (after[k] != '4') CHECK(after[k] == now[k]);
+    // the stored graph reads back with the same inputs
+    Graph stored;
+    std::string err;
+    CHECK(Parse(Serialize(g), &stored, &err) && Shown(stored) == after);
+}
+
 TEST(rack_turn_circle)
 {
     Graph g;

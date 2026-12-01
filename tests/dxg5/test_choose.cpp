@@ -59,6 +59,30 @@ TEST(choose_index_table)
     std::printf("  %s\n", Sources(h, Ctx8()).c_str());
 }
 
+TEST(choose_empty_layer_field)
+{
+    // a Layer whose field is not set in AE keeps its place: the table's numbers stay with their inputs, the copy
+    // shows this layer ("0"), and Random never takes it (12/01 review)
+    EvalContext c = Ctx8();
+    c.layersSet = 0x5;  // layers 1 and 3
+    Graph g;
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 1 2\"))\ng = grid(count: vec(6, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Sources(g, c) == "1 0 3 1 0 3");
+    std::printf("  sequence: %s\n", Sources(g, c).c_str());
+    Graph r;
+    CHECK(Code(&r, "c = choose(layer(1), layer(2), layer(3), index: weighted_random(\"30 40 30\", seed: 2))\ng = grid(count: vec(60, 1, 1), elm: c)\noutput(g)\n"));
+    const std::string all = Sources(r, Ctx8()), some = Sources(r, c);
+    std::printf("  random: %s\n", some.substr(0, 40).c_str());
+    CHECK(some.find('0') == std::string::npos && some.find('2') == std::string::npos);
+    CHECK(some.find('1') != std::string::npos && some.find('3') != std::string::npos);
+    // the copies that took 1 or 3 with every field set keep it
+    for (size_t k = 0; k < all.size() && k < some.size(); k += 2)
+        if (all[k] != '2') CHECK(some[k] == all[k]);
+    // nothing set at all: this layer everywhere
+    c.layersSet = 0;
+    CHECK(Sources(g, c) == "0 0 0 0 0 0" && Sources(r, c).find_first_not_of("0 ") == std::string::npos);
+}
+
 TEST(choose_ids_as_empty_elm)
 {
     Graph a, b;
