@@ -1,4 +1,4 @@
-# DupliX 2 Editor: the rack view (design v5 14), as a user's hand does it (tests/editor/run_editor.ps1 -Script ...).
+# DupliX 2 Editor: the rack view (Rack design 2, 3, 4.5), as a user's hand does it (tests/editor/run_editor.ps1 -Script ...).
 # The default preset: g (grid, I1 Count, M2 Spacing) -> s (Set Scale, scale = m3 / 100) -> out.
 size 960 600
 wait 300
@@ -6,13 +6,11 @@ wait 300
 point 120 13
 click
 wait 200
-expect-rack g s out
+expect-chains *Grid of This Layer
+expect-parts layer grid nodes
 
-# a grid's input: M2 Spacing typed over with 150 (the macro's wire comes off)
-point rack g toggle
-click
-wait 150
-point rack g value spacing.x
+# a grid's field: M2 Spacing X typed over with 150 (the macro's wire comes off)
+point rack part 1 value spacing.x
 click
 wait 150
 edit 150
@@ -20,7 +18,7 @@ wait 200
 expect-const g spacing.x 150.0
 expect-code-has spacing: vec(150, m2
 # a constant dragged right by 30 px: +30 (written while dragged, one undo step)
-point rack g value spacing.x
+point rack part 1 value spacing.x
 down
 move 30 0 3
 wait 100
@@ -28,60 +26,124 @@ up
 wait 200
 expect-const g spacing.x 180.0
 
-# "+" under s: a Set Opacity row (its key follows the chain: s_set_opacity)
-point rack s add
+# the grid's Turn: typed, then dragged (Shift: 10 a pixel)
+point rack part 1 turn
+click
+wait 150
+edit 45
+wait 200
+expect-turn g 45
+point rack part 1 turn
+hold shift
+down
+move 5 0 5
+wait 100
+up
+release shift
+wait 200
+expect-turn g 95
+expect-parts layer grid nodes
+
+# "+" under the grid: a Rotate (an Expression's fields: Rotation X / Y / Z)
+point rack part 1 add
 click
 wait 200
-menu-hover Set
+menu-hover Change
 wait 450
-menu-click Set Opacity
+menu-click Rotate
 wait 250
-expect-rack g s s_set_opacity out
+expect-parts layer grid rotate nodes
+point rack part 2 value z
+click
+wait 150
+edit 30
+wait 200
+expect-code-has rotation * rot(x, y, z)
 
-# On: Each copy
-point rack s_set_opacity on
+# a Pick above the Rotate: Every 2, then First N
+point rack part 1 add
 click
 wait 200
-menu-click Each copy
+menu-hover Change
+wait 450
+menu-click Pick
+wait 250
+expect-parts layer grid pick rotate nodes
+expect-pick 2 0 2 0
+point rack part 2 pickmode
+click
 wait 200
-expect-level s_set_opacity leaves
-expect-code-has level: leaves
+menu-click First N
+wait 200
+expect-pick 2 2 1 0
+point rack part 2 picka
+click
+wait 150
+edit 3
+wait 200
+expect-pick 2 2 3 0
 
-# right-click: up, then out
-point rack s_set_opacity title
-rclick
-wait 200
-menu-click Move Up
-wait 200
-expect-rack g s_set_opacity s out
-point rack s_set_opacity title
+# right-click the Rotate: Remove (its Pick goes with it: nothing left in the bracket)
+point rack part 3 title
 rclick
 wait 200
 menu-click Remove
 wait 200
-expect-rack g s out
+expect-parts layer grid nodes
 
-# s's scale is a formula of its own: edited in the row (Ctrl+Enter applies)
-point rack s toggle
-click
-wait 150
-point rack s expr scale
-click
-wait 150
-hold ctrl
-edit m3 / 50
-wait 200
-release ctrl
-expect-code-has m3 / 50
-
-# "+ Add" at the bottom: into the Output
-point rack out addinto
+# the Layer part: a layer, another, x 3, then Random (the same shares)
+point rack part 0 addrow
 click
 wait 200
-menu-hover Set
-wait 450
-menu-click Set Position
+expect-layers 0 seq 1 1x1
+point rack part 0 addrow
+click
+wait 200
+expect-layers 0 seq 1 1x1 2x1
+point rack part 0 row 1 n
+click
+wait 150
+edit 3
+wait 200
+expect-layers 0 seq 1 1x1 2x3
+point rack part 0 order
+click
+wait 200
+menu-click Random
+wait 200
+expect-layers 0 random 0 1x25 2x75
+expect-chains *Grid of Layers
+
+# new copies: a second duplication into a Merge, shown at once; the Merge's own parts
+point rack newchain
+click
 wait 250
-expect-rack g s s_set_position out
+expect-chains Grid of Layers | *Grid of This Layer
+expect-parts layer grid
+point rack merge
+click
+wait 200
+# (s stays at the bottom of the first one: the Merge takes what fed the Output)
+expect-parts
+point rack addend
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Fade
+wait 250
+expect-parts fade
+# the first one renamed (right-click: Rename)
+point rack chain 0
+rclick
+wait 200
+menu-click Rename
+wait 150
+edit Stars
+wait 200
+point rack chain 0
+click
+wait 200
+expect-chains *Stars | Grid of This Layer
 expect-saves-min 0
 end
