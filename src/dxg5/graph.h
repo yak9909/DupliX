@@ -123,5 +123,7 @@ bool Parse(const std::string& text, Graph* out, std::string* error = nullptr);
 
 // "Macro 7" / "Int Macro 2" or the name the editor gave it.
 std::string MacroLabel(const Graph& g, bool isInt, int k);
+// A macro node's title (Rack design 6): "M2 (Spacing)", "I2 (Rows)", "M2" without a name. k counts from 1.
+std::string MacroTitle(bool isInt, int k, const std::string& name);
 
 }  // namespace dx5

@@ -549,6 +549,12 @@ std::string MacroLabel(const Graph& g, bool isInt, int k)
     return m.name.empty() ? std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1) : m.name;
 }
 
+std::string MacroTitle(bool isInt, int k, const std::string& name)
+{
+    const std::string tag = (isInt ? "I" : "M") + std::to_string(k);
+    return name.empty() ? tag : tag + " (" + name + ")";
+}
+
 std::string TypeWord(Type t)
 {
     switch (t) {

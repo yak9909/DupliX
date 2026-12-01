@@ -7,7 +7,7 @@ expect-const math1 b 2.3
 expect-code-lacks 0000000
 expect-code-lacks 9999999
 expect-node m1
-expect-title m1 M1  Macro 1
+expect-title m1 M1
 expect-macro-listed M 1
 # the Output's Copy Scale (removed 11/30) wired to M3: a Set Scale before the Output, scale * (M3 / 100)
 expect-node copy_scale

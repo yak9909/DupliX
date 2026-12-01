@@ -1,5 +1,8 @@
 // DupliX 2 (design v5, 6.2): the basic nodes. Changing a name breaks saved graphs and code: add new ones instead.
 #include "dxg5/nodes.h"
+
+#include <cctype>
+
 #include "dxg5/xform.h"
 
 namespace dx5 {
@@ -323,6 +326,30 @@ std::string DefaultMathOp(const std::string& family)
     if (family == "rotate") return "rot";
     if (family == "xform") return "mul";
     return "add";
+}
+
+std::string InputLabel(const InputDef& in)
+{
+    if (!in.label.empty()) return in.label;
+    static const std::pair<const char*, const char*> fixed[] = {
+        {"cx", "Count X"},   {"cy", "Count Y"},     {"cz", "Count Z"},    {"sx", "Spacing X"},
+        {"sy", "Spacing Y"}, {"sz", "Spacing Z"},   {"where", "Selection"}, {"elm", "Element"},
+        {"q", "Order Q"},    {"s", "Order Step"},   {"k", "Layer"},
+    };
+    for (const auto& f : fixed)
+        if (in.name == f.first) return f.second;
+    // snake_case -> Title Case; a last part of one letter is an axis (rotation_x -> Rotation X)
+    std::string r;
+    bool up = true;
+    for (char c : in.name) {
+        if (c == '_') {
+            r += ' ', up = true;
+            continue;
+        }
+        r += up ? static_cast<char>(std::toupper(static_cast<unsigned char>(c))) : c;
+        up = false;
+    }
+    return r;
 }
 
 int NodeDef::Input(const std::string& n) const

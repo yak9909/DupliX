@@ -7,7 +7,7 @@ wait 300
 expect-link g cx I1 Count | 5
 expect-link g sx M2 Spacing | 100.0
 expect-macro-listed M 3
-expect-title i1 I1  Count
+expect-title i1 I1 (Count)
 
 # the add menu: a point outside it highlights nothing (it went by the height alone)
 point 300 450
@@ -104,18 +104,30 @@ key enter
 wait 200
 expect-node vmath1
 
-# a Macro node added from the menu takes a free macro, a name, and is listed
+# Input > Macro > M1..M32 (with names) puts that macro's node there (Rack design 6)
 point 560 440
 rclick
 wait 200
 menu-hover Input
 wait 400
 expect-menu-levels 2
-menu-click Macro
+menu-hover Macro
+wait 400
+expect-menu-levels 3
+menu-click M1
 wait 200
 expect-node m1
-expect-title m1 M1  Macro 1
-expect-macro-listed M 1
+expect-title m1 M1
+
+# a macro dragged from the Macros panel onto empty space: a node of it there (M3 is read by a formula: no node yet)
+point macro M 3
+down
+move -20 0 2
+point 150 540
+up
+wait 200
+expect-node m3
+expect-title m3 M3 (Scale)
 
 # zoomed out, a node moves wherever it is grabbed, also on the second press of a quick double click
 zoom 0.4

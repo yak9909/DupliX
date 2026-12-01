@@ -20,7 +20,13 @@ struct InputDef {
     // The geometry a field on this input is evaluated over (design v5 5): the name of one of this node's geometry
     // inputs, or "make" (the elements a generator makes), or "" (a value node: where its output is used).
     std::string context;
+    std::string label;  // the editor's name of the input ("" : made from `name`, InputLabel)
 };
+
+// What the node view and the Rack show for an input (Rack design 6): its label, else a fixed table
+// (cx -> "Count X", where -> "Selection"), else `name` in Title Case (start_angle -> "Start Angle").
+// The code and the stored graph keep `name`.
+std::string InputLabel(const InputDef& in);
 
 struct OutputDef {
     std::string name;

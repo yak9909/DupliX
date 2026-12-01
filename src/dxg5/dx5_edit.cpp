@@ -193,6 +193,17 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y)
     return id;
 }
 
+uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y)
+{
+    if (k < 0 || k >= (isInt ? kNumIntMacros : kNumMacros)) return 0;
+    const std::string base = std::string(isInt ? "i" : "m") + std::to_string(k + 1);
+    std::string key = base;
+    for (int n = 2; g.FindKey(key); n++) key = base + "_" + std::to_string(n);
+    const uint32_t id = AddNode(g, isInt ? "int_macro" : "macro", key, x, y);
+    g.Find(id)->setting = k + 1;
+    return id;
+}
+
 bool RemoveNode(Graph& g, uint32_t id)
 {
     if (!g.Find(id)) return false;

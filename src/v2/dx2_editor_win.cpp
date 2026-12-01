@@ -216,6 +216,12 @@ const dx5::InputDef* InDef(const dx5::Node& n, const std::string& name)
     const int k = d ? d->Input(name) : -1;
     return k >= 0 ? &d->inputs[k] : nullptr;
 }
+// what an input is called on screen (Rack design 6): its label; an Expression's inputs keep their names
+std::string ShownName(const dx5::Node& n, int k)
+{
+    const dx5::InputDef* d = InDef(n, n.inputs[k].name);
+    return d ? dx5::InputLabel(*d) : n.inputs[k].name;
+}
 int NumOutputs(const dx5::Node& n) { return (int)dx5::OutputsOf(G(), n).size(); }
 bool IsMacroNode(const dx5::Node& n) { return n.type == "macro" || n.type == "int_macro"; }
 // the rows under the outputs before the inputs: an Expression's formula (a row a line), a math node's operator
@@ -401,14 +407,22 @@ std::string MacroValueText(bool isInt, int k)
     return isInt ? std::to_string((long long)g_win.intVal[k]) : FloatText(g_win.macroVal[k]);
 }
 
+// the name the user gave the macro ("" for none or the default "Macro 3" a new Macro node gets)
+std::string MacroOwnName(const dx5::Graph& g, bool isInt, int k)
+{
+    if (k < 0 || k >= (isInt ? dx5::kNumIntMacros : dx5::kNumMacros)) return "";
+    const std::string& name = (isInt ? g.intMacros : g.macros)[k].name;
+    return name == std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1) ? "" : name;
+}
+
 // a node's title: a macro's has its number first (I1 Count, M3 Copy Scale: the user, 11/30)
 std::string NodeTitle(const dx5::Graph& g, const dx5::Node& n)
 {
     const dx5::NodeDef* d = dx5::DefFor(g, n.type);
     std::string title = d ? d->label : n.type + " (unknown)";
-    if (n.type == "macro" || n.type == "int_macro") {
+    if (n.type == "macro" || n.type == "int_macro") {  // "M2 (Spacing)" (Rack design 6)
         const bool isInt = n.type == "int_macro";
-        title = MacroTag(isInt, n.setting - 1) + "  " + dx5::MacroLabel(g, isInt, n.setting - 1);
+        title = dx5::MacroTitle(isInt, n.setting, MacroOwnName(g, isInt, n.setting - 1));
     }
     if (n.type == "param" || n.type == "param_geo") title = "Input: " + n.text;
     if (n.type == "group_output") title = "Group Output";
@@ -658,7 +672,7 @@ void PaintStack(HDC dc)
             // the inputs in short, after the title
             std::string sum;
             for (size_t i = 0; i < ins.size() && i < 4; i++)
-                sum += (i ? "   " : "") + n->inputs[ins[i]].name + " " + StackValueOf(g, *n, ins[i]).text;
+                sum += (i ? "   " : "") + ShownName(*n, ins[i]) + " " + StackValueOf(g, *n, ins[i]).text;
             if (ins.size() > 4) sum += "   ...";
             Text(dc, sum, {tr.right + 6, y, rx, y + kSRowH}, kDim, DT_LEFT);
         }
@@ -666,7 +680,7 @@ void PaintStack(HDC dc)
         if (open)
             for (int k : ins) {
                 const StackValue v = StackValueOf(g, *n, k);
-                Text(dc, n->inputs[k].name, {x + 34, y, x + 180, y + kSInH}, kDim, DT_LEFT);
+                Text(dc, ShownName(*n, k), {x + 34, y, x + 180, y + kSInH}, kDim, DT_LEFT);
                 const RECT vr = {x + 180, y + 2, std::min<int>(right - 6, x + 520), y + kSInH - 2};
                 FillRect(dc, vr, v.what == SHit::OpenNodes ? kPanelC : kBg);
                 Text(dc, v.text, {vr.left + 6, vr.top, vr.right - 4, vr.bottom}, v.what == SHit::OpenNodes ? kDim : kText, DT_LEFT);
@@ -801,7 +815,8 @@ void PaintNodes(HDC dc, const RECT& client)
             lr.bottom = lr.top + Z(kRowH);
             // a math node's input says what its operator takes (rot_apply: a is a Rotation, b a Vector)
             const dx5::Type mt = dx5::MathInputType(g, n, i);
-            Text(dc, mt == dx5::Type::Any ? in.name : in.name + "  " + dx5::TypeName(mt), lr, kDim, DT_LEFT);
+            const std::string shown = id ? dx5::InputLabel(*id) : in.name;  // an Expression's inputs: its names
+            Text(dc, mt == dx5::Type::Any ? shown : shown + "  " + dx5::TypeName(mt), lr, kDim, DT_LEFT);
             if (!id || id->type != dx5::Type::Geometry) {
                 RECT vr = ValueRect(n, i);
                 if (!in.link.from) {
@@ -1774,7 +1789,7 @@ int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable, bool co
 }
 
 enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_LINK = 300, M_LINKI = 400,
-              M_CHOICE = 500, M_UNWIRE = 600 };
+              M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDIMACRO = 800 };
 
 std::string MenuLabel(const dx5::NodeDef& d) { return d.label; }
 
@@ -1808,9 +1823,21 @@ void AddMenu(POINT client)
     for (const char* cat : order) {
         MenuItem c;
         c.text = cat;
+        if (std::string(cat) == "Input")  // Macro and Int Macro first, M1..M32 with their names (Rack design 6)
+            for (const bool isInt : {false, true}) {
+                MenuItem m;
+                m.text = isInt ? "Int Macro" : "Macro";
+                for (int k = 0; k < (isInt ? dx5::kNumIntMacros : dx5::kNumMacros); k++) {
+                    MenuItem it;
+                    it.text = dx5::MacroTitle(isInt, k + 1, MacroOwnName(G(), isInt, k));
+                    it.id = (isInt ? M_ADDIMACRO : M_ADDMACRO) + k;
+                    m.sub.push_back(it);
+                }
+                c.sub.push_back(m);
+            }
         for (size_t i = 0; i < defs.size(); i++) {
             const dx5::NodeDef& d = defs[i];
-            if (d.category != cat || d.name == "each") continue;
+            if (d.category != cat || d.name == "each" || d.name == "macro" || d.name == "int_macro") continue;
             if (inExpr && d.category != std::string("Math") && d.category != std::string("Input")) continue;
             if (!g_win.frames.empty() && d.name == "output") continue;
             MenuItem it;
@@ -1827,7 +1854,16 @@ void AddMenu(POINT client)
         if (!c.sub.empty()) items.push_back(c);
     }
     const int id = PickMenu(client, items, true);
-    if (id >= M_ADD && id < M_ADD + (int)(defs.size() + G().groups.size())) AddAt(client, (size_t)(id - M_ADD));
+    if (id >= M_ADDMACRO && id < M_ADDIMACRO + dx5::kNumIntMacros) {
+        const bool isInt = id >= M_ADDIMACRO;
+        const double x = (client.x - g_win.panX) / g_win.zoom, y = (client.y - kTabH - g_win.panY) / g_win.zoom;
+        if (const uint32_t nid = dx5::PlaceMacroNode(G(), isInt, id - (isInt ? M_ADDIMACRO : M_ADDMACRO), x, y)) {
+            g_win.selected = nid, g_win.multi.clear();
+            Save("add macro node");
+        }
+    } else if (id >= M_ADD && id < M_ADD + (int)(defs.size() + G().groups.size())) {
+        AddAt(client, (size_t)(id - M_ADD));
+    }
     Redraw();
 }
 
@@ -2392,6 +2428,17 @@ void TestStep(const std::string& line)
         if (!found) return Check(false, "no such point: " + line);
         g_test.cursor = {(found->r.left + found->r.right) / 2, (found->r.top + found->r.bottom) / 2};
         PostMouse(WM_MOUSEMOVE, g_test.cursor);
+    } else if (c == "point" && w.size() >= 4 && w[1] == "macro") {
+        // point macro M|I K: the Macros panel's row of that macro (as last painted)
+        const bool isInt = w[2] == "I";
+        const int k = (int)num(3) - 1;
+        int row = -1;
+        for (size_t i = 0; i < g_win.macroRows.size(); i++)
+            if (!g_win.macroRows[i].header && g_win.macroRows[i].isInt == isInt && g_win.macroRows[i].k == k) row = (int)i;
+        if (row < 0) return Check(false, "no such point: " + line);
+        const RECT r = MacroRow(row);
+        g_test.cursor = {r.left + 40, (r.top + r.bottom) / 2};
+        PostMouse(WM_MOUSEMOVE, g_test.cursor);
     } else if (c == "expect-stack") {
         // the rows' keys: "(key)" a part shown as node graph, ">" per indent
         std::string rows;
@@ -2878,6 +2925,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                     const std::string why = dx5::LinkRefusal(G(), n->id, n->inputs[hi.index].name,
                                                              g_win.macroDragInt ? dx5::Type::Int : dx5::Type::Float);
                     Refused(why.empty() ? "a macro cannot feed " + n->inputs[hi.index].name : why);
+                }
+            } else if (g_win.moved && g_win.view == View::Nodes && hi.what == Hit::Canvas) {
+                // let go on empty space: a Macro node there (Rack design 6)
+                const double x = (p.x - g_win.panX) / g_win.zoom, y = (p.y - kTabH - g_win.panY) / g_win.zoom;
+                if (const uint32_t id = dx5::PlaceMacroNode(G(), g_win.macroDragInt, g_win.macroDragK, x, y)) {
+                    g_win.selected = id, g_win.multi.clear();
+                    Save("add macro node");
                 }
             }
             g_win.macroDragK = -1;
