@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <limits>
 
 #include "dxg5/graph.h"
 #include "graph/eval.h"  // dxg::Element, dxg::EvalResult: the form the renderer and the dump already take
@@ -12,6 +13,9 @@ namespace dx5 {
 
 struct EvalContext {
     double time = 0;   // seconds (layer time)
+    // the frame's own time when `time` is a motion blur sample of it (NaN: the same as time). A Choose picks at the
+    // frame's time, so one frame's samples show the same layers (Rack design 4.3)
+    double frameTime = std::numeric_limits<double>::quiet_NaN();
     int seed = 0;      // the effect's Random Seed
     std::function<double(int k, double t)> macro;      // Macro k+1 (k = 0..31) at time t
     std::function<int64_t(int k, double t)> intMacro;  // Int Macro k+1

@@ -127,6 +127,23 @@ TEST(choose_wrap_and_empty)
     CHECK(Sources(m, hole) == "1 3 1");
 }
 
+TEST(choose_once_a_frame)
+{
+    // the number changes with time; a motion blur sample (frameTime set) picks at the frame's time
+    Graph g;
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), index: floor(time) + index)\ng = grid(count: vec(4, 1, 1), elm: c)\noutput(g)\n"));
+    EvalContext frame = Ctx8();
+    frame.time = 0;
+    const std::string at0 = Sources(g, frame);
+    EvalContext later = Ctx8();
+    later.time = 1.5;
+    CHECK(Sources(g, later) != at0);
+    EvalContext sample = later;
+    sample.frameTime = 0;
+    CHECK(Sources(g, sample) == at0);
+    std::printf("  %s / %s\n", at0.c_str(), Sources(g, later).c_str());
+}
+
 TEST(choose_code_round_trip)
 {
     Graph g;

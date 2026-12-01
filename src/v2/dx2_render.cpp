@@ -602,6 +602,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
                 }
                 dx5::EvalContext ci = ctx;
                 ci.time = in_data->time_scale ? (double)t / in_data->time_scale : 0;
+                ci.frameTime = ctx.time;  // a Choose picks once a frame (Rack design 4.3)
                 build(dx5::Evaluate(*g, ci), &s.copies);
             } else {
                 s.copies = pre->copies;

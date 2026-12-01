@@ -335,6 +335,14 @@ GeoPtr Evaluator::Chosen(const Node& src, const GeoPtr& g)
             std::vector<uint64_t> keys;
             for (const Option& o : opts) keys.push_back(o.key);
             pick = WeightedPick(TableOf(*wr), *out, keys, AsInt(Single(*wr, "seed")));
+        } else if (std::isfinite(ctx_.frameTime) && ctx_.frameTime != ctx_.time) {
+            // a motion blur sample: the number at the frame's time (an evaluator of this graph at that time)
+            EvalContext at = ctx_;
+            at.time = ctx_.frameTime;
+            Evaluator sub(g_, at, res_);
+            if (outer_) sub.BindGroup(outer_, outerNode_);
+            const Column c = sub.Input(src, "index", out);
+            for (size_t k = 0; k < cnt; k++) pick[k] = AsInt(c.Get(c.size() == 1 ? 0 : k));
         } else {
             const Column c = Input(src, "index", out);
             for (size_t k = 0; k < cnt; k++) pick[k] = AsInt(c.Get(c.size() == 1 ? 0 : k));
