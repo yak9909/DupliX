@@ -4,7 +4,9 @@
 
 - **設計:** `docs/superpowers/specs/2026-12-01-rack-design.md`（利用者が承認、`22295b6`）。**計画:** `docs/superpowers/plans/2026-12-01-rack.md`（`e79edd2`、12 タスク）。
 - **進め方:** Native（P2 と同じ。筆者が順に実装し、最後に Opus 5.5 のレビュー役 1 人が全体を見る）。利用者の指示は「実装に取り掛かって」。
-- **次の 1 手:** 計画の Task 1（入力の表示名・マクロの題名・追加のメニュー・空き所へのドラッグ）から。各タスクの終わりに commit・push と、このメモの進みの行を更新。
+- **進み:** Task 1 `34344c3`（表示名・`M2 (Spacing)`・Input > Macro のサブメニュー・空き所へのドラッグ）、Task 2 `6c6df51`（X/Y/Z を 1 つのベクトルの入力に、要素の線、古い名前 cx などは読み替え）、
+  Task 3 `13f35cb`（ノード表示の波括弧と X/Y/Z の行、アダプター）。台帳 `.superpowers/sdd/2026-12-01-rack/progress.md`（Ruling の行あり）。試験: dxg5 ALL PASS、エディター 3 本 PASS。
+- **次の 1 手:** Task 4（Expression のマクロのソケット）。各タスクの終わりに commit・push と、このメモの進みの行を更新。
 - P2 の計画（Scatter から）はラックの後に戻る。
 
 ## 再開の手順（2026-12-01 朝、積み重ね表示のリデザインを利用者と相談中（brainstorming）。P2 は一時停止）
