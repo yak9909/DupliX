@@ -391,6 +391,38 @@ TEST(rack_pick_brackets)
     CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000040");
 }
 
+// ---- the values' fields (Rack design 2.3) ----
+TEST(rack_value_of)
+{
+    Graph g;
+    CHECK(Code(&g, "s = m3 / 100\nf = (e) => e.index * 15\ng = grid(count: vec(5, i1, 1), spacing: vec(s, f, 100))\noutput(g)\n"));
+    if (!g.FindKey("g")) {
+        std::printf("  no g:\n%s", GraphToCode(g).c_str());
+        return;
+    }
+    g.macros[2].name = "Spread";
+    EvalContext c = CtxS();
+    c.macro = [](int k, double) { return k == 2 ? 50.0 : MacroDefault(k); };
+    const uint32_t grid = g.FindKey("g")->id;
+    // a constant
+    RackValue v = RackValueOf(g, grid, "count", 0, c);
+    CHECK(v.text == "5" && !v.macro && !v.formula && v.editable);
+    // an Int Macro (I1, 5 by default): its value, its colour's number, its name (M-style when it has none)
+    v = RackValueOf(g, grid, "count", 1, c);
+    CHECK(v.text == "5" && v.macro == 101 && v.name == "I1" && !v.formula);
+    // a formula of one macro: its value, the macro's colour, the formula with the macro's name
+    v = RackValueOf(g, grid, "spacing", 0, c);
+    CHECK(v.text == "0.5" && v.formula && !v.field && !v.editable && v.macro == 3 && v.name == "Spread");
+    const Node* f = g.Find(g.FindKey("g")->In("spacing")->part[0].from);
+    CHECK(f && f->type == "expr" && RackFormulaShown(g, f->id) == "Spread / 100");
+    // a formula that differs per copy
+    v = RackValueOf(g, grid, "spacing", 1, c);
+    CHECK(v.field && v.text == "\xC6\x92 index * 15" && !v.macro);
+    std::printf("  %s | %s\n", RackValueOf(g, grid, "spacing", 0, c).text.c_str(), v.text.c_str());
+    // the colours: fixed by number, 8 of them
+    CHECK(MacroColour(1) == MacroColour(9) && MacroColour(1) != MacroColour(2) && MacroColour(101) == MacroColour(1));
+}
+
 // ---- the Layer part (Rack design 4.5) ----
 namespace {
 EvalContext Ctx8()

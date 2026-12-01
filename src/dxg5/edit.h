@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "dxg5/lang_ast.h"
 
@@ -260,5 +261,20 @@ bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec);
 std::string RackLayerPreview(const RackLayerSpec& spec, int copies);
 // A "nodes" top made an In sequence Layer part of the Layer nodes it reads (each x 1).
 bool RackResetToSimple(Graph& g, int chain);
+
+// ---- the values' fields (Rack design 2.3) ----
+struct RackValue {
+    std::string text;   // "5", "0.5", "ƒ index * 15" (a value that differs per copy)
+    int macro = 0;      // the macro that colours it: 1..32 (Macro), 101..132 (Int Macro); 0 none
+    std::string name;   // that macro's name, shown faint ("Spread"; "M3" when it has none)
+    bool formula = false, field = false;
+    bool editable = true;  // false for a formula (a click opens it)
+};
+// Input `input` of `node` (axis 0..2: a vector's row; -1 the whole input) as the rack shows it, at ctx's time.
+RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, int axis, const EvalContext& ctx);
+// An Expression's formula with its macro inputs written as the macros' names ("Spread / 100").
+std::string RackFormulaShown(const Graph& g, uint32_t exprNode);
+// A macro's colour (0xRRGGBB), one of 8 fixed by its number (not its name): 1, 9, 17 ... and 101 alike.
+uint32_t MacroColour(int macro);
 
 }  // namespace dx5

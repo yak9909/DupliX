@@ -14,7 +14,8 @@
 - **Task 8 済み（12/01 午後）:** 8b `1ae217a`（モーションブラーのサンプルの間は選択を変えない `frameTime`）、8c（Source の廃止、版 1 の Source は配置の `elm` の Layer＋Choose に読み替え、読むレイヤーのビットに Layer）。
   試験: dxg5 ALL PASS 3175（版 1 の評価器と Sequential の並びが要素まで一致）、エディター 3 本（editor・rack・old_graph）PASS、DupliX2.aex のビルド済み。
 - **Task 9 済み（12/01 午後）:** ラックの Layer の部品（`RackLayer`・`RackSetLayer`・`RackLayerPreview`・`RackResetToSimple`、鎖の名前「Grid of Layers」など）。試験 dxg5 ALL PASS 3204、エディター 3 本 PASS。
-- **次の 1 手:** Task 10（値の欄の中身 `RackValueOf` など。計画の 204 行目から）、そのあと Task 11（エディターのラック表示）・Task 12（全体の試験・AE の回帰・最終レビュー）。
+- **Task 10 済み（12/01 午後）:** 値の欄の中身（`RackValueOf`・`RackFormulaShown`・`MacroColour`）。dxg5 ALL PASS 3211。
+- **次の 1 手:** Task 11（エディターのラック表示。`src/v2/dx2_editor_win.cpp` の `PaintStack` を `PaintRack` に。計画の 223 行目から。大きいので画面の部分ごとに commit する）、そのあと Task 12（全体の試験・AE の回帰・最終レビュー）。
 - **気を付けること:** 改行コードだけ変わっていた 24 ファイルは HEAD に戻した（12/01 午後）。読み手の既知の不具合: 文のない名前の `q.index` でスタックあふれ（dev-log 6 節、未修正）。
 - （済み）Task 7 の筆者の決めた形（実装もこのとおり）:
   - Turn: 配置 P の直後に Set Position（level = P の key）→ Set Rotation（同）、両方に 1 つの Expression（出口 2 つ: `p = rot(0, 0, turn) * position`、`r = rot(0, 0, turn) * rotation`、入口 turn）。

@@ -6,10 +6,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <map>
 #include <set>
 
 #include "dxg5/edit.h"
+#include "dxg5/eval_internal.h"
 #include "dxg5/lang.h"
 #include "dxg5/lang_ast.h"
 
@@ -1265,6 +1267,121 @@ std::string RackLayerPreview(const RackLayerSpec& spec, int copies)
         s += (s.empty() ? "" : " ") + (layer < 1 ? std::string("T") : std::to_string(layer));
     }
     return s + " \xE2\x80\xA6";  // …
+}
+
+// ---- the values' fields (Rack design 2.3) ----
+namespace {
+std::string ValueText(const Value& v)
+{
+    char b[96];
+    switch (v.type) {
+    case Type::Int: std::snprintf(b, sizeof(b), "%lld", (long long)v.i); return b;
+    case Type::Bool: return v.b() ? "On" : "Off";
+    case Type::Float: std::snprintf(b, sizeof(b), "%.6g", std::fabs(v.f) < 1e-12 ? 0.0 : v.f); return b;
+    case Type::Vector: std::snprintf(b, sizeof(b), "%.6g, %.6g, %.6g", v.v.x, v.v.y, v.v.z); return b;
+    default: return "\xE2\x80\xA6";  // …
+    }
+}
+// a Macro / Int Macro node: its colour's number (k, or 100 + k) and the name shown faint ("Spread", else "M3")
+bool MacroOf(const Graph& g, uint32_t id, int* code, std::string* name)
+{
+    const Node* m = g.Find(id);
+    if (!m || (m->type != "macro" && m->type != "int_macro") || m->setting < 1 || m->setting > 32) return false;
+    const bool isInt = m->type == "int_macro";
+    const int k = m->setting;
+    *code = isInt ? 100 + k : k;
+    const std::string t = MacroTitle(isInt, k, (isInt ? g.intMacros : g.macros)[k - 1].name);
+    const size_t p = t.find(" (");
+    *name = p == std::string::npos ? t : t.substr(p + 2, t.size() - p - 3);
+    return true;
+}
+}  // namespace
+
+RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, int axis, const EvalContext& ctx)
+{
+    RackValue r;
+    const Node* n = g.Find(node);
+    const InputSlot* s = n ? n->In(input) : nullptr;
+    if (!s) return r;
+    Link link = s->link;
+    Value constant = s->value;
+    const bool row = axis >= 0 && axis < 3;
+    auto component = [&](const Value& v) {
+        Value x;
+        if (!row || !Convert(v, Type::Vector, &x)) return v;
+        return Value::F(axis == 0 ? x.v.x : axis == 1 ? x.v.y : x.v.z);
+    };
+    if (row && !link.from) link = s->part[axis];
+    if (!link.from) {
+        r.text = ValueText(component(constant));
+        return r;
+    }
+    int code = 0;
+    std::string name;
+    const Node* from = g.Find(link.from);
+    if (!from) return r;
+    if (MacroOf(g, link.from, &code, &name)) {
+        r.macro = code, r.name = name;
+    } else {
+        r.formula = true, r.editable = false;
+        // a formula of one macro takes its colour
+        std::set<uint32_t> macros;
+        for (const InputSlot& in : from->inputs)
+            if (in.link.from && MacroOf(g, in.link.from, &code, &name)) macros.insert(in.link.from);
+        if (macros.size() == 1) MacroOf(g, *macros.begin(), &r.macro, &r.name);
+    }
+    // one value for every copy, or one per copy (a field: its formula is shown)
+    dxg::EvalResult res;
+    Evaluator ev(g, ctx, res);
+    auto two = std::make_shared<Geometry>(MakePoints(2));
+    two->id = {1, 2};
+    const Column c = ev.Field(link.from, link.output, two);
+    if (c.size() == 1) {
+        r.text = ValueText(component(c.Get(0)));
+        return r;
+    }
+    r.field = true;
+    r.text = "\xC6\x92 " + (from->type == "expr" ? RackFormulaShown(g, from->id) : ExprText(g, link.from, link.output));
+    return r;
+}
+
+std::string RackFormulaShown(const Graph& g, uint32_t exprNode)
+{
+    const Node* e = g.Find(exprNode);
+    if (!e || e->type != "expr") return "";
+    std::vector<FormulaLine> lines;
+    Diag d;
+    if (!ParseFormula(e->text, &lines, &d)) return e->text;
+    std::map<std::string, std::string> names;  // input -> the macro's name
+    for (const InputSlot& in : e->inputs) {
+        int code = 0;
+        std::string name;
+        if (in.link.from && MacroOf(g, in.link.from, &code, &name)) names[in.name] = name;
+    }
+    std::function<void(Expr&)> rename = [&](Expr& x) {
+        if (x.kind == Expr::Name) {
+            auto it = names.find(x.text);
+            if (it != names.end()) x.text = it->second;
+        }
+        for (auto& a : x.args) rename(*a);
+        for (auto& a : x.named) rename(*a.second);
+    };
+    std::string s;
+    for (const FormulaLine& l : lines) {
+        std::unique_ptr<Expr> x;
+        if (!ParseExpr(PrintExpr(*l.expr), &x, &d)) return e->text;
+        rename(*x);
+        const bool named = lines.size() > 1 || l.name != "value";
+        s += (s.empty() ? "" : "; ") + (named ? l.name + " = " : std::string()) + PrintExpr(*x);
+    }
+    return s;
+}
+
+uint32_t MacroColour(int macro)
+{
+    static const uint32_t palette[8] = {0xE0745A, 0xE3B341, 0x8DC255, 0x45BFB0, 0x5B9BE8, 0xA98BE8, 0xE57FB8, 0xB0B0B0};
+    const int k = macro % 100;
+    return palette[(std::max(1, k) - 1) % 8];
 }
 
 bool RackResetToSimple(Graph& g, int chain)
