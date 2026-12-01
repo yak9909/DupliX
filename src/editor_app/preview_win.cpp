@@ -33,6 +33,7 @@ struct Look {
     int shape = Circle;
     std::unique_ptr<Gdiplus::Bitmap> image;
     std::wstring file;
+    uint32_t average = 0xFFFFFF;  // the image's average colour (many copies: a square of it)
 };
 // [0] This Layer (white), [1..8] Layer 1..8 (the macros' colours)
 const uint32_t kColour[9] = {0xFFFFFF, 0xE0745A, 0xE3B341, 0x8DC255, 0x45BFB0, 0x5B9BE8, 0xA98BE8, 0xE57FB8, 0xB0B0B0};
@@ -89,6 +90,7 @@ void Draw(Gdiplus::Graphics& gr, double w, double h)
 {
     // many copies: no anti-aliasing (90000 large copies took 5 s with it)
     gr.SetSmoothingMode(g_elements.size() > 5000 ? Gdiplus::SmoothingModeNone : Gdiplus::SmoothingModeAntiAlias);
+    gr.SetInterpolationMode(g_elements.size() > 5000 ? Gdiplus::InterpolationModeNearestNeighbor : Gdiplus::InterpolationModeBilinear);
     const bool many = g_elements.size() > 5000;  // fewer points and no edges either
     gr.Clear(Gdiplus::Color(255, 0x20, 0x20, 0x20));
     const double k = std::min(w / kCompW, h / kCompH);
@@ -107,17 +109,6 @@ void Draw(Gdiplus::Graphics& gr, double w, double h)
         const int slot = SlotOf(*e);
         const Look& look = g_look[slot];
         const BYTE alpha = (BYTE)std::clamp(std::lround(e->opacity * 255), 0L, 255L);
-        if (look.shape == Image && look.image) {
-            Gdiplus::PointF pts[3];
-            if (!Project(*e, -kHalf, -kHalf, w, h, &pts[0]) || !Project(*e, kHalf, -kHalf, w, h, &pts[1]) ||
-                !Project(*e, -kHalf, kHalf, w, h, &pts[2]))
-                continue;
-            Gdiplus::ColorMatrix cm = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, (float)e->opacity, 0}, {0, 0, 0, 0, 1}}};
-            Gdiplus::ImageAttributes ia;
-            ia.SetColorMatrix(&cm);
-            gr.DrawImage(look.image.get(), pts, 3, 0, 0, (float)look.image->GetWidth(), (float)look.image->GetHeight(), Gdiplus::UnitPixel, &ia);
-            continue;
-        }
         // how big it shows: a copy of a few px is a fewPts square, a fewPts circle has fewer points (90000 copies
         // drawn whole took 5 s)
         Gdiplus::PointF box[4];
@@ -129,10 +120,25 @@ void Draw(Gdiplus::Graphics& gr, double w, double h)
         for (const auto& p : box) x0 = std::min(x0, p.X), x1 = std::max(x1, p.X), y0 = std::min(y0, p.Y), y1 = std::max(y1, p.Y);
         const float size = std::max(x1 - x0, y1 - y0);
         if (!(size > 1e-4f)) continue;  // scale 0: nothing to see
-        const uint32_t c = kColour[slot];
+        const uint32_t c = look.shape == Image && look.image ? look.average : kColour[slot];  // an image as a dot or a square: its average
         Gdiplus::SolidBrush b(Gdiplus::Color(alpha, (BYTE)(c >> 16), (BYTE)(c >> 8), (BYTE)c));
         if (size < 3) {
             gr.FillRectangle(&b, (x0 + x1) / 2 - 1, (y0 + y1) / 2 - 1, 2.0f, 2.0f);
+            continue;
+        }
+        if (look.shape == Image && look.image && !many) {
+            // the (small) image on the copy's projected parallelogram; the opacity's colour matrix only when needed
+            // (90000 image copies took 29 s with the full image and a matrix each)
+            const Gdiplus::PointF par[3] = {box[0], box[1], box[3]};
+            Gdiplus::Bitmap* im = look.image.get();
+            if (e->opacity < 1) {
+                Gdiplus::ColorMatrix cm = {{{1, 0, 0, 0, 0}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}, {0, 0, 0, (float)e->opacity, 0}, {0, 0, 0, 0, 1}}};
+                Gdiplus::ImageAttributes ia;
+                ia.SetColorMatrix(&cm);
+                gr.DrawImage(im, par, 3, 0, 0, (float)im->GetWidth(), (float)im->GetHeight(), Gdiplus::UnitPixel, &ia);
+            } else {
+                gr.DrawImage(im, par, 3);
+            }
             continue;
         }
         const int shape = look.shape == Image ? Square : look.shape;
@@ -225,7 +231,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     case WM_ERASEBKGND: return 1;
     case WM_SIZE: InvalidateRect(h, nullptr, FALSE); return 0;
-    case WM_CLOSE: ShowWindow(h, SW_HIDE); return 0;  // the editor closes the app; the preview only hides
+    // closed: the window goes; the editor's next change opens it again (the editor closes the app)
+    case WM_DESTROY: g_wnd = nullptr; return 0;
     }
     return DefWindowProcW(h, m, w, l);
 }
@@ -293,9 +300,28 @@ bool PreviewSetLook(int slot, const std::wstring& look)
     const std::wstring file = look.substr(6);
     Gdiplus::Bitmap disk(file.c_str());
     if (disk.GetLastStatus() != Gdiplus::Ok || !disk.GetWidth() || !disk.GetHeight()) return false;
-    std::unique_ptr<Gdiplus::Bitmap> img(disk.Clone(0, 0, (INT)disk.GetWidth(), (INT)disk.GetHeight(), PixelFormat32bppPARGB));
-    if (!img || img->GetLastStatus() != Gdiplus::Ok) return false;
-    g_look[slot].shape = Image, g_look[slot].image = std::move(img), g_look[slot].file = file;
+    // at most 128 px a side: a copy shows it small, and a large image drawn for each copy is slow
+    const double k = std::min(1.0, 128.0 / std::max(disk.GetWidth(), disk.GetHeight()));
+    const INT iw = std::max(1, (INT)std::lround(disk.GetWidth() * k)), ih = std::max(1, (INT)std::lround(disk.GetHeight() * k));
+    auto img = std::make_unique<Gdiplus::Bitmap>(iw, ih, PixelFormat32bppPARGB);
+    if (img->GetLastStatus() != Gdiplus::Ok) return false;
+    {
+        Gdiplus::Graphics g(img.get());
+        g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+        g.DrawImage(&disk, 0, 0, iw, ih);
+    }
+    // its average colour, weighted by alpha
+    double sum[3] = {0, 0, 0}, a = 0;
+    for (INT y = 0; y < ih; y++)
+        for (INT x = 0; x < iw; x++) {
+            Gdiplus::Color px;
+            img->GetPixel(x, y, &px);
+            const double al = px.GetA() / 255.0;
+            sum[0] += px.GetR() * al, sum[1] += px.GetG() * al, sum[2] += px.GetB() * al, a += al;
+        }
+    uint32_t avg = 0xFFFFFF;
+    if (a > 0) avg = (uint32_t)std::lround(sum[0] / a) << 16 | (uint32_t)std::lround(sum[1] / a) << 8 | (uint32_t)std::lround(sum[2] / a);
+    g_look[slot].shape = Image, g_look[slot].image = std::move(img), g_look[slot].file = file, g_look[slot].average = avg;
     return true;
 }
 
