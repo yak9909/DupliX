@@ -279,8 +279,8 @@ FormulaSockets ReadFormula(const std::string& text)
                 std::find(r.inputs.begin(), r.inputs.end(), x.text) == r.inputs.end())
                 r.inputs.push_back(x.text);
             return true;
-        case Expr::Member:
-            if (x.args[0]->kind == Expr::Name && x.args[0]->text == "parent") return true;
+        case Expr::Member:  // parent.ix, world.position: read in place (the evaluator knows both)
+            if (x.args[0]->kind == Expr::Name && (x.args[0]->text == "parent" || x.args[0]->text == "world")) return true;
             return walk(*x.args[0]);
         case Expr::Call:
             if (x.text == "attr") {

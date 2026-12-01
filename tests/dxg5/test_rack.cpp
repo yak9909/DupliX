@@ -158,3 +158,121 @@ TEST(rack_levels)
     CHECK(Code(&back, GraphToCode(g)));
     CHECK(back.FindKey("s") && back.FindKey("s")->level == g.FindKey("s")->level);
 }
+
+// ---- the Rack's chains and parts (Rack design 2.1, 2.2, 3) ----
+namespace {
+std::string Kinds(const Graph& g, int chain)
+{
+    std::string s;
+    for (const RackPart& p : RackParts(g, chain)) s += (s.empty() ? "" : " ") + p.kind;
+    return s;
+}
+const char* kGrid = "g = grid(count: vec(3, 2, 1), spacing: vec(100, 100, 100))\noutput(g)\n";
+// the stored text without nextid (ids are never given back)
+std::string Stored(const Graph& g)
+{
+    std::string s = Serialize(g);
+    const size_t a = s.find("nextid "), b = s.find('\n', a);
+    return a == std::string::npos ? s : s.erase(a, b - a + 1);
+}
+}  // namespace
+
+TEST(rack_parts_default)
+{
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    CHECK(RackChains(g).size() == 1);
+    CHECK(Kinds(g, 0) == "layer grid");
+    CHECK(Kinds(g, -1).empty());
+    CHECK(RackChains(g)[0].name == "Grid of This Layer" && !RackChains(g)[0].named);
+}
+
+TEST(rack_add_rotate)
+{
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    std::string why;
+    CHECK(RackAddPart(g, 0, -1, "rotate", &why));
+    CHECK(Kinds(g, 0) == "layer grid rotate");
+    const RackPart rot = RackParts(g, 0)[2];
+    const Node* set = g.Find(rot.main);
+    CHECK(set && set->type == "set_rotation" && set->level == "leaves");
+    CHECK(rot.expr && g.Find(rot.expr) && g.Find(rot.expr)->type == "expr");
+    CHECK(SetConst(g, rot.expr, "z", 30));
+    const auto r = Evaluate(g, CtxS());
+    CHECK(r.elements.size() == 6);
+    if (!r.elements.empty()) {
+        const Rot want = RotXYZ(0, 0, 30);
+        for (int i = 0; i < 9; i++) CHECK_NEAR(r.elements[0].basis[i], want.m[i], 1e-9);
+    }
+    // still the rotate part with a value changed
+    CHECK(Kinds(g, 0) == "layer grid rotate");
+}
+
+TEST(rack_add_parts_kinds)
+{
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    std::string why;
+    for (const char* k : {"scale", "move", "fade"}) CHECK(RackAddPart(g, 0, -1, k, &why));
+    CHECK(Kinds(g, 0) == "layer grid scale move fade");
+    // an arrangement put above the grid: a circle in each cell
+    CHECK(RackAddPart(g, 0, 1, "circle", &why));
+    CHECK(Kinds(g, 0) == "layer circle grid scale move fade");
+    CHECK(Evaluate(g, CtxS()).elements.size() == 6 * 12);
+    const std::vector<std::string> offered = RackAddKinds();
+    CHECK(std::find(offered.begin(), offered.end(), "rotate") != offered.end());
+    CHECK(std::find(offered.begin(), offered.end(), "nodes") == offered.end());
+}
+
+TEST(rack_chains_and_merge)
+{
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    std::string why;
+    CHECK(RackAddChain(g) == 1);
+    CHECK(RackChains(g).size() == 2);
+    CHECK(Kinds(g, 1) == "layer grid");
+    CHECK(RackAddPart(g, -1, -1, "fade", &why));
+    CHECK(Kinds(g, -1) == "fade");
+    CHECK(RackAddChain(g) == 2);
+    CHECK(RackChains(g).size() == 3);
+    CHECK(Evaluate(g, CtxS()).elements.size() == 6 + 25 + 25);
+    CHECK(RackSetChainName(g, 1, "Stars"));
+    Graph back;
+    std::string err;
+    CHECK(Parse(Serialize(g), &back, &err));
+    CHECK(RackChains(back).size() == 3 && RackChains(back)[1].name == "Stars" && RackChains(back)[1].named);
+}
+
+TEST(rack_nodes_part)
+{
+    // a Set Rotation that reads a formula of its own, one with no level, an output used twice: not parts
+    Graph g;
+    CHECK(Code(&g, "g = grid(count: vec(3, 2, 1))\nr = set_rotation(g, rot(0, 0, index * 10))\noutput(r)\n"));
+    CHECK(Kinds(g, 0) == "layer grid nodes");
+    std::string why;
+    // a part added under the nodes leaves them as they were
+    const std::string before = Stored(g);
+    CHECK(RackAddPart(g, 0, -1, "fade", &why));
+    CHECK(Kinds(g, 0) == "layer grid nodes fade");
+    const Node* r = g.FindKey("r");
+    CHECK(r && r->type == "set_rotation" && r->In("geometry")->link.from == g.FindKey("g")->id);
+    CHECK(RackRemovePart(g, 0, 3, &why));
+    CHECK(Stored(g) == before);
+}
+
+TEST(rack_remove_restores)
+{
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    const std::string before = Stored(g);
+    std::string why;
+    CHECK(RackAddPart(g, 0, -1, "rotate", &why));
+    CHECK(RackAddPart(g, 0, -1, "move", &why));
+    CHECK(RackMovePart(g, 0, 3, -1, &why));
+    CHECK(Kinds(g, 0) == "layer grid move rotate");
+    CHECK(RackRemovePart(g, 0, 2, &why) && RackRemovePart(g, 0, 2, &why));
+    CHECK(Kinds(g, 0) == "layer grid");
+    CHECK(Stored(g) == before);
+}

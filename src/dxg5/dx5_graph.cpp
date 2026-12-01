@@ -670,6 +670,7 @@ std::string SerializeBody(const Graph& g, bool top)
             }
         }
         if (!n.text.empty() && !math) s += "text " + std::to_string(n.id) + " " + EscapeLine(n.text) + "\n";
+        if (!n.label.empty()) s += "label " + std::to_string(n.id) + " " + EscapeLine(n.label) + "\n";  // version 4
     }
     for (const std::string& l : g.unknownLines) s += l + "\n";
     return s;
@@ -887,6 +888,12 @@ bool ParseBody(const std::string& text, Graph* gp)
             } else {
                 known = false;
             }
+        } else if (w == "label" && t.size() >= 2) {  // a Rack duplication's name (version 4)
+            t = Split(line, 2, &rest);
+            uint32_t id = 0;
+            Node* n = ParseInt(t[1], &id) ? g.Find(id) : nullptr;
+            if (n) n->label = UnescapeLine(rest);
+            else known = false;
         } else if (w == "text" && t.size() >= 2) {
             t = Split(line, 2, &rest);
             uint32_t id = 0;

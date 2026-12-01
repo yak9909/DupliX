@@ -49,6 +49,7 @@ struct Node {
     // path of the placement that made the level
     std::string level;
     int space = 0;            // Set nodes: 0 = the parent's coordinates, 1 = world (design v5 20.4.2)
+    std::string label;        // the name the user gave a Rack duplication, on its top node (Rack design 2.1)
 
     InputSlot* In(const std::string& name);
     const InputSlot* In(const std::string& name) const;

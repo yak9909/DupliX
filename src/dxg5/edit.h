@@ -180,4 +180,39 @@ std::vector<RackLevel> RackLevels(const Graph& g, uint32_t node);
 std::string RackLevelLabel(const Graph& g, uint32_t node);
 bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why);
 
+// ---- the Rack (Rack design 2, 3): duplications in a list, each a column of parts built from existing nodes ----
+// A duplication: a chain of geometry nodes ending in the Merge before the Output (one per Merge input, a..z), or the
+// whole chain when there is no Merge. Its name: the label on its top node, else "<arrangement> of <source>".
+struct RackChain {
+    uint32_t last = 0;   // its bottom node
+    uint32_t into = 0;   // what it feeds (the Merge, or the Output) ...
+    std::string input;   // ... through this input
+    std::string name;
+    bool named = false;  // the user named it
+};
+std::vector<RackChain> RackChains(const Graph& g);
+// A part: a fixed pattern of nodes (Rack design 3.2), found top to bottom; nodes that match no pattern are one
+// "nodes" part. "layer" (the source) is first in a duplication: with nothing in the top arrangement's elm, This Layer.
+struct RackPart {
+    std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, nodes
+    std::vector<uint32_t> nodes; // every node of the part (top to bottom; a Set part's Expression after it)
+    uint32_t main = 0;           // the node the part shows: the arrangement, the Set node
+    uint32_t expr = 0;           // a Set part's Expression (its inputs are the fields)
+    int bracket = 0;             // inside a Pick's bracket: 1 first, 2 inside, 3 last (Task 7)
+};
+// The parts of duplication `chain` (index into RackChains), or of the Merge (-1: what acts on them all).
+std::vector<RackPart> RackParts(const Graph& g, int chain);
+// What "+" offers (the parts' kinds, Rack design 2.2).
+std::vector<std::string> RackAddKinds();
+// A part of `kind` put before part `at` (-1: at the bottom). Its nodes' keys follow the chain (<head>_<kind>).
+// Returns its main node, or 0 (why).
+uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::string* why);
+// The part taken out (its nodes go; what fed it feeds what it fed). The layer stays.
+bool RackRemovePart(Graph& g, int chain, int part, std::string* why);
+// The part swapped with the one above (dir -1) or below (+1). The layer stays first.
+bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why);
+// A new duplication (This Layer and a Grid) into the Merge (made when there is none). Returns its index.
+int RackAddChain(Graph& g);
+bool RackSetChainName(Graph& g, int chain, const std::string& name);
+
 }  // namespace dx5
