@@ -391,6 +391,87 @@ TEST(rack_pick_brackets)
     CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000040");
 }
 
+// ---- the Layer part (Rack design 4.5) ----
+namespace {
+EvalContext Ctx8()
+{
+    EvalContext c = CtxS();
+    c.layersSet = 0xff;
+    return c;
+}
+std::string Shown(const Graph& g)
+{
+    std::string s;
+    for (const auto& e : Evaluate(g, Ctx8()).elements) s += (s.empty() ? "" : " ") + std::to_string(e.source + 1);
+    return s;
+}
+std::string RowsOf(const RackLayerSpec& s)
+{
+    std::string r = s.random ? "random" : "seq";
+    for (const RackLayerRow& x : s.rows) r += " " + std::to_string(x.layer) + "x" + std::to_string((int)x.n);
+    return r;
+}
+}  // namespace
+
+TEST(rack_layer_sequence)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count: vec(8, 1, 1), spacing: vec(10, 10, 10))\noutput(g)\n"));
+    const std::string before = Stored(g);
+    RackLayerSpec s;
+    CHECK(RackLayer(g, 0, &s) && RowsOf(s) == "seq -1x1");  // This Layer
+    s.rows = {{1, 2}, {2, 1}, {3, 3}};
+    CHECK(RackSetLayer(g, 0, s));
+    CHECK(Kinds(g, 0) == "layer grid");
+    CHECK(Shown(g) == "1 1 2 3 3 3 1 1");
+    CHECK(RackLayerPreview(s, 9) == "1 1 2 3 3 3 \xE2\x94\x82 1 1 2 \xE2\x80\xA6");
+    RackLayerSpec back;
+    CHECK(RackLayer(g, 0, &back) && RowsOf(back) == "seq 1x2 2x1 3x3" && back.start == 1);
+    CHECK(RackChains(g)[0].name == "Grid of Layers");
+    // the same layer on two rows, and a start
+    s.rows = {{1, 1}, {3, 1}, {2, 1}, {1, 1}};
+    s.start = 2;
+    CHECK(RackSetLayer(g, 0, s));
+    const Node* c = OfType(g, "choose");
+    int inputs = 0;
+    for (const InputSlot& in : c->inputs) inputs += in.link.from && in.name != "index";
+    CHECK(inputs == 3);
+    CHECK(OfType(g, "index_table") && OfType(g, "index_table")->text == "0 1 2 0");
+    CHECK(Shown(g) == "3 2 1 1 3 2 1 1");
+    CHECK(RackLayer(g, 0, &back) && RowsOf(back) == "seq 1x1 3x1 2x1 1x1" && back.start == 2);
+    // back to This Layer: the nodes go, the graph is what it was
+    RackLayerSpec one;
+    CHECK(RackSetLayer(g, 0, one));
+    CHECK(Stored(g) == before);
+}
+
+TEST(rack_layer_random_and_reset)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count: vec(40, 1, 1))\noutput(g)\n"));
+    RackLayerSpec s;
+    s.random = true, s.seed = 3;
+    s.rows = {{1, 70}, {2, 30}};
+    CHECK(RackSetLayer(g, 0, s));
+    CHECK(OfType(g, "weighted_random") && OfType(g, "weighted_random")->text == "70 30");
+    RackLayerSpec back;
+    CHECK(RackLayer(g, 0, &back) && RowsOf(back) == "random 1x70 2x30" && back.seed == 3);
+    const std::string shown = Shown(g);
+    CHECK(shown.find('1') != std::string::npos && shown.find('2') != std::string::npos);
+    CHECK(RackChains(g)[0].name == "Grid of Layers");
+    // a formula on the Index Table's index: not a Layer part any more (nodes); Reset to simple makes one again
+    Graph h;
+    CHECK(Code(&h, "c = choose(layer(1), layer(2), index: index_table(\"0 1\", index: index * 2))\n"
+                   "g = grid(count: vec(4, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Kinds(h, 0) == "nodes grid");
+    CHECK(!RackLayer(h, 0, &back));
+    CHECK(RackResetToSimple(h, 0));
+    CHECK(Kinds(h, 0) == "layer grid");
+    CHECK(RackLayer(h, 0, &back) && RowsOf(back) == "seq 1x1 2x1");
+    CHECK(Shown(h) == "1 2 1 2");
+    CHECK(!OfType(h, "expr"));
+}
+
 TEST(rack_turn_circle)
 {
     Graph g;

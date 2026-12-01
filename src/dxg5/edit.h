@@ -238,4 +238,27 @@ bool RackPickOf(const Graph& g, int chain, int part, RackPick* pick);
 // content ("ring" for a Circle's, "grid" for a Grid's ...).
 std::string RackUnitNoun(const Graph& g, int chain, int part);
 
+// ---- the Layer part (Rack design 4.5): the source at the top of a duplication ----
+// Its nodes: Layer nodes (count 1) into a Choose (in0, in1, ... in order) in the top arrangement's elm, whose index
+// is an Index Table (index unwired: In sequence) or a Weighted Random (Random). Nothing in elm: This Layer.
+struct RackLayerRow {
+    int layer = -1;  // -1 This Layer, 1..8
+    double n = 1;    // In sequence: how many in a row (x); Random: Chance
+};
+struct RackLayerSpec {
+    bool random = false;
+    int start = 1;  // In sequence: the copy the order starts at (1-based; the table's offset + 1)
+    int seed = 0;   // Random
+    std::vector<RackLayerRow> rows;  // empty, or one This Layer x 1: no nodes (the elm empty)
+};
+// False when the top is not a Layer part (other nodes there: a "nodes" part).
+bool RackLayer(const Graph& g, int chain, RackLayerSpec* out);
+// The Layer part made anew from the rows (its old nodes go). In sequence: the Choose takes each layer once, in the
+// order they first show, and the table lists the rows' copies; Random: an input and a weight per row.
+bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec);
+// The order's first round and the next one's start as 1-based layer numbers: "1 1 2 3 3 3 │ 1 1 2 …" ("" Random).
+std::string RackLayerPreview(const RackLayerSpec& spec, int copies);
+// A "nodes" top made an In sequence Layer part of the Layer nodes it reads (each x 1).
+bool RackResetToSimple(Graph& g, int chain);
+
 }  // namespace dx5
