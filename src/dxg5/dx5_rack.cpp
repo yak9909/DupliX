@@ -501,6 +501,7 @@ struct LayerNodes {
     uint32_t choose = 0, index = 0;
     std::vector<uint32_t> layers;  // the Choose's inputs in order
     std::vector<int> values;       // their layer (-1 This Layer)
+    std::vector<int> inputs;       // their input numbers (in<k>; Random's rows keep theirs, so there may be gaps)
     bool random = false;
 };
 bool FindLayerPart(const Graph& g, const Node& top, LayerNodes* ln)
@@ -519,20 +520,17 @@ bool FindLayerPart(const Graph& g, const Node& top, LayerNodes* ln)
     }
     LayerNodes r;
     r.choose = c->id, r.index = x->id, r.random = x->type == "weighted_random";
-    bool ended = false;
     for (int k = 0; k < 16; k++) {
         const InputSlot* s = c->In("in" + std::to_string(k));
-        if (!s || !s->link.from) {
-            ended = true;
-            continue;
-        }
+        if (!s || !s->link.from) continue;
         const Node* l = g.Find(s->link.from);
-        if (ended || s->link.output != 0 || !l || l->type != "layer" || ValueUses(g, l->id) != 1) return false;
+        if (s->link.output != 0 || !l || l->type != "layer" || ValueUses(g, l->id) != 1) return false;
         const InputSlot* lv = l->In("layer");
         const InputSlot* lc = l->In("count");
         if (!lv || !lc || lv->link.from || lc->link.from || AsInt(lc->value) != 1) return false;
         r.layers.push_back(l->id);
         r.values.push_back((int)std::max<int64_t>(-1, AsInt(lv->value)));
+        r.inputs.push_back(k);
     }
     if (r.layers.empty()) return false;
     *ln = r;
@@ -581,7 +579,8 @@ std::vector<uint32_t> Segment(const Graph& g, uint32_t bottom, uint32_t stop, bo
         if (!n || seen.count(id)) break;
         seen.insert(id);
         up.push_back(id);
-        if (id != bottom && Users(g, id).size() > 1) {
+        // (the bottom too: one node into two Merge inputs is no duplication of its own, 12/01 review)
+        if (Users(g, id).size() > 1) {
             *shared = true;
             break;
         }
@@ -697,6 +696,15 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
 uint32_t PartTop(const RackPart& p) { return p.kind == "pick" || p.nodes.empty() ? 0 : p.nodes.front(); }
 uint32_t PartBottom(const RackPart& p) { return p.bottom; }
 
+// a part with a geometry node that something else reads too (another duplication, a second Merge input): taking it
+// out or moving it would change the other one (12/01 review)
+bool SharedPart(const Graph& g, const RackPart& p)
+{
+    for (uint32_t id : p.nodes)
+        if (const Node* n = g.Find(id); n && GeoOut(g, *n) && Users(g, id).size() > 1) return true;
+    return false;
+}
+
 // where part `at` of the list starts: its top node's first geometry input (nothing: the chain's end). A Pick
 // starts where the first part of its bracket does.
 bool InsertPoint(const Graph& g, const RackChain& c, const std::vector<RackPart>& parts, int at, uint32_t* consumer,
@@ -743,9 +751,12 @@ std::vector<RackChain> RackChains(const Graph& g)
     for (RackChain& c : r) {
         bool shared = false;
         const std::vector<uint32_t> seg = Segment(g, c.last, 0, &shared);
-        const Node* top = seg.empty() ? nullptr : g.Find(seg[0]);
-        if (top && !top->label.empty()) {
-            c.name = top->label, c.named = true;
+        // the name: on the first arrangement (RackSetChainName), else on any node of the chain (older graphs)
+        std::string label;
+        for (uint32_t id : seg)
+            if (const Node* n = g.Find(id); n && !n->label.empty() && label.empty()) label = n->label;
+        if (!label.empty()) {
+            c.name = label, c.named = true;
             continue;
         }
         std::string arr = "Nodes";
@@ -872,6 +883,17 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
         if (why) *why = m;
         return 0u;
     };
+    // the Merge's rack with no Merge yet: one is made, its input a takes what fed the Output (Rack design 2.1)
+    if (chain < 0 && !FindMerge(g, nullptr)) {
+        const Node* out = g.OutputNode();
+        const InputSlot* s = out ? out->In("geometry") : nullptr;
+        if (!s || !s->link.from) return fail("there is nothing to merge yet");
+        const Link was = s->link;
+        const uint32_t outId = out->id;
+        const uint32_t m = AddNode(g, "merge", UniqueKey(g, "merge"), out->x - 200, out->y);
+        g.Find(m)->In("a")->link = was;
+        g.Find(outId)->In("geometry")->link = {m, 0};
+    }
     RackChain c;
     std::vector<RackPart> parts;
     if (!ChainAt(g, chain, &c, &parts, why)) return 0;
@@ -893,7 +915,8 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
     int firstArr = -1;
     for (int k = 0; k < (int)parts.size() && firstArr < 0; k++)
         if (IsPlacement(parts[k].kind)) firstArr = k;
-    if (!IsPlacement(kind) && firstArr >= 0 && at <= firstArr) return fail("put it under an arrangement");
+    // (the Merge's parts have geometry from the Merge above them: no such rule there)
+    if (chain >= 0 && !IsPlacement(kind) && firstArr >= 0 && at <= firstArr) return fail("put it under an arrangement");
     if (IsPlacement(kind)) {
         const uint32_t id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
         g.Find(id)->In("elm")->link = before;
@@ -983,6 +1006,11 @@ bool RackRemovePart(Graph& g, int chain, int part, std::string* why)
         Tidy(g, chain, picks);
         return true;
     }
+    if (SharedPart(g, p)) return fail("another duplication uses these nodes too: change them in the node view");
+    // a duplication keeps one arrangement (without it nothing would feed its end: 12/01 review)
+    int arrangements = 0;
+    for (const RackPart& q : parts) arrangements += IsPlacement(q.kind);
+    if (chain >= 0 && IsPlacement(p.kind) && arrangements == 1) return fail("a duplication keeps one arrangement");
     // what fed its top feeds what its bottom fed
     const Node* top = g.Find(PartTop(p));
     const InputSlot* in = top ? FirstGeo(g, *top) : nullptr;
@@ -991,7 +1019,15 @@ bool RackRemovePart(Graph& g, int chain, int part, std::string* why)
     std::string input = c.input;
     if (part + 1 < (int)parts.size()) InsertPoint(g, c, parts, part + 1, &consumer, &input);
     g.Find(consumer)->In(input)->link = up;
-    for (uint32_t id : p.nodes) RemoveNode(g, id);
+    // the Macro nodes only its fields read go with it (they were made for it: Rack design 5)
+    std::set<uint32_t> gone(p.nodes.begin(), p.nodes.end());
+    for (uint32_t id : p.nodes)
+        if (const Node* n = g.Find(id))
+            for (const InputSlot& s : n->inputs)
+                for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]})
+                    if (const Node* m = g.Find(l.from); m && (m->type == "macro" || m->type == "int_macro") && ValueUses(g, m->id) == 1)
+                        gone.insert(m->id);
+    for (uint32_t id : gone) RemoveNode(g, id);
     Tidy(g, chain, picks);  // the last part of a bracket gone: its Pick goes too
     return true;
 }
@@ -1019,8 +1055,8 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
         Tidy(g, chain, picks);
         return true;
     }
-    // no Set part may end above the first arrangement (it would sit in its elm)
-    {
+    // no Set part may end above the first arrangement (it would sit in its elm); the Merge's parts may
+    if (chain >= 0) {
         std::vector<std::string> kinds;
         for (const RackPart& p : parts) kinds.push_back(p.kind);
         std::swap(kinds[a], kinds[b]);
@@ -1030,11 +1066,16 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
         }
     }
     const RackPart A = parts[a], B = parts[b];
+    // ... -> A -> B -> next  becomes  ... -> B -> A -> next; a part whose top takes no geometry (a Layer node heading
+    // a Nodes part) or is read elsewhere too does not move (12/01 review: a right-click crashed on it)
+    const Node* topA = g.Find(PartTop(A));
+    const Node* topB = g.Find(PartTop(B));
+    InputSlot* aIn = topA ? const_cast<InputSlot*>(FirstGeo(g, *topA)) : nullptr;
+    InputSlot* bIn = topB ? const_cast<InputSlot*>(FirstGeo(g, *topB)) : nullptr;
+    if (!aIn || !bIn || !PartBottom(A) || !PartBottom(B) || SharedPart(g, A) || SharedPart(g, B))
+        return fail(dir < 0 ? "this part cannot move up" : "this part cannot move down");
     // two Set parts: the place decides the bracket (the moved one takes the other's)
     if (IsSetKind(A.kind) && IsSetKind(B.kind) && A.pick != B.pick) std::swap(WhereOf(g, A)->link, WhereOf(g, B)->link);
-    // ... -> A -> B -> next  becomes  ... -> B -> A -> next
-    InputSlot* aIn = const_cast<InputSlot*>(FirstGeo(g, *g.Find(PartTop(A))));
-    InputSlot* bIn = const_cast<InputSlot*>(FirstGeo(g, *g.Find(PartTop(B))));
     uint32_t consumer = c.into;
     std::string input = c.input;
     if (b + 1 < (int)parts.size()) InsertPoint(g, c, parts, b + 1, &consumer, &input);
@@ -1080,7 +1121,12 @@ bool RackSetChainName(Graph& g, int chain, const std::string& name)
     bool shared = false;
     const std::vector<uint32_t> seg = Segment(g, cs[chain].last, 0, &shared);
     if (seg.empty()) return false;
-    g.Find(seg[0])->label = name;
+    // on the first arrangement: the Layer part's nodes above it are made anew by its rows (12/01 review)
+    uint32_t at = seg[0];
+    for (auto it = seg.rbegin(); it != seg.rend(); ++it)
+        if (const Node* n = g.Find(*it); n && IsPlacement(n->type)) at = *it;
+    for (uint32_t id : seg) g.Find(id)->label.clear();
+    g.Find(at)->label = name;
     return true;
 }
 
@@ -1261,7 +1307,7 @@ bool RackLayer(const Graph& g, int chain, RackLayerSpec* out)
     if (ln.random) {
         s.random = true;
         s.seed = (int)AsInt(x->In("seed")->value);
-        for (size_t i = 0; i < ln.values.size(); i++) s.rows.push_back({ln.values[i], i < nums.size() ? nums[i] : 0});
+        for (size_t i = 0; i < ln.values.size(); i++) s.rows.push_back({ln.values[i], i < nums.size() ? nums[i] : 0, ln.inputs[i]});
     } else {
         s.start = (int)AsInt(x->In("offset")->value) + 1;
         const int64_t m = (int64_t)ln.values.size();
@@ -1294,6 +1340,28 @@ bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec)
             for (int64_t k = 0; k < std::max<int64_t>(1, std::llround(r.n)); k++) numbers.push_back((double)(at - inputs.begin()));
     }
     if (inputs.size() > 16) return false;
+    // the Choose's input of each: In sequence in order; Random a row's own (kept, so the other rows' copies stay
+    // when a row goes or comes: Rack design 4.4), new rows the free ones; the weights in the inputs' order
+    std::vector<int> slots(inputs.size());
+    for (size_t i = 0; i < slots.size(); i++) slots[i] = (int)i;
+    if (spec.random) {
+        std::vector<char> used(16, 0);
+        for (size_t i = 0; i < slots.size(); i++) {
+            const int k = spec.rows[i].key;
+            slots[i] = k >= 0 && k < 16 && !used[(size_t)k] ? k : -1;
+            if (slots[i] >= 0) used[(size_t)slots[i]] = 1;
+        }
+        for (size_t i = 0; i < slots.size(); i++)
+            for (int k = 0; slots[i] < 0 && k < 16; k++)
+                if (!used[(size_t)k]) slots[i] = k, used[(size_t)k] = 1;
+        std::vector<size_t> order(slots.size());
+        for (size_t i = 0; i < order.size(); i++) order[i] = i;
+        std::sort(order.begin(), order.end(), [&](size_t a, size_t b) { return slots[a] < slots[b]; });
+        std::vector<int> in2, s2;
+        std::vector<double> n2;
+        for (size_t i : order) in2.push_back(inputs[i]), s2.push_back(slots[i]), n2.push_back(numbers[i]);
+        inputs = in2, slots = s2, numbers = n2;
+    }
     for (uint32_t id : parts[0].nodes) RemoveNode(g, id);
     g.Find(top)->In("elm")->link = {};
     const bool simple = spec.rows.empty() || (spec.rows.size() == 1 && spec.rows[0].layer == -1 && (spec.random || numbers.size() == 1));
@@ -1306,7 +1374,7 @@ bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec)
     for (size_t i = 0; i < inputs.size(); i++) {
         const uint32_t l = AddNode(g, "layer", UniqueKey(g, head + "_layer"), x - 220, y - 60 + 70.0 * (double)i);
         g.Find(l)->In("layer")->value = Value::I(inputs[i]);
-        g.Find(ch)->In("in" + std::to_string(i))->link = {l, 0};
+        g.Find(ch)->In("in" + std::to_string(slots[i]))->link = {l, 0};
     }
     const std::string ckey = g.Find(ch)->key;
     const uint32_t ix = AddNode(g, spec.random ? "weighted_random" : "index_table", UniqueKey(g, ckey + ".index"), x - 220, y + 90);

@@ -305,11 +305,18 @@ GeoPtr Evaluator::Chosen(const Node& src, const GeoPtr& g)
         int slot = -1;
         GeoPtr geo;
         uint64_t key = 0;
+        bool empty = false;  // a Layer whose field is not set in AE: it keeps its place (the table's numbers and the
+                             // weights stay with their inputs: 12/01 review), shows this layer, and Random never takes it
     };
     std::vector<Option> opts;
     auto layers = [&](Evaluator& ev, const Node& l, uint64_t key) {
         const std::vector<int> slots = ev.LayerSlots(l);
-        for (size_t j = 0; j < slots.size(); j++) opts.push_back({slots[j], nullptr, key * 16 + j});
+        const int64_t first = AsInt(ev.Single(l, "layer")), count = AsInt(ev.Single(l, "count"));
+        if (slots.empty() && first >= 1 && count <= 1) {
+            opts.push_back({-1, nullptr, key * 16, true});
+            return;
+        }
+        for (size_t j = 0; j < slots.size(); j++) opts.push_back({slots[j], nullptr, key * 16 + j, false});
     };
     if (src.type == "layer") {
         layers(*this, src, 0);
@@ -320,12 +327,14 @@ GeoPtr Evaluator::Chosen(const Node& src, const GeoPtr& g)
             const Node* in = SourceNode(src, name, &ev);
             if (!in) continue;
             if (in->type == "layer") layers(*ev, *in, (uint64_t)k);
-            else if (GeoPtr x = OptionalGeo(src, name)) opts.push_back({-1, x, (uint64_t)k * 16});
+            else if (GeoPtr x = OptionalGeo(src, name)) opts.push_back({-1, x, (uint64_t)k * 16, false});
         }
     }
     auto out = std::make_shared<Geometry>(*g);
     const size_t cnt = out->count, m = opts.size();
-    if (!m || !cnt) return out;  // nothing to choose from: this layer, as an empty elm
+    bool any = false;
+    for (const Option& o : opts) any |= !o.empty;
+    if (!m || !cnt || !any) return out;  // nothing to choose from: this layer, as an empty elm
     // the number each entry takes (Rack design 4.3: counted over this arrangement's copies)
     std::vector<int64_t> pick(cnt, 0);
     if (src.type == "choose") {
@@ -333,8 +342,13 @@ GeoPtr Evaluator::Chosen(const Node& src, const GeoPtr& g)
         const Node* wr = ix && ix->link.from ? g_.Find(ix->link.from) : nullptr;
         if (wr && wr->type == "weighted_random") {
             std::vector<uint64_t> keys;
-            for (const Option& o : opts) keys.push_back(o.key);
-            pick = WeightedPick(TableOf(*wr), *out, keys, AsInt(Single(*wr, "seed")));
+            std::vector<double> weights = TableOf(*wr);
+            weights.resize(opts.size(), 0);
+            for (size_t i = 0; i < opts.size(); i++) {
+                keys.push_back(opts[i].key);
+                if (opts[i].empty) weights[i] = 0;  // an empty field takes no share
+            }
+            pick = WeightedPick(weights, *out, keys, AsInt(Single(*wr, "seed")));
         } else if (std::isfinite(ctx_.frameTime) && ctx_.frameTime != ctx_.time) {
             // a motion blur sample: the number at the frame's time (an evaluator of this graph at that time)
             EvalContext at = ctx_;

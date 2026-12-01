@@ -249,6 +249,8 @@ std::string RackUnitNoun(const Graph& g, int chain, int part);
 struct RackLayerRow {
     int layer = -1;  // -1 This Layer, 1..8
     double n = 1;    // In sequence: how many in a row (x); Random: Chance
+    int key = -1;    // Random: the row's Choose input (in<key>), kept when other rows go or come, so only its own
+                     // copies change (Rack design 4.4); -1: the next free one
 };
 struct RackLayerSpec {
     bool random = false;

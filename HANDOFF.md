@@ -8,7 +8,18 @@
 - **Task 11 済み（12/01 夜）:** エディターのラック表示（左に鎖の一覧、右に部品、Turn・Layer の行・Pick の括弧、マクロの欄のドラッグ）。`c344530`・`d3ffee7`。`rack_test.txt` を書き直し 28 件 PASS。
 - **Task 12（12/01 夜）:** AE の回帰 `run_dx2_graph.ps1` 8・16・32 bpc、`run_dx2_live.ps1`、`run_dx2_p1_fixture.ps1`、`run_dx2_fast_match.ps1` すべて PASS（`b9db15d`。試験の側の直し 3 つは dev-log 6 節）。
   無印との一致の場面 4 は Layer＋Choose で描き、無印と画素まで一致。設計書 v5 の 14 節に置き換えの注記（`d8b18d3`）。
-- **次の 1 手:** 最終レビュー（Opus のレビュー役 1 人、`a24a85b..HEAD`）の指摘を直す。済んだら利用者に報告と試用の依頼。利用者の指示は「このまま最後まで進めて」。
+- **最終レビュー（12/01 夜）の指摘と直し（利用枠 95% で中断、リセット 19:20）:** 直したもの（この commit）:
+  (1) 重大: Layer ノードが頭の Nodes 行で配置の題名を右クリックするとクラッシュ（`RackMovePart` が null を読む）→ 動かせない部品は断る。再現の台本は PASS。
+  (3) 鎖の名前が Layer の部品の作り直しで消える → 名前は最初の配置に付ける。コード表示の Apply でも key で引き継ぐ（`dx5_lower.cpp`）。
+  (4) 1 つのノードが Merge の 2 つの入力にあると別の鎖として扱う → 鎖の一番下が共有なら Nodes 行、共有の部品は消さない・動かさない（`SharedPart`）。
+  (5) 鎖の最後の配置を Remove すると行き止まり → 断る。(6) AE で空いた Layer の欄で表の番号・Chance がずれる → Count 1 の Layer は空でも位置を保つ（このレイヤーで描く、Random は選ばない）。
+  (7) Merge のラックで Set を断っていた → 外した。部品の Remove で、その部品だけが使う Macro ノードも消す。Merge のラックに足すとき Merge がなければ作る（仕様 2.1）。
+  台帳への反対: Random の行に Choose の入力の番号（`RackLayerRow::key`）を持たせ、行を消しても残りの鍵が変わらない。入力全体にマクロをつなぐと要素の線を外す（`LinkMacro`）。
+  試験: dxg5 ALL PASS 3266、エディター 3 本 PASS。**ただし上の直しの多くに、まだ専用の試験がない。**
+- **次の 1 手（残り）:** (a) 上の直しの試験を `test_rack.cpp`・`test_choose.cpp` に足す（共有の鎖、最後の配置、空いた欄の Random の割合、行を消しても鍵が同じ、名前が残る、Merge の自動作成）。
+  (b) 指摘 2 のエディター側: `ValueMenu` に axis を渡し、ベクトルの行のメニュー（Link・Unlink・Reset・Expose・Connect Expression）を要素に効かせる（`dx2_editor_win.cpp` の右クリックの所）。
+  (c) 値のメニューに Disconnect Macro（今の値を残す）・Edit Expression・Show in Nodes。部品の欄に式（`M3 / 100`）を打ったら Expression を作る。
+  (d) `rack_test.txt` に Move Up/Down・Reset to simple・Ctrl のドラッグ・Macros からのドラッグを足す。済んだら AE の回帰をもう一度流し、利用者に報告。
 - **Task 11 の始め方:** `src/v2/dx2_editor_win.cpp` の `PaintRack`（今は古い行の一覧 `RackRows` を描く、645 行目付近）を、左に鎖の一覧（`RackChains`）・右に選んだ鎖の部品（`RackParts`）の形に作り直す。
   エディターの中の古い `RackValue`/`RackValueOf`（614 行目、無名の名前空間）は `dx5::RackValueOf` と名前が重なるので置き換える。試験の台本 `tests/editor/rack_test.txt` は古い行（`expect-rack g s out`）で書かれているので、新しい表示に合わせて書き直す。
 

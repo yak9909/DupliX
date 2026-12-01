@@ -627,7 +627,9 @@ bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int 
     if (!LinkRefusal(g, id, input, isInt ? Type::Int : Type::Float).empty()) return false;
     const double x = n->x, y = n->y;
     const uint32_t m = MacroNode(g, isInt, k, x, y);
-    g.Find(id)->In(input)->link = {m, 0};
+    InputSlot* s = g.Find(id)->In(input);
+    s->link = {m, 0};
+    for (Link& p : s->part) p = {};  // a whole wire takes the rows' off (as Connect does: 12/01 review)
     return true;
 }
 

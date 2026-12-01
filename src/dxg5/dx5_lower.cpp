@@ -1672,6 +1672,7 @@ private:
                 n.x = p->x, n.y = p->y;
                 if (!n.salt) n.salt = p->salt;
                 n.legacyId = p->legacyId;
+                n.label = p->label;  // a Rack duplication's name (not in the code: kept by key, 12/01 review)
             } else {
                 remap[n.id] = next++;
                 n.x = -1e9;  // placed below
