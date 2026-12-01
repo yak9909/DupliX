@@ -512,7 +512,7 @@ GeoPtr UserGroupGeo(Evaluator& ev, const Node& n, int output)
     GeoPtr out = sub.InputGeo(*ret, u->def.outputs[output].name);
     const int elm = u->def.Input("elm");
     if (elm >= 0 && u->def.inputs[elm].type == Type::Geometry && !sub.UsedElm())
-        out = Place(out, ev.InputElm(n));
+        out = ev.PlaceElm(n, out);
 
     const std::string path = ev.KeyPath(n);
     const std::string prefix = path + "/";

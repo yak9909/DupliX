@@ -9,8 +9,11 @@
   台帳 `.superpowers/sdd/2026-12-01-rack/progress.md`（Ruling の行あり）。試験: dxg5 ALL PASS、エディター 3 本 PASS。
 - **Task 7 済み（12/01 午後）:** Turn と Pick（`RackTurn`・`RackSetTurn`・`RackSetPick`・`RackPickOf`・`RackUnitNoun`、括弧を整える `Tidy`）。判断は台帳の Task 7 の Ruling の行。
   試験: dxg5 ALL PASS（3120 件。`rack_turn_*`・`rack_pick`・`rack_pick_brackets`。保存とコード表示の読み直しでも部品が残る）、エディター `editor_test.txt`・`rack_test.txt` PASS（エディターを作り直して確認）。
-- **次の 1 手:** Task 8（Layer・Choose・Index Table・Weighted Random と Source の廃止。計画の 164 行目から）。
-- **気を付けること:** 作業ツリーに改行コード（CRLF）だけ変わった 24 ファイルがある（以前の checkout の名残、中身は同じ）。commit しない（`git add` はファイルを指定）。
+- **Task 8a 済み（12/01 午後）:** Layer・Choose・Index Table・Weighted Random のノード、選ぶ仕組み（配置が `elm` の Layer / Choose を自分のエントリごとに選ぶ `PlaceElm`）、コードの往復。
+  試験 `tests/dxg5/test_choose.cpp`、dxg5 ALL PASS 3170、エディター 2 本 PASS。判断は台帳の Task 8 の Ruling（表は `Node::text`、選ぶのは flatten でなく配置、など）。
+- **次の 1 手:** Task 8 の残り: (b) `EvalContext::frameTime` と `dx2_render` のブラーのサンプル、(c) Source の廃止と DupliX 1 の Source の読み替え（`dx5_graph.cpp:286`、`dx5_edit.cpp:698` の読むレイヤーのビットに Layer を足す、`add source` を使う台本）。
+  読み替えの注意（助言役）: 空いた欄があるときの Sequential の並び（今の SourceG は `i % m`）を Choose の折り返しで保つ。Source は配置の後の Set なので、配置の `elm` に移すと数える段がずれないか確かめる。
+- **気を付けること:** 改行コードだけ変わっていた 24 ファイルは HEAD に戻した（12/01 午後）。読み手の既知の不具合: 文のない名前の `q.index` でスタックあふれ（dev-log 6 節、未修正）。
 - （済み）Task 7 の筆者の決めた形（実装もこのとおり）:
   - Turn: 配置 P の直後に Set Position（level = P の key）→ Set Rotation（同）、両方に 1 つの Expression（出口 2 つ: `p = rot(0, 0, turn) * position`、`r = rot(0, 0, turn) * rotation`、入口 turn）。
     0 以外にした時に作り、0 に戻したら消す。部品の認識は配置の部品に吸収（`RackPart` に `bottom` を足して PartBottom を直す）。複数行の式の比較は行ごとに PrintExpr で正規化。

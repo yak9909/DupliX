@@ -75,6 +75,18 @@ std::vector<NodeDef> Base()
         d.push_back(Def("merge", "Merge", "Geometry", in, {Out("geometry", Type::Geometry)}));
     }
     d.push_back(Def("flatten", "Flatten", "Geometry", {Geo()}, {Out("geometry", Type::Geometry)}));
+    // the source (Rack design 4.2): layer -1 is this layer, 1..8 the Layer fields; count > 1 takes the next ones too
+    // (empty fields skipped). In an arrangement's elm (alone or through Choose) a copy is that layer: no level added.
+    d.push_back(Def("layer", "Layer", "Geometry", {In("layer", Type::Int, Value::I(-1)), Struct("count", 1, 1, 8)},
+                    {Out("geometry", Type::Geometry)}));
+    {
+        // each copy of the arrangement that takes it in elm takes input `index` (wrapped); in0..in15 are fixed keys
+        // (Weighted Random's), unwiring one keeps the others' (as Merge's a..z)
+        std::vector<InputDef> in;
+        for (int k = 0; k < 16; k++) in.push_back(Geo(("in" + std::to_string(k)).c_str()));
+        in.push_back(Field("index", Type::Int, Value::I(0), ""));
+        d.push_back(Def("choose", "Choose", "Geometry", in, {Out("geometry", Type::Geometry)}));
+    }
     d.push_back(Set("set_position", "Set Position", "position", Type::Vector, Value::V({0, 0, 0})));
     d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Rot{})));
     d.push_back(Set("set_scale", "Set Scale", "scale", Type::Vector, Value::V({1, 1, 1})));
@@ -176,6 +188,20 @@ std::vector<NodeDef> Base()
     {
         InputDef k = Struct("k", 1, 1, 8);
         d.push_back(Def("layer_set", "Layer Set", "Input", {k}, {Out("value", Type::Bool)}));
+    }
+    {
+        // the numbers a Choose takes (Rack design 4.2), the table in Node::text ("0 0 1 2 2 2"): table[(index +
+        // offset) mod its length]; index unwired: the copy's number
+        NodeDef t = Def("index_table", "Index Table", "Utility",
+                        {Field("index", Type::Int, Value::I(0), ""), In("offset", Type::Int, Value::I(0))},
+                        {Out("value", Type::Int, true)});
+        t.text = "name";
+        d.push_back(t);
+        // a number by weight (Rack design 4.4), the weights in Node::text ("3 1")
+        NodeDef w = Def("weighted_random", "Weighted Random", "Utility", {In("seed", Type::Int, Value::I(0))},
+                        {Out("value", Type::Int, true)});
+        w.text = "name";
+        d.push_back(w);
     }
     // inside a group's definition: its inputs (text: the input's name)
     {

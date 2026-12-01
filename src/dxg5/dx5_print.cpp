@@ -545,6 +545,7 @@ private:
             const InputSlot* v = n.In("value");
             return Joined(ScopeParts(n), "accumulate(" + (v ? Arg(n, *v, ctx, lambda) : std::string("0"))) + ")";
         }
+        if (t == "index_table" || t == "weighted_random") return t + "(" + Args(n, ctx) + ")";
         if (t == "affine" || t == "decompose") {
             std::string s = t + "(" + Args(n, ctx) + ")";
             if (t == "decompose") {

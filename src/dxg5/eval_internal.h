@@ -33,6 +33,9 @@ public:
     GeoPtr InputGeo(const Node& n, const std::string& input);
     // Placement inputs distinguish an unwired socket from a wired empty geometry.
     GeoPtr InputElm(const Node& n);
+    // g with n's elm put in each entry (Place), or, when elm is a Layer or a Choose (Rack design 4.3), each entry of g
+    // made that layer (its source; no level added) or the G its Choose takes for it
+    GeoPtr PlaceElm(const Node& n, const GeoPtr& g);
     bool UsedElm() const { return usedElm_; }
     std::string KeyPath(const Node& n) const;
 
@@ -65,6 +68,12 @@ private:
     Column ToParentSpace(const Node& n, const Geometry& ctx, const std::string& attr, const Column& v,
                          std::vector<char>* skip);
     GeoPtr OptionalGeo(const Node& n, const std::string& input);
+    // the node wired into n's input through the group inputs it passes (its evaluator in *ev); null: none
+    const Node* SourceNode(const Node& n, const std::string& input, Evaluator** ev);
+    // a Layer node's layers (-1: this layer; empty fields skipped)
+    std::vector<int> LayerSlots(const Node& layer);
+    // each entry of g made the layer or the G that `src` (a Layer or a Choose of this evaluator) takes for it
+    GeoPtr Chosen(const Node& src, const GeoPtr& g);
     Column FieldUncached(const Node& n, int output, const GeoPtr& ctx);
     GeoPtr GeoUncached(const Node& n, int output);
 
