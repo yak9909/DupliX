@@ -4,8 +4,43 @@ size 960 600
 wait 300
 
 # a macro wired in shows its number, name and value; a Macro node's title starts with its number
-expect-link g cx I1 Count | 5
-expect-link g sx M2 Spacing | 100.0
+expect-link g count.x I1 Count | 5
+expect-link g spacing.x M2 Spacing | 100.0
+expect-adapter g count yes
+
+# X / Y / Z are one vector input, a row each (Rack design 6.6): Count Z typed over, a wire dropped on a row
+point g value count.z
+click
+wait 150
+edit 2
+wait 200
+expect-const g count.z 2.0
+expect-link g count.x I1 Count | 5
+point i1 out 0
+down
+move 10 0 2
+point g value count.z
+up
+wait 200
+expect-link g count.z I1 Count | 5
+# typed over, the rows lose their wires one by one; with none left there is no adapter
+point g value count.x
+click
+wait 150
+edit 4
+wait 200
+point g value count.y
+click
+wait 150
+edit 4
+wait 200
+point g value count.z
+click
+wait 150
+edit 1
+wait 200
+expect-adapter g count no
+expect-const g count.x 4.0
 expect-macro-listed M 3
 expect-title i1 I1 (Count)
 

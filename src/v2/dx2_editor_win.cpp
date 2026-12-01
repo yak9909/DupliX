@@ -65,6 +65,7 @@ struct HitInfo {
     uint32_t node = 0;
     int index = 0;  // the output, the input (row in Node::inputs), or the macro
     bool isInt = false;
+    int axis = -1;  // a vector input's row (0 x, 1 y, 2 z: Rack design 6.6), -1 the input itself
 };
 
 enum class Drag { None, Move, Wire, Scrub, Pan, MacroLink, Box };
@@ -97,6 +98,7 @@ struct StackHit {
     SHit what;
     uint32_t node = 0;
     int input = -1;
+    int axis = -1;  // a vector input's row (Rack design 6.6)
 };
 
 struct Win {
@@ -109,7 +111,7 @@ struct Win {
     double fontZoom = 0;
     // a wire being dragged: the input it snaps to; a wire lifted off an input (restored if the drag is cut short)
     uint32_t snapNode = 0;
-    int snapInput = -1;
+    int snapInput = -1, snapAxis = -1;
     bool lifted = false;
     uint32_t liftNode = 0;
     std::string liftInput;
@@ -126,13 +128,13 @@ struct Win {
     Drag drag = Drag::None;
     POINT start{}, now{};
     uint32_t dragNode = 0;
-    int dragIndex = 0;
+    int dragIndex = 0, dragAxis = -1;
     double startX = 0, startY = 0, startValue = 0;
     std::vector<std::pair<uint32_t, POINT>> moveFrom;  // the nodes a title drag moves, where they started (x100)
     bool moved = false;
     // the edit box: what it edits
     uint32_t editNode = 0;
-    int editInput = -1, editMacro = -1;
+    int editInput = -1, editMacro = -1, editAxis = -1;
     bool editMacroInt = false, editExprText = false;
     WNDPROC editProc = nullptr;
     std::vector<MacroRowInfo> macroRows;  // the macros listed in the panel, top to bottom
@@ -234,11 +236,30 @@ int TextRows(const dx5::Node& n)
 bool HasTextRow(const dx5::Node& n) { return n.type == "expr"; }
 // inputs drawn: a math node hides those its operator does not use (design v5 6.2)
 bool Shown(const dx5::Node& n, int k) { return dx5::InputVisible(G(), n, k); }
+// a vector input shown as its X / Y / Z rows (Rack design 6.6): a node's own vector input that no whole wire feeds
+bool VecRows(const dx5::Node& n, int k)
+{
+    if (dx5::IsMathFamily(n.type) || n.type == "expr" || n.inputs[k].link.from) return false;
+    const dx5::InputDef* d = InDef(n, n.inputs[k].name);
+    return d && d->type == dx5::Type::Vector;
+}
+int RowsOf(const dx5::Node& n, int k) { return !Shown(n, k) ? 0 : VecRows(n, k) ? 3 : 1; }
 int ShownIndex(const dx5::Node& n, int k)
 {
     int r = 0;
-    for (int i = 0; i < k; i++) r += Shown(n, i);
+    for (int i = 0; i < k; i++) r += RowsOf(n, i);
     return r;
+}
+// "count" / "count.x": what the edits call an input or one of its rows
+std::string SlotName(const dx5::Node& n, int k, int axis)
+{
+    return axis < 0 ? n.inputs[k].name : n.inputs[k].name + "." + char('x' + axis);
+}
+double Component(const dx5::InputSlot& s, int axis)
+{
+    dx5::Value v;
+    if (!dx5::Convert(s.value, dx5::Type::Vector, &v)) return 0;
+    return axis == 0 ? v.v.x : axis == 1 ? v.v.y : v.v.z;
 }
 int ShownCount(const dx5::Node& n) { return ShownIndex(n, (int)n.inputs.size()); }
 
@@ -265,10 +286,15 @@ int RowTop(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + r
 int RowMid(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + row * kRowH + kRowH / 2); }
 POINT OutPort(const dx5::Node& n, int out) { return {NodeRect(n).right, RowMid(n, out)}; }
 POINT InPort(const dx5::Node& n, int in) { return {NodeRect(n).left, RowMid(n, FirstInputRow(n) + ShownIndex(n, in))}; }
-RECT ValueRect(const dx5::Node& n, int in)
+// a row's socket on the adapter, out at the node's left edge (Rack design 6.6)
+POINT PartPort(const dx5::Node& n, int in, int axis)
+{
+    return {NodeRect(n).left - Z(16), RowMid(n, FirstInputRow(n) + ShownIndex(n, in) + axis)};
+}
+RECT ValueRect(const dx5::Node& n, int in, int axis = -1)
 {
     const RECT r = NodeRect(n);
-    const int y = RowTop(n, FirstInputRow(n) + ShownIndex(n, in));
+    const int y = RowTop(n, FirstInputRow(n) + ShownIndex(n, in) + std::max(axis, 0));
     return {r.left + Z(kNodeW / 2), y + 1, r.right - Z(6), y + Z(kRowH) - 1};
 }
 RECT TextRect(const dx5::Node& n)
@@ -344,8 +370,16 @@ HitInfo HitTest(POINT p)
         const dx5::Node& n = *it;
         for (int k = 0; k < NumOutputs(n); k++)
             if (Near(OutPort(n, k), p, PortR() + 3)) return {Hit::OutPort, n.id, k};
-        for (int k = 0; k < (int)n.inputs.size(); k++)
+        for (int k = 0; k < (int)n.inputs.size(); k++) {
+            if (Shown(n, k) && VecRows(n, k) && dx5::HasAdapter(n.inputs[k]))
+                for (int a = 0; a < 3; a++)
+                    if (Near(PartPort(n, k, a), p, PortR() + 3)) {
+                        HitInfo pi{Hit::InPort, n.id, k};
+                        pi.axis = a;
+                        return pi;
+                    }
             if (Shown(n, k) && Near(InPort(n, k), p, PortR() + 3)) return {Hit::InPort, n.id, k};
+        }
         const RECT r = NodeRect(n);
         if (!In(r, p)) continue;
         if (Openable(n) && In(GroupOpenRect(n), p)) return {Hit::GroupOpen, n.id, 0};
@@ -354,8 +388,19 @@ HitInfo HitTest(POINT p)
         // missed when zoomed out; it took the value under the cursor instead)
         if (Z(kRowH) < 12) return {Hit::Title, n.id, 0};
         if (TextRows(n) && In(TextRect(n), p)) return {dx5::IsMathFamily(n.type) ? Hit::OpRow : Hit::ExprText, n.id, 0};
-        for (int i = 0; i < (int)n.inputs.size(); i++)
-            if (Shown(n, i) && In(ValueRect(n, i), p)) return {Hit::Value, n.id, i};
+        for (int i = 0; i < (int)n.inputs.size(); i++) {
+            if (!Shown(n, i)) continue;
+            if (VecRows(n, i)) {
+                for (int a = 0; a < 3; a++)
+                    if (In(ValueRect(n, i, a), p)) {
+                        HitInfo v{Hit::Value, n.id, i};
+                        v.axis = a;
+                        return v;
+                    }
+            } else if (In(ValueRect(n, i), p)) {
+                return {Hit::Value, n.id, i};
+            }
+        }
         return {Hit::Title, n.id, 0};
     }
     return {Hit::Canvas, 0, 0};
@@ -510,20 +555,23 @@ dx5::Type OutType(const dx5::Graph& g, uint32_t node, int out)
 }
 
 // The input nearest to p (within kSnap px on the screen) that the wire being dragged can feed (Connect would take it).
-bool FindSnap(POINT p, uint32_t* node, int* input)
+bool FindSnap(POINT p, uint32_t* node, int* input, int* axis)
 {
     Session* s = g_win.s;
     if (!s) return false;
     double best = kSnap * kSnap + 1;
+    *axis = -1;
     for (const dx5::Node& n : G().nodes)
         for (int k = 0; k < (int)n.inputs.size(); k++) {
             if (!Shown(n, k)) continue;
-            const POINT q = InPort(n, k);
-            const double d2 = double(q.x - p.x) * (q.x - p.x) + double(q.y - p.y) * (q.y - p.y);
-            if (d2 > kSnap * kSnap || d2 >= best) continue;
-            dx5::Graph probe = G();
-            if (!dx5::Connect(probe, g_win.dragNode, g_win.dragIndex, n.id, n.inputs[k].name, nullptr)) continue;
-            best = d2, *node = n.id, *input = k;
+            for (int a = VecRows(n, k) ? 2 : -1; a >= -1; a--) {
+                const POINT q = a < 0 ? InPort(n, k) : PartPort(n, k, a);
+                const double d2 = double(q.x - p.x) * (q.x - p.x) + double(q.y - p.y) * (q.y - p.y);
+                if (d2 > kSnap * kSnap || d2 >= best) continue;
+                dx5::Graph probe = G();
+                if (!dx5::Connect(probe, g_win.dragNode, g_win.dragIndex, n.id, SlotName(n, k, a), nullptr)) continue;
+                best = d2, *node = n.id, *input = k, *axis = a;
+            }
         }
     return best <= kSnap * kSnap;
 }
@@ -604,7 +652,9 @@ void PaintStack(HDC dc)
     const std::vector<dx5::StackRow> rows = dx5::StackRows(g);
     const int x0 = c.left + 12, right = c.right - 12;
     int y = c.top + 10 - g_win.stackScroll;
-    auto hit = [&](RECT r, SHit what, uint32_t node, int input = -1) { g_win.stackHits.push_back({r, what, node, input}); };
+    auto hit = [&](RECT r, SHit what, uint32_t node, int input = -1, int axis = -1) {
+        g_win.stackHits.push_back({r, what, node, input, axis});
+    };
     if (rows.empty()) Text(dc, "No Output: add one in the Nodes view.", {x0, y, right, y + kSRowH}, kDim, DT_LEFT);
     for (const dx5::StackRow& row : rows) {
         const dx5::Node* n = g.Find(row.node);
@@ -678,15 +728,23 @@ void PaintStack(HDC dc)
         }
         y += kSRowH + 2;
         if (open)
-            for (int k : ins) {
-                const StackValue v = StackValueOf(g, *n, k);
-                Text(dc, ShownName(*n, k), {x + 34, y, x + 180, y + kSInH}, kDim, DT_LEFT);
-                const RECT vr = {x + 180, y + 2, std::min<int>(right - 6, x + 520), y + kSInH - 2};
-                FillRect(dc, vr, v.what == SHit::OpenNodes ? kPanelC : kBg);
-                Text(dc, v.text, {vr.left + 6, vr.top, vr.right - 4, vr.bottom}, v.what == SHit::OpenNodes ? kDim : kText, DT_LEFT);
-                hit(vr, v.what, v.what == SHit::OpenNodes && v.expr ? v.expr : n->id, k);
-                y += kSInH;
-            }
+            for (int k : ins)
+                for (int a = VecRows(*n, k) ? 0 : -1; a < (VecRows(*n, k) ? 3 : 0); a++) {  // a vector: a row each
+                    StackValue v = StackValueOf(g, *n, k);
+                    std::string label = ShownName(*n, k);
+                    if (a >= 0) {
+                        label += std::string(" ") + char('X' + a);
+                        dx5::InputSlot row = n->inputs[k];
+                        row.link = row.part[a];
+                        v = row.link.from ? StackValue{LinkText(g, row), SHit::Value, 0} : StackValue{FloatText(Component(row, a)), SHit::Value, 0};
+                    }
+                    Text(dc, label, {x + 34, y, x + 180, y + kSInH}, kDim, DT_LEFT);
+                    const RECT vr = {x + 180, y + 2, std::min<int>(right - 6, x + 520), y + kSInH - 2};
+                    FillRect(dc, vr, v.what == SHit::OpenNodes ? kPanelC : kBg);
+                    Text(dc, v.text, {vr.left + 6, vr.top, vr.right - 4, vr.bottom}, v.what == SHit::OpenNodes ? kDim : kText, DT_LEFT);
+                    hit(vr, v.what, v.what == SHit::OpenNodes && v.expr ? v.expr : n->id, k, a);
+                    y += kSInH;
+                }
         y += 4;
     }
     g_win.stackHeight = y + g_win.stackScroll - c.top;
@@ -703,6 +761,52 @@ void Paint(HDC dc, const RECT& client)
     else if (g_win.view == View::Stack && g_win.s) PaintStack(dc);
     PaintPanel(dc, client);
     PaintTabs(dc, client);
+}
+
+// A vector input as its rows (Rack design 6.6): the name, a brace over the rows, a value a row (a wired row shows
+// what feeds it); with a row wired, the adapter at the left edge with a socket a row. The input's own socket stays
+// on its first row (a whole vector's wire takes the rows' wires off).
+void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, RECT lr, const std::string& name)
+{
+    const dx5::InputSlot& in = n.inputs[i];
+    const int h = Z(kRowH);
+    RECT nr = {lr.left, lr.top, lr.right - Z(14), lr.top + h * 3};
+    Text(dc, name, nr, kDim, DT_LEFT | DT_VCENTER);
+    // the brace: a line down the three rows, ends turned in, a point in the middle
+    HPEN bp = CreatePen(PS_SOLID, 1, kDim);
+    HGDIOBJ op = SelectObject(dc, bp);
+    const int bx = lr.right - Z(6), top = lr.top + Z(4), bot = lr.top + h * 3 - Z(4), mid = (top + bot) / 2;
+    MoveToEx(dc, bx + Z(4), top, nullptr), LineTo(dc, bx, top + Z(3)), LineTo(dc, bx, mid - Z(3)), LineTo(dc, bx - Z(4), mid);
+    LineTo(dc, bx, mid + Z(3)), LineTo(dc, bx, bot - Z(3)), LineTo(dc, bx + Z(4), bot);
+    SelectObject(dc, op);
+    DeleteObject(bp);
+    const bool adapter = dx5::HasAdapter(in);
+    for (int a = 0; a < 3; a++) {
+        RECT vr = ValueRect(n, i, a);
+        RECT ax = {vr.left - Z(14), vr.top, vr.left - Z(2), vr.bottom};
+        Text(dc, std::string(1, char('X' + a)), ax, kDim, DT_RIGHT);
+        if (!in.part[a].from) {
+            FillRect(dc, vr, RGB(40, 40, 44));
+            vr.left += Z(5), vr.right -= Z(5);
+            Text(dc, FloatText(Component(in, a)), vr, kText, DT_RIGHT);
+        } else {
+            dx5::InputSlot row;
+            row.link = in.part[a];
+            const LinkShow ls = LinkShown(g, row);
+            vr.right -= Z(5);
+            if (!ls.value.empty()) Text(dc, ls.value, vr, kText, DT_RIGHT);
+            if (!ls.name.empty()) Text(dc, ls.name, vr, RGB(120, 150, 175), ls.value.empty() ? DT_RIGHT : DT_LEFT);
+        }
+    }
+    if (adapter) {
+        // the adapter: a small block out at the left edge, a socket a row
+        const POINT p0 = PartPort(n, i, 0), p2 = PartPort(n, i, 2);
+        const RECT r = NodeRect(n);
+        RECT box = {p0.x - Z(2), p0.y - h / 2 + Z(2), r.left, p2.y + h / 2 - Z(2)};
+        FillRect(dc, box, RGB(58, 58, 66));
+        for (int a = 0; a < 3; a++) Port(dc, PartPort(n, i, a), TypeColor(dx5::Type::Float), in.part[a].from != 0);
+    }
+    Port(dc, InPort(n, i), TypeColor(dx5::Type::Vector), false);
 }
 
 void PaintNodes(HDC dc, const RECT& client)
@@ -752,10 +856,23 @@ void PaintNodes(HDC dc, const RECT& client)
             const COLORREF col = dx5::LinkActive(g, n, k) ? TypeColor(t) : RGB(200, 60, 60);
             Wire(dc, OutPort(*a, in.link.output), InPort(n, k), col, t != dx5::Type::Geometry && dx5::IsField(g, a->id, in.link.output));
         }
+    for (const dx5::Node& n : g.nodes)  // into a vector input's rows, through the adapter (Rack design 6.6)
+        for (int k = 0; k < (int)n.inputs.size(); k++) {
+            if (!Shown(n, k) || !VecRows(n, k)) continue;
+            for (int ax = 0; ax < 3; ax++) {
+                const dx5::Link& l = n.inputs[k].part[ax];
+                const dx5::Node* a = l.from ? g.Find(l.from) : nullptr;
+                if (!a) continue;
+                const dx5::Type t = OutType(g, a->id, l.output);
+                Wire(dc, OutPort(*a, l.output), PartPort(n, k, ax), TypeColor(t), dx5::IsField(g, a->id, l.output));
+            }
+        }
     if (g_win.drag == Drag::Wire) {
         const dx5::Node* a = g.Find(g_win.dragNode);
         const dx5::Node* b = g_win.snapNode ? g.Find(g_win.snapNode) : nullptr;
-        const POINT end = b && g_win.snapInput < (int)b->inputs.size() ? InPort(*b, g_win.snapInput) : g_win.now;
+        const POINT end = b && g_win.snapInput < (int)b->inputs.size()
+                              ? (g_win.snapAxis >= 0 ? PartPort(*b, g_win.snapInput, g_win.snapAxis) : InPort(*b, g_win.snapInput))
+                              : g_win.now;
         if (a) Wire(dc, OutPort(*a, g_win.dragIndex), end, b ? TypeColor(OutType(g, a->id, g_win.dragIndex)) : kLinkC, false);
     }
     for (const dx5::Node& n : g.nodes) {
@@ -816,6 +933,10 @@ void PaintNodes(HDC dc, const RECT& client)
             // a math node's input says what its operator takes (rot_apply: a is a Rotation, b a Vector)
             const dx5::Type mt = dx5::MathInputType(g, n, i);
             const std::string shown = id ? dx5::InputLabel(*id) : in.name;  // an Expression's inputs: its names
+            if (VecRows(n, i)) {
+                PaintVecRows(dc, g, n, i, lr, shown);
+                continue;
+            }
             Text(dc, mt == dx5::Type::Any ? shown : shown + "  " + dx5::TypeName(mt), lr, kDim, DT_LEFT);
             if (!id || id->type != dx5::Type::Geometry) {
                 RECT vr = ValueRect(n, i);
@@ -1231,18 +1352,23 @@ void BeginEdit(const RECT& r, const std::string& text, HFONT font = nullptr, boo
     SendMessageW(g_win.edit, EM_SETSEL, 0, -1);
     SetFocus(g_win.edit);
 }
-void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font);
-void BeginValueEdit(const dx5::Node& n, int input)
+void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font, int axis = -1);
+void BeginValueEdit(const dx5::Node& n, int input, int axis = -1)
 {
     ZoomFonts();
-    BeginValueEditAt(n, input, ValueRect(n, input), g_win.zFont);
+    BeginValueEditAt(n, input, ValueRect(n, input, axis), g_win.zFont, axis);
 }
 // a value's edit box at r (the node view's value, a stack row's input)
-void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font)
+void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font, int axis)
 {
     g_win.editNode = n.id, g_win.editInput = input, g_win.editMacro = -1, g_win.editExprText = false, g_win.editSearch = false;
-    const dx5::InputSlot& s = n.inputs[input];
-    std::string text = ConstText(n, s);
+    g_win.editAxis = axis;
+    dx5::InputSlot s = n.inputs[input];
+    if (axis >= 0) {  // a vector's row: its number, or what feeds it
+        s.link = s.part[axis];
+        s.value = dx5::Value::F(Component(n.inputs[input], axis));
+    }
+    std::string text = axis >= 0 && !s.link.from ? FloatText(s.value.f) : ConstText(n, s);
     if (s.link.from) {
         const dx5::Node* f = G().Find(s.link.from);
         text = f && f->type == "expr" ? dx5::ExprText(G(), f->id, 0) : LinkText(G(), s);
@@ -1287,7 +1413,7 @@ void EndEdit(bool commit)
     } else {
         dx5::Node* n = G().Find(g_win.editNode);
         if (n && g_win.editInput >= 0 && g_win.editInput < (int)n->inputs.size()) {
-            const std::string key = n->inputs[g_win.editInput].name;
+            const std::string key = SlotName(*n, g_win.editInput, g_win.editAxis);
             const dx5::Graph before = G();
             std::string why;
             bool isInt = false;
@@ -1996,7 +2122,7 @@ void StackClick(POINT p)
     case SHit::On: return StackOn({hit.r.left, hit.r.bottom + 1}, hit.node);  // under the field: the press's release picks nothing
     case SHit::Add: return StackAdd(p, hit.node, false);
     case SHit::AddInto: return StackAdd(p, hit.node, true);
-    case SHit::Value: return BeginValueEditAt(*n, hit.input, hit.r, g_win.font);
+    case SHit::Value: return BeginValueEditAt(*n, hit.input, hit.r, g_win.font, hit.axis);
     case SHit::Expr: {
         const dx5::Node* f = g.Find(n->inputs[hit.input].link.from);
         if (!f) return;
@@ -2190,9 +2316,10 @@ void NodeMenu(POINT client, uint32_t node)
 }
 
 // a number that a drag can change (unwired, not a choice, a Float or Int)
-bool Scrubbable(const dx5::Node& n, int input)
+bool Scrubbable(const dx5::Node& n, int input, int axis)
 {
     const dx5::InputSlot& s = n.inputs[input];
+    if (axis >= 0) return !s.part[axis].from;  // a vector's row (Rack design 6.6)
     const dx5::InputDef* d = InDef(n, s.name);
     if (s.link.from || (d && !d->choices.empty())) return false;
     return s.value.type == dx5::Type::Float || s.value.type == dx5::Type::Int;
@@ -2345,7 +2472,9 @@ bool NodePoint(const std::vector<std::string>& w, POINT* p)
     if (!n) return false;
     const RECT r = NodeRect(*n);
     const std::string what = w.size() > 2 ? w[2] : "title";
-    auto input = [&](const std::string& name) {
+    int axis = -1;  // "count.x": a vector input's row (Rack design 6.6)
+    auto input = [&](std::string name) {
+        if (dx5::PartName(name, nullptr, &axis)) name = name.substr(0, name.size() - 2);
         for (int k = 0; k < (int)n->inputs.size(); k++)
             if (n->inputs[k].name == name) return k;
         return -1;
@@ -2356,9 +2485,9 @@ bool NodePoint(const std::vector<std::string>& w, POINT* p)
         const RECT t = TextRect(*n);
         *p = {r.left + Z(kNodeW) * 3 / 4, (t.top + t.bottom) / 2};
     } else if (what == "value" && w.size() > 3 && input(w[3]) >= 0) {
-        const RECT v = ValueRect(*n, input(w[3]));
+        const RECT v = ValueRect(*n, input(w[3]), axis);
         *p = {(v.left + v.right) / 2, (v.top + v.bottom) / 2};
-    } else if (what == "in" && w.size() > 3 && input(w[3]) >= 0) *p = InPort(*n, input(w[3]));
+    } else if (what == "in" && w.size() > 3 && input(w[3]) >= 0) *p = axis >= 0 ? PartPort(*n, input(w[3]), axis) : InPort(*n, input(w[3]));
     else if (what == "out" && w.size() > 3) *p = OutPort(*n, std::atoi(w[3].c_str()));
     else return false;
     return true;
@@ -2416,13 +2545,15 @@ void TestStep(const std::string& line)
                                                           {"expr", SHit::Expr},     {"open", SHit::OpenNodes}, {"code", SHit::Code}};
         const dx5::Node* n = NodeByKey(w[2]);
         auto kind = kinds.find(w[3]);
-        int input = -1;
+        int input = -1, axis = -1;
+        std::string want = w.size() > 4 ? w[4] : "";
+        if (dx5::PartName(want, nullptr, &axis)) want = want.substr(0, want.size() - 2);  // a vector's row
         if (n && w.size() > 4)
             for (int k = 0; k < (int)n->inputs.size(); k++)
-                if (n->inputs[k].name == w[4]) input = k;
+                if (n->inputs[k].name == want) input = k;
         const StackHit* found = nullptr;
         for (const StackHit& sh : g_win.stackHits)
-            if (n && kind != kinds.end() && sh.what == kind->second && (input < 0 || sh.input == input) &&
+            if (n && kind != kinds.end() && sh.what == kind->second && (input < 0 || (sh.input == input && sh.axis == axis)) &&
                 (sh.node == n->id || (input >= 0 && sh.input == input && G().Find(sh.node) && n->inputs[input].link.from == sh.node)))
                 found = &sh;
         if (!found) return Check(false, "no such point: " + line);
@@ -2547,14 +2678,26 @@ void TestStep(const std::string& line)
         Check(t == Rest(line, 2), line + " (it is " + t + ")");
     } else if (c == "expect-const" || c == "expect-link") {
         const dx5::Node* n = w.size() > 2 ? NodeByKey(w[1]) : nullptr;
-        const dx5::InputSlot* in = n ? n->In(w[2]) : nullptr;
+        std::string base = w.size() > 2 ? w[2] : "";
+        int axis = -1;
+        if (dx5::PartName(base, nullptr, &axis)) base = base.substr(0, base.size() - 2);  // a vector's row
+        const dx5::InputSlot* in0 = n ? n->In(base) : nullptr;
+        dx5::InputSlot row;
+        if (in0) row = *in0;
+        if (in0 && axis >= 0) row.link = in0->part[axis], row.value = dx5::Value::F(Component(*in0, axis));
+        const dx5::InputSlot* in = in0 ? &row : nullptr;
         std::string t = "(no input)";
-        if (in && c == "expect-const") t = ConstText(*n, *in);
+        if (in && c == "expect-const") t = axis >= 0 ? FloatText(row.value.f) : ConstText(*n, *in);
         if (in && c == "expect-link") {
             const LinkShow ls = LinkShown(G(), *in);
             t = ls.name + " | " + ls.value;
         }
         Check(t == Rest(line, 3), line + " (it is " + t + ")");
+    } else if (c == "expect-adapter") {
+        const dx5::Node* n = w.size() > 3 ? NodeByKey(w[1]) : nullptr;
+        const dx5::InputSlot* in = n ? n->In(w[2]) : nullptr;
+        const std::string t = !in ? "(no input)" : dx5::HasAdapter(*in) ? "yes" : "no";
+        Check(t == (w.size() > 3 ? w[3] : ""), line + " (it is " + t + ")");
     } else if (c == "expect-code-has" || c == "expect-code-lacks") {
         const std::string code = s ? dx5::GraphToCode(s->graph) : "";
         const bool has = code.find(Rest(line, 1)) != std::string::npos;
@@ -2681,10 +2824,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             // a constant: dragged left / right changes it (written while dragged), a click types it (as in the node view)
             if (const StackHit* sh = StackHitAt(p); sh && sh->what == SHit::Value && sh->input >= 0) {
                 const dx5::Node* n = G().Find(sh->node);
-                if (n && sh->input < (int)n->inputs.size() && !n->inputs[sh->input].link.from && Scrubbable(*n, sh->input)) {
-                    g_win.dragNode = n->id, g_win.dragIndex = sh->input, g_win.stackEditRect = sh->r;
+                if (n && sh->input < (int)n->inputs.size() && !n->inputs[sh->input].link.from && Scrubbable(*n, sh->input, sh->axis)) {
+                    g_win.dragNode = n->id, g_win.dragIndex = sh->input, g_win.dragAxis = sh->axis, g_win.stackEditRect = sh->r;
                     g_win.drag = Drag::Scrub;
-                    g_win.startValue = dx5::AsFloat(n->inputs[sh->input].value);
+                    g_win.startValue = sh->axis >= 0 ? Component(n->inputs[sh->input], sh->axis) : dx5::AsFloat(n->inputs[sh->input].value);
                     static uint64_t stackDrags = 0;
                     g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++stackDrags + 0x8000;
                     g_win.liveWrites = 0;
@@ -2776,12 +2919,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         } else if (hi.what == Hit::InPort) {
             // a wired input: its wire is lifted off and dragged from where it comes (Blender)
             const dx5::Node* n = G().Find(hi.node);
-            if (n && n->inputs[hi.index].link.from) {
+            const dx5::Link held = n ? (hi.axis >= 0 ? n->inputs[hi.index].part[hi.axis] : n->inputs[hi.index].link) : dx5::Link{};
+            if (n && held.from) {
                 g_win.lifted = true;
                 g_win.liftBefore = G();
                 g_win.liftNode = hi.node;
-                g_win.liftInput = n->inputs[hi.index].name;
-                g_win.liftLink = n->inputs[hi.index].link;
+                g_win.liftInput = SlotName(*n, hi.index, hi.axis);
+                g_win.liftLink = held;
                 g_win.dragNode = g_win.liftLink.from;
                 g_win.dragIndex = g_win.liftLink.output;
                 dx5::Disconnect(G(), hi.node, g_win.liftInput);
@@ -2794,7 +2938,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             const dx5::Node* n = G().Find(hi.node);
             g_win.selected = hi.node;
             g_win.drag = Drag::Scrub;
-            g_win.startValue = dx5::AsFloat(n->inputs[hi.index].value);
+            g_win.dragAxis = hi.axis;
+            g_win.startValue = hi.axis >= 0 ? Component(n->inputs[hi.index], hi.axis) : dx5::AsFloat(n->inputs[hi.index].value);
             static uint64_t drags = 0;
             g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++drags;  // a new drag
             g_win.liveWrites = 0;
@@ -2832,23 +2977,25 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             for (const auto& m : g_win.moveFrom)
                 dx5::MoveNode(G(), m.first, m.second.x / 100.0 + dx / g_win.zoom, m.second.y / 100.0 + dy / g_win.zoom);
         } else if (g_win.drag == Drag::Wire) {
-            g_win.snapNode = 0, g_win.snapInput = -1;
-            FindSnap(p, &g_win.snapNode, &g_win.snapInput);
+            g_win.snapNode = 0, g_win.snapInput = -1, g_win.snapAxis = -1;
+            FindSnap(p, &g_win.snapNode, &g_win.snapInput, &g_win.snapAxis);
         } else if (g_win.drag == Drag::Pan) {
             g_win.panX = g_win.startX + dx, g_win.panY = g_win.startY + dy;
         } else if (g_win.drag == Drag::Scrub && g_win.moved) {
             // written while it is dragged, so the preview follows (the user, 11/30); the drag is one undo step
             dx5::Node* n = G().Find(g_win.dragNode);
-            if (n && g_win.dragIndex < (int)n->inputs.size() && Scrubbable(*n, g_win.dragIndex)) {
+            if (n && g_win.dragIndex < (int)n->inputs.size() && Scrubbable(*n, g_win.dragIndex, g_win.dragAxis)) {
                 // a pixel moved: 1 (Shift 10, Ctrl 0.1); an Int with Ctrl moves 1 every 10 pixels (the user, 11/29)
                 double step = 1.0;
                 if (Held(VK_SHIFT)) step = 10.0;
                 if (Held(VK_CONTROL)) step = 0.1;
-                const std::string name = n->inputs[g_win.dragIndex].name;
-                const dx5::Value before = n->inputs[g_win.dragIndex].value;
+                const int ax = g_win.dragAxis;
+                const std::string name = SlotName(*n, g_win.dragIndex, ax);
+                const double before = ax >= 0 ? Component(n->inputs[g_win.dragIndex], ax) : dx5::AsFloat(n->inputs[g_win.dragIndex].value);
                 dx5::SetConst(G(), n->id, name, g_win.startValue + dx * step);
                 const dx5::Node* after = G().Find(g_win.dragNode);
-                if (after && dx5::AsFloat(after->inputs[g_win.dragIndex].value) != dx5::AsFloat(before)) {
+                const double now = !after ? before : ax >= 0 ? Component(after->inputs[g_win.dragIndex], ax) : dx5::AsFloat(after->inputs[g_win.dragIndex].value);
+                if (after && now != before) {
                     Save("drag value", g_win.dragSerial, true);
                     g_win.liveWrites++;
                     WriteLiveNow();  // the idle hook does not come while the mouse goes on moving (12/01)
@@ -2883,17 +3030,17 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         } else if (d == Drag::Wire) {
             // where it was let go: the input it snaps to, else an input under the cursor (refused with why)
             uint32_t toNode = 0;
-            int toInput = -1;
-            if (!FindSnap(p, &toNode, &toInput)) {
+            int toInput = -1, toAxis = -1;
+            if (!FindSnap(p, &toNode, &toInput, &toAxis)) {
                 const HitInfo hi = HitTest(p);
-                if (hi.what == Hit::InPort) toNode = hi.node, toInput = hi.index;
+                if (hi.what == Hit::InPort || hi.what == Hit::Value) toNode = hi.node, toInput = hi.index, toAxis = hi.axis;
             }
-            g_win.snapNode = 0, g_win.snapInput = -1;
+            g_win.snapNode = 0, g_win.snapInput = -1, g_win.snapAxis = -1;
             const dx5::Node* to = toNode ? G().Find(toNode) : nullptr;
             std::string why;
             bool wired = false;
             if (to && toInput >= 0) {
-                const std::string name = to->inputs[toInput].name;
+                const std::string name = SlotName(*to, toInput, toAxis);
                 wired = dx5::Connect(G(), g_win.dragNode, g_win.dragIndex, toNode, name, &why);
                 if (wired && g_win.lifted && toNode == g_win.liftNode && name == g_win.liftInput) {
                     G() = g_win.liftBefore;  // put back where it was: nothing changed
@@ -2915,10 +3062,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (g_win.view == View::Stack) {  // a stack row's value (design v5 14)
                 const StackHit* sh = StackHitAt(p);
                 hi = sh && sh->what == SHit::Value && sh->input >= 0 ? HitInfo{Hit::Value, sh->node, sh->input} : HitInfo{};
+                if (sh && sh->what == SHit::Value) hi.axis = sh->axis;
             }
             const dx5::Node* n = hi.what == Hit::Value ? G().Find(hi.node) : nullptr;
             if (g_win.moved && n && hi.index < (int)n->inputs.size()) {
-                if (dx5::LinkMacro(G(), n->id, n->inputs[hi.index].name, g_win.macroDragInt, g_win.macroDragK)) {
+                if (dx5::LinkMacro(G(), n->id, SlotName(*n, hi.index, hi.axis), g_win.macroDragInt, g_win.macroDragK)) {
                     g_win.status.clear();
                     Save("link macro");
                 } else {
@@ -2940,13 +3088,14 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (n && g_win.dragIndex < (int)n->inputs.size()) {
                 if (g_win.moved) {
                     // the drag's last write (with the ones it wrote while dragged: one undo step)
-                    if (g_win.liveWrites || (Scrubbable(*n, g_win.dragIndex) && dx5::AsFloat(n->inputs[g_win.dragIndex].value) != g_win.startValue))
+                    const double v = g_win.dragAxis >= 0 ? Component(n->inputs[g_win.dragIndex], g_win.dragAxis) : dx5::AsFloat(n->inputs[g_win.dragIndex].value);
+                    if (g_win.liveWrites || (Scrubbable(*n, g_win.dragIndex, g_win.dragAxis) && v != g_win.startValue))
                         Save("drag value", g_win.dragSerial, false);
                 } else {
                     const dx5::InputDef* id = InDef(*n, n->inputs[g_win.dragIndex].name);
                     if (id && !id->choices.empty()) ValueMenu(p, n->id, g_win.dragIndex);
-                    else if (g_win.view == View::Stack) BeginValueEditAt(*n, g_win.dragIndex, g_win.stackEditRect, g_win.font);
-                    else BeginValueEdit(*n, g_win.dragIndex);
+                    else if (g_win.view == View::Stack) BeginValueEditAt(*n, g_win.dragIndex, g_win.stackEditRect, g_win.font, g_win.dragAxis);
+                    else BeginValueEdit(*n, g_win.dragIndex, g_win.dragAxis);
                 }
             }
         }
