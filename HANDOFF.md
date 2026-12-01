@@ -10,7 +10,7 @@
   共有の鎖の直し (4) が効いていなかった（MSVC の引数の評価順で `RackParts` が `shared` を古い値で渡していた。dev-log 6 節）→ 直して、共有の鎖は設計 3.1 節どおり `nodes` の部品（欄を見せないので、片方の値の変更がもう片方を黙って変えることもない）。
   `run_dx2_graph.ps1` は 2 回目の Tab の後に「back to the graph」を待つようにした（11/30 からの Tab が届かない件の再発。原因は未確定のまま、dev-log 6 節）。
 - **試験:** dxg5 ALL PASS 3493、エディター 3 本 PASS（rack 37・editor 42・old_graph 11。old_graph は `-Graph tests/editor/old_graph.txt` を付ける）。
-  AE の回帰（直す前の 1 回目）: graph 8・16 bpc・live・p1_fixture・fast_match PASS、graph 32 bpc は上の Tab の件で FAIL。直したあとの 2 回目: 下の行に結果。
+  AE の回帰（直す前の 1 回目）: graph 8・16 bpc・live・p1_fixture・fast_match PASS、graph 32 bpc は上の Tab の件で FAIL。直したあとの 2 回目（`c637177` の aex）: graph 32・8・16 bpc・live・p1_fixture・fast_match すべて PASS（Tab の送り直しは起きなかった）。
 - **気を付けること:** Reset to simple の試験はエディターの台本には無い（コードを流し込む命令が無い。dxg5 の `rack_layer_random_and_reset` で見ている）。
   Edit Expression・Show in Nodes・行の Expose はエディターの台本で試していない。`RackSetValueText` は要素ごとに変わる式（`index * 2`）を Count のような欄にも入れてしまう（メニューの Connect Expression と同じ。今回増えた穴ではない）。
 - **次の 1 手:** 利用者に報告して AE で試してもらう。そのあと P2 の計画（Scatter から）に戻る。
