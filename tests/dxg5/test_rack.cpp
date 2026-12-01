@@ -391,6 +391,32 @@ TEST(rack_pick_brackets)
     CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000040");
 }
 
+TEST(rack_nothing_set_above_the_arrangement)
+{
+    // a Set part above the first arrangement would sit in its elm (between the Layer part and it): refused, also by
+    // moving (This Layer too)
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    std::string why;
+    RackLayerSpec s;
+    s.rows = {{1, 1}, {2, 1}};
+    CHECK(RackSetLayer(g, 0, s));
+    CHECK(Kinds(g, 0) == "layer grid");
+    CHECK(!RackAddPart(g, 0, 1, "rotate", &why) && !why.empty());
+    CHECK(RackAddPart(g, 0, -1, "rotate", &why));
+    CHECK(!RackMovePart(g, 0, 2, -1, &why));
+    CHECK(Kinds(g, 0) == "layer grid rotate");
+    // an arrangement may go above it (the Layer part then feeds the new top)
+    CHECK(RackAddPart(g, 0, 1, "circle", &why));
+    CHECK(Kinds(g, 0) == "layer circle grid rotate");
+    CHECK(Evaluate(g, CtxS()).elements.size() == 6 * 12);
+    Graph h;
+    CHECK(Code(&h, kGrid));
+    CHECK(RackAddPart(h, 0, -1, "fade", &why));
+    CHECK(!RackMovePart(h, 0, 2, -1, &why) && Kinds(h, 0) == "layer grid fade");
+    CHECK(Evaluate(h, CtxS()).elements.size() == 6);
+}
+
 // ---- the values' fields (Rack design 2.3) ----
 TEST(rack_value_of)
 {

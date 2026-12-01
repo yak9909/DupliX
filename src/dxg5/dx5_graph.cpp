@@ -217,7 +217,6 @@ const char* MapKey(const std::string& v1Type, const std::string& key)
         {"Line", {{"count", "count"}, {"length", "length"}, {"angle", "angle"}}},
         {"Transform", {{"rotX", "rotation_x"}, {"rotY", "rotation_y"}, {"rotZ", "rotation_z"}, {"scale", "scale"}, {"pivot", "pivot"}}},
         {"Modify", {{"rotX", "rotation_x"}, {"rotY", "rotation_y"}, {"rotZ", "rotation_z"}, {"scale", "scale"}, {"opacity", "opacity"}}},
-        {"Source", {{"first", "layer"}, {"count", "count"}}},  // a Layer now (assign: FromV1's Choose)
         {"Output", {{"copyScale", "copy_scale"}}},
     };
     for (const auto& m : maps) {
@@ -283,10 +282,26 @@ void FromV1(const dxg::Graph& v1, Graph* out)
         m.id = n.id;
         m.legacyId = n.id;
         m.type = LowerName(n.typeName);
-        if (m.type == "source") m.type = "layer";  // a Source: its Layer (made a Choose below)
+        // a Source: kept as the Source group's node it was read as before 12/01 (MigrateSourceLayers makes it a Layer
+        // and a Choose); `source` alone reads the element's attribute
+        const bool source = m.type == "source";
+        if (source) m.type = "source_layers";
         m.key = m.type + std::to_string(n.id);
         m.x = n.x, m.y = n.y;
         FillInputs(m, g);
+        if (source) {
+            const dxg::Param* f = n.Find("first");
+            const dxg::Param* c = n.Find("count");
+            const dxg::Param* a = n.Find("assign");
+            auto slot = [&](const char* name, double v) {
+                InputSlot s;
+                s.name = name, s.value = Value::I((int64_t)std::llround(v));
+                m.inputs.push_back(s);
+            };
+            m.inputs.push_back(InputSlot{});
+            m.inputs.back().name = "geometry";
+            slot("first", f ? f->in.base : 1), slot("layers", c ? c->in.base : 1), slot("assign", a ? a->in.base : 0);
+        }
         g.nodes.push_back(m);
     }
     auto macroNode = [&](int k, const Node& near) {
@@ -392,42 +407,6 @@ void FromV1(const dxg::Graph& v1, Graph* out)
         Node* to = g.Find(w.to);
         if (!to || !g.Find(w.from)) continue;
         if (InputSlot* s = to->In("geometry")) s->link = {w.from, 0};
-    }
-    // a Source (there is no Source node now, Rack design 4.2): right after an arrangement with nothing in its elm, a
-    // Choose of its Layer goes in that elm (Sequential: the copy's index, which wraps over the set layers as before;
-    // Random: equal weights, another order); elsewhere it is left out (the copies are this layer)
-    for (const dxg::Node& n : v1.nodes) {
-        if (n.typeName != "Source" || !g.Find(n.id)) continue;
-        uint32_t from = 0;
-        for (const dxg::Wire& w : v1.wires)
-            if (w.to == n.id && g.Find(w.from)) from = w.from;
-        for (Node& u : g.nodes)
-            for (InputSlot& s : u.inputs)
-                if (s.link.from == n.id) s.link = {from, 0};
-        Node* layer = g.Find(n.id);
-        if (!n.Find("first")) layer->In("layer")->value = Value::I(1);  // version 1's default
-        const int64_t count = std::max<int64_t>(1, AsInt(layer->In("count")->value));
-        Node* p = g.Find(from);
-        InputSlot* elm = p ? p->In("elm") : nullptr;
-        if (!elm || elm->link.from) {
-            g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& x) { return x.id == n.id; }), g.nodes.end());
-            continue;
-        }
-        const dxg::Param* assign = n.Find("assign");
-        const bool random = assign && assign->in.base >= 0.5;
-        Node c;
-        c.id = g.nextId++, c.type = "choose", c.key = "choose" + std::to_string(n.id), c.x = n.x, c.y = n.y + 60;
-        FillInputs(c, g);
-        Node ix;
-        ix.id = g.nextId++, ix.type = random ? "weighted_random" : "index", ix.key = ix.type + std::to_string(n.id);
-        ix.x = n.x - 160, ix.y = n.y + 120;
-        FillInputs(ix, g);
-        for (int64_t k = 0; random && k < count; k++) ix.text += k ? " 1" : "1";
-        c.In("in0")->link = {n.id, 0};
-        c.In("index")->link = {ix.id, 0};
-        elm->link = {c.id, 0};
-        g.nodes.push_back(c);
-        g.nodes.push_back(ix);
     }
     *out = g;
 }
@@ -553,6 +532,13 @@ bool InputVisible(const Graph&, const Node& n, int k)
     if (n.type == "merge") {  // the wired inputs and one more (at least a and b: Rack design 6.5 1)
         int last = 0;
         for (int i = 0; i < (int)n.inputs.size(); i++)
+            if (n.inputs[i].link.from) last = i;
+        return k <= std::max(1, last + 1);
+    }
+    if (n.type == "choose") {  // in0..in15 as Merge's (at least in0 and in1); index always
+        if (k >= 16) return true;
+        int last = 0;
+        for (int i = 0; i < 16 && i < (int)n.inputs.size(); i++)
             if (n.inputs[i].link.from) last = i;
         return k <= std::max(1, last + 1);
     }
@@ -758,6 +744,53 @@ void MigrateCopyScale(Graph& g)
         g.Find(outId)->In("geometry")->link = {ss, 0};
     }
 }
+
+// The Source group (removed 12/01: Rack design 4.2) of a graph stored before, or a version 1 Source: right after an
+// arrangement with nothing in its elm, a Layer (first, layers) in a Choose in that elm (Sequential: the copy's index,
+// which wraps over the set layers as before; Random: equal weights, another order). Elsewhere it is left out (the
+// copies are this layer).
+void MigrateSourceLayers(Graph& g)
+{
+    std::vector<uint32_t> ids;
+    for (const Node& n : g.nodes)
+        if (n.type == "source_layers") ids.push_back(n.id);
+    for (uint32_t id : ids) {
+        const Node s = *g.Find(id);
+        auto value = [&](const char* name, int64_t d) {
+            const InputSlot* x = s.In(name);
+            return x && !x->link.from ? AsInt(x->value) : d;
+        };
+        const int64_t first = value("first", 1), count = std::clamp<int64_t>(value("layers", 1), 1, kNumLayers);
+        const bool random = value("assign", 0) == 1;
+        const InputSlot* in = s.In("geometry");
+        const uint32_t from = in ? in->link.from : 0;
+        for (Node& u : g.nodes)
+            for (InputSlot& x : u.inputs)
+                if (x.link.from == id) x.link = {from, 0};
+        g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& x) { return x.id == id; }), g.nodes.end());
+        const Node* p = g.Find(from);
+        const InputSlot* elm = p ? p->In("elm") : nullptr;
+        if (!elm || elm->link.from) continue;
+        Node l;
+        l.id = id, l.type = "layer", l.key = s.key, l.legacyId = s.legacyId, l.x = s.x - 200, l.y = s.y;
+        FillInputs(l, g);
+        l.In("layer")->value = Value::I(first), l.In("count")->value = Value::I(count);
+        Node c;
+        c.id = g.nextId++, c.type = "choose", c.key = UniqueKey(g, s.key + "_choose"), c.x = s.x, c.y = s.y;
+        FillInputs(c, g);
+        Node ix;
+        ix.id = g.nextId++, ix.type = random ? "weighted_random" : "index", ix.key = UniqueKey(g, c.key + ".index");
+        ix.x = s.x - 200, ix.y = s.y + 90;
+        FillInputs(ix, g);
+        for (int64_t k = 0; random && k < count; k++) ix.text += k ? " 1" : "1";
+        c.In("in0")->link = {id, 0};
+        c.In("index")->link = {ix.id, 0};
+        g.Find(from)->In("elm")->link = {c.id, 0};
+        g.nodes.push_back(l);
+        g.nodes.push_back(c);
+        g.nodes.push_back(ix);
+    }
+}
 }  // namespace
 
 bool Parse(const std::string& text, Graph* out, std::string* error)
@@ -778,6 +811,7 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
             if (!dxg::Parse(text, &v1, error)) return false;
             FromV1(v1, out);
             MigrateCopyScale(*out);
+            MigrateSourceLayers(*out);
             WireAllExprMacros(*out);  // a formula's m3 is an input wired to a Macro node (Rack design 5)
             return true;
         }
@@ -785,6 +819,7 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
     Graph g;
     if (!ParseBody(text, &g)) return false;
     MigrateCopyScale(g);
+    MigrateSourceLayers(g);
     WireAllExprMacros(g);
     *out = g;
     return true;

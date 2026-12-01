@@ -854,6 +854,11 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
     const Node* cn = g.Find(consumer);
     const double x = up ? (up->x + cn->x) / 2 : cn->x - 240, y = (up ? std::max(up->y, cn->y) : cn->y) + 90;
     const std::set<uint32_t> picks = PicksIn(parts);
+    // above the first arrangement only an arrangement goes (a Set there would sit in its elm)
+    int firstArr = -1;
+    for (int k = 0; k < (int)parts.size() && firstArr < 0; k++)
+        if (IsPlacement(parts[k].kind)) firstArr = k;
+    if (!IsPlacement(kind) && firstArr >= 0 && at <= firstArr) return fail("put it under an arrangement");
     if (IsPlacement(kind)) {
         const uint32_t id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
         g.Find(id)->In("elm")->link = before;
@@ -961,6 +966,16 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
         WhereOf(g, s)->link = in ? Link{parts[b].main, 0} : Link{};
         Tidy(g, chain, picks);
         return true;
+    }
+    // no Set part may end above the first arrangement (it would sit in its elm)
+    {
+        std::vector<std::string> kinds;
+        for (const RackPart& p : parts) kinds.push_back(p.kind);
+        std::swap(kinds[a], kinds[b]);
+        for (const std::string& k : kinds) {
+            if (IsPlacement(k)) break;
+            if (IsSetKind(k)) return fail("a Rotate, Scale, Move or Fade goes under an arrangement");
+        }
     }
     const RackPart A = parts[a], B = parts[b];
     // two Set parts: the place decides the bracket (the moved one takes the other's)

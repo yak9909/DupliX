@@ -26,6 +26,10 @@ bool RemoveNode(Graph& g, uint32_t id);
 // 6.5 1). Removing one unwires it: the others keep their letters, so their elements' ids.
 std::string MergeAddInput(Graph& g, uint32_t merge);
 bool MergeRemoveInput(Graph& g, uint32_t merge, const std::string& input);
+// A Choose's next free input after its last wired one ("in2" when in0 and in1 are wired; "" when in15 is taken), and
+// unwiring one (the others keep theirs: an input's number is its key, Rack design 4.4).
+std::string ChooseAddInput(Graph& g, uint32_t choose);
+bool ChooseRemoveInput(Graph& g, uint32_t choose, const std::string& input);
 // A new Macro (or Int Macro) node for macro k+1 at (x, y), also when one exists (Rack design 6: Input > Macro > M3,
 // a macro dragged from the Macros panel onto the canvas). Its key is m3, else m3_2, ... 0 for k out of range.
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y);

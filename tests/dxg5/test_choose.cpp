@@ -30,6 +30,13 @@ bool Code(Graph* g, const std::string& code)
     return false;
 }
 
+const Node* OfType(const Graph& g, const std::string& type)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == type) return &n;
+    return nullptr;
+}
+
 // the layers the copies show, 1-based ("0" for this layer)
 std::string Sources(const Graph& g, const EvalContext& c)
 {
@@ -172,6 +179,45 @@ TEST(choose_from_v1_source)
     CHECK(UsedLayers(l) == 0b0110u);
     // Source is gone from the nodes
     CHECK(!FindDef("source_layers"));
+}
+
+TEST(choose_from_saved_source_group)
+{
+    // a graph saved while the Source group was there (version 2..4): read as a Layer and a Choose too
+    const std::string v2 =
+        "DupliX graph 2\nrevision 1\nnextid 5\nnode 1 grid 0 0 g\nin 1 cx const i:5\nin 1 cy const i:1\n"
+        "node 2 source_layers 0 0 s\nin 2 geometry link 1 0\nin 2 first const i:2\nin 2 layers const i:3\n"
+        "node 3 output 0 0 out\nin 3 geometry link 2 0\n";
+    Graph g;
+    std::string err;
+    CHECK(Parse(v2, &g, &err));
+    for (const Node& n : g.nodes) CHECK(n.type != "source_layers");
+    CHECK(Sources(g, Ctx8()) == "2 3 4 2 3");
+    // the same after a Merge (not after an arrangement): left out, this layer
+    const std::string m =
+        "DupliX graph 2\nrevision 1\nnextid 6\nnode 1 grid 0 0 g\nin 1 cx const i:2\nin 1 cy const i:1\n"
+        "node 4 merge 0 0 m\nin 4 a link 1 0\nnode 2 source_layers 0 0 s\nin 2 geometry link 4 0\nin 2 first const i:2\n"
+        "node 3 output 0 0 out\nin 3 geometry link 2 0\n";
+    Graph h;
+    CHECK(Parse(m, &h, &err));
+    CHECK(Sources(h, Ctx8()) == "0 0");
+}
+
+TEST(choose_inputs_shown_and_added)
+{
+    // the node view shows the wired inputs and one more (as Merge's), index always
+    Graph g;
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 1 2\"))\ng = grid(elm: c)\noutput(g)\n"));
+    const Node* c = OfType(g, "choose");
+    int shown = 0;
+    for (int k = 0; k < (int)c->inputs.size(); k++) shown += InputVisible(g, *c, k);
+    CHECK(shown == 4 + 1);  // in0..in2, in3 to wire, index
+    CHECK(ChooseAddInput(g, c->id) == "in3");
+    // unwiring in1 keeps in2 where it is
+    CHECK(ChooseRemoveInput(g, c->id, "in1"));
+    CHECK(!g.Find(c->id)->In("in1")->link.from && g.Find(c->id)->In("in2")->link.from);
+    CHECK(ChooseAddInput(g, c->id) == "in3");
+    CHECK(!ChooseRemoveInput(g, c->id, "index"));
 }
 
 TEST(choose_code_round_trip)
