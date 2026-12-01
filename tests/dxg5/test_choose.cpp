@@ -233,6 +233,20 @@ TEST(reader_member_of_unknown_name)
     }
 }
 
+TEST(random_over_every_copy_by_set_source)
+{
+    // the whole: the rings built and placed first, then each copy's layer set on the leaves (every copy its own id)
+    Graph g;
+    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\ng = grid(count: vec(3, 3, 1), elm: c)\n"
+                   "s = set_source(g, index_table(\"0 2\", index: weighted_random(\"70 30\", seed: 4)), level: leaves)\noutput(s)\n"));
+    const std::string all = Sources(g, Ctx8());
+    std::printf("  %s\n", all.c_str());
+    // the rings differ (not one pattern nine times), and only Layer 1 and Layer 3 show
+    bool same = true;
+    for (int r = 1; r < 9; r++) same &= all.substr(r * 12, 11) == all.substr(0, 11);
+    CHECK(!same && all.find('2') == std::string::npos && all.find('0') == std::string::npos);
+}
+
 TEST(choose_code_round_trip)
 {
     Graph g;
