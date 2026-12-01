@@ -9,6 +9,16 @@ wait 200
 expect-chains *Grid of This Layer
 expect-parts layer grid nodes
 
+# a field wired to a macro (Count Y: I1, 5): dragged, the macro's value changes (the wire stays)
+point rack part 1 value count.y
+down
+move 6 0 3
+wait 100
+up
+wait 200
+expect-macro-value I 1 11
+expect-link g count.y I1 Count | 11
+
 # a grid's field: M2 Spacing X typed over with 150 (the macro's wire comes off)
 point rack part 1 value spacing.x
 click
