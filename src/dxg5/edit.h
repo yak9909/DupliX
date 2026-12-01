@@ -199,7 +199,7 @@ std::vector<RackChain> RackChains(const Graph& g);
 // A part: a fixed pattern of nodes (Rack design 3.2), found top to bottom; nodes that match no pattern are one
 // "nodes" part. "layer" (the source) is first in a duplication: with nothing in the top arrangement's elm, This Layer.
 struct RackPart {
-    std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, pick, nodes
+    std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, assign, pick, nodes
     std::vector<uint32_t> nodes; // every node of the part (top to bottom; a Set part's Expression after it)
     uint32_t main = 0;           // the node the part shows: the arrangement, the Set node
     uint32_t expr = 0;           // a Set part's Expression (its inputs are the fields)
@@ -265,6 +265,11 @@ bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec);
 std::string RackLayerPreview(const RackLayerSpec& spec, int copies);
 // A "nodes" top made an In sequence Layer part of the Layer nodes it reads (each x 1).
 bool RackResetToSimple(Graph& g, int chain);
+// The Assign Layers part (Rack design 4.5.1, kind "assign"): a Set Source on the leaves under an arrangement, from an
+// Index Table of layer numbers (In sequence: the copy's number; Random: its index from a Weighted Random). It picks
+// the layer of every copy made so far: its place in the rack decides the unit. The same rows as the Layer part.
+bool RackAssign(const Graph& g, int chain, int part, RackLayerSpec* out);
+bool RackSetAssign(Graph& g, int chain, int part, const RackLayerSpec& spec);
 
 // ---- the values' fields (Rack design 2.3) ----
 struct RackValue {

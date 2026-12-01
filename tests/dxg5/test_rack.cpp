@@ -503,6 +503,52 @@ TEST(rack_layer_sequence)
     CHECK(Stored(g) == before);
 }
 
+TEST(rack_assign_layers)
+{
+    // Rack design 4.5.1: the place decides: under the Grid every copy picks; between Circle and Grid each ring alike
+    Graph g;
+    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\ng = grid(count: vec(3, 3, 1), elm: c)\noutput(g)\n"));
+    const std::string before = Stored(g);
+    std::string why;
+    CHECK(RackAddPart(g, 0, -1, "assign", &why));
+    CHECK(Kinds(g, 0) == "layer circle grid assign");
+    RackLayerSpec s;
+    CHECK(RackAssign(g, 0, 3, &s) && RowsOf(s) == "seq 1x1");
+    CHECK(Shown(g).find_first_not_of("1 ") == std::string::npos);
+    // In sequence over all 54 copies
+    s.rows = {{1, 1}, {2, 1}};
+    CHECK(RackSetAssign(g, 0, 3, s));
+    std::string alt;
+    for (int k = 0; k < 54; k++) alt += (k ? " " : "") + std::to_string(k % 2 + 1);
+    CHECK(Shown(g) == alt);
+    // Random: the rings differ
+    s.random = true, s.seed = 4, s.rows = {{1, 70}, {3, 30}};
+    CHECK(RackSetAssign(g, 0, 3, s));
+    RackLayerSpec back;
+    CHECK(RackAssign(g, 0, 3, &back) && RowsOf(back) == "random 1x70 3x30" && back.seed == 4);
+    auto ringsAlike = [&] {
+        const std::string all = Shown(g);
+        bool same = all.size() == 107;
+        for (int r = 1; r < 9 && same; r++) same &= all.substr(r * 12, 11) == all.substr(0, 11);
+        return same;
+    };
+    const std::string all = Shown(g);
+    CHECK(!ringsAlike() && all.find('2') == std::string::npos);
+    std::printf("  under the grid: %s\n", all.substr(0, 35).c_str());
+    // moved up between Circle and Grid: each ring alike
+    CHECK(RackMovePart(g, 0, 3, -1, &why));
+    CHECK(Kinds(g, 0) == "layer circle assign grid");
+    CHECK(ringsAlike());
+    // in a Pick's bracket: only the picked copies are assigned anew
+    CHECK(RackMovePart(g, 0, 2, +1, &why) && Kinds(g, 0) == "layer circle grid assign");
+    CHECK(RackAddPart(g, 0, 3, "pick", &why) && Kinds(g, 0) == "layer circle grid pick assign");
+    // taken out: the graph is what it was
+    CHECK(RackRemovePart(g, 0, 3, &why) && RackRemovePart(g, 0, 3, &why));
+    CHECK(Stored(g) == before);
+    // above the first arrangement: refused
+    CHECK(!RackAddPart(g, 0, 1, "assign", &why));
+}
+
 TEST(rack_layer_random_and_reset)
 {
     Graph g;

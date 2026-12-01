@@ -364,6 +364,7 @@ int ValueUses(const Graph& g, uint32_t id)
 
 bool IsSetKind(const std::string& kind)
 {
+    if (kind == "assign") return true;  // Assign Layers (Rack design 4.5.1): a Set part too
     for (const SetTemplate& t : SetTemplates())
         if (kind == t.kind) return true;
     return false;
@@ -464,6 +465,35 @@ bool FindPick(const Graph& g, uint32_t exprId, PickNodes* pk)
             return true;
         }
     return false;
+}
+
+// ---- the Assign Layers part (Rack design 4.5.1): Set Source (leaves) <- Index Table [<- Weighted Random] ----
+struct AssignNodes {
+    uint32_t table = 0, weights = 0;  // weights: 0 In sequence
+};
+bool AssignOf(const Graph& g, const Node& n, AssignNodes* a, uint32_t* pick)
+{
+    if (n.type != "set_source" || n.level != "leaves" || n.space != 0) return false;
+    const InputSlot* w = n.In("where");
+    if (!w || HasAdapter(*w)) return false;
+    PickNodes pn;
+    if (w->link.from ? w->link.output != 0 || !FindPick(g, w->link.from, &pn) : !w->value.b()) return false;
+    const InputSlot* s = n.In("source");
+    const Node* x = s && s->link.from && s->link.output == 0 && !HasAdapter(*s) ? g.Find(s->link.from) : nullptr;
+    if (!x || x->type != "index_table" || ValueUses(g, x->id) != 1 || x->In("offset")->link.from) return false;
+    const InputSlot* xi = x->In("index");
+    AssignNodes r;
+    r.table = x->id;
+    if (xi->link.from) {
+        const Node* wr = xi->link.output == 0 && !HasAdapter(*xi) ? g.Find(xi->link.from) : nullptr;
+        if (!wr || wr->type != "weighted_random" || ValueUses(g, wr->id) != 1 || wr->In("seed")->link.from) return false;
+        r.weights = wr->id;
+    } else if (HasAdapter(*xi)) {
+        return false;
+    }
+    *a = r;
+    *pick = w->link.from;
+    return true;
 }
 
 // ---- the Layer part (Rack design 4.5): Layer nodes -> Choose (in0.. in order) <- Index Table / Weighted Random ----
@@ -630,14 +660,10 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
                 p.nodes = {n->id, t.pos, t.rot, t.expr}, p.bottom = t.rot;
                 i += 2;
             }
+        } else if (AssignNodes an; free && AssignOf(g, *n, &an, &pick)) {
+            p.kind = "assign", p.nodes = {n->id, an.table}, p.main = p.bottom = n->id, p.pick = pick;
+            if (an.weights) p.nodes.push_back(an.weights);
         } else if (const SetTemplate* st = free ? SetPartOf(g, *n, &e, &pick) : nullptr) {
-            if (pick && (parts.empty() || parts.back().pick != pick)) {
-                PickNodes pn;
-                FindPick(g, pick, &pn);
-                RackPart k;
-                k.kind = "pick", k.nodes = {pn.index, pick}, k.main = pick;
-                parts.push_back(k);
-            }
             p.kind = st->kind, p.nodes = {n->id, e}, p.main = p.bottom = n->id, p.expr = e, p.pick = pick;
         } else {
             if (!parts.empty() && parts.back().kind == "nodes") {
@@ -646,6 +672,14 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
                 continue;
             }
             p.kind = "nodes", p.nodes = {n->id}, p.main = p.bottom = n->id;
+        }
+        // a Set part in a bracket: the Pick's row before the bracket's first part
+        if (p.pick && (parts.empty() || parts.back().pick != p.pick)) {
+            PickNodes pn;
+            FindPick(g, p.pick, &pn);
+            RackPart k;
+            k.kind = "pick", k.nodes = {pn.index, p.pick}, k.main = p.pick;
+            parts.push_back(k);
         }
         parts.push_back(p);
     }
@@ -749,6 +783,7 @@ std::vector<std::string> RackAddKinds()
 {
     std::vector<std::string> r(std::begin(kPlacements), std::end(kPlacements));
     for (const SetTemplate& t : SetTemplates()) r.push_back(t.kind);
+    r.push_back("assign");
     return r;
 }
 
@@ -885,6 +920,29 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
         Tidy(g, chain, picks);  // aims the Index; a Pick whose whole bracket moved here goes
         return e;
     }
+    // put right under a Pick, or between two parts of its bracket: in the bracket
+    auto joinBracket = [&](uint32_t set) {
+        if (at <= 0) return;
+        const RackPart& above = parts[at - 1];
+        uint32_t into = above.kind == "pick" ? above.main : 0;
+        if (above.pick && at < (int)parts.size() && parts[at].pick == above.pick) into = above.pick;
+        if (into) g.Find(set)->In("where")->link = {into, 0};
+    };
+    if (kind == "assign") {
+        // Assign Layers (Rack design 4.5.1): Layer 1 for every copy to start with
+        if (!before.from) return fail("put it under an arrangement");
+        const uint32_t set = AddNode(g, "set_source", UniqueKey(g, head + "_assign"), x, y);
+        Node* sn = g.Find(set);
+        sn->level = "leaves";
+        sn->In("geometry")->link = before;
+        const uint32_t t = AddNode(g, "index_table", UniqueKey(g, g.Find(set)->key + ".source"), x - 220, y + 60);
+        g.Find(t)->text = "0";
+        g.Find(set)->In("source")->link = {t, 0};
+        g.Find(consumer)->In(input)->link = {set, 0};
+        joinBracket(set);
+        Tidy(g, chain, picks);
+        return set;
+    }
     for (const SetTemplate& t : SetTemplates()) {
         if (kind != t.kind) continue;
         if (!before.from) return fail("put it under an arrangement");
@@ -899,13 +957,7 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
             if (InputSlot* x = g.Find(e)->In(in.first)) x->value = Value::F(in.second);
         g.Find(set)->In(t.input)->link = {e, 0};
         g.Find(consumer)->In(input)->link = {set, 0};
-        // put right under a Pick, or between two parts of its bracket: in the bracket
-        if (at > 0) {
-            const RackPart& above = parts[at - 1];
-            uint32_t into = above.kind == "pick" ? above.main : 0;
-            if (above.pick && at < (int)parts.size() && parts[at].pick == above.pick) into = above.pick;
-            if (into) g.Find(set)->In("where")->link = {into, 0};
-        }
+        joinBracket(set);
         Tidy(g, chain, picks);
         return set;
     }
@@ -1282,6 +1334,69 @@ std::string RackLayerPreview(const RackLayerSpec& spec, int copies)
         s += (s.empty() ? "" : " ") + (layer < 1 ? std::string("T") : std::to_string(layer));
     }
     return s + " \xE2\x80\xA6";  // …
+}
+
+// ---- the Assign Layers part (Rack design 4.5.1) ----
+bool RackAssign(const Graph& g, int chain, int part, RackLayerSpec* out)
+{
+    RackChain c;
+    std::vector<RackPart> parts;
+    if (!ChainAt(g, chain, &c, &parts, nullptr) || part < 0 || part >= (int)parts.size() || parts[part].kind != "assign")
+        return false;
+    AssignNodes an;
+    uint32_t pick = 0;
+    if (!AssignOf(g, *g.Find(parts[part].main), &an, &pick)) return false;
+    const Node* t = g.Find(an.table);
+    const std::vector<double> layers = Numbers(t->text);  // the table holds the layers (0 = Layer 1, -1 This Layer)
+    auto shown = [](double v) { return v < 0 ? -1 : (int)std::llround(v) + 1; };
+    RackLayerSpec s;
+    if (an.weights) {
+        const Node* w = g.Find(an.weights);
+        const std::vector<double> weights = Numbers(w->text);
+        s.random = true;
+        s.seed = (int)AsInt(w->In("seed")->value);
+        for (size_t i = 0; i < layers.size(); i++) s.rows.push_back({shown(layers[i]), i < weights.size() ? weights[i] : 0});
+    } else {
+        s.start = (int)AsInt(t->In("offset")->value) + 1;
+        for (double v : layers) {
+            if (!s.rows.empty() && s.rows.back().layer == shown(v)) s.rows.back().n += 1;
+            else s.rows.push_back({shown(v), 1});
+        }
+    }
+    *out = s;
+    return true;
+}
+
+bool RackSetAssign(Graph& g, int chain, int part, const RackLayerSpec& spec)
+{
+    RackChain c;
+    std::vector<RackPart> parts;
+    if (!ChainAt(g, chain, &c, &parts, nullptr) || part < 0 || part >= (int)parts.size() || parts[part].kind != "assign")
+        return false;
+    std::vector<double> table, weights;
+    for (const RackLayerRow& r : spec.rows) {
+        if (r.layer != -1 && (r.layer < 1 || r.layer > kNumLayers)) return false;
+        const double v = r.layer < 0 ? -1 : r.layer - 1;
+        if (spec.random) table.push_back(v), weights.push_back(std::max(0.0, r.n));
+        else
+            for (int64_t k = 0; k < std::max<int64_t>(1, std::llround(r.n)); k++) table.push_back(v);
+    }
+    if (table.empty()) table.push_back(-1);  // no rows: This Layer
+    // the Set Source stays (its place, its Pick); its numbers are made anew
+    for (size_t i = 2; i < parts[part].nodes.size(); i++) RemoveNode(g, parts[part].nodes[i]);
+    Node* t = g.Find(parts[part].nodes[1]);
+    t->text = Joined(table);
+    t->In("index")->link = {};
+    t->In("offset")->value = Value::I(spec.random ? 0 : spec.start - 1);
+    if (spec.random) {
+        const double x = t->x - 220, y = t->y;
+        const std::string key = t->key;
+        const uint32_t w = AddNode(g, "weighted_random", UniqueKey(g, key + ".index"), x, y);
+        g.Find(w)->text = Joined(weights);
+        g.Find(w)->In("seed")->value = Value::I(spec.seed);
+        g.Find(parts[part].nodes[1])->In("index")->link = {w, 0};
+    }
+    return true;
 }
 
 // ---- the values' fields (Rack design 2.3) ----

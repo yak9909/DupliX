@@ -1,9 +1,11 @@
 # 引き継ぎメモ（最新: 2026-12-01 夕方（PC の時計）。再開はこの冒頭の「再開の手順」から）
 
-## 再開の手順（2026-12-01 夕方、ラックの計画の Task 1〜10 済み。利用者に報告し、Random の選び方の判断待ち）
+## 再開の手順（2026-12-01 夕方、ラックの計画の Task 1〜10 と Assign Layers の部品が済み。次は Task 11）
 
-- **今:** Task 10 まで済み（最後の commit `5f3abd4`）。利用者に報告して、下の「利用者の判断を待つ事項」（Random の選び方）を聞いた。
-  回答が「今のまま（配置ごと）」なら Task 11 へ。「全部のコピーで別々に」なら、Choose の選択を平らにする時点（`dx5_tree.cpp` の flatten）に移す作業を Task 11 の前に入れる（`Evaluator::PlaceElm`・`Chosen` を作り直す）。
+- **利用者の決定（12/01 夕方）:** Choose は今のまま（受け取る配置のコピーごと）。全部のコピーで選ぶのは、欄ではなく**並び順**で表す（他のソフトの調査: C4D・Houdini・Blender・AE の Repeater は順番と構造）。
+  いちばん上の Layer の部品は残し、配置の下に置ける **Assign Layers** の部品（kind `assign`: Set Source（leaves）← Index Table ← Weighted Random）を足した。設計書 4.3 節を改め、4.5.1 節を足した。
+  `RackAssign`・`RackSetAssign`、試験 `rack_assign_layers`。dxg5 ALL PASS 3266、エディター 3 本 PASS。
+- **次の 1 手:** Task 11（エディターのラック表示）。Assign Layers の部品も Layer の部品と同じ欄（Order・行・Start at copy / Seed・見本の 1 行）で描く。
 - **Task 11 の始め方:** `src/v2/dx2_editor_win.cpp` の `PaintRack`（今は古い行の一覧 `RackRows` を描く、645 行目付近）を、左に鎖の一覧（`RackChains`）・右に選んだ鎖の部品（`RackParts`）の形に作り直す。
   エディターの中の古い `RackValue`/`RackValueOf`（614 行目、無名の名前空間）は `dx5::RackValueOf` と名前が重なるので置き換える。試験の台本 `tests/editor/rack_test.txt` は古い行（`expect-rack g s out`）で書かれているので、新しい表示に合わせて書き直す。
 
@@ -22,7 +24,6 @@
 - **Task 10 済み（12/01 午後）:** 値の欄の中身（`RackValueOf`・`RackFormulaShown`・`MacroColour`）。dxg5 ALL PASS 3211。
 - **次の 1 手:** Task 11（エディターのラック表示。`src/v2/dx2_editor_win.cpp` の `PaintStack` を `PaintRack` に。計画の 223 行目から。大きいので画面の部分ごとに commit する）、そのあと Task 12（全体の試験・AE の回帰・最終レビュー）。
 - **Task 11 の前の修正（助言役の指摘）:** `295eca3`（最初の配置より上に Set を置けない、版 2〜4 の保存の Source も読み替え、Choose の口の見せ方）、読み手のスタックあふれ（`q.index`）を直した（dev-log 6 節）。dxg5 ALL PASS 3243。
-- **利用者の判断を待つ事項（報告のときに聞く）:** ラックの Random（Weighted Random）は、Choose を受け取る配置のエントリの ID で選ぶ。そのため `circle |> grid` のように円を格子に並べると、どのリングも同じ並びになる（設計 4.4 の「コピーの ID」を、その配置のコピーと読んだ）。全部のコピーで別々に選ぶには、平らにする時点で選ぶ作りが要る。
 - **気を付けること:** 改行コードだけ変わっていた 24 ファイルは HEAD に戻した（12/01 午後）。Task 11 の注意（助言役）: Turn のドラッグは配置の id で `RackSetTurn` を呼び、0 で消すのは離したときだけ。`RackParts`・`RackValueOf` はグラフの revision ごとに 1 回だけ計算して使い回す。括弧の値 4（中が 1 つ）も描く。
 - （済み）Task 7 の筆者の決めた形（実装もこのとおり）:
   - Turn: 配置 P の直後に Set Position（level = P の key）→ Set Rotation（同）、両方に 1 つの Expression（出口 2 つ: `p = rot(0, 0, turn) * position`、`r = rot(0, 0, turn) * rotation`、入口 turn）。
