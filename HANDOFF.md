@@ -7,7 +7,16 @@
 - **進み:** Task 1 `34344c3`（表示名・`M2 (Spacing)`・Input > Macro のサブメニュー・空き所へのドラッグ）、Task 2 `6c6df51`（X/Y/Z を 1 つのベクトルの入力に、要素の線、古い名前 cx などは読み替え）、
   Task 3 `13f35cb`（ノード表示の波括弧と X/Y/Z の行、アダプター）、Task 4 `f01d66f`（式の m3 を入口に、Macro ノードをつなぐ）。Task 5 `081b9a6`（Merge の入力 a..z）、Task 6 `8ef69ff`（Stack→Rack の改名）・`7658660`（ラックの核: 鎖・部品の認識・追加/削除/移動・名前）。
   台帳 `.superpowers/sdd/2026-12-01-rack/progress.md`（Ruling の行あり）。試験: dxg5 ALL PASS、エディター 3 本 PASS。
-- **次の 1 手:** Task 7（Turn と Pick）。各タスクの終わりに commit・push と、このメモの進みの行を更新。
+- **中断（12/01 昼、利用枠 95%、リセット 14:00）:** Task 7（Turn と Pick）の途中。**試験だけ書いた（RED、未 commit）:** `tests/dxg5/test_rack.cpp` の末尾の
+  `rack_turn_grid`・`rack_turn_circle`・`rack_pick`（`RackTurn`・`RackSetTurn`・`RackPick`・`RackSetPick`・`RackUnitNoun` が未定義でビルドが通らない）。
+- **次の 1 手:** Task 7 の実装（`src/dxg5/dx5_rack.cpp`・`edit.h`）。筆者の決めた形:
+  - Turn: 配置 P の直後に Set Position（level = P の key）→ Set Rotation（同）、両方に 1 つの Expression（出口 2 つ: `p = rot(0, 0, turn) * position`、`r = rot(0, 0, turn) * rotation`、入口 turn）。
+    0 以外にした時に作り、0 に戻したら消す。部品の認識は配置の部品に吸収（`RackPart` に `bottom` を足して PartBottom を直す）。複数行の式の比較は行ごとに PrintExpr で正規化。
+  - Pick: Set 部品の `where` につながる Expression（Bool）。U = `parent.` × j + `index`（j = すぐ上の配置の、上から数えた順番。0 なら copy）。
+    Every N: `(U - start) % n == 0`、Random %: `_h = sin((U + 1) * 12.9898 + key * 78.233) * 43758.5453` / `value = (_h - floor(_h)) * 100 < percent`（seed は組み込みの名前なので入口は key）、
+    First N: `U < n`、Range: `U >= first && U <= last`。名詞: j = 0 は copy、ほかは配置 j-1 の種類（circle→ring、grid→grid …）。
+    下に Set 部品がない Pick は拒む。配置を括弧の中に足したら、その下の Set 部品の where を外す。Pick を消したら括弧の部品の where を外す。Pick は動かせない。
+  - そのあと Task 8〜12（計画のとおり）。各タスクの終わりに commit・push と、このメモの進みの行を更新。
 - P2 の計画（Scatter から）はラックの後に戻る。
 
 ## 再開の手順（2026-12-01 朝、積み重ね表示のリデザインを利用者と相談中（brainstorming）。P2 は一時停止）
