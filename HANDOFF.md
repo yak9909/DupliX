@@ -29,7 +29,8 @@
   利用者の案「Source（Unit → G）を Random Selection(layer1, freq1, layer2, freq2) で掛け合わせて elm へ」→ 筆者は賛成（どの G でも選べる・頻度が自然）。決めること（どこで選ぶか＝置かれたコピーごと、階層を足さない、ID、名前の重なり）を返して回答待ち。
   追加の質問「Layer1 を 3 回・Layer2 を 1 回を繰り返すには」→ 案: Alternate の各入力に Times（続けて何回）を持たせる（Random Selection の Freq と対）。数える番号は置かれた配置の中の番号。
   利用者「場面ごとにパラメータを作ってよいのか。レビュー役に」→ 2 人とも「選ぶノード 1 つ（G の入力が可変・番号の Field）＋番号を作る値ノード（Sequence・Weighted Random）」を勧めた（Blender の Pick Instance、Houdini の variant、C4D のモードの増え方が反面教師）。
-  筆者の案: G のノード Choose（値の Switch と名前が重なるため）、値のノード Sequence（回数の表・Offset）と Weighted Random（重みの表・Seed）。ラックは表 1 つの部品。利用者の判断待ち。 承認されたら writing-plans で計画を書く（順番は設計書の 10 節: ノード表示の小さなもの → Expression のマクロのソケット → 改名 → ラック）。
+  筆者の案: G のノード Choose（値の Switch と名前が重なるため）、値のノード Sequence（回数の表・Offset）と Weighted Random（重みの表・Seed）。ラックは表 1 つの部品。利用者の判断待ち。
+  追加の質問「3 つで 0,0,1,2,2,2 の繰り返しは」→ 回数の表 2,1,3 で表せる。並びが入力の順でないもの（0,2,1,0）も扱えるよう、Sequence の中身は番号の列（`0 0 1 2 2 2`）にし、ラックの回数の表はその列を作る見せ方、と提案。 承認されたら writing-plans で計画を書く（順番は設計書の 10 節: ノード表示の小さなもの → Expression のマクロのソケット → 改名 → ラック）。
 - **次の 1 手:** 利用者の回答を受けて案を詰め、`docs/superpowers/specs/` に設計を書く → 承認 → 計画。P2 の Task 3 の残り（Scatter）はその後。
 
 ## 再開の手順（2026-12-01 4 時半、無印 DupliX の Fast (2D) を DupliX 2 に移し終えた。利用者の試用待ち）
