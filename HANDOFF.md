@@ -16,7 +16,9 @@
 - **Task 9 済み（12/01 午後）:** ラックの Layer の部品（`RackLayer`・`RackSetLayer`・`RackLayerPreview`・`RackResetToSimple`、鎖の名前「Grid of Layers」など）。試験 dxg5 ALL PASS 3204、エディター 3 本 PASS。
 - **Task 10 済み（12/01 午後）:** 値の欄の中身（`RackValueOf`・`RackFormulaShown`・`MacroColour`）。dxg5 ALL PASS 3211。
 - **次の 1 手:** Task 11（エディターのラック表示。`src/v2/dx2_editor_win.cpp` の `PaintStack` を `PaintRack` に。計画の 223 行目から。大きいので画面の部分ごとに commit する）、そのあと Task 12（全体の試験・AE の回帰・最終レビュー）。
-- **気を付けること:** 改行コードだけ変わっていた 24 ファイルは HEAD に戻した（12/01 午後）。読み手の既知の不具合: 文のない名前の `q.index` でスタックあふれ（dev-log 6 節、未修正）。
+- **Task 11 の前の修正（助言役の指摘）:** `295eca3`（最初の配置より上に Set を置けない、版 2〜4 の保存の Source も読み替え、Choose の口の見せ方）、読み手のスタックあふれ（`q.index`）を直した（dev-log 6 節）。dxg5 ALL PASS 3243。
+- **利用者の判断を待つ事項（報告のときに聞く）:** ラックの Random（Weighted Random）は、Choose を受け取る配置のエントリの ID で選ぶ。そのため `circle |> grid` のように円を格子に並べると、どのリングも同じ並びになる（設計 4.4 の「コピーの ID」を、その配置のコピーと読んだ）。全部のコピーで別々に選ぶには、平らにする時点で選ぶ作りが要る。
+- **気を付けること:** 改行コードだけ変わっていた 24 ファイルは HEAD に戻した（12/01 午後）。Task 11 の注意（助言役）: Turn のドラッグは配置の id で `RackSetTurn` を呼び、0 で消すのは離したときだけ。`RackParts`・`RackValueOf` はグラフの revision ごとに 1 回だけ計算して使い回す。括弧の値 4（中が 1 つ）も描く。
 - （済み）Task 7 の筆者の決めた形（実装もこのとおり）:
   - Turn: 配置 P の直後に Set Position（level = P の key）→ Set Rotation（同）、両方に 1 つの Expression（出口 2 つ: `p = rot(0, 0, turn) * position`、`r = rot(0, 0, turn) * rotation`、入口 turn）。
     0 以外にした時に作り、0 に戻したら消す。部品の認識は配置の部品に吸収（`RackPart` に `bottom` を足して PartBottom を直す）。複数行の式の比較は行ごとに PrintExpr で正規化。

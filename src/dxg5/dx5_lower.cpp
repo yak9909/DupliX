@@ -848,6 +848,15 @@ private:
             if (v && v->geo()) return Err(e.pos, "write " + e.args[0]->text + "." + e.text + " on its own line: b = " + e.args[0]->text + "." + e.text);
         }
         if (e.kind == Expr::Call && !IsMathFunction(e.text) && !Pure(e, env)) return Err(e.pos, "unknown function '" + e.text + "'");
+        // a formula hands an atom straight back here (Rewrite -> Value_): none of the above read it, so nothing does
+        // (12/01: `q.index` with no statement making q looped until the stack overflowed)
+        if (Atomic(e, env)) {
+            if (e.kind == Expr::Member && e.args[0]->kind == Expr::Name && !Var(e.args[0]->text))
+                return Err(e.pos, "unknown name '" + e.args[0]->text + "'");
+            if (e.kind == Expr::Member) return Err(e.pos, "cannot read ." + e.text + " here");
+            if (e.kind == Expr::Str) return Err(e.pos, "a text is not a value here");
+            return Err(e.pos, "not a value");
+        }
         // a formula
         Formula f;
         std::unique_ptr<Expr> rw;

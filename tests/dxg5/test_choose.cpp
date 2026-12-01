@@ -220,6 +220,19 @@ TEST(choose_inputs_shown_and_added)
     CHECK(!ChooseRemoveInput(g, c->id, "index"));
 }
 
+TEST(reader_member_of_unknown_name)
+{
+    // a name no statement makes, read as a value's owner (the printer once wrote such code): an error, not a crash
+    for (const char* code : {"a = grid()\nb = set_opacity(a, q.index)\noutput(b)\n",
+                             "c = choose(layer(1), index: q_choose.index)\ng = grid(elm: c)\noutput(g)\n"}) {
+        Graph g;
+        std::vector<Diag> errs, notes;
+        const bool ok = ApplyCode(g, code, &errs, &notes);
+        std::printf("  %s -> %s\n", ok ? "read" : "refused", errs.empty() ? "" : errs[0].msg.c_str());
+        CHECK(!ok && !errs.empty());
+    }
+}
+
 TEST(choose_code_round_trip)
 {
     Graph g;
