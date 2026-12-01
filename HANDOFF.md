@@ -24,7 +24,8 @@
   案 B: 部品を配置の部品の下に字下げで入れる（AE のグループの中の Transform と同じ感覚）＋右に読むだけの説明の文。利用者の選択待ち。
 - **利用者（7 回目）:** 案 A。`elm` が空なら今のレイヤーを暗黙に使う（前の回答を取り消し）。Expression の `m3` もソケットにして Macro をつなぐ。ラックで値のドラッグ（Shift・Ctrl）・Macros からのドラッグ・値の右クリック。
   ノード表示で Macros から何もない所へドラッグで Macro ノード。追加のメニューの Input の一番上に Macro / Int Macro のサブメニュー（M1〜M32、名前つき）。Macro ノードの名前は `M2 (Spacing)`。
-  → 設計書 `docs/superpowers/specs/2026-12-01-rack-design.md`（`bede9ca`）を書き、作る人の目のレビュー役に読ませている。次: その質問を仕分け、利用者に要るものだけ聞く → 承認 → writing-plans。
+  → 設計書 `docs/superpowers/specs/2026-12-01-rack-design.md`（`bede9ca`）を書き、作る人の目のレビュー役に読ませた。質問 6 つはすべて筆者の判断で答えた（6.5 節、`02a7625`）。
+  **今: 利用者に設計書の承認を頼んで回答待ち。** 承認されたら writing-plans で計画を書く（順番は設計書の 10 節: ノード表示の小さなもの → Expression のマクロのソケット → 改名 → ラック）。
 - **次の 1 手:** 利用者の回答を受けて案を詰め、`docs/superpowers/specs/` に設計を書く → 承認 → 計画。P2 の Task 3 の残り（Scatter）はその後。
 
 ## 再開の手順（2026-12-01 4 時半、無印 DupliX の Fast (2D) を DupliX 2 に移し終えた。利用者の試用待ち）
