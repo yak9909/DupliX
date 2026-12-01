@@ -39,6 +39,11 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
 // the others go); wires from its outputs follow the outputs' names (an output that goes takes its wires); a
 // random() without a salt gets one written into the text.
 bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::string* why);
+// An Expression's macros (m3, i2 in its formula) that have no input yet: an input each, wired to a Macro node of its
+// own placed at its left (Rack design 5). An input the user unwired is kept as it is. False when nothing changed.
+bool WireExprMacros(Graph& g, uint32_t exprNode);
+// WireExprMacros for every Expression of the graph and its groups' bodies (a graph read or lowered).
+void WireAllExprMacros(Graph& g);
 // "Connect Expression": a new Expression node (formula 0) to the input's left, wired into it.
 bool ConnectExpression(Graph& g, uint32_t id, const std::string& input);
 // A math node's operator (design v5 6.2). Its wires stay; those on inputs the operator does not use stop counting.

@@ -9,6 +9,7 @@
 #include <functional>
 #include <set>
 
+#include "dxg5/edit.h"
 #include "dxg5/lang.h"
 #include "dxg5/xform.h"
 #include "graph/graph.h"
@@ -57,7 +58,7 @@ void MigrateFormula(Node& n)
     const FormulaSockets fs = ReadFormula(n.text);
     std::set<std::string> bare;
     for (const std::string& name : fs.inputs)
-        if (!n.In(name)) bare.insert(name);
+        if (!n.In(name) && !(IsFormulaBuiltinName(name) && (name[0] == 'm' || name[0] == 'i'))) bare.insert(name);  // a macro gets its input (WireAllExprMacros)
     if (bare.empty()) return;
     std::vector<FormulaLine> lines;
     Diag d;
@@ -734,12 +735,14 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
             if (!dxg::Parse(text, &v1, error)) return false;
             FromV1(v1, out);
             MigrateCopyScale(*out);
+            WireAllExprMacros(*out);  // a formula's m3 is an input wired to a Macro node (Rack design 5)
             return true;
         }
     }
     Graph g;
     if (!ParseBody(text, &g)) return false;
     MigrateCopyScale(g);
+    WireAllExprMacros(g);
     *out = g;
     return true;
 }

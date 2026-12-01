@@ -8,6 +8,7 @@
 #include <set>
 
 #include "dxg5/eval_internal.h"
+#include "dxg5/edit.h"
 #include "dxg5/lang.h"
 #include "dxg5/xform.h"
 
@@ -754,6 +755,9 @@ private:
         n->text = text;
         const FormulaSockets fs = ReadFormula(text);
         for (const std::string& name : fs.inputs) {
+            bool isInt = false;
+            int mk = 0;
+            if (MacroName(name, &isInt, &mk) && !ins.count(name)) continue;  // wired to its Macro node at the end
             InputSlot s;
             s.name = name;
             s.value = Value::F(0);
@@ -1668,8 +1672,11 @@ private:
         for (Node& n : g_.nodes) {
             n.id = remap[n.id];
             if (n.zone) n.zone = remap[n.zone];
-            for (InputSlot& s : n.inputs)
+            for (InputSlot& s : n.inputs) {
                 if (s.link.from) s.link.from = remap[s.link.from];
+                for (Link& p : s.part)  // a vector's components (Rack design 6.6)
+                    if (p.from) p.from = remap[p.from];
+            }
         }
         g_.nextId = next;
         g_.revision = prev_.revision;
@@ -1710,6 +1717,7 @@ bool CodeToGraph(const std::string& code, const Graph& previous, Graph* out, std
     Lowerer l(previous, errors, notes);
     Graph g;
     if (!l.Run(p, &g)) return false;
+    WireAllExprMacros(g);  // a formula's m3 is an input wired to a Macro node (Rack design 5)
     *out = g;
     return true;
 }

@@ -675,13 +675,14 @@ private:
             seen.insert(id);
             const Node* n = g_.Find(id);
             if (!n) return;
-            for (const InputSlot& s : n->inputs) {
-                if (!s.link.from) continue;
-                const Node* m = g_.Find(s.link.from);
-                if (!m) continue;
-                if (stmt.count(m->id)) out.insert(m->id);
-                else if (!IsMacro(*m)) collect(m->id, out, seen);
-            }
+            for (const InputSlot& s : n->inputs)
+                for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {  // with a vector's components
+                    if (!l.from) continue;
+                    const Node* m = g_.Find(l.from);
+                    if (!m) continue;
+                    if (stmt.count(m->id)) out.insert(m->id);
+                    else if (!IsMacro(*m)) collect(m->id, out, seen);
+                }
             for (const Node& z : g_.nodes)
                 if (z.zone == id) collect(z.id, out, seen);
         };
@@ -751,7 +752,12 @@ private:
             for (size_t k = 0; k < outs.size(); k++)
                 name_[{n.id, (int)k}] = outs.size() == 1 && outs[0].name == "value" ? name : name + "." + outs[k].name;
             std::string args;
-            for (const InputSlot& s : n.inputs) args += (args.empty() ? "" : ", ") + s.name + ": " + Arg(n, s, {0, 0}, "");
+            for (const InputSlot& s : n.inputs) {
+                const std::string v = Arg(n, s, {0, 0}, "");
+                const Node* src = s.link.from ? g_.Find(s.link.from) : nullptr;
+                if (src && IsMacro(*src) && v == s.name) continue;  // m3 wired to Macro 3: the formula's own m3 (Rack design 5)
+                args += (args.empty() ? "" : ", ") + s.name + ": " + v;
+            }
             std::vector<FormulaLine> lines;
             Diag d;
             std::string body;
@@ -903,7 +909,7 @@ Graph Normalized(const Graph& in)
     auto uses = [&](uint32_t id) {
         int u = 0;
         for (const Node& n : g.nodes)
-            for (const InputSlot& x : n.inputs) u += x.link.from == id;
+            for (const InputSlot& x : n.inputs) u += (x.link.from == id) + (x.part[0].from == id) + (x.part[1].from == id) + (x.part[2].from == id);
         return u;
     };
     auto rename = [](Node& n, const std::map<std::string, std::string>& to) {
@@ -1070,6 +1076,10 @@ bool SameGraph(const Graph& a0, const Graph& b0, std::string* why)
             } else if (!ValueEqual(s.value, t->value)) {
                 return fail(x.key + "." + s.name + ": " + ConstText(s.value) + " vs " + ConstText(t->value));
             }
+            for (int ax = 0; ax < 3; ax++)  // a vector's components (Rack design 6.6)
+                if (keyOf(a, s.part[ax].from) != keyOf(b, t->part[ax].from) || s.part[ax].output != t->part[ax].output)
+                    return fail(x.key + "." + s.name + "." + char('x' + ax) + ": wired from " + keyOf(a, s.part[ax].from) + " vs " +
+                                keyOf(b, t->part[ax].from));
         }
         if (x.inputs.size() != y->inputs.size()) return fail(x.key + ": input count");
     }

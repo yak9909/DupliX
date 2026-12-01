@@ -274,7 +274,8 @@ FormulaSockets ReadFormula(const std::string& text)
     std::function<bool(const Expr&)> walk = [&](const Expr& x) -> bool {
         switch (x.kind) {
         case Expr::Name:
-            if (!IsFormulaBuiltinName(x.text) && !earlier.count(x.text) &&
+            // a macro (m3, i2) is an input too: wired to a Macro node (Rack design 5)
+            if ((!IsFormulaBuiltinName(x.text) || IsMacroWord(x.text)) && !earlier.count(x.text) &&
                 std::find(r.inputs.begin(), r.inputs.end(), x.text) == r.inputs.end())
                 r.inputs.push_back(x.text);
             return true;

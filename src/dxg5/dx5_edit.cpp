@@ -452,9 +452,11 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
     const std::vector<OutputDef> before = OutputsOf(g, *n);
     // inputs: kept by name (their wire and value), new ones unwired, the others go
     std::vector<InputSlot> ins;
+    bool isInt = false;
+    int mk = 0;
     for (const std::string& name : s.inputs) {
         if (const InputSlot* have = n->In(name)) ins.push_back(*have);
-        else {
+        else if (!MacroName(name, &isInt, &mk)) {  // a new macro's input comes wired (WireExprMacros, below)
             InputSlot x;
             x.name = name;
             x.value = Value::F(0);
@@ -463,6 +465,8 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
     }
     n->inputs = ins;
     n->text = salted;
+    WireExprMacros(g, exprNode);
+    n = g.Find(exprNode);
     // the wires from its outputs follow the outputs' names
     for (Node& m : g.nodes)
         for (InputSlot& in : m.inputs) {
@@ -473,6 +477,53 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
             else in.link.output = (int)(it - s.outputs.begin());
         }
     return true;
+}
+
+bool WireExprMacros(Graph& g, uint32_t exprNode)
+{
+    const Node* n = g.Find(exprNode);
+    if (!n || n->type != "expr") return false;
+    const FormulaSockets fs = ReadFormula(n->text);
+    if (!fs.ok) return false;
+    bool changed = false;
+    int row = 0;
+    for (const std::string& name : fs.inputs) {
+        bool isInt = false;
+        int k = 0;
+        n = g.Find(exprNode);
+        if (!MacroName(name, &isInt, &k) || n->In(name)) continue;
+        const uint32_t m = PlaceMacroNode(g, isInt, k, n->x - 200, n->y + 50.0 * row++);
+        Node* e = g.Find(exprNode);
+        InputSlot x;
+        x.name = name;
+        x.value = Value::F(0);
+        x.link = {m, 0};
+        // in the formula's order (the inputs are its unknown names in order: design v5 8.3)
+        std::vector<InputSlot> ins;
+        for (const std::string& nm : fs.inputs) {
+            if (nm == name) ins.push_back(x);
+            else if (const InputSlot* have = e->In(nm)) ins.push_back(*have);
+        }
+        for (const InputSlot& have : e->inputs)  // inputs the formula does not name (kept as they were)
+            if (std::find(fs.inputs.begin(), fs.inputs.end(), have.name) == fs.inputs.end()) ins.push_back(have);
+        e->inputs = ins;
+        changed = true;
+    }
+    return changed;
+}
+
+void WireAllExprMacros(Graph& g)
+{
+    std::vector<uint32_t> ids;
+    for (const Node& n : g.nodes)
+        if (n.type == "expr") ids.push_back(n.id);
+    for (uint32_t id : ids) WireExprMacros(g, id);
+    for (UserGroup& u : g.groups)
+        if (u.body) {  // a body is shared: a copy of it
+            auto b = std::make_shared<Graph>(*u.body);
+            WireAllExprMacros(*b);
+            u.body = b;
+        }
 }
 
 bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)

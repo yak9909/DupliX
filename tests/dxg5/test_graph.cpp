@@ -1,6 +1,7 @@
 // Task 2: the graph, its stored form (version 2) and the conversion of version 1 graphs.
 #include <string>
 
+#include "dxg5/edit.h"
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "graph/edit.h"
@@ -29,6 +30,7 @@ static Graph Sample()
     g.intMacros[0] = {"Count", 1, 50};
     g.revision = 9;
     g.unknownLines.push_back("future thing 1 2 3");
+    WireExprMacros(g, e);  // as an editor stores it: the formula's m4 is an input (Rack design 5)
     return g;
 }
 

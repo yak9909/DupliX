@@ -45,7 +45,7 @@ TEST(open_expression_shows_nodes)
     if (!w) return;
     Graph in;
     CHECK(OpenExpression(g, w->id, &in));
-    CHECK(Count(in, "param") == 1 && Count(in, "group_output") == 1);
+    CHECK(Count(in, "param") == 2 && Count(in, "group_output") == 1);  // k and m2 (a macro is an input: Rack design 5)
     const Node* ret = nullptr;
     for (const Node& n : in.nodes)
         if (n.type == "group_output") ret = &n;

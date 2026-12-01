@@ -101,7 +101,8 @@ TEST(formula_fixed_list_not_inputs)
     FGraph f;
     std::string why;
     CHECK(SetFormula(f.g, f.e, "position.x + m1 + i2 + time + seed + count + index + id + attr(\"ix\") + parent.ix", &why));
-    CHECK(f.Ins().empty());
+    // the macros are inputs, wired to their Macro nodes (Rack design 5); the rest is read in place
+    CHECK(f.Ins() == std::vector<std::string>({"m1", "i2"}));
     const FormulaSockets s = ReadFormula("a = 1\nb = a + k");
     CHECK(s.ok && s.inputs == std::vector<std::string>({"k"}));
 }
@@ -217,4 +218,84 @@ TEST(connect_expression)
     CHECK(ConnectExpression(g, c, "radius"));
     const Node* e = g.Find(g.Find(c)->In("radius")->link.from);
     CHECK(e && e->type == "expr" && e->text == "0" && e->x < 100);
+}
+
+// ---- a macro in a formula is an input wired to a Macro node (Rack design 5) ----
+TEST(formula_macro_is_a_socket)
+{
+    FGraph f;
+    std::string why;
+    CHECK(SetFormula(f.g, f.e, "m1 / 100 + index", &why));  // m1 = 7
+    const InputSlot* s = f.g.Find(f.e)->In("m1");
+    CHECK(s && s->link.from && f.g.Find(s->link.from)->type == "macro" && f.g.Find(s->link.from)->setting == 1);
+    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
+    const dxg::Element* el = f.El(2);
+    CHECK(el && std::fabs(el->pos[0] - 2.07) < 1e-12);
+    // committed again: no second Macro node
+    const size_t nodes = f.g.nodes.size();
+    CHECK(SetFormula(f.g, f.e, "m1 / 100 + index", &why));
+    CHECK(f.g.nodes.size() == nodes);
+    // its wire taken off and 3 typed in: the formula reads 3 (the input wins)
+    CHECK(Disconnect(f.g, f.e, "m1"));
+    CHECK(SetConst(f.g, f.e, "m1", 3));
+    el = f.El(2);
+    CHECK(el && std::fabs(el->pos[0] - 2.03) < 1e-12);
+    CHECK(SetFormula(f.g, f.e, "m1 / 100 + index", &why));  // committed again: stays unwired
+    CHECK(!f.g.Find(f.e)->In("m1")->link.from);
+    // time and index are no inputs
+    CHECK(SetFormula(f.g, f.e, "time + index + i2", &why));
+    CHECK(!f.g.Find(f.e)->In("time") && !f.g.Find(f.e)->In("index") && f.g.Find(f.e)->In("i2"));
+}
+
+TEST(formula_macro_socket_old_graph)
+{
+    // a graph stored before: the formula reads m1 with no input of that name
+    FGraph f;
+    f.g.Find(f.e)->text = "m1 * 2";
+    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
+    Graph g;
+    std::string err;
+    CHECK(Parse(Serialize(f.g), &g, &err));
+    const Node* e = g.FindKey("e");
+    CHECK(e && e->text == "m1 * 2");  // not attr("m1")
+    const InputSlot* s = e ? e->In("m1") : nullptr;
+    CHECK(s && s->link.from && g.Find(s->link.from)->type == "macro");
+    const auto r = Evaluate(g, Ctx());
+    CHECK(r.elements.size() == 4 && r.elements[0].pos[0] == 14);
+    CHECK(UsedMacros(g) == 1u);
+}
+
+TEST(formula_macro_socket_code_round_trip)
+{
+    Graph g;
+    std::vector<Diag> errs, notes;
+    CHECK(CodeToGraph("g = points(3)\nh = set_position(g, position + vec(0, m1 * 2, 0))\noutput(h)\n", Graph(), &g, &errs, &notes));
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("m1 * 2") != std::string::npos);
+    CHECK(code.find("m1: m1") == std::string::npos && code.find("expr(") == std::string::npos);
+    bool wired = false;
+    for (const Node& n : g.nodes)
+        if (n.type == "expr")
+            if (const InputSlot* s = n.In("m1")) wired = s->link.from && g.Find(s->link.from)->type == "macro";
+    CHECK(wired);
+    Graph h;
+    CHECK(CodeToGraph(code, g, &h, &errs, &notes));
+    CHECK(GraphToCode(h) == code);
+}
+
+TEST(formula_macro_socket_block_round_trip)
+{
+    Graph g;
+    std::vector<Diag> errs, notes;
+    CHECK(CodeToGraph("g = points(3)\nw = expr(k: 3) {\n  value = k * m1\n}\nh = set_position(g, vec(w, 0, 0))\noutput(h)\n", Graph(), &g,
+                      &errs, &notes));
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("expr(k: 3)") != std::string::npos);
+    CHECK(code.find("m1: m1") == std::string::npos);
+    if (code.find("m1: m1") != std::string::npos) std::printf("%s", code.c_str());
+    Graph h;
+    errs.clear();
+    CHECK(CodeToGraph(code, g, &h, &errs, &notes));
+    for (const Diag& e : errs) std::printf("  line %d: %s\n%s", e.pos.line, e.msg.c_str(), code.c_str());
+    CHECK(GraphToCode(h) == code);
 }
