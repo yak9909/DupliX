@@ -11,7 +11,7 @@ $log = [IO.Path]::ChangeExtension($outFull, ".log")
 if (Test-Path $log) { Remove-Item $log -Confirm:$false }
 $args = "--log `"$log`" --out `"$outFull.graph.txt`" --shot `"$outFull`""
 if ($Graph) { $args += " --graph `"$(Resolve-Path $Graph)`"" }
-foreach ($l in $Look) { $args += " --look `"$l`"" }
+foreach ($l in ($Look | ForEach-Object { $_ -split ',' })) { if ($l.Trim()) { $args += " --look `"$($l.Trim())`"" } }  # (pwsh -File passes "a,b" as one)
 $p = Start-AeHidden -Exe $exe -Arguments $args
 if (-not $p.WaitForExit($TimeoutSec * 1000)) { Stop-Process -Id $p.Id -Force -Confirm:$false; throw "the editor did not end in $TimeoutSec s" }
 if (Test-Path $log) { Get-Content $log | Where-Object { $_ -match "preview|does not read" } | ForEach-Object { $_ -replace '^\[[^\]]*\] dx2: ', '' } }

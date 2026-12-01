@@ -157,9 +157,54 @@ void UpdateTitle()
     SetWindowTextW(g_wnd, t.c_str());
 }
 
+// Right-click: This Layer and Layer 1..8, each with the shapes and Image File... (the one shown checked)
+void LookMenu(HWND h, POINT screen)
+{
+    static const wchar_t* shapes[] = {L"Circle", L"Square", L"Triangle", L"Star", L"Image File..."};
+    HMENU top = CreatePopupMenu();
+    for (int slot = 0; slot < 9; slot++) {
+        HMENU sub = CreatePopupMenu();
+        for (int s = 0; s < 5; s++)
+            AppendMenuW(sub, MF_STRING | (g_look[slot].shape == s ? MF_CHECKED : 0), 1 + slot * 10 + s, shapes[s]);
+        const std::wstring name = slot ? L"Layer " + std::to_wstring(slot) : L"This Layer";
+        AppendMenuW(top, MF_POPUP, (UINT_PTR)sub, name.c_str());
+    }
+    const int id = (int)TrackPopupMenu(top, TPM_RETURNCMD | TPM_RIGHTBUTTON, screen.x, screen.y, 0, h, nullptr);
+    DestroyMenu(top);  // and its submenus
+    if (id <= 0) return;
+    const int slot = (id - 1) / 10, s = (id - 1) % 10;
+    static const wchar_t* names[] = {L"circle", L"square", L"triangle", L"star"};
+    g_note.clear();
+    if (s < 4) {
+        PreviewSetLook(slot, names[s]);
+    } else {
+        wchar_t file[MAX_PATH] = L"";
+        OPENFILENAMEW of = {};
+        of.lStructSize = sizeof(of);
+        of.hwndOwner = h;
+        of.lpstrFilter = L"Images (*.png;*.jpg;*.jpeg;*.bmp;*.gif)\0*.png;*.jpg;*.jpeg;*.bmp;*.gif\0All files\0*.*\0";
+        of.lpstrFile = file;
+        of.nMaxFile = MAX_PATH;
+        of.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+        if (!GetOpenFileNameW(&of)) return;
+        if (!PreviewSetLook(slot, std::wstring(L"image:") + file)) {
+            const wchar_t* base = wcsrchr(file, L'\\');
+            g_note = std::wstring(L"cannot read ") + (base ? base + 1 : file);
+        }
+    }
+    UpdateTitle();
+    InvalidateRect(h, nullptr, FALSE);
+}
+
 LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     switch (m) {
+    case WM_CONTEXTMENU: {
+        POINT p = {(short)LOWORD(l), (short)HIWORD(l)};
+        if (p.x == -1 && p.y == -1) GetCursorPos(&p);  // from the keyboard
+        LookMenu(h, p);
+        return 0;
+    }
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
@@ -243,7 +288,15 @@ bool PreviewSetLook(int slot, const std::wstring& look)
             g_look[slot].shape = s, g_look[slot].image.reset(), g_look[slot].file.clear();
             return true;
         }
-    return false;
+    if (look.rfind(L"image:", 0) != 0) return false;
+    // an image: read whole into memory (the file is not held open), the look unchanged when it does not read
+    const std::wstring file = look.substr(6);
+    Gdiplus::Bitmap disk(file.c_str());
+    if (disk.GetLastStatus() != Gdiplus::Ok || !disk.GetWidth() || !disk.GetHeight()) return false;
+    std::unique_ptr<Gdiplus::Bitmap> img(disk.Clone(0, 0, (INT)disk.GetWidth(), (INT)disk.GetHeight(), PixelFormat32bppPARGB));
+    if (!img || img->GetLastStatus() != Gdiplus::Ok) return false;
+    g_look[slot].shape = Image, g_look[slot].image = std::move(img), g_look[slot].file = file;
+    return true;
 }
 
 }  // namespace dx2::preview
