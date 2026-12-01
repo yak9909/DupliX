@@ -20,8 +20,8 @@ expose 1 spacingZ
 # design v5 P1.5e: the grid copied for yourself (a group in the graph data), Spacing Y from an Expression node, a math
 # node with an operator (saved with op=); the render must still match dxg5_test's evaluation of this script
 copygroup g
-connectexpr g sy
-formula g.sy m2 / 2
+connectexpr g spacing.y
+formula g.spacing.y m2 / 2
 add math 0 0 as m
 op m sin
 == seed 3 ==

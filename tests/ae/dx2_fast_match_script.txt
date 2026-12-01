@@ -22,11 +22,12 @@ q = set_position(r, vec(-60, 30, 300))
 output(q)
 end
 == seed 15 ==
-# case 4's reference: one element from Layer 1 (one Source: drawn from its own pixels)
+# case 4's reference: one element from Layer 1 (one Source: drawn from its own pixels). Picked by a Choose of a
+# Layer in the elm (Rack design 4, 12/01): the layer must be checked out from the Layer node alone
 code
-p = points(count: 1)
-a = set_source(p, 0)
-r = set_rotation(a, rot(20, -25, 5))
+c = choose(layer(1), layer(), index: index_table("0"))
+p = points(count: 1, elm: c)
+r = set_rotation(p, rot(20, -25, 5))
 output(r)
 end
 == seed 16 ==

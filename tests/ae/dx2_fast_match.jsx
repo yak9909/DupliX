@@ -107,7 +107,11 @@
     }
     try {
         app.beginSuppressDialogs();
-        if (step == "case0") app.newProject();
+        if (step == "case0") {
+            app.newProject();
+            // 8 bpc: a new project takes the last one's depth (after a 32 bpc test its PNGs came out dark, 12/01)
+            app.project.bitsPerChannel = 8;
+        }
         if (step.indexOf("case") == 0) {
             var i = parseInt(step.substring(4), 10);
             build(i, false);
