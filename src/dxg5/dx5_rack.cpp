@@ -1,4 +1,4 @@
-// DupliX 2 (design v5 14, 20.4.1): the stack view's rows and its operations. A row is one G -> G function and the
+// DupliX 2 (design v5 14, 20.4.1): the rack view's rows and its operations. A row is one G -> G function and the
 // rows top to bottom are the |> chain: a chain follows a node's first geometry input (as the code's |> does,
 // dx5_print.cpp), further geometry inputs (Merge, Place) are branches under their node.
 #include <algorithm>
@@ -83,7 +83,7 @@ std::string ChainHead(const Node& n)
 
 struct RowWalk {
     const Graph& g;
-    std::vector<StackRow>& out;
+    std::vector<RackRow>& out;
     std::set<uint32_t> seen;
 
     void Up(uint32_t id, int depth, uint32_t branchOf, const std::string& branchInput)
@@ -93,7 +93,7 @@ struct RowWalk {
         const size_t first = out.size();
         // an output used twice (or a loop): from here up is no tree (design v5 14: one row, opened in the node view)
         if (seen.count(id) || Users(g, id).size() > 1) {
-            StackRow r;
+            RackRow r;
             r.node = id, r.depth = depth, r.collapsedGraph = true;
             out.push_back(r);
         } else {
@@ -101,7 +101,7 @@ struct RowWalk {
             const std::vector<std::string> geo = n->type == "each" ? std::vector<std::string>{GeoInputs(g, *n).front()} : GeoInputs(g, *n);
             if (!geo.empty())
                 if (const InputSlot* s = n->In(geo[0]); s && s->link.from) Up(s->link.from, depth, 0, "");
-            StackRow r;
+            RackRow r;
             r.node = id, r.depth = depth;
             out.push_back(r);
             for (size_t k = 1; k < geo.size(); k++)
@@ -147,9 +147,9 @@ std::string LabelOf(const Graph& g, const Node& n)
 
 }  // namespace
 
-std::vector<StackRow> StackRows(const Graph& g)
+std::vector<RackRow> RackRows(const Graph& g)
 {
-    std::vector<StackRow> rows;
+    std::vector<RackRow> rows;
     const Node* out = g.OutputNode();
     if (!out) return rows;
     RowWalk w{g, rows, {}};
@@ -157,7 +157,7 @@ std::vector<StackRow> StackRows(const Graph& g)
     return rows;
 }
 
-std::vector<std::string> StackAddTypes(const Graph& g)
+std::vector<std::string> RackAddTypes(const Graph& g)
 {
     std::vector<std::string> r;
     for (const NodeDef& d : AllDefs())
@@ -167,7 +167,7 @@ std::vector<std::string> StackAddTypes(const Graph& g)
     return r;
 }
 
-uint32_t StackInsertInto(Graph& g, uint32_t consumer, const std::string& input, const std::string& type, std::string* why)
+uint32_t RackInsertInto(Graph& g, uint32_t consumer, const std::string& input, const std::string& type, std::string* why)
 {
     auto fail = [&](const std::string& m) {
         if (why) *why = m;
@@ -197,17 +197,17 @@ uint32_t StackInsertInto(Graph& g, uint32_t consumer, const std::string& input, 
     return id;
 }
 
-uint32_t StackInsertAfter(Graph& g, uint32_t node, const std::string& type, std::string* why)
+uint32_t RackInsertAfter(Graph& g, uint32_t node, const std::string& type, std::string* why)
 {
     const auto users = Users(g, node);
     if (users.size() != 1) {
         if (why) *why = users.empty() ? "nothing reads this row" : "this row is used twice";
         return 0;
     }
-    return StackInsertInto(g, users[0].first, users[0].second, type, why);
+    return RackInsertInto(g, users[0].first, users[0].second, type, why);
 }
 
-bool StackRemove(Graph& g, uint32_t node, std::string* why)
+bool RackRemove(Graph& g, uint32_t node, std::string* why)
 {
     const Node* n = g.Find(node);
     if (!n || n->type == "output") {
@@ -227,7 +227,7 @@ bool StackRemove(Graph& g, uint32_t node, std::string* why)
     return RemoveNode(g, node);
 }
 
-bool StackMove(Graph& g, uint32_t node, int dir, std::string* why)
+bool RackMove(Graph& g, uint32_t node, int dir, std::string* why)
 {
     auto fail = [&](const std::string& m) {
         if (why) *why = m;
@@ -265,9 +265,9 @@ bool TakesLevel(const Graph& g, const Node& n)
     return d->category == "Set" || n.type == "delete" || n.type == "each";
 }
 
-std::vector<StackLevel> StackLevels(const Graph& g, uint32_t node)
+std::vector<RackLevel> RackLevels(const Graph& g, uint32_t node)
 {
-    std::vector<StackLevel> r;
+    std::vector<RackLevel> r;
     std::vector<const Node*> places;
     for (uint32_t id : Upstream(g, node))
         if (const Node* u = g.Find(id); u && MakesLevel(g, *u)) places.push_back(u);
@@ -280,11 +280,11 @@ std::vector<StackLevel> StackLevels(const Graph& g, uint32_t node)
     return r;
 }
 
-std::string StackLevelLabel(const Graph& g, uint32_t node)
+std::string RackLevelLabel(const Graph& g, uint32_t node)
 {
     const Node* n = g.Find(node);
     if (!n) return "";
-    for (const StackLevel& l : StackLevels(g, node))
+    for (const RackLevel& l : RackLevels(g, node))
         if (l.ref == n->level) return l.label;
     return "? " + n->level;
 }
@@ -296,7 +296,7 @@ bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why)
         if (why) *why = "this row has no On:";
         return false;
     }
-    for (const StackLevel& l : StackLevels(g, node))
+    for (const RackLevel& l : RackLevels(g, node))
         if (l.ref == ref) {
             n->level = ref;
             return true;
