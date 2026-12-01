@@ -285,6 +285,12 @@ struct RackValue {
 RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, int axis, const EvalContext& ctx);
 // An Expression's formula with its macro inputs written as the macros' names ("Spread / 100").
 std::string RackFormulaShown(const Graph& g, uint32_t exprNode);
+// A formula as typed in a rack field ("Spread / 100", "M3 / 100") with the macros as the code names them ("m3 / 100").
+std::string RackFormulaTyped(const Graph& g, const std::string& text);
+// Text typed into a rack field (Rack design 2.6): a number (or a formula of numbers) is the value; a formula of macros
+// is an Expression node wired into the input (or the vector's row, "count.x"), its macros wired too. A name that is no
+// macro is refused (the graph untouched).
+bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const std::string& text, std::string* why);
 // A macro's colour (0xRRGGBB), one of 8 fixed by its number (not its name): 1, 9, 17 ... and 101 alike.
 uint32_t MacroColour(int macro);
 

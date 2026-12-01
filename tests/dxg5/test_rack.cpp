@@ -449,6 +449,34 @@ TEST(rack_value_of)
     CHECK(MacroColour(1) == MacroColour(9) && MacroColour(1) != MacroColour(2) && MacroColour(101) == MacroColour(1));
 }
 
+TEST(rack_value_typed)
+{
+    // Rack design 2.6: a field takes a number, a macro, or a formula of macros (an Expression node)
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    g.macros[2].name = "Spread";
+    g.macros[3].name = "Spread X";
+    CHECK(RackFormulaTyped(g, "Spread / 100") == "m3 / 100");
+    CHECK(RackFormulaTyped(g, "Spread X + Spread") == "m4 + m3");
+    CHECK(RackFormulaTyped(g, "M3 * I2 + Spreads") == "m3 * i2 + Spreads");
+    const uint32_t grid = g.FindKey("g")->id;
+    std::string why;
+    CHECK(RackSetValueText(g, grid, "spacing.x", "360 / 12", &why));
+    CHECK(g.Find(grid)->In("spacing")->value.v.x == 30 && !g.Find(grid)->In("spacing")->part[0].from);
+    CHECK(RackSetValueText(g, grid, "spacing.x", "Spread / 100", &why));
+    const Node* ex = g.Find(g.Find(grid)->In("spacing")->part[0].from);
+    CHECK(ex && ex->type == "expr" && RackFormulaShown(g, ex->id) == "Spread / 100");
+    EvalContext c = CtxS();
+    c.macro = [](int k, double) { return k == 2 ? 5000.0 : MacroDefault(k); };
+    CHECK(RackValueOf(g, grid, "spacing", 0, c).text == "50");
+    CHECK(RackValueOf(g, grid, "spacing", 0, c).macro == 3);
+    // a name that is no macro: refused, the graph as it was
+    const std::string before = Stored(g);
+    CHECK(!RackSetValueText(g, grid, "spacing.y", "Width * 2", &why) && why.find("Width") != std::string::npos);
+    CHECK(Stored(g) == before);
+    std::printf("  refused: %s\n", why.c_str());
+}
+
 // ---- the Layer part (Rack design 4.5) ----
 namespace {
 EvalContext Ctx8()

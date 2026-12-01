@@ -1561,12 +1561,16 @@ void EndEdit(bool commit)
             bool isInt = false;
             int k = -1;
             // "m3" / "i2": link that macro
-            if (text.size() >= 2 && (text[0] == 'm' || text[0] == 'i') && std::all_of(text.begin() + 1, text.end(), ::isdigit)) {
-                isInt = text[0] == 'i';
+            if (text.size() >= 2 && std::strchr("miMI", text[0]) && std::all_of(text.begin() + 1, text.end(), ::isdigit)) {
+                isInt = text[0] == 'i' || text[0] == 'I';
                 k = std::atoi(text.c_str() + 1) - 1;
             }
             Log("editor: %s.%s = '%s'", n->key.c_str(), key.c_str(), text.c_str());
-            if (k >= 0 && k < 32 ? dx5::LinkMacro(G(), n->id, key, isInt, k) : dx5::SetConstText(G(), n->id, key, text, &why)) {
+            // the rack's fields also take a formula of macros ("Spread / 100": an Expression, Rack design 2.6)
+            const bool ok = k >= 0 && k < 32           ? dx5::LinkMacro(G(), n->id, key, isInt, k)
+                            : g_win.view == View::Rack ? dx5::RackSetValueText(G(), n->id, key, text, &why)
+                                                       : dx5::SetConstText(G(), n->id, key, text, &why);
+            if (ok) {
                 g_win.status.clear();
                 Save("set value");
             } else {
@@ -2056,7 +2060,7 @@ int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable, bool co
     return m.result;
 }
 
-enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_LINK = 300, M_LINKI = 400,
+enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES, M_LINK = 300, M_LINKI = 400,
               M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDIMACRO = 800 };
 
 std::string MenuLabel(const dx5::NodeDef& d) { return d.label; }
@@ -2457,14 +2461,23 @@ void RackClick(POINT p)
     }
 }
 
-void ValueMenu(POINT client, uint32_t node, int index)
+// A value's right-click menu. axis 0..2: a vector's row (its own wire: Rack design 6.6); at: the rack's field (the
+// rack's items: Disconnect Macro, Edit Expression, Show in Nodes; Rack design 2.6)
+void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT* at = nullptr)
 {
     Session* s = g_win.s;
     dx5::Node* n = G().Find(node);
     if (!n || index < 0 || index >= (int)n->inputs.size()) return;
-    const dx5::InputSlot slot = n->inputs[index];
-    const dx5::InputDef* d = InDef(*n, slot.name);
+    const dx5::InputSlot whole = n->inputs[index];
+    const dx5::InputDef* d = InDef(*n, whole.name);
     if (d && d->type == dx5::Type::Geometry) return;
+    if (axis > 2 || (axis >= 0 && (!d || d->type != dx5::Type::Vector))) axis = -1;
+    // the row as the operations name it ("count.x") and its own wire
+    dx5::InputSlot slot = whole;
+    if (axis >= 0) slot.name += std::string(".") + (char)('x' + axis), slot.link = whole.part[axis];
+    const dx5::Node* from = slot.link.from ? G().Find(slot.link.from) : nullptr;
+    const bool fromMacro = from && (from->type == "macro" || from->type == "int_macro");
+    const bool fromExpr = from && from->type == "expr";
     std::vector<MenuItem> items;
     auto add = [&](const std::string& t, int id, bool on = true, bool checked = false) {
         MenuItem it;
@@ -2501,23 +2514,49 @@ void ValueMenu(POINT client, uint32_t node, int index)
             }
             items.push_back(sub);
         }
+        if (fromMacro) add("Disconnect Macro", M_DISCMACRO);  // the macro's value stays, as a constant
         if (!slot.link.from) add("Connect Expression", M_CONNECTEXPR);
+        if (fromExpr && at) add("Edit Expression", M_EDITEXPR);
         if (slot.link.from) add("Unlink", M_UNLINK);
-        const dx5::Node* f = slot.link.from ? G().Find(slot.link.from) : nullptr;
-        if (f && f->type == "expr") add("Expand Formula into Nodes", M_EXPAND);
+        if (fromExpr) add("Expand Formula into Nodes", M_EXPAND);
         add("Reset", M_RESET);
+        if (at) add("Show in Nodes", M_SHOWNODES);
     }
     const int id = PickMenu(client, items, false);
     if (id == M_EXPOSE) {
         dx5::MacroWrite w;
         if (dx5::Expose(s->graph, node, slot.name, &w)) Commit("expose", {w});
+        else Refused("cannot expose this value");
     } else if (id == M_RESET) {
-        if (d) {
+        if (d && axis >= 0) {
+            dx5::Value v;
+            if (!dx5::Convert(d->dflt, dx5::Type::Vector, &v)) v = dx5::Value::V({});
+            dx5::Disconnect(G(), node, slot.name);
+            if (dx5::SetConst(G(), node, slot.name, axis == 0 ? v.v.x : axis == 1 ? v.v.y : v.v.z)) Save("reset value");
+        } else if (d) {
             dx5::Node* q = G().Find(node);
             dx5::InputSlot* qs = q ? q->In(slot.name) : nullptr;
-            if (qs) qs->link = {}, qs->value = d->dflt;
+            if (qs) {
+                qs->link = {}, qs->value = d->dflt;
+                for (dx5::Link& p : qs->part) p = {};
+            }
             Save("reset value");
         }
+    } else if (id == M_DISCMACRO && fromMacro) {
+        // the value it shows now stays (Rack design 2.6)
+        const bool mi = from->type == "int_macro";
+        const int k = from->setting - 1;
+        const bool known = k >= 0 && k < 32 && (((mi ? g_win.knownI : g_win.knownM) >> k) & 1);
+        const double v = !known ? (mi ? (double)dx5::IntMacroDefault(k) : dx5::MacroDefault(k)) : mi ? (double)g_win.intVal[k] : g_win.macroVal[k];
+        dx5::Disconnect(G(), node, slot.name);
+        if (dx5::SetConst(G(), node, slot.name, v)) Save("disconnect macro");
+    } else if (id == M_EDITEXPR && fromExpr && at) {
+        g_win.editNode = from->id, g_win.editExprText = true, g_win.editMacro = -1, g_win.editInput = -1, g_win.editSearch = false;
+        RECT er = *at;
+        er.bottom = er.top + std::max<int>(er.bottom - er.top, kSInH * 3);
+        return BeginEdit(er, from->text, g_win.font, true);
+    } else if (id == M_SHOWNODES) {
+        return ShowInNodes(slot.link.from ? slot.link.from : node);
     } else if (id == M_CONNECTEXPR) {
         if (dx5::ConnectExpression(G(), node, slot.name)) Save("connect expression");
     } else if (id == M_UNLINK) {
@@ -3598,7 +3637,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 if (hit.what == SHit::PartTitle) RackPartMenu(p, hit.part);
                 else if (hit.what == SHit::Chain) RackChainMenu(p, hit);
                 else if (hit.what == SHit::LayerRowLayer || hit.what == SHit::LayerRowN) RackLayerRowMenu(p, hit);
-                else if (hit.what == SHit::Value || hit.what == SHit::Expr) ValueMenu(p, hit.node, hit.input);
+                else if (hit.what == SHit::Value || hit.what == SHit::Expr) ValueMenu(p, hit.node, hit.input, hit.axis, &hit.r);
             }
             return 0;
         }
@@ -3606,7 +3645,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         const HitInfo hi = HitTest(p);
         if (hi.what == Hit::Canvas) AddMenu(p);
-        else if (hi.what == Hit::Value) ValueMenu(p, hi.node, hi.index);
+        else if (hi.what == Hit::Value) ValueMenu(p, hi.node, hi.index, hi.axis);
         else if (hi.what == Hit::Title || hi.what == Hit::GroupOpen || hi.what == Hit::OpRow || hi.what == Hit::ExprText) {
             g_win.selected = hi.node;
             NodeMenu(p, hi.node);

@@ -1575,6 +1575,85 @@ std::string RackFormulaShown(const Graph& g, uint32_t exprNode)
     return s;
 }
 
+std::string RackFormulaTyped(const Graph& g, const std::string& text)
+{
+    auto word = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
+    // the macros' names, longest first (one may hold another: "Spread" in "Spread X")
+    std::vector<std::pair<std::string, std::string>> names;
+    for (int pass = 0; pass < 2; pass++) {
+        const bool isInt = pass == 1;
+        const auto& ms = isInt ? g.intMacros : g.macros;
+        for (int k = 0; k < (isInt ? kNumIntMacros : kNumMacros) && k < 32; k++)
+            if (!ms[k].name.empty()) names.push_back({ms[k].name, std::string(isInt ? "i" : "m") + std::to_string(k + 1)});
+    }
+    std::stable_sort(names.begin(), names.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+    std::string s = text;
+    for (const auto& [name, tag] : names) {
+        for (size_t at = 0; (at = s.find(name, at)) != std::string::npos;) {
+            const size_t end = at + name.size();
+            if ((at > 0 && word(s[at - 1])) || (end < s.size() && word(s[end]))) {
+                at = end;
+                continue;
+            }
+            s.replace(at, name.size(), tag);
+            at += tag.size();
+        }
+    }
+    // the tags as the rack shows them: M3, I1
+    std::string r;
+    for (size_t i = 0; i < s.size();) {
+        if (!word(s[i])) {
+            r += s[i++];
+            continue;
+        }
+        size_t j = i;
+        while (j < s.size() && word(s[j])) j++;
+        std::string w = s.substr(i, j - i);
+        if (w.size() >= 2 && (w[0] == 'M' || w[0] == 'I') && std::all_of(w.begin() + 1, w.end(), [](char c) { return std::isdigit((unsigned char)c); }))
+            w[0] = (char)std::tolower((unsigned char)w[0]);
+        r += w;
+        i = j;
+    }
+    return r;
+}
+
+bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const std::string& text, std::string* why)
+{
+    auto fail = [&](const std::string& m) {
+        if (why) *why = m;
+        return false;
+    };
+    std::string w;
+    if (SetConstText(g, node, input, text, &w)) return true;  // a number, or a formula of numbers
+    const std::string formula = RackFormulaTyped(g, text);
+    std::vector<FormulaLine> lines;
+    Diag d;
+    if (!ParseFormula(formula, &lines, &d)) return fail(w.empty() ? "cannot read " + text : w);
+    const Graph before = g;
+    if (!ConnectExpression(g, node, input)) return fail("no formula goes in " + input);
+    // the Expression just wired in: the input's (or its row's) wire
+    const Node* n = g.Find(node);
+    std::string base = input;
+    int axis = -1;
+    const std::string now = OldPartName(n->type, input);
+    if (PartName(now.empty() ? input : now, &base, &axis) && !n->In(base)) base = input, axis = -1;
+    const InputSlot* s = n->In(base);
+    const uint32_t ex = !s ? 0 : axis >= 0 ? s->part[axis].from : s->link.from;
+    std::string err;
+    if (!ex || !SetFormula(g, ex, formula, &err)) {
+        g = before;
+        return fail("formula: " + err);
+    }
+    // a name that is no macro and nothing the element has would be an input wired to nothing
+    for (const InputSlot& in : g.Find(ex)->inputs)
+        if (!in.link.from) {
+            const std::string name = in.name;
+            g = before;
+            return fail("no macro is called " + name);
+        }
+    return true;
+}
+
 uint32_t MacroColour(int macro)
 {
     static const uint32_t palette[8] = {0xE0745A, 0xE3B341, 0x8DC255, 0x45BFB0, 0x5B9BE8, 0xA98BE8, 0xE57FB8, 0xB0B0B0};

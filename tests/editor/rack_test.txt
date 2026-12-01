@@ -35,6 +35,48 @@ wait 100
 up
 wait 200
 expect-const g spacing.x 180.0
+# Ctrl: 0.1 a pixel
+point rack part 1 value spacing.x
+hold ctrl
+down
+move 30 0 3
+wait 100
+up
+release ctrl
+wait 200
+expect-const g spacing.x 183.0
+
+# a vector's row, right-clicked: the menu acts on the row (Rack design 6.6). Count Y: Disconnect Macro keeps 11
+point rack part 1 value count.y
+rclick
+wait 200
+menu-click Disconnect Macro
+wait 200
+expect-const g count.y 11.0
+expect-link g count.x I1 Count | 11
+# Spacing X: Reset (the default), its wire and the other rows as they were
+point rack part 1 value spacing.x
+rclick
+wait 200
+menu-click Reset
+wait 200
+expect-const g spacing.x 100.0
+expect-link g spacing.y M2 Spacing | 100.0
+# a formula of macros typed into a field: an Expression (Spacing Y: M2 * 2)
+point rack part 1 value spacing.y
+click
+wait 150
+edit Spacing * 2
+wait 200
+expect-code-has m2 * 2
+# a macro dragged from the Macros panel onto a field: wired there (Spacing Z: M3)
+point macro M 3
+down
+point rack part 1 value spacing.z
+wait 100
+up
+wait 200
+expect-link g spacing.z M3 Scale | 100.0
 
 # the grid's Turn: typed, then dragged (Shift: 10 a pixel)
 point rack part 1 turn
@@ -69,6 +111,19 @@ wait 150
 edit 30
 wait 200
 expect-code-has rotation * rot(x, y, z)
+# right-click the Rotate: Move Down, then Move Up
+point rack part 2 title
+rclick
+wait 200
+menu-click Move Down
+wait 200
+expect-parts layer grid nodes rotate
+point rack part 3 title
+rclick
+wait 200
+menu-click Move Up
+wait 200
+expect-parts layer grid rotate nodes
 
 # a Pick above the Rotate: Every 2, then First N
 point rack part 1 add
