@@ -607,13 +607,15 @@ TEST(rack_layer_random_and_reset)
 // ---- the fixes from the final review (12/01) ----
 TEST(rack_shared_chain)
 {
-    // one node into two Merge inputs: no duplication of its own; its parts are not taken out or moved
+    // one node into two Merge inputs: no duplication of its own, a Nodes part (Rack design 3.1: its fields are not
+    // shown, so a change in one duplication cannot change the other); it is not taken out or moved
     Graph g;
     CHECK(Code(&g, "g = grid(count: vec(2, 1, 1))\nm = merge(g, g)\noutput(m)\n"));
     const std::string before = Stored(g);
     std::string why;
     CHECK(RackChains(g).size() == 2);
-    std::printf("  shared: [%s] [%s]\n", Kinds(g, 0).c_str(), Kinds(g, 1).c_str());
+    CHECK(Kinds(g, 0) == "nodes" && Kinds(g, 1) == "nodes");
+    CHECK(RackChains(g)[0].name == "Grid of Nodes");
     for (int c = 0; c < 2; c++) {
         const int n = (int)RackParts(g, c).size();
         for (int p = 0; p < n; p++) {
@@ -627,6 +629,7 @@ TEST(rack_shared_chain)
     Graph h;
     CHECK(Code(&h, "h = grid(count: vec(2, 1, 1))\na = set_opacity(h, 0.5)\nb = set_opacity(h, 1)\nm = merge(a, b)\noutput(m)\n"));
     std::printf("  above: [%s] [%s]\n", Kinds(h, 0).c_str(), Kinds(h, 1).c_str());
+    CHECK(Kinds(h, 0).rfind("nodes", 0) == 0 && Kinds(h, 1).rfind("nodes", 0) == 0);
     const std::vector<RackPart> ps = RackParts(h, 0);
     const uint32_t hid = h.FindKey("h")->id;
     for (int p = 0; p < (int)ps.size(); p++)

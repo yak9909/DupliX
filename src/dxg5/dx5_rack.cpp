@@ -787,7 +787,9 @@ std::vector<RackPart> RackParts(const Graph& g, int chain)
     }
     const std::vector<RackChain> cs = RackChains(g);
     if (chain >= (int)cs.size()) return {};
-    return PartsOf(g, Segment(g, cs[chain].last, 0, &shared), shared, true);
+    // (Segment first: an argument's order of evaluation is not fixed, and MSVC read `shared` before Segment set it)
+    const std::vector<uint32_t> seg = Segment(g, cs[chain].last, 0, &shared);
+    return PartsOf(g, seg, shared, true);
 }
 
 std::vector<std::string> RackAddKinds()

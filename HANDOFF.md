@@ -1,4 +1,19 @@
-# 引き継ぎメモ（最新: 2026-12-01 夕方（PC の時計）。再開はこの冒頭の「再開の手順」から）
+# 引き継ぎメモ（最新: 2026-12-01 20 時前（PC の時計）。再開はこの冒頭の「再開の手順」から）
+
+## 再開の手順（2026-12-01 20 時前、ラックの計画は全部済み。最終レビューの残り (a)〜(d) も済み。利用者への報告と試用の依頼）
+
+- **済んだこと:** (a) 最終レビューの直しの試験 `f23afb4`（`test_rack.cpp`: `rack_shared_chain`・`rack_keeps_one_arrangement`・`rack_name_kept`・`rack_merge_rack`・
+  `rack_remove_takes_its_macros`・`rack_random_rows_keep_inputs`、`test_choose.cpp`: `choose_empty_layer_field`）。
+  (b)(c) `07eabbd`: 値の右クリックのメニューが要素（`count.y`）に効く（`ValueMenu` に axis と欄の位置）。ラックでは Disconnect Macro（今の値を残す）・Edit Expression・Show in Nodes を足した。
+  行の Reset はその行だけ。欄に `Spread / 100`・`M3 / 100` を打つと Expression を作る（`dx5::RackSetValueText`・`RackFormulaTyped`、マクロでない名前は断る）。`M3` だけならマクロにつなぐ。
+  (d) `rack_test.txt` に Ctrl のドラッグ・行のメニュー・式の入力・Macros からのドラッグ・Move Up/Down を足した。
+  共有の鎖の直し (4) が効いていなかった（MSVC の引数の評価順で `RackParts` が `shared` を古い値で渡していた。dev-log 6 節）→ 直して、共有の鎖は設計 3.1 節どおり `nodes` の部品（欄を見せないので、片方の値の変更がもう片方を黙って変えることもない）。
+  `run_dx2_graph.ps1` は 2 回目の Tab の後に「back to the graph」を待つようにした（11/30 からの Tab が届かない件の再発。原因は未確定のまま、dev-log 6 節）。
+- **試験:** dxg5 ALL PASS 3493、エディター 3 本 PASS（rack 37・editor 42・old_graph 11。old_graph は `-Graph tests/editor/old_graph.txt` を付ける）。
+  AE の回帰（直す前の 1 回目）: graph 8・16 bpc・live・p1_fixture・fast_match PASS、graph 32 bpc は上の Tab の件で FAIL。直したあとの 2 回目: 下の行に結果。
+- **気を付けること:** Reset to simple の試験はエディターの台本には無い（コードを流し込む命令が無い。dxg5 の `rack_layer_random_and_reset` で見ている）。
+  Edit Expression・Show in Nodes・行の Expose はエディターの台本で試していない。`RackSetValueText` は要素ごとに変わる式（`index * 2`）を Count のような欄にも入れてしまう（メニューの Connect Expression と同じ。今回増えた穴ではない）。
+- **次の 1 手:** 利用者に報告して AE で試してもらう。そのあと P2 の計画（Scatter から）に戻る。
 
 ## 再開の手順（2026-12-01 夕方、ラックの計画の Task 1〜10 と Assign Layers の部品が済み。次は Task 11）
 

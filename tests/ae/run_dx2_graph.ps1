@@ -49,6 +49,20 @@ function Send-Mouse {
     Start-Sleep -Milliseconds 300
     $null = [AeBg]::PostMessage($h, 0x100, [IntPtr]0x09, [IntPtr]0)
     Start-Sleep -Milliseconds 300
+    # the second Tab sometimes never reaches the editor (dev-log 11/30 20:06, again 12/01 at 32 bpc): wait for "back to
+    # the graph" and send it again, so the wire and the click below are not done inside the group
+    $plog = Join-Path $out "plugin.log"
+    $backs = { @(Get-Content $plog -ErrorAction SilentlyContinue | Where-Object { $_ -match "editor: back to the graph" }).Count }
+    foreach ($try in 1..3) {
+        $back = $false
+        foreach ($t in 1..10) {
+            if ((& $backs) -ge 1) { $back = $true; break }
+            Start-Sleep -Milliseconds 200
+        }
+        if ($back) { break }
+        Write-Host "  tab: no 'back to the graph' after the second Tab: sent again (try $try)"
+        $null = [AeBg]::PostMessage($h, 0x100, [IntPtr]0x09, [IntPtr]0)
+    }
     Msg $DOWN 250 418 $MK_L                          # the circle's output
     foreach ($t in 1..5) { Msg $MOVE (250 + 52 * $t) (418 - 54 * $t) $MK_L }
     Msg $UP 524 158 0                                # near the Output's input (510, 148): the wire snaps to it
