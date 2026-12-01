@@ -193,6 +193,27 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y)
     return id;
 }
 
+std::string MergeAddInput(Graph& g, uint32_t merge)
+{
+    const Node* n = g.Find(merge);
+    if (!n || n->type != "merge") return "";
+    int last = -1;
+    for (int i = 0; i < (int)n->inputs.size(); i++)
+        if (n->inputs[i].link.from) last = i;
+    const int k = std::max(last + 1, last < 1 ? last + 1 : 2);
+    return k < (int)n->inputs.size() ? n->inputs[k].name : "";
+}
+
+bool MergeRemoveInput(Graph& g, uint32_t merge, const std::string& input)
+{
+    Node* n = g.Find(merge);
+    if (!n || n->type != "merge") return false;
+    InputSlot* s = n->In(input);
+    if (!s || !s->link.from) return false;
+    s->link = {};
+    return true;
+}
+
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y)
 {
     if (k < 0 || k >= (isInt ? kNumIntMacros : kNumMacros)) return 0;

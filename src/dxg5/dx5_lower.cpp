@@ -1136,8 +1136,7 @@ private:
             };
             if (d->name == "place") inherit("template");
             else if (d->name == "merge") {
-                inherit("a");
-                inherit("b");
+                for (char c = 'a'; c <= 'z'; c++) inherit(std::string(1, c).c_str());
             } else inherit("geometry");
             for (const auto& x : GroupAttrs(d->name)) a[x.first] = x.second;
             if (d->name == "store" && !g_.Find(id)->text.empty()) {

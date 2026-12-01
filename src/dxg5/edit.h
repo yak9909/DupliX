@@ -21,6 +21,10 @@ struct MacroWrite {
 uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y);
 // Removes the node, the wires from it, and (an Each zone) the nodes inside it.
 bool RemoveNode(Graph& g, uint32_t id);
+// A Merge's next free input after its last wired one ("c" when a and b are wired; "" when z is taken: Rack design
+// 6.5 1). Removing one unwires it: the others keep their letters, so their elements' ids.
+std::string MergeAddInput(Graph& g, uint32_t merge);
+bool MergeRemoveInput(Graph& g, uint32_t merge, const std::string& input);
 // A new Macro (or Int Macro) node for macro k+1 at (x, y), also when one exists (Rack design 6: Input > Macro > M3,
 // a macro dragged from the Macros panel onto the canvas). Its key is m3, else m3_2, ... 0 for k out of range.
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y);

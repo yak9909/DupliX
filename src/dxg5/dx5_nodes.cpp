@@ -67,7 +67,13 @@ std::vector<NodeDef> Base()
                      Struct("offset", 0, -100, 100), Geo("elm")},
                     {Out("geometry", Type::Geometry)}));
     d.push_back(Def("place", "Place", "Geometry", {Geo("elm"), Geo("template")}, {Out("geometry", Type::Geometry)}));
-    d.push_back(Def("merge", "Merge", "Geometry", {Geo("a"), Geo("b")}, {Out("geometry", Type::Geometry)}));
+    {
+        // a..z: as many as the rack's duplications (Rack design 6.5 1). Input k's elements are salted by k, so a
+        // stored two-input Merge reads the same; the node view shows the wired ones and one more.
+        std::vector<InputDef> in;
+        for (char c = 'a'; c <= 'z'; c++) in.push_back(Geo(std::string(1, c).c_str()));
+        d.push_back(Def("merge", "Merge", "Geometry", in, {Out("geometry", Type::Geometry)}));
+    }
     d.push_back(Def("flatten", "Flatten", "Geometry", {Geo()}, {Out("geometry", Type::Geometry)}));
     d.push_back(Set("set_position", "Set Position", "position", Type::Vector, Value::V({0, 0, 0})));
     d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Rot{})));

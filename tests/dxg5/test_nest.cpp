@@ -1,4 +1,5 @@
 #include "dxg5/eval_internal.h"
+#include "dxg5/edit.h"
 #include "dxg5/lang.h"
 #include "dxg5/tree.h"
 #include "graph/edit.h"
@@ -206,4 +207,45 @@ TEST(huge_nesting_cut)
         CHECK(r.warnings == std::vector<std::string>{"cut to 100000 elements"});
         CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
     }
+}
+
+// a Merge of three or more (Rack design 6.5 1): input k (a = 0, b = 1, c = 2 ...) is salted by k
+TEST(merge_three_inputs)
+{
+    const Graph g = ReadNest("g = grid(count: vec(2, 1, 1))\np = points(3)\nq = points(2)\nm = merge(g, p, q)\noutput(m)\n");
+    const auto r = Evaluate(g, {});
+    CHECK(r.warnings.empty() && r.elements.size() == 7);
+    for (size_t i = 5; i < r.elements.size(); ++i) {
+        const auto salt = IdFnOf(dxg::MixId(HashStr("dx5.merge"), 2));
+        const auto id = IdFnOf(dxg::MixId(HashStr("q"), i - 5));
+        CHECK(r.elements[i].id == PathId(Compose(salt, id)));
+    }
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("merge(g, p, q)") != std::string::npos);
+    if (code.find("merge(g, p, q)") == std::string::npos) std::printf("%s", code.c_str());
+    // an input more, one less (unwired: the others keep their numbers, so their ids)
+    Graph h = g;
+    const uint32_t m = h.FindKey("m")->id;
+    const std::string d = MergeAddInput(h, m);
+    CHECK(d == "d");
+    CHECK(MergeRemoveInput(h, m, "b"));
+    const auto s = Evaluate(h, {});
+    CHECK(s.elements.size() == 4);
+    if (s.elements.size() == 4) CHECK(s.elements[3].id == r.elements[6].id);
+}
+
+// a stored two-input Merge (version 3) reads the same elements and ids
+TEST(merge_stored_two_inputs)
+{
+    const std::string v3 = "DupliX graph 3\nrevision 1\nnextid 5\n"
+                           "node 1 points 0 0 p\nin 1 count const i:2\n"
+                           "node 2 points 0 100 q\nin 2 count const i:3\n"
+                           "node 3 merge 200 0 m\nin 3 a link 1 0\nin 3 b link 2 0\n"
+                           "node 4 output 400 0 out\nin 4 geometry link 3 0\n";
+    Graph g;
+    std::string err;
+    CHECK(Parse(v3, &g, &err));
+    const auto r = Evaluate(g, {});
+    const auto s = Evaluate(ReadNest("p = points(2)\nq = points(3)\nm = merge(p, q)\noutput(m)\n"), {});
+    CHECK(r.elements.size() == 5 && dxg::FormatElements(r) == dxg::FormatElements(s));
 }

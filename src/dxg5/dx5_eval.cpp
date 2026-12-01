@@ -336,7 +336,14 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         const GeoPtr tmpl = InputGeo(n, "template");
         return Place(tmpl, x);
     }
-    if (t == "merge") return Merge({InputGeo(n, "a"), InputGeo(n, "b")});
+    if (t == "merge") {  // a..z in order: input k is salted by k (Rack design 6.5 1)
+        std::vector<GeoPtr> ins;
+        int last = 1;  // a and b always (an unwired input adds nothing)
+        for (int k = 0; k < (int)n.inputs.size(); k++)
+            if (n.inputs[k].link.from) last = std::max(last, k);
+        for (int k = 0; k <= last && k < (int)n.inputs.size(); k++) ins.push_back(InputGeo(n, n.inputs[k].name));
+        return Merge(ins);
+    }
     if (t == "flatten") {
         const GeoPtr g = InputGeo(n, "geometry");
         // flatten(g, levels: K1..K2): those levels only (design v5 20.4.4, 20.6)

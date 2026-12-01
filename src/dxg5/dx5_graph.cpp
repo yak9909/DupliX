@@ -514,6 +514,12 @@ Type OutputType(const Graph& g, const Node& n, int output)
 
 bool InputVisible(const Graph&, const Node& n, int k)
 {
+    if (n.type == "merge") {  // the wired inputs and one more (at least a and b: Rack design 6.5 1)
+        int last = 0;
+        for (int i = 0; i < (int)n.inputs.size(); i++)
+            if (n.inputs[i].link.from) last = i;
+        return k <= std::max(1, last + 1);
+    }
     if (!IsMathFamily(n.type)) return true;
     const MathOpDef* m = MathOpOf(n);
     return m && k < m->arity;
