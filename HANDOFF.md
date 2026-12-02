@@ -16,9 +16,7 @@
 - 計画 D を書いた: `docs/superpowers/plans/2026-12-03-node-ops-d.md`（10 タスク: 核 1〜7、エディター 8〜10）。
   - 筆者の判断: Frame・Reroute の id はノードと同じ `nextId` の列。形の計算はグラフの座標で核に置き、位置はエディターが関数で渡す。挿入で上流の Reroute は残す。Remove from Frame は 1 つ外の Frame へ（Blender の detach）。
 - 利用者: 「わざわざ確認しなくていい。進めて」（計画は確認なしで実行する）。
-- **計画 D を Subagent-driven で実行中。** 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（再開はここから）。Codex への共通の決まりは同じフォルダーの `implementer-contract.md`。Task 1・2 は完了（〜`f966ebf`）。Task 3 は `2071635`、レビューの直し 1（`ConnectionSlot` を `InputLink` に一本化）を Codex `t20261203-060859-23` が作業中に**使用量の上限で中断（再開 12/03 06:41）**。
-  - 作業ツリーに commit していない変更あり（`dx5_edit.cpp`・`dx5_nodeops.cpp`・`edit.h`・`test_nodeops.cpp`）。消さない。
-  - **次の 1 手:** 06:41 以降に `continue_task_id = t20261203-060859-23` で「ビルドと試験を確かめ、1 commit、報告に直し 1」を頼む（06:43 に再開の予約あり）。そのあと短い再レビュー（FIX_BASE `2071635`）→ Task 4。
+- **計画 D を Subagent-driven で実行中。** 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（再開はここから）。Codex への共通の決まりは同じフォルダーの `implementer-contract.md`。Task 1〜3 は完了（〜`ec13a26`）。Task 4 を Codex `t20261203-064823-25` に依頼中（BASE `ec13a26`）。
   - 利用者に伝えること: Task 2 で、Expression の出力の順が変わったとき要素の線（X / Y / Z）も正しい出力に付け替えるようになった（不具合の直し。該当する古いグラフでは結果が変わる）。
 - 利用者の設定: 利用枠の見張りの週間枠は「見ない」（12/03 01 時、利用者の指示）。5 時間枠は 90% で止める。
 
