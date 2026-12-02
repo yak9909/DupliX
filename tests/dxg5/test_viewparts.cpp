@@ -3,6 +3,8 @@
 #include "dxg5/viewparts.h"
 #include "test.h"
 
+#include <utility>
+
 using namespace dx5;
 
 TEST(viewparts_roundtrip_v5)
@@ -259,6 +261,166 @@ uint32_t AddFrame(Graph& g, std::vector<std::string> keys)
 }
 
 }  // namespace
+
+TEST(join_makes_frame)
+{
+    Graph g;
+    AddNode(g, "grid", "a", 0, 0);
+    AddNode(g, "grid", "b", 100, 0);
+    CHECK(JoinInFrame(g, {}, {}) == 0 && g.frames.empty());
+    const uint32_t id = JoinInFrame(g, {"a", "b"}, {});
+    const Frame* frame = g.FindFrame(id);
+    CHECK(id != 0 && g.frames.size() == 1);
+    CHECK(frame && frame->parent == 0 && frame->name == "Frame");
+    CHECK((frame && frame->nodes == std::vector<std::string>{"a", "b"}));
+    CHECK(RenameFrame(g, id, "Geometry"));
+    CHECK(frame && frame->name == "Geometry");
+    CHECK(RenameFrame(g, id, ""));
+    CHECK(frame && frame->name == "Frame");
+}
+
+TEST(join_moves_out_of_old_frame)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 100, 0);
+    AddNode(g, "grid", "c", 200, 0);
+    Link& wire = g.Find(b)->In("geometry")->link;
+    wire = {a, 0};
+    const uint32_t via = AddVia(g, wire);
+    const uint32_t old = AddFrame(g, {"a", "b"});
+    g.FindFrame(old)->reroutes = {via};
+
+    const uint32_t id = JoinInFrame(g, {"a", "c"}, {via});
+    const Frame* frame = g.FindFrame(id);
+    const Frame* previous = g.FindFrame(old);
+    CHECK(frame && frame->parent == 0);
+    CHECK((frame && frame->nodes == std::vector<std::string>{"a", "c"}));
+    CHECK(frame && frame->reroutes == std::vector<uint32_t>{via});
+    CHECK(previous && previous->nodes == std::vector<std::string>{"b"} && previous->reroutes.empty());
+    CHECK(wire.via == via && g.FindReroute(via));
+}
+
+TEST(join_parent_is_innermost_common)
+{
+    for (bool childFirst : {false, true}) {
+        Graph g;
+        AddNode(g, "grid", "a", 0, 0);
+        AddNode(g, "grid", "b", 100, 0);
+        const uint32_t outer = AddFrame(g, {});
+        const uint32_t parent = AddFrame(g, {"b"});
+        const uint32_t child = AddFrame(g, {"a"});
+        g.FindFrame(parent)->parent = outer;
+        g.FindFrame(child)->parent = parent;
+        if (childFirst) std::swap(g.frames.front(), g.frames.back());
+
+        const Frame* frame = g.FindFrame(JoinInFrame(g, {"a", "b"}, {}));
+        CHECK(frame && frame->parent == parent);
+        CHECK(!g.FindFrame(child));
+        CHECK(g.FindFrame(parent) && g.FindFrame(outer));
+    }
+}
+
+TEST(remove_frame_keeps_contents)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 100, 0);
+    Link& wire = g.Find(b)->In("geometry")->link;
+    wire = {a, 0};
+    const uint32_t via = AddVia(g, wire);
+    const uint32_t parent = AddFrame(g, {});
+    const uint32_t removed = AddFrame(g, {"a"});
+    const uint32_t child = AddFrame(g, {"b"});
+    g.FindFrame(removed)->parent = parent;
+    g.FindFrame(removed)->reroutes = {via};
+    g.FindFrame(child)->parent = removed;
+
+    CHECK(RemoveFrame(g, removed));
+    CHECK(!g.FindFrame(removed));
+    CHECK(FrameOfNode(g, "a") == parent && FrameOfReroute(g, via) == parent);
+    CHECK(g.FindFrame(child) && g.FindFrame(child)->parent == parent);
+    CHECK(FrameOfNode(g, "b") == child && wire.via == via);
+    CHECK(!RemoveFrame(g, removed));
+}
+
+TEST(remove_from_frame_to_parent)
+{
+    for (bool childFirst : {false, true}) {
+        Graph g;
+        const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+        const uint32_t b = AddNode(g, "set_scale", "b", 100, 0);
+        Link& wire = g.Find(b)->In("geometry")->link;
+        wire = {a, 0};
+        const uint32_t via = AddVia(g, wire);
+        const uint32_t parent = AddFrame(g, {"b"});
+        const uint32_t child = AddFrame(g, {"a"});
+        g.FindFrame(child)->parent = parent;
+        g.FindFrame(child)->reroutes = {via};
+        if (childFirst) std::swap(g.frames.front(), g.frames.back());
+
+        CHECK(RemoveFromFrame(g, {"a", "b"}, {via}));
+        CHECK(g.frames.size() == 1 && !g.FindFrame(child));
+        CHECK(FrameOfNode(g, "a") == parent && FrameOfReroute(g, via) == parent);
+        CHECK(FrameOfNode(g, "b") == 0 && wire.via == via);
+        CHECK(!RemoveFromFrame(g, {"b"}, {}));
+    }
+}
+
+TEST(frame_box_from_contents)
+{
+    Graph g;
+    AddNode(g, "grid", "a", -20, 40);
+    AddNode(g, "grid", "b", 100, -30);
+    const uint32_t frame = AddFrame(g, {"a", "b"});
+    const FrameLayout at{[](const Node& n) { return Box{n.x, n.y, n.x + 50, n.y + 20}; }};
+
+    const Box nodes = FrameBox(g, frame, at);
+    CHECK(nodes.l == -32 && nodes.t == -64 && nodes.r == 162 && nodes.b == 72);
+
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 180, 80});
+    g.FindFrame(frame)->reroutes = {via};
+    const Box withReroute = FrameBox(g, frame, at);
+    CHECK(withReroute.l == -32 && withReroute.t == -64 && withReroute.r == 198 && withReroute.b == 98);
+}
+
+TEST(move_frame_moves_nested)
+{
+    Graph g;
+    AddNode(g, "grid", "a", 20, 30);
+    AddNode(g, "grid", "outside", 50, 60);
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 40, 50});
+    const uint32_t parent = AddFrame(g, {});
+    const uint32_t child = AddFrame(g, {"a"});
+    g.FindFrame(child)->parent = parent;
+    g.FindFrame(child)->reroutes = {via};
+
+    CHECK(MoveFrame(g, parent, 10, 5));
+    CHECK(g.FindKey("a")->x == 30 && g.FindKey("a")->y == 35);
+    CHECK(g.FindReroute(via)->x == 50 && g.FindReroute(via)->y == 55);
+    CHECK(g.FindKey("outside")->x == 50 && g.FindKey("outside")->y == 60);
+}
+
+TEST(frame_at_innermost)
+{
+    Graph g;
+    AddNode(g, "grid", "a", 20, 30);
+    const uint32_t parent = AddFrame(g, {});
+    const uint32_t child = AddFrame(g, {"a"});
+    g.FindFrame(child)->parent = parent;
+    const FrameLayout at{[](const Node& n) { return Box{n.x, n.y, n.x + 50, n.y + 20}; }};
+
+    for (bool childFirst : {false, true}) {
+        if (childFirst) std::swap(g.frames.front(), g.frames.back());
+        const Box box = FrameBox(g, parent, at);
+        CHECK(box.l == -4 && box.t == -38 && box.r == 94 && box.b == 74);
+        CHECK(FrameAt(g, {30, 40}, at) == child);
+        CHECK(FrameAt(g, {30, -20}, at) == parent);
+        CHECK(FrameAt(g, {200, 200}, at) == 0);
+    }
+}
 
 TEST(connect_replaces_via)
 {

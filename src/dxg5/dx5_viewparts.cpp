@@ -1,7 +1,10 @@
 #include "dxg5/viewparts.h"
 
 #include <algorithm>
+#include <optional>
+#include <unordered_map>
 #include <unordered_set>
+#include <utility>
 
 namespace dx5 {
 
@@ -172,6 +175,220 @@ uint32_t FrameOfReroute(const Graph& g, uint32_t reroute)
     for (const Frame& f : g.frames)
         if (std::find(f.reroutes.begin(), f.reroutes.end(), reroute) != f.reroutes.end()) return f.id;
     return 0;
+}
+
+namespace {
+
+std::vector<uint32_t> FrameAncestors(const Graph& g, uint32_t id)
+{
+    std::vector<uint32_t> ancestors;
+    std::unordered_set<uint32_t> seen;
+    while (id && seen.insert(id).second) {
+        const Frame* frame = g.FindFrame(id);
+        if (!frame) break;
+        ancestors.push_back(id);
+        id = frame->parent;
+    }
+    return ancestors;
+}
+
+template <class T>
+void DetachMembers(std::vector<T>& members, const std::unordered_set<T>& selected,
+                   std::vector<T>& detached)
+{
+    EraseIf(members, [&](const T& member) {
+        if (!selected.count(member)) return false;
+        detached.push_back(member);
+        return true;
+    });
+}
+
+using FrameBoundsCache = std::unordered_map<uint32_t, std::optional<Box>>;
+
+std::optional<Box> CollectFrameBounds(const Graph& g, const Frame& frame, const FrameLayout& at,
+                                      FrameBoundsCache& boxes)
+{
+    const auto [entry, inserted] = boxes.try_emplace(frame.id);
+    // An unfinished entry also stops recursion if a parent cycle has not been tidied.
+    auto& cached = entry->second;
+    if (!inserted) return cached;
+
+    std::optional<Box> bounds;
+    auto include = [&](Box box) {
+        if (!bounds) {
+            bounds = box;
+            return;
+        }
+        bounds->l = std::min(bounds->l, box.l);
+        bounds->t = std::min(bounds->t, box.t);
+        bounds->r = std::max(bounds->r, box.r);
+        bounds->b = std::max(bounds->b, box.b);
+    };
+    if (at.nodeBox) {
+        for (const std::string& key : frame.nodes)
+            if (const Node* node = g.FindKey(key)) include(at.nodeBox(*node));
+    }
+    for (uint32_t id : frame.reroutes) {
+        if (const Reroute* reroute = g.FindReroute(id)) {
+            const double x = reroute->x, y = reroute->y, radius = at.rerouteR;
+            include({x - radius, y - radius, x + radius, y + radius});
+        }
+    }
+    for (const Frame& child : g.frames) {
+        if (child.parent != frame.id) continue;
+        if (const auto box = CollectFrameBounds(g, child, at, boxes)) include(*box);
+    }
+    if (bounds) {
+        cached = Box{bounds->l - at.pad, bounds->t - (at.titleH + at.pad),
+                     bounds->r + at.pad, bounds->b + at.pad};
+    }
+    return cached;
+}
+
+}  // namespace
+
+uint32_t JoinInFrame(Graph& g, const std::vector<std::string>& nodeKeys, const std::vector<uint32_t>& reroutes)
+{
+    Frame joined;
+    std::unordered_set<std::string> selectedNodes;
+    std::unordered_set<uint32_t> selectedReroutes;
+    for (const std::string& key : nodeKeys)
+        if (g.FindKey(key) && selectedNodes.insert(key).second) joined.nodes.push_back(key);
+    for (uint32_t id : reroutes)
+        if (g.FindReroute(id) && selectedReroutes.insert(id).second) joined.reroutes.push_back(id);
+    if (joined.nodes.empty() && joined.reroutes.empty()) return 0;
+
+    const uint32_t firstFrame = joined.nodes.empty() ? FrameOfReroute(g, joined.reroutes.front())
+                                                     : FrameOfNode(g, joined.nodes.front());
+    auto common = FrameAncestors(g, firstFrame);
+    auto intersect = [&](uint32_t id) {
+        if (common.empty()) return;
+        const auto ancestors = FrameAncestors(g, id);
+        EraseIf(common, [&](uint32_t candidate) {
+            return std::find(ancestors.begin(), ancestors.end(), candidate) == ancestors.end();
+        });
+    };
+    for (const std::string& key : joined.nodes) intersect(FrameOfNode(g, key));
+    for (uint32_t id : joined.reroutes) intersect(FrameOfReroute(g, id));
+
+    for (Frame& frame : g.frames) {
+        EraseIf(frame.nodes, [&](const std::string& key) { return selectedNodes.count(key) != 0; });
+        EraseIf(frame.reroutes, [&](uint32_t id) { return selectedReroutes.count(id) != 0; });
+    }
+    const uint32_t id = NewViewId(g);
+    joined.id = id;
+    joined.parent = common.empty() ? 0 : common.front();
+    g.frames.push_back(std::move(joined));
+    TidyViewParts(g);
+    return g.FindFrame(id) ? id : 0;
+}
+
+bool RemoveFrame(Graph& g, uint32_t frame)
+{
+    const Frame* removed = g.FindFrame(frame);
+    if (!removed) return false;
+
+    Frame* parent = g.FindFrame(removed->parent);
+    if (parent == removed) parent = nullptr;
+    if (parent) {
+        parent->nodes.insert(parent->nodes.end(), removed->nodes.begin(), removed->nodes.end());
+        parent->reroutes.insert(parent->reroutes.end(), removed->reroutes.begin(), removed->reroutes.end());
+    }
+    for (Frame& child : g.frames)
+        if (child.parent == frame) child.parent = parent ? parent->id : 0;
+    EraseIf(g.frames, [&](const Frame& f) { return f.id == frame; });
+    TidyViewParts(g);
+    return true;
+}
+
+bool RemoveFromFrame(Graph& g, const std::vector<std::string>& nodeKeys, const std::vector<uint32_t>& reroutes)
+{
+    const std::unordered_set<std::string> selectedNodes(nodeKeys.begin(), nodeKeys.end());
+    const std::unordered_set<uint32_t> selectedReroutes(reroutes.begin(), reroutes.end());
+
+    // Collect each frame's selection before adding it to its parent.
+    std::vector<Frame> detached;
+    for (Frame& frame : g.frames) {
+        Frame members;
+        members.parent = frame.parent;
+        DetachMembers(frame.nodes, selectedNodes, members.nodes);
+        DetachMembers(frame.reroutes, selectedReroutes, members.reroutes);
+        if (!members.nodes.empty() || !members.reroutes.empty()) detached.push_back(std::move(members));
+    }
+    if (detached.empty()) return false;
+
+    for (const Frame& members : detached) {
+        if (Frame* parent = g.FindFrame(members.parent)) {
+            parent->nodes.insert(parent->nodes.end(), members.nodes.begin(), members.nodes.end());
+            parent->reroutes.insert(parent->reroutes.end(), members.reroutes.begin(), members.reroutes.end());
+        }
+    }
+    TidyViewParts(g);
+    return true;
+}
+
+bool RenameFrame(Graph& g, uint32_t frame, const std::string& name)
+{
+    Frame* target = g.FindFrame(frame);
+    if (!target) return false;
+    target->name = name.empty() ? "Frame" : name;
+    return true;
+}
+
+bool MoveFrame(Graph& g, uint32_t frame, double dx, double dy)
+{
+    const Frame* root = g.FindFrame(frame);
+    if (!root) return false;
+
+    std::vector<const Frame*> pending{root};
+    std::unordered_set<uint32_t> seenFrames, movedReroutes;
+    std::unordered_set<std::string> movedNodes;
+    while (!pending.empty()) {
+        const Frame* current = pending.back();
+        pending.pop_back();
+        if (!seenFrames.insert(current->id).second) continue;
+        for (const std::string& key : current->nodes) {
+            if (Node* node = g.FindKey(key); node && movedNodes.insert(key).second) {
+                node->x += dx;
+                node->y += dy;
+            }
+        }
+        for (uint32_t id : current->reroutes) {
+            if (Reroute* reroute = g.FindReroute(id); reroute && movedReroutes.insert(id).second) {
+                reroute->x += dx;
+                reroute->y += dy;
+            }
+        }
+        for (const Frame& child : g.frames)
+            if (child.parent == current->id) pending.push_back(&child);
+    }
+    return true;
+}
+
+Box FrameBox(const Graph& g, uint32_t frame, const FrameLayout& at)
+{
+    const Frame* target = g.FindFrame(frame);
+    if (!target) return {};
+    FrameBoundsCache boxes;
+    return CollectFrameBounds(g, *target, at, boxes).value_or(Box{});
+}
+
+uint32_t FrameAt(const Graph& g, Pt p, const FrameLayout& at)
+{
+    FrameBoundsCache boxes;
+    uint32_t hit = 0;
+    size_t deepest = 0;
+    for (const Frame& frame : g.frames) {
+        const auto box = CollectFrameBounds(g, frame, at, boxes);
+        if (box && p.x >= box->l && p.x <= box->r && p.y >= box->t && p.y <= box->b) {
+            const size_t depth = FrameAncestors(g, frame.id).size();
+            if (depth > deepest) {
+                deepest = depth;
+                hit = frame.id;
+            }
+        }
+    }
+    return hit;
 }
 
 }  // namespace dx5
