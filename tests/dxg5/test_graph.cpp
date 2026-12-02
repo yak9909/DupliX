@@ -79,7 +79,7 @@ TEST(v3_round_trip)
     g.Find(s)->space = 1;
     g.Find(o)->In("geometry")->link = {s, 0};
     const std::string text = Serialize(g);
-    CHECK(text.rfind("DupliX graph 4\n", 0) == 0);
+    CHECK(text.rfind("DupliX graph 5\n", 0) == 0);
     CHECK(text.find(" level=leaves space=world") != std::string::npos);
     Graph back;
     std::string err;

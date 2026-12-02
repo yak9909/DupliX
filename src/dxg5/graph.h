@@ -1,5 +1,5 @@
 // DupliX 2 (design v5, 2 and 7): the graph. Nodes joined by wires; a wire feeds one input from one output, whether
-// it carries a geometry or a value. The stored form is version 2 of the line format (one statement per line);
+// it carries a geometry or a value. The stored form uses one statement per line;
 // version 1 (P1's graphs) is read and converted.
 #pragma once
 
@@ -15,7 +15,8 @@ namespace dx5 {
 
 // 3: a node's level= and space= (design v5 20.4); 4: a vector input's components (`in <id> count.x link ...`), X / Y /
 // Z inputs of one vector (Rack design 6.6). 2 and 3 read the same (their cx / sx / rotation_x ... become components).
-constexpr int kFormatVersion = 4;
+// 5: view-only frames and reroutes.
+constexpr int kFormatVersion = 5;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumLayers = 8;
@@ -23,6 +24,24 @@ constexpr int kNumLayers = 8;
 struct Link {
     uint32_t from = 0;  // 0: no wire
     int output = 0;
+    uint32_t via = 0;   // reroute just before the input (0: direct wire)
+};
+
+struct Frame {
+    uint32_t id = 0;
+    std::string name = "Frame";
+    uint32_t color = 0;  // 0: none; otherwise 0x1000000 | 0xRRGGBB
+    uint32_t parent = 0;
+    std::vector<std::string> nodes;
+    std::vector<uint32_t> reroutes;
+};
+
+struct Reroute {
+    uint32_t id = 0;
+    double x = 0, y = 0;
+    uint32_t fromNode = 0;
+    int fromOutput = 0;
+    uint32_t fromReroute = 0;  // when set, takes precedence over fromNode/fromOutput
 };
 
 struct InputSlot {
@@ -81,11 +100,17 @@ struct Graph {
     MacroSetting macros[kNumMacros];
     MacroSetting intMacros[kNumIntMacros];
     std::vector<std::string> unknownLines;
+    std::vector<Frame> frames;
+    std::vector<Reroute> reroutes;
 
     Node* Find(uint32_t id);
     const Node* Find(uint32_t id) const;
     const Node* FindKey(const std::string& key) const;
     Node* FindKey(const std::string& key);
+    Frame* FindFrame(uint32_t id);
+    const Frame* FindFrame(uint32_t id) const;
+    Reroute* FindReroute(uint32_t id);
+    const Reroute* FindReroute(uint32_t id) const;
     const Node* OutputNode() const;
 };
 
@@ -124,7 +149,7 @@ bool InputVisible(const Graph& g, const Node& n, int k);
 bool LinkActive(const Graph& g, const Node& n, int k);
 
 std::string Serialize(const Graph& g);
-// Reads version 2, and version 1 (converted: design v5 7). False only when the text is not a DupliX graph.
+// Reads the line format and converts version 1 (design v5 7). False only when the text is not a DupliX graph.
 bool Parse(const std::string& text, Graph* out, std::string* error = nullptr);
 
 // "Macro 7" / "Int Macro 2" or the name the editor gave it.

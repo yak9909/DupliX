@@ -1,4 +1,4 @@
-// DupliX 2 (design v5, 7): the graph's stored form (version 3; version 2 reads the same) and the conversion of version 1 graphs.
+// DupliX 2 (design v5, 7): the graph's stored form and the conversion of version 1 graphs.
 #include "dxg5/graph.h"
 
 #include <algorithm>
@@ -12,6 +12,7 @@
 
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
+#include "dxg5/viewparts.h"
 #include "dxg5/xform.h"
 #include "graph/graph.h"
 
@@ -31,12 +32,17 @@ bool ParseInt(const std::string& s, T* v, int base = 10)
     return r.ec == std::errc() && r.ptr == s.data() + s.size();
 }
 
-std::vector<std::string> Split(const std::string& line, size_t restAfter = 0, std::string* rest = nullptr)
+std::vector<std::string> Split(const std::string& line, size_t restAfter = 0, std::string* rest = nullptr,
+                               bool keepLeadingSpaces = false)
 {
     std::vector<std::string> t;
     size_t i = 0;
     const size_t n = line.size();
     while (i < n) {
+        if (rest && keepLeadingSpaces && t.size() == restAfter) {
+            *rest = line.substr(i + 1);  // only the first separator belongs to the fields
+            return t;
+        }
         while (i < n && line[i] == ' ') i++;
         if (i >= n) break;
         if (rest && restAfter && t.size() == restAfter) {
@@ -111,6 +117,33 @@ std::string UnescapeLine(const std::string& s)
         }
     }
     return o;
+}
+
+std::string LinkText(const Link& link)
+{
+    std::string s = " link " + std::to_string(link.from) + " " + std::to_string(link.output);
+    if (link.via) s += " via " + std::to_string(link.via);
+    return s + "\n";
+}
+
+std::string FrameColorText(uint32_t color)
+{
+    if (!color) return "-";
+    char hex[7];
+    std::snprintf(hex, sizeof(hex), "%06x", static_cast<unsigned>(color & 0xffffff));
+    return hex;
+}
+
+bool ParseFrameColor(const std::string& text, uint32_t* color)
+{
+    if (text == "-") {
+        *color = 0;
+        return true;
+    }
+    uint32_t rgb = 0;
+    if (text.size() != 6 || !ParseInt(text, &rgb, 16)) return false;
+    *color = 0x1000000 | rgb;
+    return true;
 }
 
 std::string ValueText(const Value& v)
@@ -693,19 +726,28 @@ std::string SerializeBody(const Graph& g, bool top)
         s += "\n";
         for (const InputSlot& in : n.inputs) {
             if (in.link.from) {
-                s += "in " + std::to_string(n.id) + " " + in.name + " link " + std::to_string(in.link.from) + " " +
-                     std::to_string(in.link.output) + "\n";
+                s += "in " + std::to_string(n.id) + " " + in.name + LinkText(in.link);
             } else {
                 const std::string v = ValueText(in.value);
                 if (!v.empty()) s += "in " + std::to_string(n.id) + " " + in.name + " const " + v + "\n";
                 for (int a = 0; a < 3; a++)  // a vector input's wired components (version 4)
                     if (in.part[a].from)
-                        s += "in " + std::to_string(n.id) + " " + in.name + "." + char('x' + a) + " link " +
-                             std::to_string(in.part[a].from) + " " + std::to_string(in.part[a].output) + "\n";
+                        s += "in " + std::to_string(n.id) + " " + in.name + "." + char('x' + a) + LinkText(in.part[a]);
             }
         }
         if (!n.text.empty() && !math) s += "text " + std::to_string(n.id) + " " + EscapeLine(n.text) + "\n";
         if (!n.label.empty()) s += "label " + std::to_string(n.id) + " " + EscapeLine(n.label) + "\n";  // version 4
+    }
+    for (const Reroute& r : g.reroutes) {
+        s += "reroute " + std::to_string(r.id) + " " + Num(r.x) + " " + Num(r.y);
+        if (r.fromReroute) s += " reroute " + std::to_string(r.fromReroute) + "\n";
+        else s += " node " + std::to_string(r.fromNode) + " " + std::to_string(r.fromOutput) + "\n";
+    }
+    for (const Frame& f : g.frames) {
+        const std::string id = std::to_string(f.id);
+        s += "frame " + id + " " + std::to_string(f.parent) + " " + FrameColorText(f.color) + " " + EscapeLine(f.name) + "\n";
+        for (const std::string& key : f.nodes) s += "fnode " + id + " " + key + "\n";
+        for (uint32_t reroute : f.reroutes) s += "freroute " + id + " " + std::to_string(reroute) + "\n";
     }
     for (const std::string& l : g.unknownLines) s += l + "\n";
     return s;
@@ -826,6 +868,7 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
             MigrateCopyScale(*out);
             MigrateSourceLayers(*out);
             WireAllExprMacros(*out);  // a formula's m3 is an input wired to a Macro node (Rack design 5)
+            TidyViewParts(*out);
             return true;
         }
     }
@@ -834,6 +877,7 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
     MigrateCopyScale(g);
     MigrateSourceLayers(g);
     WireAllExprMacros(g);
+    TidyViewParts(g);
     *out = g;
     return true;
 }
@@ -871,7 +915,7 @@ void MigrateXYZ(Graph& g)
         }
 }
 
-// version 2's lines into g (which may already hold the groups a body may use)
+// Read lines into g (which may already hold the groups a body may use).
 bool ParseBody(const std::string& text, Graph* gp)
 {
     Graph& g = *gp;
@@ -974,8 +1018,11 @@ bool ParseBody(const std::string& text, Graph* gp)
             s.name = t[2];
             bool ok = n != nullptr;
             if (ok && t[3] == "const") ok = ParseValue(t[4], &s.value);
-            else if (ok && t[3] == "link" && t.size() >= 6) ok = ParseInt(t[4], &s.link.from) && ParseInt(t[5], &s.link.output);
-            else ok = false;
+            else if (ok && t[3] == "link" && t.size() >= 6) {
+                ok = ParseInt(t[4], &s.link.from) && ParseInt(t[5], &s.link.output);
+                uint32_t via = 0;
+                if (t.size() >= 8 && t[6] == "via" && ParseInt(t[7], &via)) s.link.via = via;
+            } else ok = false;
             // a component (`count.x`, version 4) or a name before 12/01 that is one now (`cx`: Rack design 6.6)
             std::string base;
             int axis = -1;
@@ -1009,6 +1056,26 @@ bool ParseBody(const std::string& text, Graph* gp)
             } else {
                 known = false;
             }
+        } else if (w == "reroute" && t.size() >= 6) {
+            Reroute r;
+            known = ParseInt(t[1], &r.id) && r.id && !g.FindReroute(r.id) && ParseNum(t[2], &r.x) && ParseNum(t[3], &r.y);
+            if (t[4] == "reroute") known = known && ParseInt(t[5], &r.fromReroute);
+            else known = known && t[4] == "node" && t.size() >= 7 && ParseInt(t[5], &r.fromNode) && ParseInt(t[6], &r.fromOutput);
+            if (known) g.reroutes.push_back(r);
+        } else if (w == "frame" && t.size() >= 4) {
+            Frame f;
+            t = Split(line, 4, &rest, true);
+            known = ParseInt(t[1], &f.id) && f.id && !g.FindFrame(f.id) && ParseInt(t[2], &f.parent) && ParseFrameColor(t[3], &f.color);
+            if (known) {
+                f.name = UnescapeLine(rest);
+                g.frames.push_back(std::move(f));
+            }
+        } else if ((w == "fnode" || w == "freroute") && t.size() >= 3) {
+            uint32_t id = 0, reroute = 0;
+            Frame* f = ParseInt(t[1], &id) ? g.FindFrame(id) : nullptr;
+            if (f && w == "fnode") f->nodes.push_back(t[2]);
+            else if (f && ParseInt(t[2], &reroute)) f->reroutes.push_back(reroute);
+            else known = false;
         } else if (w == "label" && t.size() >= 2) {  // a Rack duplication's name (version 4)
             t = Split(line, 2, &rest);
             uint32_t id = 0;
@@ -1037,8 +1104,13 @@ bool ParseBody(const std::string& text, Graph* gp)
         }
     for (const Node& n : g.nodes)
         if (n.id >= g.nextId) g.nextId = n.id + 1;
+    for (const Frame& f : g.frames)
+        if (f.id >= g.nextId) g.nextId = f.id + 1;
+    for (const Reroute& r : g.reroutes)
+        if (r.id >= g.nextId) g.nextId = r.id + 1;
     for (Node& n : g.nodes)
         if (n.type == "expr") MigrateFormula(n);
+    TidyViewParts(g);
     return true;
 }
 
