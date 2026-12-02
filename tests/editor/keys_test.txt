@@ -8,6 +8,8 @@ click
 mark
 key g
 move 80 0 4
+release-capture
+expect-moved g
 click
 expect-moved g
 mark
@@ -83,4 +85,26 @@ hold ctrl
 key z
 release ctrl
 expect-count 7
+
+# Escape restores an added node's starting position after the mouse is released by the host.
+point 300 450
+hold shift
+key a
+release shift
+type grid
+key enter
+mark
+move 30 30 3
+release-capture
+expect-moved last
+key esc
+expect-count 8
+expect-not-moved last
+point 300 450
+expect-at last
+hold ctrl
+key z
+release ctrl
+expect-count 7
+expect-no-node last
 end

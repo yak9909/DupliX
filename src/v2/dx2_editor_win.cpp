@@ -2850,6 +2850,7 @@ void FitAll()
 //   size W H | zoom Z | fit | wait MS | hold ctrl|shift | release ctrl|shift | mark | log TEXT | dump | end
 //   point X Y | point KEY title|body|op|value INPUT|out N|in INPUT    the cursor (the next steps use it)
 //   down | up | click | dbl | rclick | move DX DY [STEPS]             at the cursor / from it (the button held)
+//   release-capture                                                release the mouse and check that the editor recaptures it
 //   key NAME (tab esc enter delete x a g z home up down left right back) | type TEXT | edit TEXT (the edit box)
 //   menu-hover TEXT | menu-click TEXT | menu-point X Y (the first level's client point)
 //   shot nodes|rack PATH | expect-file PATH | expect-part KEY INPUT AXIS FROMKEY
@@ -3167,6 +3168,9 @@ void TestStep(const std::string& line)
     } else if (c == "rclick") {
         PostMouse(WM_RBUTTONDOWN, g_test.cursor);
         PostMouse(WM_RBUTTONUP, g_test.cursor);
+    } else if (c == "release-capture") {
+        const bool released = ReleaseCapture() != FALSE;
+        Check(released && GetCapture() == g_win.wnd, line + " (editor recaptures the mouse)");
     } else if (c == "move") {
         const int steps = std::max(1, (int)num(3));
         const POINT from = g_test.cursor;
@@ -3781,14 +3785,15 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         ReleaseCapture();
         return 0;
     case WM_CAPTURECHANGED:
-        if (g_win.drag == Drag::Grab) {
-            if (s && (HWND)l != h) EndGrab(true);
-            return 0;
-        }
-        if (g_win.drag != Drag::None && !l && Held(g_win.drag == Drag::Pan ? VK_MBUTTON : VK_LBUTTON)) {
-            // the mouse was let go by no one (After Effects released it) while the button is still held: hold it again
+        if (g_win.drag != Drag::None && !l &&
+            (g_win.drag == Drag::Grab || Held(g_win.drag == Drag::Pan ? VK_MBUTTON : VK_LBUTTON))) {
+            // After Effects can release capture without handing it to another window. Keep the drag active.
             Log("editor: drag %d: the mouse was released by no one, held again", (int)g_win.drag);
             SetCapture(h);
+            return 0;
+        }
+        if (g_win.drag == Drag::Grab) {
+            if (s && (HWND)l != h) EndGrab(true);
             return 0;
         }
         if (g_win.drag != Drag::None && (HWND)l != h) {
