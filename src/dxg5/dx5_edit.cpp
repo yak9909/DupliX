@@ -459,6 +459,14 @@ bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
     *r = {s, axis, d};
     return true;
 }
+
+Link* InputLink(Graph& g, Node& node, const std::string& input, PartRef& resolved)
+{
+    if (ResolvePart(g, node.id, input, &resolved)) return &resolved.slot->part[resolved.axis];
+    resolved.slot = node.In(input);
+    return resolved.slot ? &resolved.slot->link : nullptr;
+}
+
 void SetComponent(InputSlot* s, int axis, double v)
 {
     Value vec;
@@ -467,6 +475,13 @@ void SetComponent(InputSlot* s, int axis, double v)
     s->value = vec;
 }
 }  // namespace
+
+Link* InputLink(Graph& g, uint32_t to, const std::string& input)
+{
+    Node* node = g.Find(to);
+    PartRef resolved;
+    return node ? InputLink(g, *node, input, resolved) : nullptr;
+}
 
 bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why)
 {
@@ -477,23 +492,24 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     const Node* a = g.Find(from);
     Node* b = g.Find(to);
     if (!a || !b || from == to) return no("no such node");
-    if (PartRef pr; ResolvePart(g, to, input, &pr)) {
+    PartRef target;
+    Link* link = InputLink(g, *b, input, target);
+    if (!link) return no(b->key + " has no input " + input);
+    if (target.axis >= 0) {
         // a wire into one component: the adapter (Rack design 6.6)
         if (output < 0 || output >= (int)OutputsOf(g, *a).size()) return no(a->key + " has no output " + std::to_string(output));
         const Type ot = OutputType(g, *a, output);
         if (!(ot == Type::Float || ot == Type::Int || ot == Type::Bool || ot == Type::Any))
             return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
-        if ((pr.def->structural || !pr.def->field) && IsField(g, from, output)) return no(input + " cannot vary per element");
+        if ((target.def->structural || !target.def->field) && IsField(g, from, output)) return no(input + " cannot vary per element");
         if (Feeds(g, to, from)) return no("that would make a loop");
-        pr.slot->part[pr.axis] = {from, output, 0};
-        pr.slot->link = {};
+        *link = {from, output, 0};
+        target.slot->link = {};
         TidyViewParts(g);
         return true;
     }
     const std::vector<OutputDef> outs = OutputsOf(g, *a);
     const InputDef* in = DefOf(g, to, input);
-    InputSlot* slot = b->In(input);
-    if (!slot) return no(b->key + " has no input " + input);
     if (output < 0 || output >= (int)outs.size()) return no(a->key + " has no output " + std::to_string(output));
     const Type ot = OutputType(g, *a, output);
     const Type it = in ? in->type : Type::Any;
@@ -512,8 +528,8 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         if (!r.empty()) return no(r);
     }
     if (Feeds(g, to, from)) return no("that would make a loop");
-    slot->link = {from, output, 0};
-    for (Link& p : slot->part) p = {};  // a whole vector takes off the components' wires
+    *link = {from, output, 0};
+    for (Link& p : target.slot->part) p = {};  // a whole vector takes off the components' wires
     TidyViewParts(g);
     return true;
 }

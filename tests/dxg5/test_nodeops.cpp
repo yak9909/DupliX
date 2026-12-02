@@ -262,3 +262,23 @@ TEST(connect_via_reroute)
     CHECK(!ConnectVia(g, via, dst, "missing", &why));
     CHECK(!why.empty() && part.via == via);
 }
+
+TEST(connect_via_reroute_component)
+{
+    Graph g;
+    const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
+    const uint32_t dst = AddNode(g, "grid", "dst", 560, 0);
+    CHECK(Connect(g, src, 1, dst, "spacing.y", nullptr));
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 380, 40, src, 2, 0});
+
+    const InputSlot& spacing = *g.Find(dst)->In("spacing");
+    CHECK(InputLink(g, dst, "spacing.x") == &spacing.part[0]);
+    CHECK(ConnectVia(g, via, dst, "spacing.x", nullptr));
+    CHECK(!spacing.link.from);
+    CHECK(spacing.part[0].from == src && spacing.part[0].output == 2 && spacing.part[0].via == via);
+    CHECK(spacing.part[1].from == src && spacing.part[1].output == 1 && !spacing.part[1].via);
+
+    CHECK(ConnectVia(g, via, dst, "sz", nullptr));  // legacy name for spacing.z
+    CHECK(spacing.part[2].from == src && spacing.part[2].output == 2 && spacing.part[2].via == via);
+}

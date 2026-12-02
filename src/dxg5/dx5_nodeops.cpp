@@ -111,26 +111,6 @@ Frame* InnermostFrame(const std::vector<FrameBounds>& boxes, Pt at)
     return inner ? inner->frame : nullptr;
 }
 
-// Connect resolves component syntax first, including names from older graphs.
-Link* ConnectionSlot(Graph& g, Node& node, const std::string& input)
-{
-    std::string base;
-    int axis = -1;
-    const std::string alias = OldPartName(node.type, input);
-    if (PartName(alias.empty() ? input : alias, &base, &axis)) {
-        InputSlot* slot = node.In(base);
-        const NodeDef* def = DefFor(g, node.type);
-        const int k = def ? def->Input(base) : -1;
-        if (slot && k >= 0 && axis < def->inputs[k].dims) {
-            const Type type = node.type == "vmath"
-                ? MathInputType(g, node, static_cast<int>(slot - node.inputs.data())) : def->inputs[k].type;
-            if (type == Type::Vector) return &slot->part[axis];
-        }
-    }
-    InputSlot* slot = node.In(input);
-    return slot ? &slot->link : nullptr;
-}
-
 }  // namespace
 
 std::array<Pt, 4> WireControls(Pt a, Pt b, double minDx)
@@ -351,7 +331,12 @@ bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& inpu
     auto reroutes = g.reroutes;
     auto frames = g.frames;
     if (!Connect(g, from, output, to, input, why)) return false;
-    ConnectionSlot(g, *g.Find(to), input)->via = reroute;
+    Link* link = InputLink(g, to, input);
+    if (!link) {
+        if (why) *why = "no such input: " + input;
+        return false;
+    }
+    link->via = reroute;
     if (!g.FindReroute(reroute)) {
         g.reroutes = std::move(reroutes);
         g.frames = std::move(frames);

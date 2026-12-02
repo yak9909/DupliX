@@ -39,6 +39,8 @@ bool ChooseRemoveInput(Graph& g, uint32_t choose, const std::string& input);
 // a macro dragged from the Macros panel onto the canvas). Its key is m3, else m3_2, ... 0 for k out of range.
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y);
 bool MoveNode(Graph& g, uint32_t id, double x, double y);
+// The whole or component link at this input, including when it is unwired. Null if the input is missing.
+Link* InputLink(Graph& g, uint32_t to, const std::string& input);
 // Feeds `input` of `to` from `output` of `from` (replacing what fed it). Refused (with why) for a type that does
 // not fit, a field into an input that takes single values, or a loop.
 bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why);
