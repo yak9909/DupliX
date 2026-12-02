@@ -1,7 +1,37 @@
 size 1200 800
 fit
+wait 500
 shot nodes build/test/editor/shots/nodes.png
 expect-file build/test/editor/shots/nodes.png
 shot rack build/test/editor/shots/rack.png
 expect-file build/test/editor/shots/rack.png
+# Return to the node canvas and place a Geometry > Read node beside a Math node.
+point 44 12
+click
+point 125 650
+hold ctrl
+key a
+release ctrl
+wait 250
+type position
+wait 150
+menu-click Position
+wait 200
+click
+expect-node position1
+point 375 650
+hold ctrl
+key a
+release ctrl
+wait 250
+type math
+wait 150
+menu-click Math
+wait 200
+click
+expect-node math1
+fit
+expect-title-color position1 math1
+shot nodes build/test/editor/shots/batch2_position_after.png
+expect-file build/test/editor/shots/batch2_position_after.png
 end

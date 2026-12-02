@@ -619,6 +619,7 @@ COLORREF TitleColor(const dx5::Node& n)
     if (!d) return kDim;
     if (d->category == "Output" || n.type == "group_output") return kTitleOut;
     if (d->category == "Generate") return kTitleGen;
+    if (d->category == "Geometry" && d->menu == "Read") return kTitleVal;
     if (d->category == "Set" || d->category == "Geometry" || d->category == "Zone") return kTitleSet;
     if (d->category == "Group") return !d->outputs.empty() && d->outputs[0].type == dx5::Type::Geometry ? kTitleSet : kTitleVal;
     return kTitleVal;
@@ -3036,7 +3037,8 @@ void FitAll()
 //   shot nodes|rack PATH | expect-file PATH | expect-part KEY INPUT AXIS FROMKEY|none
 //   point KEY adapter-top INPUT | expect-popout KEY INPUT yes|no
 //   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
-//   expect-title KEY TEXT | expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
+//   expect-title KEY TEXT | expect-title-color KEY REFERENCE
+//   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
 //   expect-macro-listed I|M N | expect-op KEY OP | expect-status TEXT (in the status line) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
@@ -3438,6 +3440,10 @@ void TestStep(const std::string& line)
         const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
         const std::string t = n ? NodeTitle(G(), *n) : "(no node)";
         Check(t == Rest(line, 2), line + " (it is " + t + ")");
+    } else if (c == "expect-title-color") {
+        const dx5::Node* n = w.size() == 3 ? NodeByKey(w[1]) : nullptr;
+        const dx5::Node* reference = w.size() == 3 ? NodeByKey(w[2]) : nullptr;
+        Check(n && reference && TitleColor(*n) == TitleColor(*reference), line);
     } else if (c == "expect-const" || c == "expect-link") {
         const dx5::Node* n = w.size() > 2 ? NodeByKey(w[1]) : nullptr;
         std::string base = w.size() > 2 ? w[2] : "";
