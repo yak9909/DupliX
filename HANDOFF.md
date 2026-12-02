@@ -15,7 +15,8 @@
 - 直しその 2 は私がレビューして承認（撮影で I1・M2・M3 の色が箱・1 行の欄・Macros の欄・ラックで同じ、Position の見出しが Math と同じ紫。コピーの差分も要件どおり）。
 - 計画 D を書いた: `docs/superpowers/plans/2026-12-03-node-ops-d.md`（10 タスク: 核 1〜7、エディター 8〜10）。
   - 筆者の判断: Frame・Reroute の id はノードと同じ `nextId` の列。形の計算はグラフの座標で核に置き、位置はエディターが関数で渡す。挿入で上流の Reroute は残す。Remove from Frame は 1 つ外の Frame へ（Blender の detach）。
-- **利用者の確認待ち（計画 D）。** 承認されたら Subagent-driven（Codex が実装、Opus がレビューと見た目）で Task 1 から。台帳は `.superpowers/sdd/2026-12-03-node-ops-d/`。
+- 利用者: 「わざわざ確認しなくていい。進めて」（計画は確認なしで実行する）。
+- **計画 D を Subagent-driven で実行中。** 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（再開はここから）。Codex への共通の決まりは同じフォルダーの `implementer-contract.md`。Task 1 を Codex `t20261203-044810-18` に依頼中（BASE `be8ceb8`）。
 - 利用者の設定: 利用枠の見張りの週間枠は「見ない」（12/03 01 時、利用者の指示）。5 時間枠は 90% で止める。
 
 ## 再開の手順（2026-12-02 23 時台、操作の設計書は承認済み。Codex の上限で止まっている。セッションをクリア）
