@@ -70,6 +70,44 @@ TEST(old_vmath_sep_reads_as_separate)
     CHECK(h && h->In("position")->part[0].from == s->id && h->In("position")->part[0].output == 1);
 }
 
+TEST(old_vmath_xyz_reads_inside_group)
+{
+    Graph g;
+    CHECK(Parse("DupliX graph 4\nrevision 1\nnextid 4\n"
+                "group swap_axes 0\ngout value vector 0\nnextid 7\n"
+                "node 1 vmath 0 0 v op=vec\nin 1 a const f:1\nin 1 b const f:2\nin 1 c const f:3\n"
+                "node 2 vmath 0 0 sx op=sep_x\nin 2 a link 1 0\n"
+                "node 3 vmath 0 0 sy op=sep_y\nin 3 a link 1 0\n"
+                "node 4 vmath 0 0 sz op=sep_z\nin 4 a link 1 0\n"
+                "node 5 vmath 0 0 swapped op=vec\nin 5 a link 4 0\nin 5 b link 2 0\nin 5 c link 3 0\n"
+                "node 6 group_output 0 0 ret\nin 6 value link 5 0\nend\n"
+                "node 1 points 0 0 p\nnode 2 swap_axes 0 0 v\n"
+                "node 3 set_position 0 0 h\nin 3 geometry link 1 0\nin 3 position link 2 0\n"
+                "node 4 output 0 0 o\nin 4 geometry link 3 0\n", &g));
+    const UserGroup* group = FindUserGroup(g, "swap_axes");
+    CHECK(group && group->body);
+    if (!group || !group->body) return;
+    const Graph& body = *group->body;
+    const Node* v = body.FindKey("v");
+    const Node* swapped = body.FindKey("swapped");
+    CHECK(v && v->type == "combine_xyz" && swapped && swapped->type == "combine_xyz");
+    if (!v || !swapped) return;
+    const char* inputs[] = {"y", "z", "x"};
+    for (int axis = 0; axis < 3; ++axis) {
+        const Node* separate = body.FindKey(std::string("s") + char('x' + axis));
+        CHECK(separate && separate->type == "separate_xyz");
+        const InputSlot* vector = separate ? separate->In("vector") : nullptr;
+        CHECK(vector && vector->link.from == v->id && vector->link.output == 0);
+        const InputSlot* input = swapped->In(inputs[axis]);
+        CHECK(separate && input && input->link.from == separate->id && input->link.output == axis);
+    }
+    const auto r = Evaluate(g, EvalContext{});
+    CHECK(r.elements.size() == 1);
+    if (r.elements.size() != 1) return;
+    const auto& p = r.elements[0].pos;
+    CHECK(p[0] == 3 && p[1] == 1 && p[2] == 2);
+}
+
 TEST(xyz_code_round_trip)
 {
     Graph g;

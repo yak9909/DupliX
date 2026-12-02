@@ -239,7 +239,7 @@ const dx5::InputDef* InDef(const dx5::Node& n, const std::string& name)
 std::string ShownName(const dx5::Node& n, int k)
 {
     const dx5::InputDef* d = InDef(n, n.inputs[k].name);
-    return d ? dx5::InputLabel(*d) : dx5::SocketLabel(n.inputs[k].name);
+    return d ? dx5::InputLabel(*d) : n.inputs[k].name;
 }
 int NumOutputs(const dx5::Node& n) { return (int)dx5::OutputsOf(G(), n).size(); }
 bool IsMacroNode(const dx5::Node& n) { return n.type == "macro" || n.type == "int_macro"; }
@@ -1071,7 +1071,7 @@ void PaintNodes(HDC dc, const RECT& client)
             lr.bottom = lr.top + Z(kRowH);
             // a math node's input says what its operator takes (rot_apply: a is a Rotation, b a Vector)
             const dx5::Type mt = dx5::MathInputType(g, n, i);
-            const std::string shown = id ? dx5::InputLabel(*id) : dx5::SocketLabel(in.name);
+            const std::string shown = ShownName(n, i);
             if (VecRows(n, i)) {
                 PaintVecRows(dc, g, n, i, lr, shown);
                 continue;
