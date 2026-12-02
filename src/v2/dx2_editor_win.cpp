@@ -70,7 +70,12 @@ struct HitInfo {
     int axis = -1;  // a vector input's row (0 x, 1 y, 2 z: Rack design 6.6), -1 the input itself
 };
 
-enum class Drag { None, Move, Wire, Scrub, Pan, MacroLink, Box };
+enum class Drag { None, Move, Grab, Wire, Scrub, Pan, MacroLink, Box };
+
+struct MoveOrigin {
+    uint32_t id;
+    double x, y;
+};
 enum class View { Nodes, Rack, Code };
 constexpr int kApplyId = 9001;
 constexpr UINT_PTR kProblemTimer = 1;
@@ -142,8 +147,12 @@ struct Win {
     uint32_t dragNode = 0;
     int dragIndex = 0, dragAxis = -1;
     double startX = 0, startY = 0, startValue = 0;
-    std::vector<std::pair<uint32_t, POINT>> moveFrom;  // the nodes a title drag moves, where they started (x100)
+    std::vector<MoveOrigin> moveFrom;
     bool moved = false;
+    std::string grabLabel;
+    bool grabKeepOnCancel = false;
+    bool grabRightUp = false;
+    std::string lastAddedKey;  // the test script's "last", even after undo
     // the edit box: what it edits
     uint32_t editNode = 0;
     int editInput = -1, editMacro = -1, editAxis = -1;
@@ -1327,6 +1336,45 @@ void Save(const char* what, uint64_t drag = 0, bool live = false)
     Commit(what, {}, drag, live);
 }
 
+POINT CursorInEditor();
+
+void StartGrab(const char* label, bool keepOnCancel)
+{
+    if (!g_win.s || g_win.view != View::Nodes || g_win.drag != Drag::None) return;
+    g_win.moveFrom.clear();
+    for (uint32_t id : g_win.multi)
+        if (const dx5::Node* n = G().Find(id)) g_win.moveFrom.push_back({id, n->x, n->y});
+    if (std::find(g_win.multi.begin(), g_win.multi.end(), g_win.selected) == g_win.multi.end())
+        if (const dx5::Node* n = G().Find(g_win.selected)) g_win.moveFrom.push_back({n->id, n->x, n->y});
+    if (g_win.moveFrom.empty()) return;
+
+    g_win.start = g_win.now = CursorInEditor();
+    g_win.moved = false;
+    g_win.grabLabel = label;
+    g_win.grabKeepOnCancel = keepOnCancel;
+    g_win.drag = Drag::Grab;
+    SetCapture(g_win.wnd);
+    Redraw();
+}
+
+void MoveFromStart(POINT p)
+{
+    const double dx = (p.x - g_win.start.x) / g_win.zoom;
+    const double dy = (p.y - g_win.start.y) / g_win.zoom;
+    for (const MoveOrigin& m : g_win.moveFrom)
+        dx5::MoveNode(G(), m.id, m.x + dx, m.y + dy);
+}
+
+void EndGrab(bool cancel)
+{
+    if (cancel) MoveFromStart(g_win.start);
+    g_win.drag = Drag::None;
+    g_win.moveFrom.clear();
+    if (GetCapture() == g_win.wnd) ReleaseCapture();
+    if (!cancel || g_win.grabKeepOnCancel) Save(g_win.grabLabel.c_str());
+    Redraw();
+}
+
 void FitAll();
 
 // Tab: opens an Expression node or a group (a built-in one is only shown)
@@ -1667,6 +1715,7 @@ struct MenuState {
     std::vector<MenuLevel> levels;
     std::vector<MenuItem> root;
     bool searchable = false, columns = false;
+    bool fromAddShortcut = false;
     std::string filter;
     int result = 0;
     bool done = false;
@@ -2036,6 +2085,7 @@ LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     case WM_KEYDOWN: {
         MenuLevel& D = m->levels.back();
         const int d = (int)m->levels.size() - 1;
+        if (w == 'A' && !(l & (1L << 30))) m->fromAddShortcut = false;  // a new press can search for A
         if (w == VK_ESCAPE) {
             if (d > 0) CloseLevelsAbove(*m, d - 1);
             else m->done = true;
@@ -2062,6 +2112,9 @@ LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l)
     case WM_CHAR:
         // not while Ctrl is held (the A of the Ctrl+A that opened the menu)
         if (m->searchable && w >= 32 && w < 127 && !Held(VK_CONTROL)) {
+            // TranslateMessage can deliver the opening shortcut's character to the active menu.
+            if (m->fromAddShortcut && (w == 'A' || w == 'a')) return 0;
+            m->fromAddShortcut = false;
             m->filter += (char)w;
             MenuFilterRoot(*m);
         }
@@ -2075,12 +2128,13 @@ LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l)
 
 // Shows the menu at `client` (the editor's client point) and waits for a choice: its id, or 0 when it was closed.
 // `columns`: its headers start columns (Blender's operator menus).
-int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable, bool columns = false)
+int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable, bool columns = false, bool fromAddShortcut = false)
 {
     if (items.empty()) return 0;
     MenuState m;
     m.root = std::move(items);
     m.searchable = searchable, m.columns = columns;
+    m.fromAddShortcut = fromAddShortcut;
     m.levels.push_back(MenuLevel{});
     m.levels[0].search = searchable;
     m.levels[0].wnd = MakeLevelWindow();
@@ -2120,6 +2174,18 @@ enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNE
 
 std::string MenuLabel(const dx5::NodeDef& d) { return d.label; }
 
+// The new node is centred on the menu's opening point, then picked up for placement.
+void GrabAddedNode(uint32_t id)
+{
+    const dx5::Node* n = G().Find(id);
+    if (!n) return;
+    g_win.lastAddedKey = n->key;
+    dx5::MoveNode(G(), id, n->x - kNodeW / 2.0, n->y - WorldH(*n) / 2.0);
+    g_win.selected = id;
+    g_win.multi.clear();
+    StartGrab("add node", true);
+}
+
 // Adds a node of defs[index] (past the table: the user's groups, design v5 12.1) where the menu was opened.
 void AddAt(POINT client, size_t index)
 {
@@ -2131,17 +2197,18 @@ void AddAt(POINT client, size_t index)
     const double x = (client.x - g_win.panX) / g_win.zoom, y = (client.y - kTabH - g_win.panY) / g_win.zoom;
     const uint32_t nid = dx5::AddNodeAt(G(), type, x, y);
     if (nid) {
-        g_win.selected = nid, g_win.multi.clear();
-        Save("add node");
+        GrabAddedNode(nid);
     } else if (type == "macro" || type == "int_macro") {
         Refused(dx5::ExposeRefusal(G(), type == "int_macro"));
     }
 }
 
-// The add menu (right-click on empty space, Ctrl+A): the categories, each opening its nodes to the side (the user,
+// The add menu (right-click on empty space, Shift+A or Ctrl+A): the categories, each opening its nodes to the side (the user,
 // 11/30); typing searches every node.
-void AddMenu(POINT client)
+void AddMenu(POINT client, bool fromShortcut = false)
 {
+    if (g_win.drag != Drag::None) return;
+    if (g_win.edit) SetFocus(g_win.wnd);
     std::vector<MenuItem> items;
     const char* order[] = {"Generate", "Set", "Geometry", "Input", "Math", "Utility", "Group", "Zone", "Output"};
     const auto& defs = dx5::AllDefs();
@@ -2181,13 +2248,12 @@ void AddMenu(POINT client)
             }
         if (!c.sub.empty()) items.push_back(c);
     }
-    const int id = PickMenu(client, items, true);
+    const int id = PickMenu(client, items, true, false, fromShortcut);
     if (id >= M_ADDMACRO && id < M_ADDIMACRO + dx5::kNumIntMacros) {
         const bool isInt = id >= M_ADDIMACRO;
         const double x = (client.x - g_win.panX) / g_win.zoom, y = (client.y - kTabH - g_win.panY) / g_win.zoom;
         if (const uint32_t nid = dx5::PlaceMacroNode(G(), isInt, id - (isInt ? M_ADDIMACRO : M_ADDMACRO), x, y)) {
-            g_win.selected = nid, g_win.multi.clear();
-            Save("add macro node");
+            GrabAddedNode(nid);
         }
     } else if (id >= M_ADD && id < M_ADD + (int)(defs.size() + G().groups.size())) {
         AddAt(client, (size_t)(id - M_ADD));
@@ -2791,6 +2857,8 @@ void FitAll()
 //   expect-title KEY TEXT | expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves-min N (since mark)
 //   expect-macro-listed I|M N | expect-op KEY OP | expect-status TEXT (in the status line) | expect-node KEY
+//   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
+//   "last" is the key of the last node added from the menu or dropped from the Macros panel.
 constexpr UINT_PTR kTestTimer = 3;
 struct TestRun {
     std::vector<std::string> lines;
@@ -2833,7 +2901,19 @@ void Check(bool ok, const std::string& what)
     Log("editor test %s line %zu: %s", ok ? "ok  " : "FAIL", g_test.next, what.c_str());
 }
 
-const dx5::Node* NodeByKey(const std::string& key) { return G().FindKey(key); }
+const dx5::Node* NodeByKey(const std::string& key)
+{
+    return G().FindKey(key == "last" ? g_win.lastAddedKey : key);
+}
+
+POINT CursorInEditor()
+{
+    if (g_test.active) return g_test.cursor;
+    POINT p{};
+    GetCursorPos(&p);
+    ScreenToClient(g_win.wnd, &p);
+    return p;
+}
 
 LPARAM Pt(POINT p) { return MAKELPARAM((WORD)(short)p.x, (WORD)(short)p.y); }
 WPARAM MouseKeys()
@@ -3143,11 +3223,20 @@ void TestStep(const std::string& line)
             const MenuLevel& L = g_menu->levels.back();
             if (L.hot >= 0) hot = L.items[L.shown[L.hot]].text;
         }
-        Check(g_menu && hot == Rest(line, 1), line + " (it is " + hot + ")");
+        Check(g_menu && hot == Rest(line, 1),
+              line + " (it is " + hot + (g_menu ? ", search: " + g_menu->filter : "") + ")");
     } else if (c == "expect-no-menu") {
         Check(!g_menu, line);
     } else if (c == "expect-node") {
         Check(NodeByKey(w.size() > 1 ? w[1] : "") != nullptr, line);
+    } else if (c == "expect-no-node") {
+        Check(w.size() == 2 && !NodeByKey(w[1]), line);
+    } else if (c == "expect-at") {
+        const dx5::Node* n = w.size() == 2 ? NodeByKey(w[1]) : nullptr;
+        Check(n && In(NodeRect(*n), g_test.cursor), line);
+    } else if (c == "expect-count") {
+        const size_t n = G().nodes.size();
+        Check(w.size() == 2 && n == num(1), line + " (it is " + std::to_string(n) + ")");
     } else if (c == "expect-title") {
         const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
         const std::string t = n ? NodeTitle(G(), *n) : "(no node)";
@@ -3187,14 +3276,15 @@ void TestStep(const std::string& line)
         const bool has = code.find(Rest(line, 1)) != std::string::npos;
         Check(c == "expect-code-has" ? has : !has, line);
         if (c == "expect-code-has" ? !has : has) Log("editor test: the code is:\n%s", code.c_str());
-    } else if (c == "expect-moved") {
+    } else if (c == "expect-moved" || c == "expect-not-moved") {
         const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
-        auto it = g_test.marked.find(w.size() > 1 ? w[1] : "");
-        const bool moved = n && it != g_test.marked.end() && (n->x != it->second.first || n->y != it->second.second);
-        char b[128] = "(no node)";
-        if (n && it != g_test.marked.end())
+        auto it = n ? g_test.marked.find(n->key) : g_test.marked.end();
+        const bool marked = it != g_test.marked.end();
+        const bool moved = marked && (n->x != it->second.first || n->y != it->second.second);
+        char b[128] = "(no marked position)";
+        if (marked)
             snprintf(b, sizeof(b), "(%.1f, %.1f) -> (%.1f, %.1f)", it->second.first, it->second.second, n->x, n->y);
-        Check(moved, line + " " + b);
+        Check(marked && moved == (c == "expect-moved"), line + " " + b);
     } else if (c == "expect-saves-min") {
         const int n = g_win.saves - g_test.savesAtMark;
         Check(n >= (int)num(1), line + " (" + std::to_string(n) + ")");
@@ -3286,6 +3376,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_LBUTTONDOWN: {
         if (!s) return 0;
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        if (g_win.drag == Drag::Grab) {
+            MoveFromStart(p);
+            EndGrab(false);
+            return 0;
+        }
         if (p.y < kTabH) {
             for (int i = 0; i < 3; i++)
                 if (In(TabRect((View)i), p) && g_win.view != (View)i) SetView((View)i);
@@ -3365,7 +3460,6 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.lifted = false;
         g_win.snapNode = 0, g_win.snapInput = -1;
         if (hi.what == Hit::Title) {
-            const dx5::Node* n = G().Find(hi.node);
             if (Held(VK_SHIFT)) {
                 // Shift: pick more nodes (Ctrl+G groups them)
                 if (g_win.selected && std::find(g_win.multi.begin(), g_win.multi.end(), g_win.selected) == g_win.multi.end())
@@ -3378,13 +3472,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
             g_win.selected = hi.node;
             g_win.drag = Drag::Move;
-            g_win.startX = n->x, g_win.startY = n->y;
             // the picked nodes move together when one of them is dragged (11/29)
             g_win.moveFrom.clear();
             std::vector<uint32_t> moving = g_win.multi;
             if (std::find(moving.begin(), moving.end(), hi.node) == moving.end()) moving = {hi.node};
             for (uint32_t id : moving)
-                if (const dx5::Node* m = G().Find(id)) g_win.moveFrom.push_back({id, {(long)std::lround(m->x * 100), (long)std::lround(m->y * 100)}});
+                if (const dx5::Node* m = G().Find(id)) g_win.moveFrom.push_back({id, m->x, m->y});
         } else if (hi.what == Hit::GroupOpen) {
             g_win.selected = hi.node;
             OpenNode(hi.node);
@@ -3479,6 +3572,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MBUTTONDOWN:
+        if (g_win.drag == Drag::Grab) return 0;
         g_win.drag = Drag::Pan;
         g_win.start = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         g_win.startX = g_win.panX, g_win.startY = g_win.panY;
@@ -3490,9 +3584,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.now = p;
         const int dx = p.x - g_win.start.x, dy = p.y - g_win.start.y;
         if (std::abs(dx) > 3 || std::abs(dy) > 3) g_win.moved = true;
-        if (g_win.drag == Drag::Move) {
-            for (const auto& m : g_win.moveFrom)
-                dx5::MoveNode(G(), m.first, m.second.x / 100.0 + dx / g_win.zoom, m.second.y / 100.0 + dy / g_win.zoom);
+        if (g_win.drag == Drag::Move || g_win.drag == Drag::Grab) {
+            MoveFromStart(p);
         } else if (g_win.drag == Drag::Wire) {
             g_win.snapNode = 0, g_win.snapInput = -1, g_win.snapAxis = -1;
             FindSnap(p, &g_win.snapNode, &g_win.snapInput, &g_win.snapAxis);
@@ -3545,7 +3638,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_LBUTTONUP: {
-        if (!s) return 0;
+        if (!s || g_win.drag == Drag::Grab) return 0;
         // the drag is taken and ended before ReleaseCapture: it sends WM_CAPTURECHANGED at once, which would read
         // a drag still going as one cut short and end it (11/28: no wire ever connected, a click opened no edit box)
         const Drag d = g_win.drag;
@@ -3621,6 +3714,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 // let go on empty space: a Macro node there (Rack design 6)
                 const double x = (p.x - g_win.panX) / g_win.zoom, y = (p.y - kTabH - g_win.panY) / g_win.zoom;
                 if (const uint32_t id = dx5::PlaceMacroNode(G(), g_win.macroDragInt, g_win.macroDragK, x, y)) {
+                    g_win.lastAddedKey = G().Find(id)->key;
                     g_win.selected = id, g_win.multi.clear();
                     Save("add macro node");
                 }
@@ -3682,10 +3776,15 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MBUTTONUP:
+        if (g_win.drag == Drag::Grab) return 0;
         g_win.drag = Drag::None;  // first (see WM_LBUTTONUP)
         ReleaseCapture();
         return 0;
     case WM_CAPTURECHANGED:
+        if (g_win.drag == Drag::Grab) {
+            if (s && (HWND)l != h) EndGrab(true);
+            return 0;
+        }
         if (g_win.drag != Drag::None && !l && Held(g_win.drag == Drag::Pan ? VK_MBUTTON : VK_LBUTTON)) {
             // the mouse was let go by no one (After Effects released it) while the button is still held: hold it again
             Log("editor: drag %d: the mouse was released by no one, held again", (int)g_win.drag);
@@ -3708,7 +3807,15 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             Redraw();
         }
         return 0;
+    case WM_RBUTTONDOWN:
+        g_win.grabRightUp = g_win.drag == Drag::Grab;
+        if (g_win.grabRightUp) EndGrab(true);
+        return 0;
     case WM_RBUTTONUP: {
+        if (g_win.grabRightUp) {
+            g_win.grabRightUp = false;
+            return 0;
+        }
         if (s && g_win.view == View::Rack) {
             const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
             if (const RackHit* sh = RackHitAt(p)) {
@@ -3743,6 +3850,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     case WM_LBUTTONDBLCLK: {
         if (!s) return 0;
+        if (g_win.drag == Drag::Grab) return Proc(h, WM_LBUTTONDOWN, w, l);
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         const HitInfo hi = HitTest(p);
         // a second quick click on the "unused" heading folds it again (a double click is two clicks: 11/29)
@@ -3768,17 +3876,16 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     case WM_KEYDOWN:
         if (!s) return 0;
+        if (g_win.drag == Drag::Grab) {
+            if (w == VK_ESCAPE) EndGrab(true);
+            return 0;
+        }
         if ((w == VK_DELETE || (w == 'X' && !Held(VK_CONTROL))) && g_win.view == View::Nodes) {
             DeletePicked();  // X or Delete (design: Blender's X)
-        } else if (w == 'A' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
-            // Ctrl+A: the add menu at the cursor (typing searches it)
-            POINT cp = g_test.cursor;
-            if (!g_test.active) {
-                GetCursorPos(&cp);
-                ScreenToClient(h, &cp);
-            }
+        } else if (w == 'A' && (Held(VK_CONTROL) || Held(VK_SHIFT)) && g_win.view == View::Nodes) {
+            POINT cp = CursorInEditor();
             if (!In(CanvasRect(), cp)) cp = {CanvasRect().left + 40, CanvasRect().top + 40};
-            AddMenu(cp);
+            AddMenu(cp, true);
         } else if (w == VK_HOME && g_win.view == View::Nodes) {
             FitAll();
         } else if (w == VK_TAB && g_win.view == View::Nodes) {
@@ -3790,6 +3897,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             Back();
         } else if (w == 'G' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
             GroupPicked();
+        } else if (w == 'G' && g_win.view == View::Nodes) {
+            StartGrab("move", false);
         } else if (w == 'Z' && Held(VK_CONTROL)) {
             RequestUndo(Held(VK_SHIFT));
         }
@@ -3798,6 +3907,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         DestroyWindow(h);
         return 0;
     case WM_DESTROY: {
+        g_win.drag = Drag::None;
         Session* gone = g_win.s;
         if (g_win.edit) g_win.edit = nullptr;
         if (g_win.zFont) DeleteObject(g_win.zFont);
@@ -3905,6 +4015,11 @@ bool EditorShot(const std::wstring& path, int view)
 void GraphReloaded(HWND wnd)
 {
     if (wnd != g_win.wnd) return;
+    if (g_win.drag == Drag::Grab) {
+        g_win.drag = Drag::None;
+        g_win.moveFrom.clear();
+        if (GetCapture() == wnd) ReleaseCapture();
+    }
     // the graph changed outside (AE's undo): what was opened may be gone, so the view goes back to the graph
     if (!g_win.frames.empty()) {
         const Frame outer = g_win.frames.front();

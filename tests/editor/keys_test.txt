@@ -1,0 +1,86 @@
+# Node view keyboard grabs and placement (default preset).
+size 960 600
+wait 300
+
+# A click confirms G. Escape and right-click restore where the node started.
+point g title
+click
+mark
+key g
+move 80 0 4
+click
+expect-moved g
+mark
+key g
+move 80 0 4
+expect-moved g
+key esc
+expect-not-moved g
+key g
+move 80 0 4
+rclick
+expect-not-moved g
+expect-no-menu
+
+# The active node and the other selected nodes move together.
+point m2 title
+hold shift
+click
+release shift
+mark
+key g
+move 20 20 3
+expect-moved g
+expect-moved m2
+key esc
+expect-not-moved g
+expect-not-moved m2
+
+# Shift+A anchors the new Grid at the cursor. Undo is ignored until placement ends.
+point 300 450
+expect-count 7
+hold shift
+key a
+release shift
+expect-menu-levels 1
+type grid
+expect-menu-hot Grid
+key enter
+expect-no-menu
+expect-at last
+expect-count 8
+hold ctrl
+key z
+release ctrl
+expect-count 8
+move 30 30 3
+click
+expect-at last
+point 310 460
+expect-at last
+hold ctrl
+key z
+release ctrl
+expect-count 7
+expect-no-node last
+
+# Cancelling a new node's grab keeps it at the opening point, as one undo step.
+point 300 450
+hold ctrl
+key a
+release ctrl
+type grid
+key enter
+mark
+move 30 30 3
+rclick
+expect-no-menu
+expect-count 8
+expect-not-moved last
+point 300 450
+expect-at last
+hold ctrl
+key z
+release ctrl
+expect-count 7
+end

@@ -69,6 +69,7 @@ menu-click Math
 wait 200
 expect-no-menu
 expect-node math1
+click
 
 # the operators in columns, as Blender's
 point math1 op
@@ -128,6 +129,7 @@ expect-const math1 a 0.3
 expect-code-lacks 0000000
 
 # Ctrl+A: the add menu; typing searches every node
+point 125 350
 hold ctrl
 key a
 release ctrl
@@ -138,6 +140,7 @@ expect-menu-hot Vector Math
 key enter
 wait 200
 expect-node vmath1
+click
 
 # Input > Macro > M1..M32 (with names) puts that macro's node there (Rack design 6)
 point 560 440
@@ -153,6 +156,7 @@ menu-click M1
 wait 200
 expect-node m1
 expect-title m1 M1
+click
 
 # a macro dragged from the Macros panel onto empty space: a node of it there (M3 is read by a formula: no node yet)
 point macro M 3
