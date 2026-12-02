@@ -1,5 +1,9 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <functional>
+
 #include "dxg5/graph.h"
 
 namespace dx5 {
@@ -11,5 +15,42 @@ bool TidyViewParts(Graph& g);
 void CarryViewParts(const Graph& previous, Graph* out);
 uint32_t FrameOfNode(const Graph& g, const std::string& key);
 uint32_t FrameOfReroute(const Graph& g, uint32_t reroute);
+
+struct Pt { double x = 0, y = 0; };
+struct Box { double l = 0, t = 0, r = 0, b = 0; };
+
+std::array<Pt, 4> WireControls(Pt a, Pt b, double minDx);
+std::vector<Pt> WireCurve(Pt a, Pt b, double minDx);
+bool SegmentsCross(Pt a, Pt b, Pt c, Pt d, Pt* at);
+bool SegmentHitsBox(Pt a, Pt b, const Box& box);
+
+struct WireRef {
+    uint32_t to = 0;
+    std::string input;
+    int axis = -1;  // -1 for a whole input, 0..2 for a component
+};
+
+struct WireLeg {
+    uint32_t endReroute = 0;  // a shared leg ending at this reroute, or 0 when it ends at wire
+    WireRef wire;
+    std::vector<Pt> points;
+};
+
+struct LegLayout {
+    std::function<Pt(uint32_t node, int output)> outPort;
+    std::function<Pt(const WireRef&)> inPort;
+    double minDx = 40;
+};
+
+std::vector<WireLeg> BuildLegs(const Graph& g, const LegLayout& at);
+
+struct Crossing { size_t leg = 0; Pt at; };
+std::vector<Crossing> PathCrossings(const std::vector<WireLeg>& legs, const std::vector<Pt>& path);
+int CutWires(Graph& g, const std::vector<WireLeg>& legs, const std::vector<Pt>& path);
+std::vector<uint32_t> AddReroutes(Graph& g, const std::vector<WireLeg>& legs, const std::vector<Pt>& path,
+                                  const std::function<Box(const Frame&)>& frameBox);
+bool RemoveReroute(Graph& g, uint32_t reroute);
+bool MoveReroute(Graph& g, uint32_t reroute, double x, double y);
+bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& input, std::string* why);
 
 }  // namespace dx5
