@@ -965,15 +965,20 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
             Text(dc, FloatText(Component(in, a)), inner, kText, DT_RIGHT);
             continue;
         }
-        // a macro: its value at the right in the macro's colour, then its name, dim, in what is left ("…" if it
-        // does not fit: the value's width is taken first)
+        // a macro: its value at the right in the macro's colour (Rack design 2.3, as the rack colours it), then its
+        // name, dim, in what is left ("…" if it does not fit: the value's width is taken first)
+        COLORREF mc = kLinkC;
+        if (const dx5::Node* f = g.Find(row.link.from); f && IsMacroNode(*f)) {
+            const uint32_t c = dx5::MacroColour((f->type == "int_macro" ? 100 : 0) + f->setting);
+            mc = RGB(c >> 16 & 255, c >> 8 & 255, c & 255);
+        }
         int right = inner.right;
         if (!ls.value.empty()) {
-            Text(dc, ls.value, inner, kLinkC, DT_RIGHT);
+            Text(dc, ls.value, inner, mc, DT_RIGHT);
             right -= TextW(dc, ls.value) + Z(8);
         }
         const RECT nm = {nameL, inner.top, right, inner.bottom};
-        if (!ls.name.empty() && nm.right > nm.left) Text(dc, ls.name, nm, ls.value.empty() ? kLinkC : kDim, DT_LEFT);
+        if (!ls.name.empty() && nm.right > nm.left) Text(dc, ls.name, nm, ls.value.empty() ? mc : kDim, DT_LEFT);
     }
     if (adapter) {
         // the adapter: a block flush with the node's left edge over the component rows, a socket a row
