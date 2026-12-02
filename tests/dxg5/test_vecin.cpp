@@ -182,6 +182,21 @@ TEST(spread_vector_links_whole)
     CHECK(spacing.link.from == math && !HasAdapter(spacing));
 }
 
+TEST(spread_scalar_replaces_whole_vector)
+{
+    Graph g;
+    const uint32_t v = AddNode(g, "combine_xyz", "v", 0, 0);
+    const uint32_t m = AddNode(g, "math", "m", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    const uint32_t grid = AddNode(g, "grid", "g", 200, 0);
+    CHECK(Connect(g, v, 0, grid, "spacing", nullptr));
+    const InputSlot& s = *g.Find(grid)->In("spacing");
+    CHECK(s.link.from == v && !HasAdapter(s));
+    CHECK(ConnectSpread(g, m, 0, grid, "spacing", nullptr));
+    CHECK(!s.link.from && HasAdapter(s));
+    for (const Link& part : s.part) CHECK(part.from == m && part.output == 0);
+}
+
 TEST(spread_2d_links_whole)
 {
     Graph g;

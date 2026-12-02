@@ -261,11 +261,17 @@ int VecDims(const dx5::Node& n, int k)
 }
 bool HasPartPorts(const dx5::Node& n, int k)
 {
-    if (!VecRows(n, k) || VecDims(n, k) != 3) return false;
-    if (dx5::HasAdapter(n.inputs[k])) return true;
+    if (!VecRows(n, k)) return false;
+    const int dims = VecDims(n, k);
+    const auto hasPart = [dims](const dx5::InputSlot& slot) {
+        for (int a = 0; a < dims; a++)
+            if (slot.part[a].from) return true;
+        return false;
+    };
+    if (hasPart(n.inputs[k])) return true;
     // Keep the adapter's sockets available until the lifted wire is dropped.
     const dx5::Node* before = g_win.lifted && g_win.liftNode == n.id ? g_win.liftBefore.Find(n.id) : nullptr;
-    return before && dx5::HasAdapter(before->inputs[k]);
+    return before && hasPart(before->inputs[k]);
 }
 int RowsOf(const dx5::Node& n, int k) { return !Shown(n, k) ? 0 : VecRows(n, k) ? VecDims(n, k) : 1; }
 int ShownIndex(const dx5::Node& n, int k)
@@ -397,7 +403,7 @@ HitInfo HitTest(POINT p)
         for (int k = 0; k < (int)n.inputs.size(); k++) {
             if (!Shown(n, k)) continue;
             if (HasPartPorts(n, k)) {
-                for (int a = 0; a < 3; a++)
+                for (int a = 0; a < VecDims(n, k); a++)
                     if (Near(PartPort(n, k, a), p, PortR() + 3)) {
                         HitInfo pi{Hit::InPort, n.id, k};
                         pi.axis = a;
@@ -592,7 +598,7 @@ bool FindSnap(POINT p, uint32_t* node, int* input, int* axis)
         for (int k = 0; k < (int)n.inputs.size(); k++) {
             if (!Shown(n, k)) continue;
             const bool adapter = HasPartPorts(n, k);
-            for (int a = adapter ? 2 : -1; a >= (adapter ? 0 : -1); a--) {
+            for (int a = adapter ? VecDims(n, k) - 1 : -1; a >= (adapter ? 0 : -1); a--) {
                 const POINT q = a < 0 ? InPort(n, k) : PartPort(n, k, a);
                 const double d2 = double(q.x - p.x) * (q.x - p.x) + double(q.y - p.y) * (q.y - p.y);
                 if (d2 > kSnap * kSnap || d2 >= best) continue;
@@ -948,11 +954,11 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, RECT l
     }
     if (HasPartPorts(n, i)) {
         // the adapter: a small block out at the left edge, a socket a row
-        const POINT p0 = PartPort(n, i, 0), p2 = PartPort(n, i, 2);
+        const POINT first = PartPort(n, i, 0), last = PartPort(n, i, dims - 1);
         const RECT r = NodeRect(n);
-        RECT box = {p0.x - Z(2), p0.y - h / 2 + Z(2), r.left, p2.y + h / 2 - Z(2)};
+        RECT box = {first.x - Z(2), first.y - h / 2 + Z(2), r.left, last.y + h / 2 - Z(2)};
         FillRect(dc, box, RGB(58, 58, 66));
-        for (int a = 0; a < 3; a++) Port(dc, PartPort(n, i, a), TypeColor(dx5::Type::Float), in.part[a].from != 0);
+        for (int a = 0; a < dims; a++) Port(dc, PartPort(n, i, a), TypeColor(dx5::Type::Float), in.part[a].from != 0);
     } else {
         Port(dc, InPort(n, i), TypeColor(dx5::Type::Vector), false);
     }
@@ -1008,7 +1014,7 @@ void PaintNodes(HDC dc, const RECT& client)
     for (const dx5::Node& n : g.nodes)  // into a vector input's rows, through the adapter (Rack design 6.6)
         for (int k = 0; k < (int)n.inputs.size(); k++) {
             if (!Shown(n, k) || !HasPartPorts(n, k)) continue;
-            for (int ax = 0; ax < 3; ax++) {
+            for (int ax = 0; ax < VecDims(n, k); ax++) {
                 const dx5::Link& l = n.inputs[k].part[ax];
                 const dx5::Node* a = l.from ? g.Find(l.from) : nullptr;
                 if (!a) continue;
@@ -3530,9 +3536,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (!FindSnap(p, &toNode, &toInput, &toAxis)) {
                 const HitInfo hi = HitTest(p);
                 const dx5::Node* target = G().Find(hi.node);
-                if (hi.what == Hit::InPort ||
-                    (hi.what == Hit::Value && target && (hi.axis < 0 || HasPartPorts(*target, hi.index))))
+                if (hi.what == Hit::InPort || (hi.what == Hit::Value && target)) {
                     toNode = hi.node, toInput = hi.index, toAxis = hi.axis;
+                    if (hi.what == Hit::Value && hi.axis >= 0 && !HasPartPorts(*target, hi.index)) toAxis = -1;
+                }
             }
             g_win.snapNode = 0, g_win.snapInput = -1, g_win.snapAxis = -1;
             const dx5::Node* to = toNode ? G().Find(toNode) : nullptr;

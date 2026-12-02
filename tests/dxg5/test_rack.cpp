@@ -477,6 +477,36 @@ TEST(rack_value_typed)
     std::printf("  refused: %s\n", why.c_str());
 }
 
+TEST(rack_scale_xy_takes_macro_and_formula)
+{
+    Graph g;
+    const uint32_t t = AddNode(g, "transform", "t", 200, 0);
+    g.macros[1].name = "Spread";
+    std::string why;
+    CHECK(LinkMacro(g, t, "scale.x", false, 1));
+    const Node* macro = g.Find(g.Find(t)->In("scale")->part[0].from);
+    CHECK(macro && macro->type == "macro" && macro->setting == 2);
+
+    CHECK(RackSetValueText(g, t, "scale.x", "m2", &why));
+    CHECK(RackSetValueText(g, t, "scale.x", "Spread / 100", &why));
+    const Node* ex = g.Find(g.Find(t)->In("scale")->part[0].from);
+    CHECK(ex && ex->type == "expr" && RackFormulaShown(g, ex->id) == "Spread / 100");
+    EvalContext c = CtxS();
+    c.macro = [](int k, double) { return k == 1 ? 5000.0 : MacroDefault(k); };
+    CHECK(RackValueOf(g, t, "scale", 0, c).text == "50");
+
+    const uint32_t m = AddNode(g, "macro", "source", 0, 0);
+    g.Find(m)->setting = 2;
+    CHECK(Connect(g, m, 0, t, "scale.y", &why));
+    CHECK(g.Find(t)->In("scale")->part[1].from == m);
+    const std::string before = Stored(g);
+    CHECK(!Connect(g, m, 0, t, "scale.z", &why));
+    CHECK(!LinkMacro(g, t, "scale.z", false, 1));
+    CHECK(!ConnectExpression(g, t, "scale.z"));
+    CHECK(!RackSetValueText(g, t, "scale.z", "10", &why));
+    CHECK(Stored(g) == before);
+}
+
 // ---- the Layer part (Rack design 4.5) ----
 namespace {
 EvalContext Ctx8()

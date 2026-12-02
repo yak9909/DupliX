@@ -15,7 +15,7 @@ up
 expect-adapter g2 count yes
 expect-part g2 count x m2
 
-# A scalar dropped on the vector socket fans out to X / Y / Z.
+# The hidden Z socket is no target. The Z value box uses the whole input.
 expect-adapter g2 spacing no
 point m out 0
 down
@@ -23,11 +23,12 @@ move 10 0 2
 point g2 in spacing.z
 up
 expect-adapter g2 spacing no
+expect-code-lacks spacing: m
 
 point m out 0
 down
 move 10 0 2
-point g2 in spacing
+point g2 value spacing.z
 up
 expect-adapter g2 spacing yes
 expect-part g2 spacing x m
@@ -54,11 +55,52 @@ up
 expect-adapter g count no
 expect-code-has g = grid(count: v,
 
-# A scalar dropped on a 2D input remains one wire.
+# A scalar replaces the existing whole vector wire with an adapter.
 point m out 0
 down
 move 10 0 2
-point t in scale
+point g in count
+up
+expect-adapter g count yes
+expect-part g count x m
+expect-part g count y m
+expect-part g count z m
+expect-code-lacks g = grid(count: v,
+
+# A macro on Scale X exposes the two component sockets.
+point macro M 2
+down
+move -20 0 2
+point t value scale.x
+up
+expect-adapter t scale yes
+expect-part t scale x m2
+point m out 0
+down
+move 10 0 2
+point t in scale.y
+up
+expect-part t scale x m2
+expect-part t scale y m
+
+# Lift the component wires until only the whole socket is available.
+point t in scale.x
+down
+point 900 800
+up
+expect-adapter t scale yes
+point t in scale.y
+down
+point 900 800
+up
+expect-adapter t scale no
+expect-code-lacks t = transform(g, scale:
+
+# The value box of an unwired 2D input also uses the whole input.
+point m out 0
+down
+move 10 0 2
+point t value scale.y
 up
 expect-adapter t scale no
 expect-code-has t = transform(g, scale: m)

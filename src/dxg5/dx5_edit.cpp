@@ -293,7 +293,7 @@ bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
     if (!PartName(now.empty() ? input : now, &base, &axis)) return false;
     InputSlot* s = n->In(base);
     const InputDef* d = DefOf(g, id, base);
-    if (!s || !d) return false;
+    if (!s || !d || axis >= d->dims) return false;
     const Type type = n->type == "vmath" ? MathInputType(g, *n, (int)(s - n->inputs.data())) : d->type;
     if (type != Type::Vector) return false;
     *r = {s, axis, d};
@@ -319,7 +319,6 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     if (!a || !b || from == to) return no("no such node");
     if (PartRef pr; ResolvePart(g, to, input, &pr)) {
         // a wire into one component: the adapter (Rack design 6.6)
-        if (pr.def->dims != 3) return no(input + " cannot take a component wire");
         if (output < 0 || output >= (int)OutputsOf(g, *a).size()) return no(a->key + " has no output " + std::to_string(output));
         const Type ot = OutputType(g, *a, output);
         if (!(ot == Type::Float || ot == Type::Int || ot == Type::Bool || ot == Type::Any))
@@ -357,17 +356,17 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     return true;
 }
 
-bool ShowsRows(const Graph& g, const Node& n, int k)
+namespace {
+
+bool SupportsVectorRows(const Graph& g, const Node& n, int k)
 {
-    if (k < 0 || k >= (int)n.inputs.size() || n.inputs[k].link.from || n.type == "expr") return false;
+    if (n.type == "expr") return false;
     if (n.type == "vmath") return MathInputType(g, n, k) == Type::Vector;
     if (IsMathFamily(n.type)) return false;
     const NodeDef* d = DefFor(g, n.type);
     const int in = d ? d->Input(n.inputs[k].name) : -1;
     return in >= 0 && d->inputs[in].type == Type::Vector;
 }
-
-namespace {
 
 bool ScalarType(Type t) { return t == Type::Float || t == Type::Int || t == Type::Bool; }
 
@@ -396,6 +395,11 @@ bool ScalarOutput(const Graph& g, const Node& n, int output, std::map<uint32_t, 
 
 }  // namespace
 
+bool ShowsRows(const Graph& g, const Node& n, int k)
+{
+    return k >= 0 && k < (int)n.inputs.size() && !n.inputs[k].link.from && SupportsVectorRows(g, n, k);
+}
+
 bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why)
 {
     const Node* a = g.Find(from);
@@ -403,7 +407,7 @@ bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::
     InputSlot* slot = b ? b->In(input) : nullptr;
     const InputDef* d = slot ? DefOf(g, to, input) : nullptr;
     if (a && d && d->dims == 3 && !PartName(input, nullptr, nullptr) &&
-        ShowsRows(g, *b, (int)(slot - b->inputs.data())) && output >= 0 && output < (int)OutputsOf(g, *a).size()) {
+        SupportsVectorRows(g, *b, (int)(slot - b->inputs.data())) && output >= 0 && output < (int)OutputsOf(g, *a).size()) {
         std::map<uint32_t, bool> checked;
         if (ScalarOutput(g, *a, output, checked)) {
             // The same type, field and cycle checks apply to each part.
@@ -652,7 +656,6 @@ void WireAllExprMacros(Graph& g)
 bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component: an Expression into it (Rack design 6.6)
-        if (pr.def->dims != 3) return false;
         const Node* n = g.Find(id);
         const std::string now = OldPartName(n->type, input).empty() ? input : OldPartName(n->type, input);
         const uint32_t ex = AddNode(g, "expr", UniqueKey(g, n->key + "." + now), n->x - 220, n->y);
@@ -693,7 +696,7 @@ std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, T
 bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int k)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {
-        if (pr.def->dims != 3 || k < 0 || k >= 32) return false;
+        if (k < 0 || k >= 32) return false;
         const Node* n = g.Find(id);
         const uint32_t m = MacroNode(g, isInt, k, n->x, n->y);
         ResolvePart(g, id, input, &pr);  // MacroNode may have moved the nodes
