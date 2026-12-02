@@ -16,7 +16,7 @@
 - 計画 D を書いた: `docs/superpowers/plans/2026-12-03-node-ops-d.md`（10 タスク: 核 1〜7、エディター 8〜10）。
   - 筆者の判断: Frame・Reroute の id はノードと同じ `nextId` の列。形の計算はグラフの座標で核に置き、位置はエディターが関数で渡す。挿入で上流の Reroute は残す。Remove from Frame は 1 つ外の Frame へ（Blender の detach）。
 - 利用者: 「わざわざ確認しなくていい。進めて」（計画は確認なしで実行する）。
-- **計画 D を Subagent-driven で実行中。** 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（再開はここから）。Codex への共通の決まりは同じフォルダーの `implementer-contract.md`。Task 1 を Codex `t20261203-044810-18` に依頼中（BASE `be8ceb8`）。
+- **計画 D を Subagent-driven で実行中。** 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（再開はここから）。Codex への共通の決まりは同じフォルダーの `implementer-contract.md`。Task 1 は完了（`dc8411b`・`64cb371`）。Task 2 を Codex `t20261203-051520-20` に依頼中（BASE `64cb371`）。
 - 利用者の設定: 利用枠の見張りの週間枠は「見ない」（12/03 01 時、利用者の指示）。5 時間枠は 90% で止める。
 
 ## 再開の手順（2026-12-02 23 時台、操作の設計書は承認済み。Codex の上限で止まっている。セッションをクリア）
