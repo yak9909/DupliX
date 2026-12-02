@@ -29,7 +29,7 @@ struct FGraph {
     {
         pts = AddNode(g, "points", "pts", 0, 0);
         g.Find(pts)->In("count")->value = Value::I(4);
-        vec = AddNode(g, "math_vec", "v", 0, 0);
+        vec = AddNode(g, "combine_xyz", "v", 0, 0);
         sp = AddNode(g, "set_position", "sp", 0, 0);
         g.Find(sp)->In("geometry")->link = {pts, 0};
         g.Find(sp)->In("position")->link = {vec, 0};
@@ -66,8 +66,8 @@ TEST(formula_two_outputs)
     std::string why;
     CHECK(SetFormula(f.g, f.e, "x = index * 2\ny = sin(time)", &why));
     CHECK(Names(OutputsOf(f.g, *f.g.Find(f.e))) == std::vector<std::string>({"x", "y"}));
-    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
-    f.g.Find(f.vec)->In("b")->link = {f.e, 1};
+    f.g.Find(f.vec)->In("x")->link = {f.e, 0};
+    f.g.Find(f.vec)->In("y")->link = {f.e, 1};
     const dxg::Element* el = f.El(3);
     CHECK(el && el->pos[0] == 6 && el->pos[1] == 0);
     // the lines may also be split by ;
@@ -83,7 +83,7 @@ TEST(formula_private_line)
     CHECK(SetFormula(f.g, f.e, "_d = index + 1\nvalue = _d * 2", &why));
     CHECK(Names(OutputsOf(f.g, *f.g.Find(f.e))) == std::vector<std::string>({"value"}));
     CHECK(f.Ins().empty());
-    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
+    f.g.Find(f.vec)->In("x")->link = {f.e, 0};
     CHECK(f.El(2) && f.El(2)->pos[0] == 6);
 }
 
@@ -154,13 +154,13 @@ TEST(formula_output_wires_by_name)
     FGraph f;
     std::string why;
     CHECK(SetFormula(f.g, f.e, "x = 1\ny = 2", &why));
-    f.g.Find(f.vec)->In("b")->link = {f.e, 1};
-    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
+    f.g.Find(f.vec)->In("y")->link = {f.e, 1};
+    f.g.Find(f.vec)->In("x")->link = {f.e, 0};
     CHECK(SetFormula(f.g, f.e, "y = 2\nx = 1", &why));
-    CHECK(f.g.Find(f.vec)->In("b")->link.output == 0 && f.g.Find(f.vec)->In("a")->link.output == 1);
+    CHECK(f.g.Find(f.vec)->In("y")->link.output == 0 && f.g.Find(f.vec)->In("x")->link.output == 1);
     // an output that goes takes its wires with it
     CHECK(SetFormula(f.g, f.e, "y = 2", &why));
-    CHECK(f.g.Find(f.vec)->In("a")->link.from == 0 && f.g.Find(f.vec)->In("b")->link.from == f.e);
+    CHECK(f.g.Find(f.vec)->In("x")->link.from == 0 && f.g.Find(f.vec)->In("y")->link.from == f.e);
 }
 
 TEST(formula_bad_text_untouched)
@@ -184,7 +184,7 @@ TEST(formula_random_gets_salt)
     const std::string t = f.g.Find(f.e)->text;
     CHECK(t.find("random(salt: 0x") != std::string::npos);
     CHECK(SetFormula(f.g, f.e, t, &why) && f.g.Find(f.e)->text == t);
-    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
+    f.g.Find(f.vec)->In("x")->link = {f.e, 0};
     const dxg::Element* a = f.El(1);
     const double x1 = a ? a->pos[0] : -1;
     const dxg::Element* b = f.El(2);
@@ -228,7 +228,7 @@ TEST(formula_macro_is_a_socket)
     CHECK(SetFormula(f.g, f.e, "m1 / 100 + index", &why));  // m1 = 7
     const InputSlot* s = f.g.Find(f.e)->In("m1");
     CHECK(s && s->link.from && f.g.Find(s->link.from)->type == "macro" && f.g.Find(s->link.from)->setting == 1);
-    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
+    f.g.Find(f.vec)->In("x")->link = {f.e, 0};
     const dxg::Element* el = f.El(2);
     CHECK(el && std::fabs(el->pos[0] - 2.07) < 1e-12);
     // committed again: no second Macro node
@@ -252,7 +252,7 @@ TEST(formula_macro_socket_old_graph)
     // a graph stored before: the formula reads m1 with no input of that name
     FGraph f;
     f.g.Find(f.e)->text = "m1 * 2";
-    f.g.Find(f.vec)->In("a")->link = {f.e, 0};
+    f.g.Find(f.vec)->In("x")->link = {f.e, 0};
     Graph g;
     std::string err;
     CHECK(Parse(Serialize(f.g), &g, &err));

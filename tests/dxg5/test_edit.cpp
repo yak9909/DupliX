@@ -75,14 +75,18 @@ TEST(expand_collapse)
     CHECK(e && e->type == "expr");
     if (!e) return;
     CHECK(ExpandExpression(g, e->id));
-    int math = 0, exprs = 0;
-    for (const Node& n : g.nodes) math += IsMathFamily(n.type), exprs += n.type == "expr";
-    CHECK(math == 3 && exprs == 0);  // vec, add, mul
+    int math = 0, exprs = 0, combines = 0;
+    for (const Node& n : g.nodes) {
+        math += IsMathFamily(n.type);
+        exprs += n.type == "expr";
+        combines += n.type == "combine_xyz";
+    }
+    CHECK(math == 2 && combines == 1 && exprs == 0);  // add, mul and Combine XYZ
     const auto mid = Evaluate(g, Ctx());
     CHECK(mid.elements.size() == 3 && mid.elements[2].pos[0] == before.elements[2].pos[0] && mid.elements[2].pos[1] == 100);
     std::vector<uint32_t> sel;
     for (const Node& n : g.nodes)
-        if (IsMathFamily(n.type) || n.type == "index") sel.push_back(n.id);
+        if (IsMathFamily(n.type) || n.type == "combine_xyz" || n.type == "index") sel.push_back(n.id);
     CHECK(CollapseToExpression(g, sel));
     exprs = 0, math = 0;
     for (const Node& n : g.nodes) math += IsMathFamily(n.type), exprs += n.type == "expr";

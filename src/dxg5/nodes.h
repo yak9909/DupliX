@@ -23,9 +23,9 @@ struct InputDef {
     std::string label;  // the editor's name of the input ("" : made from `name`, InputLabel)
 };
 
-// What the node view and the Rack show for an input (Rack design 6): its label, else a fixed table
-// (cx -> "Count X", where -> "Selection"), else `name` in Title Case (start_angle -> "Start Angle").
-// The code and the stored graph keep `name`.
+// Display names only. The code and stored graph keep the socket names.
+std::string SocketLabel(const std::string& name);
+// An input's explicit label, a conventional label (where -> Selection), or its socket label.
 std::string InputLabel(const InputDef& in);
 
 // "count.x" -> ("count", 0): a vector input's component (Rack design 6.6). False for a name without .x / .y / .z.
@@ -56,7 +56,7 @@ struct NodeDef {
 };
 
 // The table holds the five math families (math, vmath, compare, boolmath, rotate: design v5 6.2); FindDef also
-// answers a math operation's code name ("math_add", "vmath_dot", and the older "math_vec") with a def of that
+// answers a math operation's code name ("math_add", "vmath_dot", and the older "math_eq") with a def of that
 // operation's inputs, so the reader can call it like any node.
 const NodeDef* FindDef(const std::string& name);
 const std::vector<NodeDef>& AllDefs();
@@ -75,8 +75,10 @@ struct MathOpDef {
 };
 bool IsMathFamily(const std::string& type);
 const MathOpDef* FindMathOp(const std::string& family, const std::string& op);
-// "math_add" -> math/add, "vmath_dot" -> vmath/dot; the older "math_<op>" of any family ("math_vec", "math_eq")
+// "math_add" -> math/add, "vmath_dot" -> vmath/dot; the older "math_<op>" of any family ("math_eq")
 const MathOpDef* FindMathOpByCodeName(const std::string& name);
+// The output selected by an old XYZ operation name: vector, x, y, z, or nullptr.
+const char* LegacyXYZOutput(const std::string& name);
 std::vector<const MathOpDef*> MathOps(const std::string& family);
 // the operator a new node of the family starts with
 std::string DefaultMathOp(const std::string& family);

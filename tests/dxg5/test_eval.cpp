@@ -39,8 +39,8 @@ B SinGraph(int n)
     b.Wire(k, s, "a");
     b.Wire(s, a, "a");
     b.Set(a, "b", Value::F(20));
-    const uint32_t v = b.Add("math_vec");
-    b.Wire(a, v, "b");
+    const uint32_t v = b.Add("combine_xyz");
+    b.Wire(a, v, "y");
     const uint32_t pos = b.Add("position"), add = b.Add("math_add");
     b.Wire(pos, add, "a");
     b.Wire(v, add, "b");
@@ -175,8 +175,8 @@ TEST(accumulate_and_at)
     // x = accumulate(1) (1, 2, 3, 4)
     const uint32_t acc = b.Add("accumulate");
     b.Set(acc, "value", Value::F(1));
-    const uint32_t v = b.Add("math_vec");
-    b.Wire(acc, v, "a");
+    const uint32_t v = b.Add("combine_xyz");
+    b.Wire(acc, v, "x");
     const uint32_t s1 = b.Add("set_position");
     b.Wire(p, s1, "geometry");
     b.Wire(v, s1, "position");
@@ -184,15 +184,15 @@ TEST(accumulate_and_at)
     const uint32_t idx = b.Add("index"), sub = b.Add("math_sub");
     b.Wire(idx, sub, "a");
     b.Set(sub, "b", Value::I(1));
-    const uint32_t at = b.Add("at"), pos = b.Add("position"), sx = b.Add("math_sep_x");
+    const uint32_t at = b.Add("at"), pos = b.Add("position"), sx = b.Add("separate_xyz");
     b.Wire(s1, at, "geometry");
     b.Wire(sub, at, "index");
     b.Wire(pos, at, "value");
-    b.Wire(at, sx, "a");
-    const uint32_t pos2 = b.Add("position"), x2 = b.Add("math_sep_x"), v2 = b.Add("math_vec");
-    b.Wire(pos2, x2, "a");
-    b.Wire(x2, v2, "a");
-    b.Wire(sx, v2, "b");
+    b.Wire(at, sx, "vector");
+    const uint32_t pos2 = b.Add("position"), x2 = b.Add("separate_xyz"), v2 = b.Add("combine_xyz");
+    b.Wire(pos2, x2, "vector");
+    b.Wire(x2, v2, "x");
+    b.Wire(sx, v2, "y");
     const uint32_t s2 = b.Add("set_position");
     b.Wire(s1, s2, "geometry");
     b.Wire(v2, s2, "position");
@@ -214,8 +214,8 @@ TEST(capture_rides_along)
     const uint32_t p = b.Add("points");
     b.Set(p, "count", Value::I(4));
     // position.x = index; capture it; move all to 0; delete element 0; store the capture as x again
-    const uint32_t idx = b.Add("index"), v = b.Add("math_vec");
-    b.Wire(idx, v, "a");
+    const uint32_t idx = b.Add("index"), v = b.Add("combine_xyz");
+    b.Wire(idx, v, "x");
     const uint32_t s1 = b.Add("set_position");
     b.Wire(p, s1, "geometry");
     b.Wire(v, s1, "position");

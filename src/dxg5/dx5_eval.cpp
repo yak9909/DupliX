@@ -723,6 +723,23 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         }
         return c;
     }
+    if (t == "combine_xyz") {
+        const Column x = Input(n, "x", ctx), y = Input(n, "y", ctx), z = Input(n, "z", ctx);
+        const size_t size = x.size() == 1 && y.size() == 1 && z.size() == 1 ? 1 : cnt;
+        Column c = MakeColumn(Type::Vector, size, Value::V({}));
+        for (size_t k = 0; k < size; ++k) c.v[k] = {AsFloat(x.Get(k)), AsFloat(y.Get(k)), AsFloat(z.Get(k))};
+        return c;
+    }
+    if (t == "separate_xyz") {
+        const Column vector = Input(n, "vector", ctx);
+        Column c = MakeColumn(Type::Float, Size(vector, cnt), Value::F(0));
+        for (size_t k = 0; k < c.size(); ++k) {
+            Value v = Value::V({});
+            Convert(vector.Get(k), Type::Vector, &v);
+            c.f[k] = output == 0 ? v.v.x : output == 1 ? v.v.y : v.v.z;
+        }
+        return c;
+    }
     if (FindBuiltin(t)) return ReadBuiltin(*ctx, t);
     if (t == "id") {
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));

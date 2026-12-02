@@ -137,7 +137,7 @@ TEST(collapse_multi_output)
     const auto before = Evaluate(g, Ctx5());
     std::vector<uint32_t> sel;
     for (const Node& n : g.nodes)
-        if ((IsMathFamily(n.type) && n.text != "vec") || n.type == "index") sel.push_back(n.id);
+        if (IsMathFamily(n.type) || n.type == "index") sel.push_back(n.id);
     CHECK(CollapseToExpression(g, sel));
     int exprs = 0;
     const Node* ex = nullptr;

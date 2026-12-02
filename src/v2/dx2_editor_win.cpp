@@ -239,7 +239,7 @@ const dx5::InputDef* InDef(const dx5::Node& n, const std::string& name)
 std::string ShownName(const dx5::Node& n, int k)
 {
     const dx5::InputDef* d = InDef(n, n.inputs[k].name);
-    return d ? dx5::InputLabel(*d) : n.inputs[k].name;
+    return d ? dx5::InputLabel(*d) : dx5::SocketLabel(n.inputs[k].name);
 }
 int NumOutputs(const dx5::Node& n) { return (int)dx5::OutputsOf(G(), n).size(); }
 bool IsMacroNode(const dx5::Node& n) { return n.type == "macro" || n.type == "int_macro"; }
@@ -1034,7 +1034,7 @@ void PaintNodes(HDC dc, const RECT& client)
         const std::vector<dx5::OutputDef> outs = dx5::OutputsOf(g, n);
         for (int k = 0; k < (int)outs.size(); k++) {
             RECT orow = {r.left + Z(10), RowTop(n, k), r.right - Z(12), RowTop(n, k) + Z(kRowH)};
-            Text(dc, outs[k].name, orow, kDim, DT_RIGHT);
+            Text(dc, dx5::SocketLabel(outs[k].name), orow, kDim, DT_RIGHT);
             // a Macro node shows its value (the last render's) at the left of its output
             const std::string mv = IsMacroNode(n) ? MacroValueText(n.type == "int_macro", n.setting - 1) : "";
             if (!mv.empty()) Text(dc, mv, orow, kText, DT_LEFT);
@@ -1071,7 +1071,7 @@ void PaintNodes(HDC dc, const RECT& client)
             lr.bottom = lr.top + Z(kRowH);
             // a math node's input says what its operator takes (rot_apply: a is a Rotation, b a Vector)
             const dx5::Type mt = dx5::MathInputType(g, n, i);
-            const std::string shown = id ? dx5::InputLabel(*id) : in.name;  // an Expression's inputs: its names
+            const std::string shown = id ? dx5::InputLabel(*id) : dx5::SocketLabel(in.name);
             if (VecRows(n, i)) {
                 PaintVecRows(dc, g, n, i, lr, shown);
                 continue;
@@ -1098,7 +1098,7 @@ void PaintNodes(HDC dc, const RECT& client)
                     if (!ls.name.empty() && vr.right > vr.left) Text(dc, ls.name, vr, RGB(120, 150, 175), ls.value.empty() ? DT_RIGHT : DT_LEFT);
                 }
             }
-            Port(dc, InPort(n, i), TypeColor(id ? id->type : dx5::Type::Float), in.link.from != 0);
+            Port(dc, InPort(n, i), TypeColor(mt != dx5::Type::Any ? mt : id ? id->type : dx5::Type::Float), in.link.from != 0);
         }
     }
     if (g_win.drag == Drag::Box && g_win.moved) {
@@ -2112,7 +2112,8 @@ void AddMenu(POINT client)
         for (size_t i = 0; i < defs.size(); i++) {
             const dx5::NodeDef& d = defs[i];
             if (d.category != cat || d.name == "each" || d.name == "macro" || d.name == "int_macro") continue;
-            if (inExpr && d.category != std::string("Math") && d.category != std::string("Input")) continue;
+            if (inExpr && d.category != "Math" && d.category != "Input" &&
+                d.name != "combine_xyz" && d.name != "separate_xyz") continue;
             if (!g_win.frames.empty() && d.name == "output") continue;
             MenuItem it;
             it.text = MenuLabel(d), it.id = M_ADD + (int)i, it.alias = d.name;
@@ -2613,7 +2614,8 @@ void DeletePicked()
 std::vector<uint32_t> FormulaTree(const dx5::Graph& g, uint32_t node)
 {
     auto formula = [](const std::string& t) {
-        return dx5::IsMathFamily(t) || t == "expr" || t == "attr" || t == "random" || t == "index" || t == "id" || t == "position" ||
+        return dx5::IsMathFamily(t) || t == "combine_xyz" || t == "separate_xyz" || t == "expr" ||
+               t == "attr" || t == "random" || t == "index" || t == "id" || t == "position" ||
                t == "rotation" || t == "scale" || t == "opacity" || t == "count" || t == "time" || t == "seed";
     };
     std::vector<uint32_t> set = {node};
@@ -2640,7 +2642,7 @@ void NodeMenu(POINT client, uint32_t node)
     enum { N_OPEN = 800, N_COPY, N_UNGROUP, N_MAKE, N_EXPAND, N_COLLAPSE, N_GROUP, N_DELETE };
     const bool builtin = dx5::FindDef(n->type) && dx5::FindDef(n->type)->group;
     const bool user = dx5::FindUserGroup(G(), n->type) != nullptr;
-    const bool formula = dx5::IsMathFamily(n->type) || n->type == "expr";
+    const bool formula = dx5::IsMathFamily(n->type) || n->type == "combine_xyz" || n->type == "separate_xyz";
     std::vector<MenuItem> items;
     auto add = [&](const char* t, int id, const char* key = "") {
         MenuItem it;
@@ -2651,7 +2653,7 @@ void NodeMenu(POINT client, uint32_t node)
     if (builtin) add("Copy for Myself", N_COPY);
     if (user) add("Ungroup", N_UNGROUP);
     if (n->type == "expr") add("Make Group", N_MAKE), add("Expand Formula into Nodes", N_EXPAND);
-    if (formula && n->type != "expr") add("Collapse into Expression", N_COLLAPSE);
+    if (formula) add("Collapse into Expression", N_COLLAPSE);
     add("Group", N_GROUP, "Ctrl+G");
     add("Delete", N_DELETE, "X");
     const int id = PickMenu(client, items, false);

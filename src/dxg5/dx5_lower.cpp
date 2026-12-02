@@ -466,6 +466,7 @@ private:
             return !(IsMathFunction(e.text) && e.named.empty());
         case Expr::Member:
             if (e.args[0]->kind == Expr::Name && (e.args[0]->text == "parent" || e.args[0]->text == env.lambda)) return false;
+            if (e.args[0]->kind == Expr::Call && e.args[0]->text == "separate_xyz") return true;
             return !(e.text == "x" || e.text == "y" || e.text == "z");
         default: return true;
         }
@@ -542,11 +543,11 @@ private:
             if (b.kind == Expr::Name) {
                 Ref o;
                 if (const Ref* v = Var(b.text))
-                    if (ExprOutput(*v, e.text, &o)) {
+                    if (ExprOutput(*v, e.text, &o) || GroupOutput(*v, e.text, &o)) {
                         const std::string in = b.text + "_" + e.text;
                         f.inputs[in] = o;
                         f.field |= o.field, f.names = true;
-                        *type = Type::Any;
+                        *type = o.type;
                         c->kind = Expr::Name, c->text = in;
                         *out = std::move(c);
                         return true;
@@ -603,13 +604,13 @@ private:
     {
         if (v.constant || !v.node) return false;
         const Node* n = g_.Find(v.node);
-        if (!n || (n->type != "decompose" && !FindUserGroup(g_, n->type))) return false;
+        if (!n || (n->type != "decompose" && n->type != "separate_xyz" && !FindUserGroup(g_, n->type))) return false;
         const std::vector<OutputDef> outs = OutputsOf(g_, *n);
         for (size_t k = 0; k < outs.size(); k++)
             if (outs[k].name == name) {
                 *r = v;
                 r->output = (int)k, r->type = outs[k].type, r->constant = false;
-                r->field = n->type == "decompose" ? v.field : outs[k].field;
+                r->field = (n->type == "decompose" || n->type == "separate_xyz") ? v.field : outs[k].field;
                 return true;
             }
         return false;
@@ -839,7 +840,7 @@ private:
                 if (o < 0) return Err(e.pos, call.text + " has no output '" + e.text + "'");
                 const bool field = r->field;
                 r->output = o, r->type = d->outputs[o].type;
-                r->field = d->name == "decompose" ? field : d->outputs[o].field;
+                r->field = (d->name == "decompose" || d->name == "separate_xyz") ? field : d->outputs[o].field;
                 return true;
             }
         }
@@ -951,6 +952,7 @@ private:
         const uint32_t id = NewNode(d->name, UniqueKey(g_, want));
         const std::string nkey = g_.Find(id)->key;
         if (nkey != want && (!e.key.empty() || keys_.count(&e))) Note(e.pos, "names overlapped; the key was changed: " + want + " -> " + nkey);
+        const char* legacyXYZ = LegacyXYZOutput(e.text);
         // the arguments to inputs
         std::vector<std::pair<int, const Expr*>> args;
         size_t pos = 0;
@@ -996,7 +998,16 @@ private:
                 parts.push_back({now, a.second.get()});  // a name before 12/01 (cx: 4 is count.x)
                 continue;
             }
-            const int k = d->Input(a.first);
+            std::string name = a.first;
+            if (legacyXYZ) {
+                if (d->name == "combine_xyz" && name.size() == 1 && name[0] >= 'a' && name[0] <= 'c')
+                    name[0] += 'x' - 'a';
+                else if (d->name == "separate_xyz" && name == "a")
+                    name = "vector";
+                else if (name == "_a" || name == "_b" || name == "_c")
+                    continue;  // disabled inputs did not contribute to the old result
+            }
+            const int k = d->Input(name);
             if (k < 0) return Err(a.second->pos, e.text + "() has no input '" + a.first + "'");
             for (const auto& x : args)
                 if (x.first == k) return Err(a.second->pos, "'" + a.first + "' is given twice");
@@ -1158,7 +1169,9 @@ private:
             if (!Scope(id, *d, name, *x)) return false;
         r->node = id, r->output = 0, r->type = outType, r->constant = false;
         r->field = !d->outputs.empty() && d->outputs[0].field;
-        if (d->name == "affine" || d->name == "decompose") r->field = argField;
+        if (d->name == "affine" || d->name == "decompose" || d->name == "combine_xyz" || d->name == "separate_xyz")
+            r->field = argField;
+        if (legacyXYZ) r->output = d->Output(legacyXYZ);
         if (d->name == "count" && g_.Find(id)->setting != 0) r->field = true;  // count(within: parent) etc. (20.4.4)
         if (d->name == "capture") r->type = Type::Geometry, r->field = false;
         captureType_[id] = outType;

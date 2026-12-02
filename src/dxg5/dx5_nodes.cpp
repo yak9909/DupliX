@@ -170,6 +170,13 @@ std::vector<NodeDef> Base()
         d.push_back(m);
     }
 
+    d.push_back(Def("combine_xyz", "Combine XYZ", "Utility",
+                    {Field("x", Type::Float, Value::F(0), ""), Field("y", Type::Float, Value::F(0), ""),
+                     Field("z", Type::Float, Value::F(0), "")},
+                    {Out("vector", Type::Vector, true)}));
+    d.push_back(Def("separate_xyz", "Separate XYZ", "Utility", {Field("vector", Type::Vector, Value::V({}), "")},
+                    {Out("x", Type::Float, true), Out("y", Type::Float, true), Out("z", Type::Float, true)}));
+
     // reading other elements and the whole list (design v5 5, 6.2)
     d.push_back(Def("at", "Sample Index", "Utility",
                     {Geo(), Field("index", Type::Int, Value::I(0), ""), Field("value", Type::Any, Value::F(0))},
@@ -239,10 +246,6 @@ const std::vector<MathOpDef>& Ops()
         add("vmath", "normalize", {V}, V);
         add("vmath", "dot", {V, V}, F);
         add("vmath", "cross", {V, V}, V);
-        add("vmath", "vec", {F, F, F}, V);
-        add("vmath", "sep_x", {V}, F);
-        add("vmath", "sep_y", {V}, F);
-        add("vmath", "sep_z", {V}, F);
         for (const char* n : {"eq", "ne", "lt", "le", "gt", "ge"}) add("compare", n, {A, A}, B);
         add("boolmath", "and", {B, B}, B);
         add("boolmath", "or", {B, B}, B);
@@ -278,8 +281,6 @@ const std::vector<MathOpDef>& Ops()
             {"vmath", "mul", "Multiply", "Functions"},     {"vmath", "scale", "Scale", "Functions"},
             {"vmath", "dot", "Dot Product", "Products"},   {"vmath", "cross", "Cross Product", "Products"},
             {"vmath", "len", "Length", "Length"},          {"vmath", "normalize", "Normalize", "Length"},
-            {"vmath", "vec", "Combine XYZ", "Combine"},    {"vmath", "sep_x", "Separate X", "Combine"},
-            {"vmath", "sep_y", "Separate Y", "Combine"},   {"vmath", "sep_z", "Separate Z", "Combine"},
             {"compare", "eq", "Equal", "Compare"},         {"compare", "ne", "Not Equal", "Compare"},
             {"compare", "lt", "Less Than", "Compare"},     {"compare", "le", "Less Than or Equal", "Compare"},
             {"compare", "gt", "Greater Than", "Compare"},  {"compare", "ge", "Greater Than or Equal", "Compare"},
@@ -343,6 +344,17 @@ const MathOpDef* FindMathOpByCodeName(const std::string& name)
     return nullptr;
 }
 
+const char* LegacyXYZOutput(const std::string& name)
+{
+    const size_t start = name.rfind("vmath_", 0) == 0 ? 6 : name.rfind("math_", 0) == 0 ? 5 : 0;
+    if (!start) return nullptr;
+    if (name.compare(start, std::string::npos, "vec") == 0) return "vector";
+    if (name.compare(start, std::string::npos, "sep_x") == 0) return "x";
+    if (name.compare(start, std::string::npos, "sep_y") == 0) return "y";
+    if (name.compare(start, std::string::npos, "sep_z") == 0) return "z";
+    return nullptr;
+}
+
 std::vector<const MathOpDef*> MathOps(const std::string& family)
 {
     std::vector<const MathOpDef*> r;
@@ -369,10 +381,14 @@ std::string InputLabel(const InputDef& in)
     };
     for (const auto& f : fixed)
         if (in.name == f.first) return f.second;
-    // snake_case -> Title Case; a last part of one letter is an axis (rotation_x -> Rotation X)
+    return SocketLabel(in.name);
+}
+
+std::string SocketLabel(const std::string& name)
+{
     std::string r;
     bool up = true;
-    for (char c : in.name) {
+    for (char c : name) {
         if (c == '_') {
             r += ' ', up = true;
             continue;
@@ -434,6 +450,7 @@ const NodeDef* FindDef(const std::string& name)
 {
     for (const NodeDef& d : AllDefs())
         if (d.name == name) return &d;
+    if (const char* out = LegacyXYZOutput(name)) return FindDef(*out == 'v' ? "combine_xyz" : "separate_xyz");
     if (const MathOpDef* m = FindMathOpByCodeName(name)) {
         const std::string code = m->CodeName();
         for (const NodeDef& d : OpDefs())

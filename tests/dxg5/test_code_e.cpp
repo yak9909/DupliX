@@ -155,10 +155,10 @@ TEST(print_expr_block_form)
     CHECK(SetFormula(g, e, "x = k * index\ny = 2", &why));
     g.Find(e)->In("k")->value = Value::F(3);
     RemoveNode(g, g.FindKey("h.position")->id);
-    const uint32_t v = AddNode(g, "math_vec", "h.position", 0, 0);
+    const uint32_t v = AddNode(g, "combine_xyz", "h.position", 0, 0);
     g.FindKey("h")->In("position")->link = {v, 0};
-    g.Find(v)->In("a")->link = {e, 0};
-    g.Find(v)->In("b")->link = {e, 1};
+    g.Find(v)->In("x")->link = {e, 0};
+    g.Find(v)->In("y")->link = {e, 1};
     const std::string code = GraphToCode(g);
     CHECK(code.find("w = expr(k: 3) {") != std::string::npos);
     CHECK(code.find("w.x") != std::string::npos && code.find("w.y") != std::string::npos);

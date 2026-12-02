@@ -323,7 +323,8 @@ namespace {
 
 bool FormulaNode(const std::string& t)
 {
-    return IsMathFamily(t) || t == "expr" || t == "attr" || t == "random" || t == "index" || t == "id" || t == "count" ||
+    return IsMathFamily(t) || t == "combine_xyz" || t == "separate_xyz" || t == "expr" ||
+           t == "attr" || t == "random" || t == "index" || t == "id" || t == "count" ||
            t == "time" || t == "seed" || t == "position" || t == "rotation" || t == "scale" || t == "opacity" || t == "source" ||
            t == "visible" || t == "weight" || t == "q" || t == "s";
 }

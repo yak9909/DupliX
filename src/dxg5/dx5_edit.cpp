@@ -161,10 +161,12 @@ bool IsField(const Graph& g, uint32_t node, int output)
         return false;
     }
     // a pure function of its inputs: it varies per element only when an input does
-    if (IsMathFamily(t) || t == "affine" || t == "decompose") {
+    if (IsMathFamily(t) || t == "affine" || t == "decompose" || t == "combine_xyz" || t == "separate_xyz") {
         for (int k = 0; k < (int)n->inputs.size(); k++) {
             const InputSlot& s = n->inputs[k];
             if (s.link.from && LinkActive(g, *n, k) && IsField(g, s.link.from, s.link.output)) return true;
+            for (const Link& part : s.part)
+                if (part.from && IsField(g, part.from, part.output)) return true;
         }
         return false;
     }
@@ -353,9 +355,20 @@ bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why)
         if (why) *why = "not a math node";
         return false;
     }
-    if (!FindMathOp(n->type, op)) {
+    const MathOpDef* next = FindMathOp(n->type, op);
+    if (!next) {
         if (why) *why = n->type + " has no operation " + op;
         return false;
+    }
+    const MathOpDef* previous = MathOpOf(*n);
+    for (int k = 0; k < next->arity && k < (int)n->inputs.size(); ++k) {
+        InputSlot& s = n->inputs[k];
+        if (s.link.from || HasAdapter(s)) continue;
+        const Type type = next->inTypes[k];
+        const bool wasVisible = previous && k < previous->arity;
+        if (wasVisible ? type == previous->inTypes[k] : type == Type::Any || type == s.value.type) continue;
+        s.value = Value{};
+        if (type != Type::Any) s.value.type = type;
     }
     n->text = op;
     return true;
@@ -852,11 +865,13 @@ bool ExpandExpression(Graph& g, uint32_t exprNode)
                 out->link = {id, 0};
                 return true;
             }
+            const int output = FindDef("separate_xyz")->Output(x.text);
+            if (output < 0) return false;
             R a;
             if (!build(*x.args[0], depth + 1, &a)) return false;
-            const uint32_t id = node("math_sep_" + x.text);
-            setIn(id, "a", a);
-            out->link = {id, 0};
+            const uint32_t id = node("separate_xyz");
+            setIn(id, "vector", a);
+            out->link = {id, output};
             return true;
         }
         if (x.kind == Expr::Call && x.text == "attr" && x.args.size() == 1 && x.args[0]->kind == Expr::Str) {
@@ -877,15 +892,18 @@ bool ExpandExpression(Graph& g, uint32_t exprNode)
         else if (x.kind == Expr::Cond) op = "switch";
         else if (x.kind == Expr::Call && IsMathFunction(x.text)) op = x.text;
         else return false;
-        if (!FindDef("math_" + op)) return false;
-        const uint32_t id = node("math_" + op);
-        static const char* names[3] = {"a", "b", "c"};
+        const char* legacyXYZ = LegacyXYZOutput("math_" + op);
+        const bool combine = legacyXYZ && *legacyXYZ == 'v';
+        const std::string type = legacyXYZ ? (combine ? "combine_xyz" : "separate_xyz") : "math_" + op;
+        const NodeDef* d = FindDef(type);
+        if (!d || x.args.size() > d->inputs.size()) return false;
+        const uint32_t id = node(type);
         for (size_t k = 0; k < x.args.size() && k < 3; k++) {
             R a;
             if (!build(*x.args[k], depth + 1, &a)) return false;
-            setIn(id, names[k], a);
+            setIn(id, d->inputs[k].name.c_str(), a);
         }
-        out->link = {id, 0};
+        out->link = {id, legacyXYZ ? d->Output(legacyXYZ) : 0};
         return true;
     };
     R root;
@@ -922,19 +940,25 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
         if (!n) return false;
         const std::string& t = n->type;
         if (t == "xform") return false;
-        if (!(IsMathFamily(t) || t == "expr" || IsReaderName(t) || t == "attr" || t == "random")) return false;
+        if (!(IsMathFamily(t) || t == "combine_xyz" || t == "separate_xyz" || t == "expr" || IsReaderName(t) ||
+              t == "attr" || t == "random")) return false;
+        for (const InputSlot& in : n->inputs)
+            if (HasAdapter(in)) return false;
     }
     // the outputs used outside the set, in order (one line of the formula each)
-    std::vector<uint32_t> exits;
+    std::vector<std::pair<uint32_t, int>> exits;
     std::vector<std::string> exitNames;
     std::set<std::string> taken;
     for (const Node& n : g.nodes) {
         if (S.count(n.id)) continue;
-        for (const InputSlot& s : n.inputs)
+        for (const InputSlot& s : n.inputs) {
+            for (const Link& part : s.part)
+                if (S.count(part.from)) return false;
             if (s.link.from && S.count(s.link.from)) {
-                if (s.link.output != 0) return false;
-                if (std::find(exits.begin(), exits.end(), s.link.from) != exits.end()) continue;
-                exits.push_back(s.link.from);
+                if (s.link.output != 0 && g.Find(s.link.from)->type != "separate_xyz") return false;
+                const auto source = std::make_pair(s.link.from, s.link.output);
+                if (std::find(exits.begin(), exits.end(), source) != exits.end()) continue;
+                exits.push_back(source);
                 std::string nm = s.name;
                 if (nm.empty() || nm[0] == '_' || IsFormulaBuiltinName(nm)) nm = "out";
                 std::string u = nm;
@@ -942,9 +966,10 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
                 taken.insert(u);
                 exitNames.push_back(u);
             }
+        }
     }
     if (exits.empty()) return false;
-    const uint32_t exit = exits[0];
+    const uint32_t exit = exits[0].first;
     std::map<std::string, Link> inputs;
     std::map<std::string, Value> consts;
     int next = 1;
@@ -952,8 +977,12 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
         {"add", "+"}, {"sub", "-"}, {"mul", "*"}, {"div", "/"}, {"mod", "%"}, {"pow", "**"}, {"eq", "=="}, {"ne", "!="},
         {"lt", "<"},  {"le", "<="}, {"gt", ">"},  {"ge", ">="}, {"and", "&&"}, {"or", "||"}};
     std::function<std::string(const InputSlot&)> slot;
-    std::function<std::string(const Node&)> text = [&](const Node& n) -> std::string {
+    std::function<std::string(const Node&, int)> text = [&](const Node& n, int output) -> std::string {
         const std::string& t = n.type;
+        if (t == "combine_xyz")
+            return "vec(" + slot(*n.In("x")) + ", " + slot(*n.In("y")) + ", " + slot(*n.In("z")) + ")";
+        if (t == "separate_xyz")
+            return "(" + slot(*n.In("vector")) + ")." + char('x' + output);
         if (IsReaderName(t)) return t;
         // a named attribute is read as attr("...") in a formula (design v5 16 4)
         if (t == "attr") return n.text.rfind("parent.", 0) == 0 ? n.text : "attr(\"" + n.text + "\")";
@@ -988,7 +1017,6 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
         if (op == "neg") return "(-" + a[0] + ")";
         if (op == "not") return "(!" + a[0] + ")";
         if (op == "switch") return "(" + a[0] + " ? " + a[1] + " : " + a[2] + ")";
-        if (op == "sep_x" || op == "sep_y" || op == "sep_z") return "(" + a[0] + ")." + op.substr(4);
         std::string s = op + "(";
         for (size_t k = 0; k < a.size(); k++) s += (k ? ", " : "") + a[k];
         return s + ")";
@@ -1004,7 +1032,7 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
         const Node* f = g.Find(s.link.from);
         if (!f) return "0";
         if (f->type == "macro" || f->type == "int_macro") return std::string(f->type == "macro" ? "m" : "i") + std::to_string(f->setting);
-        if (S.count(f->id)) return text(*f);
+        if (S.count(f->id)) return text(*f, s.link.output);
         for (const auto& kv : inputs)
             if (kv.second.from == s.link.from && kv.second.output == s.link.output) return kv.first;
         const std::string name = "_" + std::to_string(next++);
@@ -1016,7 +1044,7 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
     for (size_t k = 0; k < exits.size(); k++) {
         std::unique_ptr<Expr> e;
         Diag d;
-        if (!ParseExpr(text(*g.Find(exits[k])), &e, &d)) return false;
+        if (!ParseExpr(text(*g.Find(exits[k].first), exits[k].second), &e, &d)) return false;
         if (exits.size() == 1) formula = PrintExpr(*e);
         else formula += (k ? "\n" : "") + exitNames[k] + " = " + PrintExpr(*e);
     }
@@ -1030,7 +1058,7 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
     for (const Node& n : g.nodes)
         if (!S.count(n.id))
             for (const InputSlot& s : n.inputs) {
-                auto it = std::find(exits.begin(), exits.end(), s.link.from);
+                auto it = std::find(exits.begin(), exits.end(), std::make_pair(s.link.from, s.link.output));
                 if (s.link.from && it != exits.end()) users.push_back({n.id, s.name, (int)(it - exits.begin())});
             }
     // the set goes, the Expression takes the exit's key and place

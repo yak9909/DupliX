@@ -27,7 +27,7 @@ struct XGraph {
     {
         const uint32_t p = AddNode(g, "points", "pts", 0, 0);
         g.Find(p)->In("count")->value = Value::I(3);
-        vec = AddNode(g, "math_vec", "v", 0, 0);
+        vec = AddNode(g, "combine_xyz", "v", 0, 0);
         const uint32_t sp = AddNode(g, "set_position", "sp", 0, 0);
         g.Find(sp)->In("geometry")->link = {p, 0};
         g.Find(sp)->In("position")->link = {vec, 0};
@@ -53,7 +53,7 @@ TEST(math_family_ops)
     CHECK(a && a->family == "math" && a->op == "add");
     const MathOpDef* d = FindMathOpByCodeName("vmath_dot");
     CHECK(d && d->family == "vmath" && d->op == "dot" && d->out == Type::Float);
-    CHECK(FindMathOpByCodeName("math_vec") && FindMathOpByCodeName("math_vec")->family == "vmath");
+    CHECK(!FindMathOp("vmath", "vec") && !FindMathOp("vmath", "sep_x"));
     CHECK(!MathOps("boolmath").empty() && !MathOps("rotate").empty());
     // The add menu lists the families, with one entry per family.
     int families = 0, perOp = 0;
@@ -70,7 +70,7 @@ TEST(math_node_eval_by_op)
     CHECK(SetMathOp(x.g, m, "mul", &why));
     x.g.Find(m)->In("a")->value = Value::F(3);
     x.g.Find(m)->In("b")->value = Value::F(4);
-    x.g.Find(x.vec)->In("a")->link = {m, 0};
+    x.g.Find(x.vec)->In("x")->link = {m, 0};
     CHECK_NEAR(x.X(), 12, 1e-12);
     CHECK(!SetMathOp(x.g, m, "nope", &why));
 }
@@ -85,7 +85,7 @@ TEST(math_hidden_input_wire_kept)
     x.g.Find(k)->In("b")->value = Value::F(0);
     x.g.Find(m)->In("a")->link = {i, 0};
     x.g.Find(m)->In("b")->link = {k, 0};
-    x.g.Find(x.vec)->In("a")->link = {m, 0};
+    x.g.Find(x.vec)->In("x")->link = {m, 0};
     CHECK_NEAR(x.X(), 7, 1e-12);  // 2 + 5
     std::string why;
     CHECK(SetMathOp(x.g, m, "sin", &why));
@@ -156,4 +156,23 @@ TEST(math_link_refuses_wrong_type)
     const uint32_t i = AddNode(g, "index", "i", 0, 0);
     CHECK(!Connect(g, i, 0, r, "a", &why) && why.find("Rotation") != std::string::npos);
     CHECK(MathInputType(g, *g.Find(r), 0) == Type::Rotation && MathInputType(g, *g.Find(r), 1) == Type::Vector);
+}
+
+TEST(rotate_vector_b_is_a_vector)
+{
+    Graph g;
+    const uint32_t id = AddNode(g, "rotate", "r", 0, 0);
+    CHECK(SetMathOp(g, id, "rot_apply", nullptr));
+    const Value& b = g.Find(id)->In("b")->value;
+    CHECK(b.type == Type::Vector && b.v.x == 0 && b.v.y == 0 && b.v.z == 0);
+}
+
+TEST(math_op_change_keeps_same_type)
+{
+    Graph g;
+    const uint32_t id = AddNode(g, "math", "m", 0, 0);
+    g.Find(id)->In("a")->value = Value::F(3);
+    CHECK(SetMathOp(g, id, "sub", nullptr));
+    const Value& a = g.Find(id)->In("a")->value;
+    CHECK(a.type == Type::Float && a.f == 3);
 }

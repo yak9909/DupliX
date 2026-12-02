@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <set>
 
 #include "dxg5/edit.h"
@@ -195,6 +196,8 @@ void FillInputs(Node& n, const Graph& g)
         InputSlot s;
         s.name = i.name;
         s.value = i.dflt;
+        const Type type = MathInputType(g, n, static_cast<int>(n.inputs.size()));
+        if (type != Type::Any) s.value.type = type;
         n.inputs.push_back(s);
     }
 }
@@ -483,6 +486,7 @@ uint32_t AddNode(Graph& g, const std::string& type, const std::string& key, doub
         n.key = UniqueKey(g, key);
     }
     n.x = x, n.y = y;
+    if (const char* out = LegacyXYZOutput(n.type)) n.type = *out == 'v' ? "combine_xyz" : "separate_xyz";
     NormalizeMath(n);
     if (IsMathFamily(n.type) && n.text.empty()) n.text = DefaultMathOp(n.type);
     FillInputs(n, g);
@@ -825,6 +829,39 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
     return true;
 }
 
+// Each old Separate operation exposed its selected axis at output 0.
+void MigrateXYZ(Graph& g)
+{
+    std::map<uint32_t, int> outputs;
+    for (Node& n : g.nodes) {
+        const char* out = LegacyXYZOutput(n.type == "vmath" ? "vmath_" + n.text : n.type);
+        if (!out) continue;
+        const bool combine = *out == 'v';
+        const std::vector<InputSlot> old = std::move(n.inputs);
+        n.type = combine ? "combine_xyz" : "separate_xyz";
+        n.text.clear();
+        FillInputs(n, g);
+        for (InputSlot& in : n.inputs) {
+            const std::string name(1, combine ? 'a' + in.name[0] - 'x' : 'a');
+            const auto prev = std::find_if(old.begin(), old.end(), [&](const InputSlot& s) { return s.name == name; });
+            if (prev == old.end()) continue;
+            Value v;
+            if (Convert(prev->value, in.value.type, &v)) in.value = v;
+            in.link = prev->link;
+        }
+        if (!combine) outputs[n.id] = *out - 'x';
+    }
+    auto remap = [&](Link& link) {
+        const auto it = outputs.find(link.from);
+        if (it != outputs.end() && link.output == 0) link.output = it->second;
+    };
+    for (Node& n : g.nodes)
+        for (InputSlot& in : n.inputs) {
+            remap(in.link);
+            for (Link& part : in.part) remap(part);
+        }
+}
+
 // version 2's lines into g (which may already hold the groups a body may use)
 bool ParseBody(const std::string& text, Graph* gp)
 {
@@ -905,7 +942,6 @@ bool ParseBody(const std::string& text, Graph* gp)
             n.key = t[5];
             if (ParseInt(t[1], &n.id) && n.id && ParseNum(t[3], &n.x) && ParseNum(t[4], &n.y) && !g.Find(n.id) && !g.FindKey(n.key)) {
                 NormalizeMath(n);  // P1.5's math_add -> math, op add
-                FillInputs(n, g);
                 for (size_t k = 6; k < t.size(); k++) {
                     const std::string& o = t[k];
                     if (o.rfind("op=", 0) == 0 && IsMathFamily(n.type)) n.text = o.substr(3);
@@ -916,6 +952,7 @@ bool ParseBody(const std::string& text, Graph* gp)
                     else if (o.rfind("level=", 0) == 0) n.level = o.substr(6);
                     else if (o == "space=world") n.space = 1;
                 }
+                FillInputs(n, g);
                 g.nodes.push_back(n);
             } else {
                 known = false;
@@ -951,7 +988,10 @@ bool ParseBody(const std::string& text, Graph* gp)
                     else {
                         Value c;
                         // a stored value of another type than the input's (an older build): converted if it can be
-                        have->value = Convert(s.value, have->value.type, &c) ? c : s.value;
+                        if (Convert(s.value, have->value.type, &c)) have->value = c;
+                        else if (!(IsMathFamily(n->type) && s.value.type == Type::Float && s.value.f == 0 &&
+                                   (have->value.type == Type::Rotation || have->value.type == Type::Xform)))
+                            have->value = s.value;
                     }
                 } else {
                     n->inputs.push_back(s);  // an input this build does not know: kept
@@ -977,6 +1017,7 @@ bool ParseBody(const std::string& text, Graph* gp)
         if (!known) g.unknownLines.push_back(line);
         if (e >= text.size()) break;
     }
+    MigrateXYZ(g);
     // wires from nodes that are not there are dropped
     for (Node& n : g.nodes)
         for (InputSlot& s : n.inputs) {

@@ -327,7 +327,7 @@ private:
     // a value node written inside the expression that uses it
     bool Inlined(const Node& n) const
     {
-        if (IsGeoNode(g_, n) || IsMacro(n) || n.type == "capture" || Block(n) || IsParam(n)) return false;
+        if (IsGeoNode(g_, n) || IsMacro(n) || n.type == "capture" || n.type == "separate_xyz" || Block(n) || IsParam(n)) return false;
         auto c = consumers_.find(n.id);
         if (c == consumers_.end() || c->second.size() != 1) return false;
         const Node* user = g_.Find(c->second[0].first);
@@ -546,6 +546,20 @@ private:
             return Joined(ScopeParts(n), "accumulate(" + (v ? Arg(n, *v, ctx, lambda) : std::string("0"))) + ")";
         }
         if (t == "index_table" || t == "weighted_random") return t + "(" + Args(n, ctx) + ")";
+        if (t == "combine_xyz") {
+            std::string s = "combine_xyz(";
+            for (const char* name : {"x", "y", "z"}) {
+                const InputSlot& in = *n.In(name);
+                s += (s.back() == '(' ? "" : ", ") + in.name + ": " + Arg(n, in, ctx, lambda) + MacroAnnotated(in);
+            }
+            return s + ")";
+        }
+        if (t == "separate_xyz") {
+            const InputSlot& in = *n.In("vector");
+            const std::string call = "separate_xyz(" + Arg(n, in, ctx, lambda) + MacroAnnotated(in) + ")";
+            const NodeDef* d = DefFor(g_, t);
+            return output >= 0 && output < (int)d->outputs.size() ? call + "." + d->outputs[output].name : call;
+        }
         if (t == "affine" || t == "decompose") {
             std::string s = t + "(" + Args(n, ctx) + ")";
             if (t == "decompose") {
@@ -637,13 +651,15 @@ private:
             walk(*e);
             return f;
         }
-        if (IsMathFamily(t)) {
+        if (IsMathFamily(t) || t == "combine_xyz" || t == "separate_xyz") {
             for (int k = 0; k < (int)n.inputs.size(); k++) {
                 const InputSlot& s = n.inputs[k];
                 if (s.link.from && LinkActive(g_, n, k) && g_.Find(s.link.from)) {
                     const Node& m = *g_.Find(s.link.from);
                     if (FieldNode(m) || m.type == "capture") return true;
                 }
+                for (const Link& part : s.part)
+                    if (const Node* m = g_.Find(part.from); m && (FieldNode(*m) || m->type == "capture")) return true;
             }
             return false;
         }
@@ -772,9 +788,10 @@ private:
         const NodeDef* d = DefFor(g_, t);
         // a value node's key may be written as an identifier of its own (design v5 11: its key is not its ids')
         const std::string nm = Ident(n.key) ? n.key : IdentOf(n.key);
-        if (t == "decompose" && d) {
+        if ((t == "decompose" || t == "separate_xyz") && d) {
             for (size_t k = 0; k < d->outputs.size(); ++k)
                 name_[{n.id, (int)k}] = nm + "." + d->outputs[k].name;
+            if (t == "separate_xyz") return nm + " = " + InlineText(n, -1, {0, 0}, "") + "\n";
             return nm + " = decompose(" + Args(n, {0, 0}) + ")\n";
         }
         for (size_t k = 0; d && k < d->outputs.size(); k++) name_[{n.id, (int)k}] = nm;
