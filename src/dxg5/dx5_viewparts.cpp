@@ -130,6 +130,36 @@ bool TidyViewParts(Graph& g)
     return changed;
 }
 
+void CarryViewParts(const Graph& previous, Graph* out)
+{
+    out->frames = previous.frames;
+    out->reroutes = previous.reroutes;
+    auto sourceInOut = [&](uint32_t id) -> uint32_t {
+        const Node* old = previous.Find(id);
+        const Node* current = old ? out->FindKey(old->key) : nullptr;
+        return current ? current->id : 0;
+    };
+    for (Reroute& r : out->reroutes)
+        if (r.fromNode) r.fromNode = sourceInOut(r.fromNode);
+
+    if (!out->reroutes.empty()) {
+        auto carriedVia = [&](const Link& old, const Link& link) {
+            return old.via && link.from && old.output == link.output && sourceInOut(old.from) == link.from
+                ? old.via : 0u;
+        };
+        for (Node& node : out->nodes) {
+            const Node* old = previous.FindKey(node.key);
+            for (InputSlot& in : node.inputs) {
+                const InputSlot* slot = old ? old->In(in.name) : nullptr;
+                in.link.via = slot ? carriedVia(slot->link, in.link) : 0;
+                for (int axis = 0; axis < 3; ++axis)
+                    in.part[axis].via = slot ? carriedVia(slot->part[axis], in.part[axis]) : 0;
+            }
+        }
+    }
+    TidyViewParts(*out);
+}
+
 uint32_t FrameOfNode(const Graph& g, const std::string& key)
 {
     for (const Frame& f : g.frames)

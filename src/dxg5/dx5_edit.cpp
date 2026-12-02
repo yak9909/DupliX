@@ -11,6 +11,7 @@
 #include <set>
 
 #include "dxg5/lang.h"
+#include "dxg5/viewparts.h"
 
 namespace dx5 {
 
@@ -210,7 +211,17 @@ bool CanCopyNode(const Node& n)
 std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
 {
     Graph clip;
-    const std::set<uint32_t> picked(ids.begin(), ids.end());
+    std::set<uint32_t> picked(ids.begin(), ids.end());
+    std::set<uint32_t> frames;
+    std::vector<uint32_t> pending = ids;
+    for (size_t i = 0; i < pending.size(); ++i) {
+        const Frame* frame = g.FindFrame(pending[i]);
+        if (!frame || !frames.insert(frame->id).second) continue;
+        for (const std::string& key : frame->nodes)
+            if (const Node* n = g.FindKey(key)) picked.insert(n->id);
+        for (const Frame& child : g.frames)
+            if (child.parent == frame->id) pending.push_back(child.id);
+    }
     std::set<uint32_t> copied;
     std::set<std::string> types;
     for (const Node& n : g.nodes) {
@@ -220,6 +231,9 @@ std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
         types.insert(n.type);
     }
     if (clip.nodes.empty()) return {};
+    for (const Frame& frame : g.frames)
+        if (frames.count(frame.id)) clip.frames.push_back(frame);
+    clip.reroutes = g.reroutes;
 
     // The parser uses the socket definitions to restore even the unwired inputs of a user's group.
     for (const UserGroup& group : g.groups)
@@ -238,6 +252,8 @@ std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
         }
     }
     clip.nextId = g.nextId;
+    // Keep the reroute chains used by internal wires after cutting links at the selection boundary.
+    TidyViewParts(clip);
     return Serialize(clip);
 }
 
@@ -249,6 +265,7 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
     clip.nodes.erase(std::remove_if(clip.nodes.begin(), clip.nodes.end(), [](const Node& n) { return !CanCopyNode(n); }),
                      clip.nodes.end());
     if (clip.nodes.empty()) return {};
+    TidyViewParts(clip);
 
     double minX = clip.nodes.front().x, maxX = minX;
     double minY = clip.nodes.front().y, maxY = minY;
@@ -261,14 +278,19 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         minY = std::min(minY, n.y), maxY = std::max(maxY, n.y);
     }
     const double midX = minX / 2 + maxX / 2, midY = minY / 2 + maxY / 2;
-    for (Node& n : clip.nodes) {
-        n.x = cx + (n.x - midX);
-        n.y = cy + (n.y - midY);
-        if (!std::isfinite(n.x) || !std::isfinite(n.y)) {
+    auto translate = [&](double& x, double& y) {
+        x = cx + (x - midX);
+        y = cy + (y - midY);
+        if (!std::isfinite(x) || !std::isfinite(y)) {
             if (why) *why = "invalid paste position";
-            return {};
+            return false;
         }
-    }
+        return true;
+    };
+    for (Node& n : clip.nodes)
+        if (!translate(n.x, n.y)) return {};
+    for (Reroute& r : clip.reroutes)
+        if (!translate(r.x, r.y)) return {};
 
     std::vector<uint32_t> ids;
     std::map<uint32_t, uint32_t> newIds;
@@ -285,13 +307,20 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         n.legacyId = 0;
         g.nodes.push_back(std::move(n));
     }
+    auto allocViewId = [&](uint32_t oldId) {
+        const uint32_t id = NewViewId(g);
+        newIds.emplace(oldId, id);
+        ids.push_back(id);
+    };
+    for (const Frame& frame : clip.frames) allocViewId(frame.id);
+    for (const Reroute& r : clip.reroutes) allocViewId(r.id);
     auto remap = [&](uint32_t id) {
         const auto it = newIds.find(id);
         return it == newIds.end() ? 0u : it->second;
     };
     auto remapLink = [&](Link& link) {
         const uint32_t from = remap(link.from);
-        link = from ? Link{from, link.output} : Link{};
+        link = from ? Link{from, link.output, remap(link.via)} : Link{};
     };
     auto remapLevel = [&](std::string level) {
         const std::string key = level.substr(0, level.find('/'));
@@ -311,6 +340,19 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
             remapLink(in.link);
             for (Link& part : in.part) remapLink(part);
         }
+    }
+    for (Frame& frame : clip.frames) {
+        frame.id = remap(frame.id);
+        frame.parent = remap(frame.parent);
+        for (std::string& key : frame.nodes) key = newKeys.at(key);
+        for (uint32_t& id : frame.reroutes) id = remap(id);
+        g.frames.push_back(std::move(frame));
+    }
+    for (Reroute& r : clip.reroutes) {
+        r.id = remap(r.id);
+        r.fromNode = remap(r.fromNode);
+        r.fromReroute = remap(r.fromReroute);
+        g.reroutes.push_back(r);
     }
     return ids;
 }
@@ -382,6 +424,7 @@ bool RemoveNode(Graph& g, uint32_t id)
             for (Link& part : s.part)
                 if (gone.count(part.from)) part = {};
         }
+    TidyViewParts(g);
     return true;
 }
 
@@ -442,8 +485,9 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
             return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
         if ((pr.def->structural || !pr.def->field) && IsField(g, from, output)) return no(input + " cannot vary per element");
         if (Feeds(g, to, from)) return no("that would make a loop");
-        pr.slot->part[pr.axis] = {from, output};
+        pr.slot->part[pr.axis] = {from, output, 0};
         pr.slot->link = {};
+        TidyViewParts(g);
         return true;
     }
     const std::vector<OutputDef> outs = OutputsOf(g, *a);
@@ -468,8 +512,9 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         if (!r.empty()) return no(r);
     }
     if (Feeds(g, to, from)) return no("that would make a loop");
-    slot->link = {from, output};
+    slot->link = {from, output, 0};
     for (Link& p : slot->part) p = {};  // a whole vector takes off the components' wires
+    TidyViewParts(g);
     return true;
 }
 
@@ -534,7 +579,8 @@ bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::
         SupportsVectorRows(g, *b, (int)(slot - b->inputs.data())) && IsScalarOutput(g, from, output)) {
         // The same type, field and cycle checks apply to each part.
         if (!Connect(g, from, output, to, input + ".x", why)) return false;
-        slot->part[1] = slot->part[2] = slot->part[0];
+        slot->part[1] = slot->part[2] = Link{from, output, 0};
+        TidyViewParts(g);
         return true;
     }
     return Connect(g, from, output, to, input, why);
@@ -571,6 +617,7 @@ bool Disconnect(Graph& g, uint32_t to, const std::string& input)
     if (PartRef pr; ResolvePart(g, to, input, &pr)) {
         if (!pr.slot->part[pr.axis].from) return false;
         pr.slot->part[pr.axis] = {};
+        TidyViewParts(g);
         return true;
     }
     Node* n = g.Find(to);
@@ -578,6 +625,7 @@ bool Disconnect(Graph& g, uint32_t to, const std::string& input)
     if (!s || (!s->link.from && !HasAdapter(*s))) return false;
     s->link = {};
     for (Link& p : s->part) p = {};
+    TidyViewParts(g);
     return true;
 }
 
@@ -714,16 +762,23 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
     n->inputs = ins;
     n->text = salted;
     WireExprMacros(g, exprNode);
-    n = g.Find(exprNode);
     // the wires from its outputs follow the outputs' names
+    auto remapOutput = [&](Link& link) {
+        if (link.from != exprNode) return;
+        const std::string name = link.output >= 0 && link.output < (int)before.size() ? before[link.output].name : "";
+        const auto it = std::find(s.outputs.begin(), s.outputs.end(), name);
+        if (it == s.outputs.end()) link = {};
+        else {
+            const int output = (int)(it - s.outputs.begin());
+            if (link.output != output) link = {exprNode, output, 0};
+        }
+    };
     for (Node& m : g.nodes)
         for (InputSlot& in : m.inputs) {
-            if (in.link.from != exprNode) continue;
-            const std::string name = in.link.output >= 0 && in.link.output < (int)before.size() ? before[in.link.output].name : "";
-            const auto it = std::find(s.outputs.begin(), s.outputs.end(), name);
-            if (it == s.outputs.end()) in.link = {};
-            else in.link.output = (int)(it - s.outputs.begin());
+            remapOutput(in.link);
+            for (Link& part : in.part) remapOutput(part);
         }
+    TidyViewParts(g);
     return true;
 }
 

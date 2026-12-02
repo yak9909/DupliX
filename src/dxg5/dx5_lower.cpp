@@ -10,6 +10,7 @@
 #include "dxg5/eval_internal.h"
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
+#include "dxg5/viewparts.h"
 #include "dxg5/xform.h"
 
 namespace dx5 {
@@ -1695,9 +1696,9 @@ private:
             n.id = remap[n.id];
             if (n.zone) n.zone = remap[n.zone];
             for (InputSlot& s : n.inputs) {
-                if (s.link.from) s.link.from = remap[s.link.from];
+                if (s.link.from) s.link = {remap[s.link.from], s.link.output, 0};
                 for (Link& p : s.part)  // a vector's components (Rack design 6.6)
-                    if (p.from) p.from = remap[p.from];
+                    if (p.from) p = {remap[p.from], p.output, 0};
             }
         }
         g_.nextId = next;
@@ -1740,6 +1741,7 @@ bool CodeToGraph(const std::string& code, const Graph& previous, Graph* out, std
     Graph g;
     if (!l.Run(p, &g)) return false;
     WireAllExprMacros(g);  // a formula's m3 is an input wired to a Macro node (Rack design 5)
+    CarryViewParts(previous, &g);
     *out = g;
     return true;
 }

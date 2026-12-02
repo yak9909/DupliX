@@ -1,4 +1,5 @@
 #include "dxg5/edit.h"
+#include "dxg5/lang.h"
 #include "dxg5/viewparts.h"
 #include "test.h"
 
@@ -236,4 +237,212 @@ TEST(tidy_drops_broken_and_cyclic_reroutes)
     int output = 99;
     RerouteRoot(g, 3, &node, &output);
     CHECK(node == 0 && output == 0);
+}
+
+namespace {
+
+uint32_t AddVia(Graph& g, Link& link, double x = 120, double y = 80)
+{
+    const uint32_t id = NewViewId(g);
+    g.reroutes.push_back({id, x, y, link.from, link.output, 0});
+    link.via = id;
+    return id;
+}
+
+uint32_t AddFrame(Graph& g, std::vector<std::string> keys)
+{
+    Frame frame;
+    frame.id = NewViewId(g);
+    frame.nodes = std::move(keys);
+    g.frames.push_back(frame);
+    return frame.id;
+}
+
+}  // namespace
+
+TEST(connect_replaces_via)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t other = AddNode(g, "grid", "other", 0, 0);
+    Node* scale = g.FindKey("s");
+    Link& wire = scale->In("geometry")->link;
+    const uint32_t via = AddVia(g, wire);
+    CHECK(Connect(g, other, 0, scale->id, "geometry", nullptr));
+    CHECK(wire.from == other && wire.via == 0);
+    CHECK(!g.FindReroute(via));
+
+    InputSlot* count = g.FindKey("g")->In("count");
+    const uint32_t x = AddVia(g, count->part[0]);
+    const uint32_t y = AddVia(g, count->part[1]);
+    CHECK(ConnectSpread(g, g.FindKey("i1")->id, 0, g.FindKey("g")->id, "count", nullptr));
+    for (const Link& part : count->part)
+        CHECK(part.from == g.FindKey("i1")->id && part.via == 0);
+    CHECK(!g.FindReroute(x) && !g.FindReroute(y));
+}
+
+TEST(disconnect_drops_reroute)
+{
+    Graph g = DefaultPreset().graph;
+    Node* scale = g.FindKey("s");
+    const uint32_t via = AddVia(g, scale->In("geometry")->link);
+    CHECK(Disconnect(g, scale->id, "geometry"));
+    CHECK(!scale->In("geometry")->link.via && !g.FindReroute(via));
+}
+
+TEST(remove_node_drops_its_reroutes)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t via = AddVia(g, g.FindKey("s")->In("geometry")->link);
+    const uint32_t frame = AddFrame(g, {"g", "s"});
+    g.FindFrame(frame)->reroutes = {via};
+    CHECK(RemoveNode(g, grid));
+    CHECK(!g.FindReroute(via));
+    const Frame* kept = g.FindFrame(frame);
+    CHECK(kept && kept->nodes == std::vector<std::string>{"s"} && kept->reroutes.empty());
+}
+
+TEST(code_reapply_keeps_parts)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    Link& output = g.FindKey("out")->In("geometry")->link;
+    output = {grid, 0};
+    const uint32_t via = AddVia(g, output);
+    const uint32_t frame = AddFrame(g, {"g", "s"});
+    CHECK(ApplyCode(g, GraphToCode(g), nullptr, nullptr));
+    const Frame* kept = g.FindFrame(frame);
+    CHECK((kept && kept->nodes == std::vector<std::string>{"g", "s"}));
+    const Reroute* reroute = g.FindReroute(via);
+    CHECK(reroute && reroute->fromNode == grid && reroute->x == 120 && reroute->y == 80);
+    CHECK(g.FindKey("out")->In("geometry")->link.via == via);
+
+    CHECK(ApplyCode(g, "g = circle()\ns = set_scale(g, scale: 1)\noutput(g)\n", nullptr, nullptr));
+    const uint32_t circle = g.FindKey("g")->id;
+    CHECK(circle != grid);
+    reroute = g.FindReroute(via);
+    CHECK(reroute && reroute->fromNode == circle);
+    CHECK(g.FindKey("out")->In("geometry")->link.via == via);
+}
+
+TEST(code_reapply_drops_gone)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t via = AddVia(g, g.FindKey("s")->In("geometry")->link);
+    const uint32_t gone = AddFrame(g, {"g"});
+    const uint32_t kept = AddFrame(g, {"s"});
+    CHECK(ApplyCode(g, "c = circle()\ns = set_scale(c, scale: 1)\noutput(s)\n", nullptr, nullptr));
+    CHECK(!g.FindKey("g") && !g.FindFrame(gone) && !g.FindReroute(via));
+    CHECK(g.FindFrame(kept));
+    CHECK(g.FindKey("s")->In("geometry")->link.via == 0);
+}
+
+TEST(code_text_unchanged_by_parts)
+{
+    Graph g = DefaultPreset().graph;
+    const std::string code = GraphToCode(g);
+    const auto chains = RackChains(g);
+    const uint32_t via = AddVia(g, g.FindKey("s")->In("geometry")->link);
+    const uint32_t frame = AddFrame(g, {"g", "s"});
+    g.FindFrame(frame)->reroutes = {via};
+    CHECK(GraphToCode(g) == code);
+    const auto withParts = RackChains(g);
+    CHECK(withParts.size() == chains.size());
+    for (size_t i = 0; i < chains.size() && i < withParts.size(); ++i)
+        CHECK(withParts[i].name == chains[i].name);
+}
+
+TEST(copy_frame_with_contents)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 200, 0);
+    Link& wire = g.Find(b)->In("geometry")->link;
+    wire = {a, 0};
+    const uint32_t root = AddVia(g, wire);
+    const uint32_t leaf = NewViewId(g);
+    g.reroutes.push_back({leaf, 160, 40, 0, 0, root});
+    wire.via = leaf;
+    const uint32_t parent = AddFrame(g, {"a"});
+    const uint32_t child = AddFrame(g, {"b"});
+    g.FindFrame(child)->parent = parent;
+    g.FindFrame(child)->reroutes = {leaf};
+    const auto ids = PasteNodes(g, CopyNodes(g, {parent}), 400, 100, nullptr);
+    CHECK(ids.size() == 6);
+    if (ids.size() != 6) return;
+    const Node* pastedA = g.Find(ids[0]);
+    const Node* pastedB = g.Find(ids[1]);
+    CHECK(pastedA && pastedB && pastedA->key != "a" && pastedB->key != "b");
+    if (!pastedA || !pastedB) return;
+    const std::vector<uint32_t> chain = ViaChain(g, pastedB->In("geometry")->link);
+    CHECK(chain.size() == 2);
+    if (chain.size() != 2) return;
+    const Reroute* pastedRoot = g.FindReroute(chain[1]);
+    const Reroute* pastedLeaf = g.FindReroute(chain[0]);
+    CHECK(pastedRoot && pastedRoot->id != root && pastedRoot->fromNode == pastedA->id);
+    CHECK(pastedLeaf && pastedLeaf->id != leaf && pastedLeaf->fromReroute == chain[1]);
+    CHECK(pastedLeaf && pastedLeaf->x - pastedA->x == 160 && pastedLeaf->y - pastedA->y == 40);
+    const Frame* pastedParent = g.FindFrame(FrameOfNode(g, pastedA->key));
+    const Frame* pastedChild = g.FindFrame(FrameOfNode(g, pastedB->key));
+    CHECK(pastedParent && pastedParent->id != parent && pastedParent->nodes == std::vector<std::string>{pastedA->key});
+    CHECK(pastedChild && pastedChild->id != child && pastedChild->nodes == std::vector<std::string>{pastedB->key});
+    CHECK(pastedChild && pastedParent && pastedChild->parent == pastedParent->id);
+    CHECK(pastedChild && pastedChild->reroutes == std::vector<uint32_t>{chain[0]});
+}
+
+TEST(copy_keeps_inner_reroute_only)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 200, 0);
+    const uint32_t c = AddNode(g, "set_scale", "c", 200, 200);
+    Link& inner = g.Find(b)->In("geometry")->link;
+    Link& outer = g.Find(c)->In("geometry")->link;
+    inner = outer = {a, 0};
+    const uint32_t r1 = AddVia(g, inner);
+    const uint32_t r2 = AddVia(g, outer);
+    const std::string clip = CopyNodes(g, {a, b});
+    CHECK(CopyNodes(g, {a, b, r2}) == clip);
+    const auto ids = PasteNodes(g, clip, 400, 100, nullptr);
+    CHECK(ids.size() == 3);
+    if (ids.size() != 3) return;
+    const Node* pastedB = g.Find(ids[1]);
+    const Reroute* pasted = g.FindReroute(ids[2]);
+    CHECK(pastedB && pastedB->In("geometry")->link.via == ids[2]);
+    CHECK(pasted && pasted->fromNode == ids[0] && pasted->id != r1 && pasted->id != r2);
+    CHECK(g.reroutes.size() == 3 && g.FindReroute(r1) && g.FindReroute(r2));
+}
+
+TEST(code_reapply_remaps_component_via)
+{
+    Graph g;
+    CHECK(ApplyCode(g, "g = grid(count: vec(i1, 1, 1))\noutput(g)\n", nullptr, nullptr));
+    const uint32_t source = g.FindKey("i1")->id;
+    Link& x = g.FindKey("g")->In("count")->part[0];
+    CHECK(x.from == source && x.output == 0);
+    const uint32_t via = AddVia(g, x);
+    const std::string code = "g = grid(count: vec(1, i1, 1))\noutput(g)\n";
+    CHECK(ApplyCode(g, code, nullptr, nullptr));
+    CHECK(!g.FindReroute(via));
+    Link& y = g.FindKey("g")->In("count")->part[1];
+    CHECK(y.from == source && y.output == 0 && y.via == 0);
+    const uint32_t kept = AddVia(g, y);
+    CHECK(ApplyCode(g, code, nullptr, nullptr));
+    const Reroute* r = g.FindReroute(kept);
+    CHECK(r && r->fromNode == source && r->fromOutput == 0);
+    CHECK(g.FindKey("g")->In("count")->part[1].via == kept);
+}
+
+TEST(formula_output_reorder_clears_via)
+{
+    Graph g;
+    const uint32_t expr = AddNode(g, "expr", "e", 0, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "s", 200, 0);
+    CHECK(SetFormula(g, expr, "x = 1\ny = 2", nullptr));
+    Link& wire = g.Find(scale)->In("scale")->part[0];
+    wire = {expr, 0};
+    const uint32_t via = AddVia(g, wire);
+    CHECK(SetFormula(g, expr, "y = 2\nx = 1", nullptr));
+    CHECK(wire.from == expr && wire.output == 1 && wire.via == 0);
+    CHECK(!g.FindReroute(via));
 }
