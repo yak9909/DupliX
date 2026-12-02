@@ -273,7 +273,8 @@ bool HasPartPorts(const dx5::Node& n, int k)
     const dx5::Node* before = g_win.lifted && g_win.liftNode == n.id ? g_win.liftBefore.Find(n.id) : nullptr;
     return before && hasPart(before->inputs[k]);
 }
-int RowsOf(const dx5::Node& n, int k) { return !Shown(n, k) ? 0 : VecRows(n, k) ? VecDims(n, k) : 1; }
+// a vector input shown as rows: its name's row, then a box a component (Rack design 7.1, as Blender draws it)
+int RowsOf(const dx5::Node& n, int k) { return !Shown(n, k) ? 0 : VecRows(n, k) ? 1 + VecDims(n, k) : 1; }
 int ShownIndex(const dx5::Node& n, int k)
 {
     int r = 0;
@@ -316,15 +317,24 @@ int RowTop(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + r
 int RowMid(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + row * kRowH + kRowH / 2); }
 POINT OutPort(const dx5::Node& n, int out) { return {NodeRect(n).right, RowMid(n, out)}; }
 POINT InPort(const dx5::Node& n, int in) { return {NodeRect(n).left, RowMid(n, FirstInputRow(n) + ShownIndex(n, in))}; }
-// a row's socket on the adapter, out at the node's left edge (Rack design 6.6)
+// a vector input's component boxes: the whole width but a margin at the left for the adapter's brace (Rack design 7.2)
+constexpr int kVecBoxL = 22, kVecBoxR = 6;
+// the adapter: a block out at the node's left edge, its sockets in the middle of it
+constexpr int kAdapterW = 20;
+// a component's socket on the adapter, at its box's row (Rack design 7.2)
 POINT PartPort(const dx5::Node& n, int in, int axis)
 {
-    return {NodeRect(n).left - Z(16), RowMid(n, FirstInputRow(n) + ShownIndex(n, in) + axis)};
+    return {NodeRect(n).left - Z(kAdapterW / 2), RowMid(n, FirstInputRow(n) + ShownIndex(n, in) + 1 + axis)};
 }
+// an input's value field; a vector input's component box (axis < 0: its X box)
 RECT ValueRect(const dx5::Node& n, int in, int axis = -1)
 {
     const RECT r = NodeRect(n);
-    const int y = RowTop(n, FirstInputRow(n) + ShownIndex(n, in) + std::max(axis, 0));
+    if (VecRows(n, in)) {
+        const int y = RowTop(n, FirstInputRow(n) + ShownIndex(n, in) + 1 + std::max(axis, 0));
+        return {r.left + Z(kVecBoxL), y + 1, r.right - Z(kVecBoxR), y + Z(kRowH) - 1};
+    }
+    const int y = RowTop(n, FirstInputRow(n) + ShownIndex(n, in));
     return {r.left + Z(kNodeW / 2), y + 1, r.right - Z(6), y + Z(kRowH) - 1};
 }
 RECT TextRect(const dx5::Node& n)
@@ -919,45 +929,67 @@ void Paint(HDC dc, const RECT& client)
     PaintTabs(dc, client);
 }
 
-// A vector input as its rows (Rack design 6.6). The adapter's sockets replace the vector socket.
-void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, RECT lr, const std::string& name)
+int TextW(HDC dc, const std::string& s)
+{
+    SIZE sz{};
+    const std::wstring w = W(s);
+    GetTextExtentPoint32W(dc, w.c_str(), (int)w.size(), &sz);
+    return sz.cx;
+}
+
+// A vector input as Blender draws it (Rack design 7.1, 7.2): its name's row, then a box a component with the
+// component's letter at the left and its value at the right. Without an adapter the Vector socket is on the name's
+// row; with one, the name has no socket and each component's row has its own, on a block out at the node's left edge.
+void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const std::string& name)
 {
     const dx5::InputSlot& in = n.inputs[i];
-    const int h = Z(kRowH);
+    const RECT r = NodeRect(n);
     const int dims = VecDims(n, i);
-    RECT nr = {lr.left, lr.top, lr.right - Z(14), lr.top + h * dims};
-    Text(dc, name, nr, kDim, DT_LEFT | DT_VCENTER);
-    // the brace: a line down the rows, ends turned in, a point in the middle
-    HPEN bp = CreatePen(PS_SOLID, 1, kDim);
-    HGDIOBJ op = SelectObject(dc, bp);
-    const int bx = lr.right - Z(6), top = lr.top + Z(4), bot = lr.top + h * dims - Z(4), mid = (top + bot) / 2;
-    MoveToEx(dc, bx + Z(4), top, nullptr), LineTo(dc, bx, top + Z(3)), LineTo(dc, bx, mid - Z(3)), LineTo(dc, bx - Z(4), mid);
-    LineTo(dc, bx, mid + Z(3)), LineTo(dc, bx, bot - Z(3)), LineTo(dc, bx + Z(4), bot);
-    SelectObject(dc, op);
-    DeleteObject(bp);
+    const int nameRow = FirstInputRow(n) + ShownIndex(n, i);
+    const RECT nr = {r.left + Z(10), RowTop(n, nameRow), r.right - Z(10), RowTop(n, nameRow + 1)};
+    Text(dc, name, nr, kDim, DT_LEFT);
+    const bool adapter = HasPartPorts(n, i);
     for (int a = 0; a < dims; a++) {
-        RECT vr = ValueRect(n, i, a);
-        RECT ax = {vr.left - Z(14), vr.top, vr.left - Z(2), vr.bottom};
-        Text(dc, std::string(1, char('X' + a)), ax, kDim, DT_RIGHT);
-        if (!in.part[a].from) {
-            FillRect(dc, vr, RGB(40, 40, 44));
-            vr.left += Z(5), vr.right -= Z(5);
-            Text(dc, FloatText(Component(in, a)), vr, kText, DT_RIGHT);
-        } else {
-            dx5::InputSlot row;
-            row.link = in.part[a];
-            const LinkShow ls = LinkShown(g, row);
-            vr.right -= Z(5);
-            if (!ls.value.empty()) Text(dc, ls.value, vr, kText, DT_RIGHT);
-            if (!ls.name.empty()) Text(dc, ls.name, vr, RGB(120, 150, 175), ls.value.empty() ? DT_RIGHT : DT_LEFT);
+        const RECT box = ValueRect(n, i, a);
+        dx5::InputSlot row;
+        row.link = in.part[a];
+        const LinkShow ls = row.link.from ? LinkShown(g, row) : LinkShow{};
+        // a component wired from a node that shows nothing (a Math): no box, its letter only (Blender)
+        const bool filled = !row.link.from || !ls.name.empty() || !ls.value.empty();
+        if (filled) FillRect(dc, box, RGB(40, 40, 44));
+        RECT inner = {box.left + Z(6), box.top, box.right - Z(5), box.bottom};
+        const std::string letter(1, char('X' + a));
+        Text(dc, letter, inner, kDim, DT_LEFT);
+        const int nameL = inner.left + TextW(dc, letter) + Z(8);
+        if (!row.link.from) {
+            Text(dc, FloatText(Component(in, a)), inner, kText, DT_RIGHT);
+            continue;
         }
+        // a macro: its value at the right in the macro's colour, then its name, dim, in what is left ("…" if it
+        // does not fit: the value's width is taken first)
+        int right = inner.right;
+        if (!ls.value.empty()) {
+            Text(dc, ls.value, inner, kLinkC, DT_RIGHT);
+            right -= TextW(dc, ls.value) + Z(8);
+        }
+        const RECT nm = {nameL, inner.top, right, inner.bottom};
+        if (!ls.name.empty() && nm.right > nm.left) Text(dc, ls.name, nm, ls.value.empty() ? kLinkC : kDim, DT_LEFT);
     }
-    if (HasPartPorts(n, i)) {
-        // the adapter: a small block out at the left edge, a socket a row
-        const POINT first = PartPort(n, i, 0), last = PartPort(n, i, dims - 1);
-        const RECT r = NodeRect(n);
-        RECT box = {first.x - Z(2), first.y - h / 2 + Z(2), r.left, last.y + h / 2 - Z(2)};
-        FillRect(dc, box, RGB(58, 58, 66));
+    if (adapter) {
+        // the adapter: a block flush with the node's left edge over the component rows, a socket a row
+        const int h = Z(kRowH);
+        const RECT block = {r.left - Z(kAdapterW), RowTop(n, nameRow + 1) + Z(2), r.left, RowTop(n, nameRow + 1 + dims) - Z(2)};
+        FillRect(dc, block, RGB(58, 58, 66));
+        // the brace: in the margin between the node's edge and the boxes, clear of the letters; a line down the
+        // component rows, ends turned toward the boxes, a point toward the sockets
+        HPEN bp = CreatePen(PS_SOLID, 1, kDim);
+        HGDIOBJ op = SelectObject(dc, bp);
+        const int bx = r.left + Z(12), top = block.top + Z(3), bot = block.bottom - Z(3), mid = (top + bot) / 2;
+        const int tip = Z(4), bend = std::min(Z(3), h / 4);
+        MoveToEx(dc, bx + tip, top, nullptr), LineTo(dc, bx, top + bend), LineTo(dc, bx, mid - bend), LineTo(dc, bx - tip, mid);
+        LineTo(dc, bx, mid + bend), LineTo(dc, bx, bot - bend), LineTo(dc, bx + tip, bot);
+        SelectObject(dc, op);
+        DeleteObject(bp);
         for (int a = 0; a < dims; a++) Port(dc, PartPort(n, i, a), TypeColor(dx5::Type::Float), in.part[a].from != 0);
     } else {
         Port(dc, InPort(n, i), TypeColor(dx5::Type::Vector), false);
@@ -1089,7 +1121,7 @@ void PaintNodes(HDC dc, const RECT& client)
             const dx5::Type mt = dx5::MathInputType(g, n, i);
             const std::string shown = ShownName(n, i);
             if (VecRows(n, i)) {
-                PaintVecRows(dc, g, n, i, lr, shown);
+                PaintVecRows(dc, g, n, i, shown);
                 continue;
             }
             Text(dc, mt == dx5::Type::Any ? shown : shown + "  " + dx5::TypeName(mt), lr, kDim, DT_LEFT);
