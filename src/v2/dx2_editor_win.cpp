@@ -1100,7 +1100,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         FillRect(dc, block, adapterColor);
         if (dims == 3) {
             // the top: a face sloping up to the name socket, lighter than the block so it reads as the block's lid
-            // (the user's sketch, 利用者の手元の絵); a drop there wires all three parts
+            // (the user's sketch of 12/02, kept by the user only); a drop there wires all three parts
             const bool hotTop = aimed && snap.axis == kAdapterTop;
             const POINT name = InPort(n, i);
             HBRUSH brush = CreateSolidBrush(hotTop ? RGB(118, 118, 136) : RGB(72, 72, 82));
