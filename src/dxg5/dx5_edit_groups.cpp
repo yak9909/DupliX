@@ -7,6 +7,7 @@
 
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
+#include "dxg5/viewparts.h"
 
 namespace dx5 {
 
@@ -214,6 +215,7 @@ bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::str
         s.link = {outs[k].first, outs[k].second};
         body->Find(ret)->inputs.push_back(s);
     }
+    TidyViewParts(*body);
     UserGroup u;
     u.name = gname;
     u.def = DefFromBody(gname, *body, params);
@@ -230,6 +232,7 @@ bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::str
     for (const Use& x : uses)
         if (Node* m = g.Find(x.node))
             if (InputSlot* s = m->In(x.input)) s->link = {gn, x.output};
+    TidyViewParts(g);
     if (groupNode) *groupNode = gn;
     return true;
 }
@@ -252,7 +255,7 @@ bool UngroupNode(Graph& g, uint32_t node)
     for (const Node& m : g.nodes)
         for (const InputSlot& s : m.inputs)
             if (s.link.from == node) uses.push_back({m.id, s.name, s.link.output});
-    RemoveNode(g, node);
+    RemoveNode(g, node, /*tidyViewParts=*/false);
     // the body's nodes come in with new ids (their keys kept when free)
     std::map<uint32_t, uint32_t> remap;
     for (const Node& b : body.nodes) {
@@ -306,6 +309,7 @@ bool UngroupNode(Graph& g, uint32_t node)
     }
     if (!Used(g, u.name))
         g.groups.erase(std::remove_if(g.groups.begin(), g.groups.end(), [&](const UserGroup& x) { return x.name == u.name; }), g.groups.end());
+    TidyViewParts(g);
     return true;
 }
 

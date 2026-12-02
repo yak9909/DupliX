@@ -411,7 +411,7 @@ uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y)
     return id;
 }
 
-bool RemoveNode(Graph& g, uint32_t id)
+bool RemoveNode(Graph& g, uint32_t id, bool tidyViewParts)
 {
     if (!g.Find(id)) return false;
     std::set<uint32_t> gone = {id};
@@ -424,7 +424,7 @@ bool RemoveNode(Graph& g, uint32_t id)
             for (Link& part : s.part)
                 if (gone.count(part.from)) part = {};
         }
-    TidyViewParts(g);
+    if (tidyViewParts) TidyViewParts(g);
     return true;
 }
 
@@ -839,6 +839,7 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
         ResolvePart(g, id, input, &pr);
         pr.slot->part[pr.axis] = {ex, 0};
         pr.slot->link = {};
+        TidyViewParts(g);
         return true;
     }
     Node* n = g.Find(id);
@@ -849,7 +850,10 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
     const double x = n->x - 220, y = n->y;
     const uint32_t ex = AddNode(g, "expr", key, x, y);
     g.Find(ex)->text = "0";
-    g.Find(id)->In(input)->link = {ex, 0};
+    InputSlot* s = g.Find(id)->In(input);
+    s->link = {ex, 0};
+    for (Link& p : s->part) p = {};
+    TidyViewParts(g);
     return true;
 }
 
@@ -878,6 +882,7 @@ bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int 
         ResolvePart(g, id, input, &pr);  // MacroNode may have moved the nodes
         pr.slot->part[pr.axis] = {m, 0};
         pr.slot->link = {};
+        TidyViewParts(g);
         return true;
     }
     Node* n = g.Find(id);
@@ -890,6 +895,7 @@ bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int 
     InputSlot* s = g.Find(id)->In(input);
     s->link = {m, 0};
     for (Link& p : s->part) p = {};  // a whole wire takes the rows' off (as Connect does: 12/01 review)
+    TidyViewParts(g);
     return true;
 }
 
@@ -1322,6 +1328,7 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
     for (const auto& u : users)
         if (Node* n = g.Find(u.node))
             if (InputSlot* s = n->In(u.input)) s->link = {ex, u.output};
+    TidyViewParts(g);
     return true;
 }
 

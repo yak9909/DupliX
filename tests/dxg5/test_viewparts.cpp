@@ -446,3 +446,56 @@ TEST(formula_output_reorder_clears_via)
     CHECK(wire.from == expr && wire.output == 1 && wire.via == 0);
     CHECK(!g.FindReroute(via));
 }
+
+TEST(code_reapply_keeps_group_viewparts)
+{
+    Graph g;
+    CHECK(ApplyCode(g, "group layout() {\n  g = grid()\n  s = set_scale(g, scale: 1)\n  return s\n}\n"
+                       "h = layout()\noutput(h)\n", nullptr, nullptr));
+    const UserGroup* layout = FindUserGroup(g, "layout");
+    CHECK(layout && layout->body);
+    if (!layout || !layout->body) return;
+    auto body = std::make_shared<Graph>(*layout->body);
+    const uint32_t source = body->FindKey("g")->id;
+    const uint32_t via = AddVia(*body, body->FindKey("s")->In("geometry")->link);
+    const uint32_t frame = AddFrame(*body, {"g", "s"});
+    body->FindFrame(frame)->reroutes = {via};
+    g.groups[0].body = body;
+
+    CHECK(ApplyCode(g, GraphToCode(g), nullptr, nullptr));
+    layout = FindUserGroup(g, "layout");
+    CHECK(layout && layout->body);
+    if (!layout || !layout->body) return;
+    const Graph& reloaded = *layout->body;
+    const Frame* kept = reloaded.FindFrame(frame);
+    CHECK((kept && kept->nodes == std::vector<std::string>{"g", "s"}));
+    CHECK(kept && kept->reroutes == std::vector<uint32_t>{via});
+    const Reroute* reroute = reloaded.FindReroute(via);
+    CHECK(reroute && reroute->fromNode == source);
+    const Node* scale = reloaded.FindKey("s");
+    CHECK(scale && scale->In("geometry")->link.via == via);
+}
+
+TEST(ungroup_keeps_input_reroute)
+{
+    Graph g = DefaultPreset().graph;
+    uint32_t group = 0;
+    CHECK(GroupSelection(g, {g.FindKey("s")->id}, "layout", &group));
+    Node* node = g.Find(group);
+    CHECK(node && node->In("geometry"));
+    if (!node || !node->In("geometry")) return;
+    const uint32_t source = g.FindKey("g")->id;
+    const uint32_t root = AddVia(g, node->In("geometry")->link);
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 180, 80, 0, 0, root});
+    node->In("geometry")->link.via = via;
+    const uint32_t frame = AddFrame(g, {});
+    g.FindFrame(frame)->reroutes = {via};
+    CHECK(UngroupNode(g, group));
+    const Node* scale = g.FindKey("s");
+    CHECK(scale && scale->In("geometry")->link.from == source);
+    CHECK(scale && scale->In("geometry")->link.via == via);
+    CHECK(g.FindReroute(root) && g.FindReroute(via));
+    CHECK(FrameOfReroute(g, via) == frame);
+    CHECK(!TidyViewParts(g));
+}

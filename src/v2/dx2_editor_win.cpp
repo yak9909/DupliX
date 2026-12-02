@@ -2892,21 +2892,29 @@ void PastePicked(const std::string& text, const char* label)
     }
 
     // The core centres the node positions. Here the bounds include the drawn widths and heights.
-    double top = g.Find(ids.front())->y, bottom = top;
-    for (uint32_t id : ids) {
-        const dx5::Node& n = *g.Find(id);
-        top = std::min(top, n.y);
-        bottom = std::max(bottom, n.y + WorldH(n));
-    }
+    std::vector<uint32_t> nodes;
+    double top = y, bottom = y;
+    for (uint32_t id : ids)
+        if (const dx5::Node* n = g.Find(id)) {
+            if (nodes.empty()) top = bottom = n->y;
+            top = std::min(top, n->y);
+            bottom = std::max(bottom, n->y + WorldH(*n));
+            nodes.push_back(id);
+        }
+    const double dx = -kNodeW / 2.0;
     const double dy = y - (top + bottom) / 2;
     for (uint32_t id : ids) {
-        dx5::Node& n = *g.Find(id);
-        n.x -= kNodeW / 2.0;
-        n.y += dy;
+        if (dx5::Node* n = g.Find(id)) {
+            n->x += dx;
+            n->y += dy;
+        } else if (dx5::Reroute* r = g.FindReroute(id)) {
+            r->x += dx;
+            r->y += dy;
+        }
     }
-    g_win.selected = ids.back();
-    g_win.lastAddedKey = g.Find(g_win.selected)->key;
-    g_win.multi = std::move(ids);
+    g_win.selected = nodes.empty() ? 0 : nodes.back();
+    if (const dx5::Node* n = g.Find(g_win.selected)) g_win.lastAddedKey = n->key;
+    g_win.multi = std::move(nodes);
     if (!StartGrab(label, true)) {
         Save(label);
         Redraw();

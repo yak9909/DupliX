@@ -178,6 +178,9 @@ public:
             return false;
         }
         body.groups = g_.groups;
+        for (size_t i = 0; i < body.nodes.size(); ++i)
+            if (body.nodes[i].type == "expr") WireExprMacros(body, body.nodes[i].id);
+        CarryViewParts(prevBody, &body);
         UserGroup u;
         u.name = name;
         u.body = std::make_shared<Graph>(std::move(body));
