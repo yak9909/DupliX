@@ -484,17 +484,17 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     return true;
 }
 
-namespace {
-
 bool SupportsVectorRows(const Graph& g, const Node& n, int k)
 {
-    if (n.type == "expr") return false;
+    if (k < 0 || k >= (int)n.inputs.size() || n.type == "expr") return false;
     if (n.type == "vmath") return MathInputType(g, n, k) == Type::Vector;
     if (IsMathFamily(n.type)) return false;
     const NodeDef* d = DefFor(g, n.type);
     const int in = d ? d->Input(n.inputs[k].name) : -1;
     return in >= 0 && d->inputs[in].type == Type::Vector;
 }
+
+namespace {
 
 bool ScalarType(Type t) { return t == Type::Float || t == Type::Int || t == Type::Bool; }
 
@@ -523,26 +523,30 @@ bool ScalarOutput(const Graph& g, const Node& n, int output, std::map<uint32_t, 
 
 }  // namespace
 
+bool IsScalarOutput(const Graph& g, uint32_t node, int output)
+{
+    const Node* n = g.Find(node);
+    if (!n || output < 0 || output >= (int)OutputsOf(g, *n).size()) return false;
+    std::map<uint32_t, bool> checked;
+    return ScalarOutput(g, *n, output, checked);
+}
+
 bool ShowsRows(const Graph& g, const Node& n, int k)
 {
-    return k >= 0 && k < (int)n.inputs.size() && !n.inputs[k].link.from && SupportsVectorRows(g, n, k);
+    return SupportsVectorRows(g, n, k) && !n.inputs[k].link.from;
 }
 
 bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why)
 {
-    const Node* a = g.Find(from);
     Node* b = g.Find(to);
     InputSlot* slot = b ? b->In(input) : nullptr;
     const InputDef* d = slot ? DefOf(g, to, input) : nullptr;
-    if (a && d && d->dims == 3 && !PartName(input, nullptr, nullptr) &&
-        SupportsVectorRows(g, *b, (int)(slot - b->inputs.data())) && output >= 0 && output < (int)OutputsOf(g, *a).size()) {
-        std::map<uint32_t, bool> checked;
-        if (ScalarOutput(g, *a, output, checked)) {
-            // The same type, field and cycle checks apply to each part.
-            if (!Connect(g, from, output, to, input + ".x", why)) return false;
-            slot->part[1] = slot->part[2] = slot->part[0];
-            return true;
-        }
+    if (d && d->dims == 3 && !PartName(input, nullptr, nullptr) &&
+        SupportsVectorRows(g, *b, (int)(slot - b->inputs.data())) && IsScalarOutput(g, from, output)) {
+        // The same type, field and cycle checks apply to each part.
+        if (!Connect(g, from, output, to, input + ".x", why)) return false;
+        slot->part[1] = slot->part[2] = slot->part[0];
+        return true;
     }
     return Connect(g, from, output, to, input, why);
 }

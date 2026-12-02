@@ -6,16 +6,16 @@ wait 200
 expect-adapter g spacing yes
 expect-adapter g2 count yes
 
-# The name has no socket while the adapter is present.
+# A vector can replace an existing adapter at the name socket.
 point v out 0
 down
 move 10 0 2
 point g2 in count
 up
-expect-adapter g2 count yes
-expect-part g2 count x m2
+expect-adapter g2 count no
+expect-code-has g2 = grid(count: v
 
-# The hidden Z socket is no target. The Z value box uses the whole input.
+# The hidden Z socket is no target until the name socket has been reached.
 expect-adapter g2 spacing no
 point m out 0
 down
@@ -28,8 +28,29 @@ expect-code-lacks spacing: m
 point m out 0
 down
 move 10 0 2
-point g2 value spacing.z
+point 900 800
+expect-popout g2 spacing no
+point g2 in spacing
+expect-popout g2 spacing yes
+expect-popout g spacing no
+point 900 800
+expect-popout g2 spacing no
 up
+expect-adapter g2 spacing no
+expect-code-lacks spacing: m
+
+# The top of the popout spreads the scalar to all three parts.
+point m out 0
+down
+move 10 0 2
+point g2 in spacing
+expect-popout g2 spacing yes
+point g2 adapter-top spacing
+expect-popout g2 spacing yes
+shot nodes build/test/editor/shots/popout_drag.png
+up
+expect-popout g2 spacing no
+shot nodes build/test/editor/shots/popout_connected.png
 expect-adapter g2 spacing yes
 expect-part g2 spacing x m
 expect-part g2 spacing y m
@@ -51,21 +72,54 @@ point v out 0
 down
 move 10 0 2
 point g in count
+expect-popout g count no
 up
 expect-adapter g count no
 expect-code-has g = grid(count: v,
 
-# A scalar replaces the existing whole vector wire with an adapter.
+# A scalar can replace an existing whole vector wire with just one part.
 point m out 0
 down
 move 10 0 2
 point g in count
+expect-popout g count yes
+point g in count.y
+expect-popout g count yes
+up
+expect-adapter g count yes
+expect-part g count x none
+expect-part g count y m
+expect-part g count z none
+expect-code-lacks g = grid(count: v,
+
+# Lifting the last component wire makes the adapter disappear after release.
+point g in count.y
+down
+point 900 800
+up
+expect-adapter g count no
+
+# The name socket also spreads a scalar.
+point m out 0
+down
+move 10 0 2
+point g in count
+expect-popout g count yes
 up
 expect-adapter g count yes
 expect-part g count x m
 expect-part g count y m
 expect-part g count z m
-expect-code-lacks g = grid(count: v,
+
+# A two-dimensional input has no popout.
+point m out 0
+down
+move 10 0 2
+point t in scale
+expect-popout t scale no
+point 900 800
+up
+expect-adapter t scale no
 
 # A macro on Scale X exposes the two component sockets.
 point macro M 2
@@ -104,4 +158,6 @@ point t value scale.y
 up
 expect-adapter t scale no
 expect-code-has t = transform(g, scale: m)
+expect-file build/test/editor/shots/popout_drag.png
+expect-file build/test/editor/shots/popout_connected.png
 end
