@@ -28,7 +28,13 @@
   （今の Turn は Set Position と Set Rotation の両方を回すので、Set Rotation の方は外す。）
 - **Pick:** 利用者「何だったか。ラックで足そうとしても足されない」。原因: Pick はすぐ下に Rotate・Scale・Move・Fade が要る（`RackAddPart`、`dx5_rack.cpp` 933 行目）。
   断った理由は、エディターの下の状態の行（`Refused` → `g_win.status`）にしか出ないので気付きにくい。説明して、扱いを聞いた。
-- **Layer と Choose:** 利用者「Blender の Instance on Points の Pick Instance・Instance Index のような、もっと良いやり方がありそう。Choose はノードでなくてよいのでは」→ ノードを持つソフトの調査をレビュー役 1 人に頼んだ。(3) Pick の括弧・Turn・Layer のように、`|>` の 1 段に収まらない今の部品をどう扱うか。
+- **Layer と Choose:** 利用者「Blender の Instance on Points の Pick Instance・Instance Index のような、もっと良いやり方がありそう。Choose はノードでなくてよいのでは」→ ノードを持つソフトの調査をレビュー役 1 人に頼んだ。
+  調査の結論: Blender・Houdini・C4D・Cavalry はどれも、選ぶ処理を配置の側に持つ。勧めは次の 3 つ。
+  - 配置に Pick（Sequence / Random / Input）と Index（Field）を持たせる。
+  - Set Source（Assign Layers）は残す。
+  - 範囲の外は余りで回す。
+  筆者の案: Choose をやめる。`merge(layer(1), layer(2)) |> grid(pick: …)` とし、配置は受け取った G のいちばん外のエントリをコピーごとに 1 つ選ぶ（Blender の Geometry to Instance と同じ。新しい型は要らない）。
+  ID は今の Choose と同じく、選んだエントリで変えない。Pick（絞り込み）は案 A（Rotate などの引数「Only」）を勧めた。利用者の判断待ち。(3) Pick の括弧・Turn・Layer のように、`|>` の 1 段に収まらない今の部品をどう扱うか。
 - **次の 1 手:** 回答を受けて設計書（ラックの作り直し）を書く。プレビュー・ラックの試用のお願い（下の節）も、まだ返事がない。
 
 ## 再開の手順（2026-12-01 夜、確認用のプレビューが完成。利用者の試用待ち）
