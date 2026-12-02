@@ -1,5 +1,32 @@
 # 引き継ぎメモ（最新: 2026-12-02 22 時台（PC の時計）。再開はこの冒頭の「再開の手順」から）
 
+## 再開の手順（2026-12-02 23 時前、計画 A が完了。計画 B・C を書いた。利用者の確認待ち）
+
+- **書いた計画:**
+  - 計画 B `docs/superpowers/plans/2026-12-02-types-b.md`（9 タスク）:
+    - int3・float3。
+    - Set Rotation が float3 を受ける。
+    - `where` → `selection`。
+    - Float3 / Int3 Macro（核と Effect Controls。最初に AE のパラメータの調べ物）。
+    - 配置の Rotation（Turn の置き換え）。
+    - 配置の Pick。
+  - 計画 C `docs/superpowers/plans/2026-12-02-rack-c.md`（9 タスク）:
+    - Rotate・Scale・Move・Fade の組み込みのグループと Local Space。
+    - Choose の廃止と Layers。
+    - Selection の条件のリスト。
+    - Reassign。
+    - コードの鎖から作るラックのモデル・編集・表示。
+    - 注記。
+    - v1 のラックを消す。
+- **計画の中の私の判断（利用者が直せる）:**
+  - 回転は行列のまま持つ（クォータニオンの型は作らない）。
+  - Choose の廃止と Local Space は計画 C へ回す（ラックと一緒に作るため）。
+  - マクロは Float3・Int3 を各 8 個。
+  - 数学の族の `rotate` を `rotmath` に改名し、`rotate` をグループの名前に空ける。
+  - Pick の「なし」は値の型 Any で表す。
+  - Selection の要約の英語は「… and N more」。
+- **次の 1 手:** 利用者の回答（下の節の質問と、計画 B・C の確認）を受けて、計画 B を Subagent-driven で実行する（台帳は `.superpowers/sdd/2026-12-02-types-b/`）。
+
 ## 再開の手順（2026-12-02 22 時台、計画 A が全部済んだ。次は計画 B・C を書く）
 
 - **計画 A は完了（`f143cbe..9300bae`）。** 最終の全体レビューで Important 2 件 → 1 回の直し（`9300bae`）→ 見直しで 4 件とも対応済み。
