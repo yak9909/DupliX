@@ -302,6 +302,11 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text);
 // is an Expression node wired into the input (or the vector's row, "count.x"), its macros wired too. A name that is no
 // macro is refused (the graph untouched).
 bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const std::string& text, std::string* why);
+// The colour code for a one-based Macro or Int Macro number.
+constexpr int MacroColourCode(bool isInt, int number)
+{
+    return (isInt ? 100 : 0) + number;
+}
 // A macro's colour (0xRRGGBB), one of 8 fixed by its number (not its name): 1, 9, 17 ... and 101 alike.
 uint32_t MacroColour(int macro);
 

@@ -555,17 +555,26 @@ std::string NodeTitle(const dx5::Graph& g, const dx5::Node& n)
 // what a wired input shows in place of its value: a macro's number, name and value; a formula's text
 struct LinkShow {
     std::string name, value;
+    int macro = 0;
 };
 LinkShow LinkShown(const dx5::Graph& g, const dx5::InputSlot& s)
 {
     const dx5::Node* f = g.Find(s.link.from);
     if (!f) return {"?", ""};
-    if (f->type == "macro" || f->type == "int_macro") {
+    if (IsMacroNode(*f)) {
         const bool isInt = f->type == "int_macro";
-        return {MacroTag(isInt, f->setting - 1) + " " + dx5::MacroLabel(g, isInt, f->setting - 1), MacroValueText(isInt, f->setting - 1)};
+        const int k = f->setting - 1;
+        return {MacroTag(isInt, k) + " " + dx5::MacroLabel(g, isInt, k), MacroValueText(isInt, k),
+                dx5::MacroColourCode(isInt, f->setting)};
     }
     if (f->type == "expr") return {LinkText(g, s), ""};
     return {"", ""};
+}
+
+COLORREF MacroColor(int code)
+{
+    const uint32_t rgb = dx5::MacroColour(code);
+    return RGB(rgb >> 16 & 255, rgb >> 8 & 255, rgb & 255);
 }
 
 // a math node's operator as the menu names it (Subtract)
@@ -872,8 +881,7 @@ void PaintRack(HDC dc)
         FillRect(dc, vr, v.formula ? kPanelC : kBg);
         int tx = vr.left + 6;
         if (v.macro) {
-            const uint32_t mc = dx5::MacroColour(v.macro);
-            FillRect(dc, {tx, vr.top + 4, tx + 6, vr.bottom - 4}, RGB(mc >> 16 & 255, mc >> 8 & 255, mc & 255));
+            FillRect(dc, {tx, vr.top + 4, tx + 6, vr.bottom - 4}, MacroColor(v.macro));
             tx += 11;
         }
         Text(dc, v.text, {tx, vr.top, vr.right - 4, vr.bottom}, v.field ? kDim : kText, DT_LEFT);
@@ -1073,11 +1081,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         }
         // a macro: its value at the right in the macro's colour (Rack design 2.3, as the rack colours it), then its
         // name, dim, in what is left ("…" if it does not fit: the value's width is taken first)
-        COLORREF mc = kLinkC;
-        if (const dx5::Node* f = g.Find(row.link.from); f && IsMacroNode(*f)) {
-            const uint32_t c = dx5::MacroColour((f->type == "int_macro" ? 100 : 0) + f->setting);
-            mc = RGB(c >> 16 & 255, c >> 8 & 255, c & 255);
-        }
+        const COLORREF mc = ls.macro ? MacroColor(ls.macro) : kLinkC;
         int right = inner.right;
         if (!ls.value.empty()) {
             Text(dc, ls.value, inner, mc, DT_RIGHT);
@@ -1225,8 +1229,9 @@ void PaintNodes(HDC dc, const RECT& client)
             RECT orow = {r.left + Z(10), RowTop(n, k), r.right - Z(12), RowTop(n, k) + Z(kRowH)};
             Text(dc, dx5::SocketLabel(outs[k].name), orow, kDim, DT_RIGHT);
             // a Macro node shows its value (the last render's) at the left of its output
-            const std::string mv = IsMacroNode(n) ? MacroValueText(n.type == "int_macro", n.setting - 1) : "";
-            if (!mv.empty()) Text(dc, mv, orow, kText, DT_LEFT);
+            const bool isInt = n.type == "int_macro";
+            const std::string mv = IsMacroNode(n) ? MacroValueText(isInt, n.setting - 1) : "";
+            if (!mv.empty()) Text(dc, mv, orow, MacroColor(dx5::MacroColourCode(isInt, n.setting)), DT_LEFT);
             Port(dc, OutPort(n, k), TypeColor(OutType(g, n.id, k)), false);
         }
         if (HasTextRow(n)) {
@@ -1274,17 +1279,17 @@ void PaintNodes(HDC dc, const RECT& client)
                     Text(dc, ConstText(n, in), vr, kText, DT_RIGHT);
                 } else {
                     // a wired input has no value field; a formula shows its text, a macro its number, name and value
-                    // (the value at the right, bright: the user, 11/30 "a macro wired in, I cannot see its value")
                     const LinkShow ls = LinkShown(g, in);
+                    const COLORREF linkColor = ls.macro ? MacroColor(ls.macro) : RGB(120, 150, 175);
                     vr.right -= Z(5);
                     if (!ls.value.empty()) {
                         SIZE sz{};
                         const std::wstring wv = W(ls.value);
                         GetTextExtentPoint32W(dc, wv.c_str(), (int)wv.size(), &sz);
-                        Text(dc, ls.value, vr, kText, DT_RIGHT);
+                        Text(dc, ls.value, vr, linkColor, DT_RIGHT);
                         vr.right -= sz.cx + Z(6);
                     }
-                    if (!ls.name.empty() && vr.right > vr.left) Text(dc, ls.name, vr, RGB(120, 150, 175), ls.value.empty() ? DT_RIGHT : DT_LEFT);
+                    if (!ls.name.empty() && vr.right > vr.left) Text(dc, ls.name, vr, linkColor, ls.value.empty() ? DT_RIGHT : DT_LEFT);
                 }
             }
             Port(dc, InPort(n, i), TypeColor(mt != dx5::Type::Any ? mt : id ? id->type : dx5::Type::Float), in.link.from != 0);
@@ -1400,8 +1405,7 @@ void PaintPanel(HDC dc, const RECT& client)
         RECT a = {r.left + 6, r.top, r.left + 34, r.bottom};
         Text(dc, (m.isInt ? "I" : "M") + std::to_string(m.k + 1), a, kDim, DT_LEFT);
         RECT b = {r.left + 34, r.top, r.right - 80, r.bottom};
-        const bool used = ((m.isInt ? usedI : usedM) >> m.k) & 1;
-        Text(dc, dx5::MacroLabel(g, m.isInt, m.k), b, used ? kLinkC : kDim, DT_LEFT);
+        Text(dc, dx5::MacroLabel(g, m.isInt, m.k), b, MacroColor(dx5::MacroColourCode(m.isInt, m.k + 1)), DT_LEFT);
         const dx5::MacroSetting& ms = m.isInt ? g.intMacros[m.k] : g.macros[m.k];
         RECT rr = {r.right - 80, r.top, r.right - 6, r.bottom};
         // its value (the last render's), else its slider's range

@@ -1489,7 +1489,7 @@ bool MacroOf(const Graph& g, uint32_t id, int* code, std::string* name)
     if (!m || (m->type != "macro" && m->type != "int_macro") || m->setting < 1 || m->setting > 32) return false;
     const bool isInt = m->type == "int_macro";
     const int k = m->setting;
-    *code = isInt ? 100 + k : k;
+    *code = MacroColourCode(isInt, k);
     const std::string t = MacroTitle(isInt, k, (isInt ? g.intMacros : g.macros)[k - 1].name);
     const size_t p = t.find(" (");
     *name = p == std::string::npos ? t : t.substr(p + 2, t.size() - p - 3);
