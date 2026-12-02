@@ -230,17 +230,6 @@ std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
     };
     for (Node& n : clip.nodes) {
         if (!copied.count(n.zone)) n.zone = 0;
-        if (n.type == "expr") {
-            // Leave cut macro inputs out so the parser can wire them again from the formula.
-            n.inputs.erase(std::remove_if(n.inputs.begin(), n.inputs.end(), [&](const InputSlot& in) {
-                if (!in.link.from || copied.count(in.link.from)) return false;
-                const Node* source = g.Find(in.link.from);
-                if (!source || (source->type != "macro" && source->type != "int_macro")) return false;
-                bool isInt = false;
-                int k = 0;
-                return MacroName(in.name, &isInt, &k);
-            }), n.inputs.end());
-        }
         for (InputSlot& in : n.inputs) {
             cut(in.link);
             for (Link& part : in.part) cut(part);
