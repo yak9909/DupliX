@@ -20,6 +20,10 @@ struct MacroWrite {
 };
 
 uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y);
+// The selected nodes and their internal wires in the graph's saved format. Output and frame sockets stay behind.
+std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids);
+// Adds fresh nodes and reconnects their internal wires, centring their positions at (cx, cy).
+std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, double cy, std::string* why);
 // Removes the node, the wires from it, and (an Each zone) the nodes inside it.
 bool RemoveNode(Graph& g, uint32_t id);
 // A Merge's next free input after its last wired one ("c" when a and b are wired; "" when z is taken: Rack design

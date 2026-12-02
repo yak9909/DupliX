@@ -198,6 +198,123 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y)
     return id;
 }
 
+namespace {
+
+bool CanCopyNode(const Node& n)
+{
+    return n.type != "output" && n.type != "param" && n.type != "param_geo" && n.type != "group_output";
+}
+
+}  // namespace
+
+std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
+{
+    Graph clip;
+    const std::set<uint32_t> picked(ids.begin(), ids.end());
+    std::set<uint32_t> copied;
+    std::set<std::string> types;
+    for (const Node& n : g.nodes) {
+        if (!picked.count(n.id) || !CanCopyNode(n)) continue;
+        clip.nodes.push_back(n);
+        copied.insert(n.id);
+        types.insert(n.type);
+    }
+    if (clip.nodes.empty()) return {};
+
+    // The parser uses the socket definitions to restore even the unwired inputs of a user's group.
+    for (const UserGroup& group : g.groups)
+        if (types.count(group.name)) clip.groups.push_back({group.name, nullptr, group.def});
+
+    auto cut = [&](Link& link) {
+        if (!copied.count(link.from)) link = {};
+    };
+    for (Node& n : clip.nodes) {
+        if (!copied.count(n.zone)) n.zone = 0;
+        for (InputSlot& in : n.inputs) {
+            cut(in.link);
+            for (Link& part : in.part) cut(part);
+            // The saved format needs a value to retain an unwired dynamic socket.
+            if (n.type == "expr" && !in.link.from && in.value.type == Type::Any) in.value = Value::F(0);
+        }
+    }
+    clip.nextId = g.nextId;
+    return Serialize(clip);
+}
+
+std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, double cy, std::string* why)
+{
+    if (why) why->clear();
+    Graph clip;
+    if (text.empty() || !Parse(text, &clip, why)) return {};
+    clip.nodes.erase(std::remove_if(clip.nodes.begin(), clip.nodes.end(), [](const Node& n) { return !CanCopyNode(n); }),
+                     clip.nodes.end());
+    if (clip.nodes.empty()) return {};
+
+    double minX = clip.nodes.front().x, maxX = minX;
+    double minY = clip.nodes.front().y, maxY = minY;
+    for (const Node& n : clip.nodes) {
+        if (FindUserGroup(clip, n.type) && !FindUserGroup(g, n.type)) {
+            if (why) *why = "group " + n.type + " is unavailable here";
+            return {};
+        }
+        minX = std::min(minX, n.x), maxX = std::max(maxX, n.x);
+        minY = std::min(minY, n.y), maxY = std::max(maxY, n.y);
+    }
+    const double midX = minX / 2 + maxX / 2, midY = minY / 2 + maxY / 2;
+    for (Node& n : clip.nodes) {
+        n.x = cx + (n.x - midX);
+        n.y = cy + (n.y - midY);
+        if (!std::isfinite(n.x) || !std::isfinite(n.y)) {
+            if (why) *why = "invalid paste position";
+            return {};
+        }
+    }
+
+    std::vector<uint32_t> ids;
+    std::map<uint32_t, uint32_t> newIds;
+    std::map<std::string, std::string> newKeys;
+    const size_t first = g.nodes.size();
+    for (Node& n : clip.nodes) {
+        const uint32_t id = g.nextId++;
+        const std::string key = UniqueKey(g, n.type);
+        newIds.emplace(n.id, id);
+        newKeys.emplace(n.key, key);
+        ids.push_back(id);
+        n.id = id;
+        n.key = key;
+        n.legacyId = 0;
+        g.nodes.push_back(std::move(n));
+    }
+    auto remap = [&](uint32_t id) {
+        const auto it = newIds.find(id);
+        return it == newIds.end() ? 0u : it->second;
+    };
+    auto remapLink = [&](Link& link) {
+        const uint32_t from = remap(link.from);
+        link = from ? Link{from, link.output} : Link{};
+    };
+    auto remapLevel = [&](std::string level) {
+        const std::string key = level.substr(0, level.find('/'));
+        const auto it = newKeys.find(key);
+        if (it != newKeys.end() && level != "leaves") level.replace(0, key.size(), it->second);
+        return level;
+    };
+    for (size_t i = first; i < g.nodes.size(); i++) {
+        Node& n = g.nodes[i];
+        n.zone = remap(n.zone);
+        if (!n.level.empty()) {
+            const size_t range = n.level.find("..");
+            if (range == std::string::npos) n.level = remapLevel(n.level);
+            else n.level = remapLevel(n.level.substr(0, range)) + ".." + remapLevel(n.level.substr(range + 2));
+        }
+        for (InputSlot& in : n.inputs) {
+            remapLink(in.link);
+            for (Link& part : in.part) remapLink(part);
+        }
+    }
+    return ids;
+}
+
 std::string MergeAddInput(Graph& g, uint32_t merge)
 {
     const Node* n = g.Find(merge);

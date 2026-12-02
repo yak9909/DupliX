@@ -1,4 +1,5 @@
 // Task 8: the editor's operations, the presets and the test scripts.
+#include <set>
 #include <string>
 
 #include "dxg5/edit.h"
@@ -112,6 +113,80 @@ TEST(connect_rejects)
     CHECK(Disconnect(g, sp2, "geometry"));
     CHECK(RemoveNode(g, sp));
     CHECK(!g.Find(sp));
+}
+
+TEST(copy_paste_keeps_inner_links)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t position = AddNodeAt(g, "set_position", 200, 0);
+    std::string why;
+    CHECK(Connect(g, grid, 0, position, "geometry", &why));
+    const auto ids = PasteNodes(g, CopyNodes(g, {grid, position}), 500, 100, &why);
+    CHECK(ids.size() == 2);
+    if (ids.size() != 2) return;
+    CHECK(ids[0] != grid && ids[1] != position);
+    CHECK(g.Find(ids[0])->type == "grid" && g.Find(ids[1])->type == "set_position");
+    CHECK(g.Find(ids[1])->In("geometry")->link.from == ids[0]);
+    CHECK(g.Find(position)->In("geometry")->link.from == grid);
+}
+
+TEST(paste_drops_outside_links)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t position = AddNodeAt(g, "set_position", 200, 0);
+    std::string why;
+    CHECK(Connect(g, grid, 0, position, "geometry", &why));
+    const auto ids = PasteNodes(g, CopyNodes(g, {position}), 500, 100, &why);
+    CHECK(ids.size() == 1);
+    if (ids.size() != 1) return;
+    CHECK(!g.Find(ids[0])->In("geometry")->link.from);
+    CHECK(g.Find(position)->In("geometry")->link.from == grid);
+}
+
+TEST(paste_twice_unique_keys)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const auto text = CopyNodes(g, {grid});
+    std::string why;
+    CHECK(PasteNodes(g, text, 100, 0, &why).size() == 1);
+    CHECK(PasteNodes(g, text, 200, 0, &why).size() == 1);
+    std::set<std::string> keys;
+    for (const Node& n : g.nodes) CHECK(keys.insert(n.key).second);
+}
+
+TEST(paste_centres_on_point)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 20, 10);
+    const uint32_t position = AddNodeAt(g, "set_position", 220, 130);
+    std::string why;
+    const auto ids = PasteNodes(g, CopyNodes(g, {grid, position}), 500, 300, &why);
+    CHECK(ids.size() == 2);
+    if (ids.size() != 2) return;
+    const Node& a = *g.Find(ids[0]);
+    const Node& b = *g.Find(ids[1]);
+    CHECK_NEAR((a.x + b.x) / 2, 500, 1e-9);
+    CHECK_NEAR((a.y + b.y) / 2, 300, 1e-9);
+    CHECK_NEAR(b.x - a.x, 200, 1e-9);
+    CHECK_NEAR(b.y - a.y, 120, 1e-9);
+}
+
+TEST(copy_skips_output)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t output = AddNodeAt(g, "output", 200, 0);
+    std::string why;
+    CHECK(Connect(g, grid, 0, output, "geometry", &why));
+    CHECK(CopyNodes(g, {output}).empty());
+    const auto ids = PasteNodes(g, CopyNodes(g, {grid, output}), 400, 0, &why);
+    CHECK(ids.size() == 1);
+    if (ids.size() != 1) return;
+    CHECK(g.Find(ids[0])->type == "grid");
+    CHECK(g.Find(output)->In("geometry")->link.from == grid);
 }
 
 TEST(script_code_block)

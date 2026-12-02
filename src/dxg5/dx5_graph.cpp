@@ -893,6 +893,7 @@ bool ParseBody(const std::string& text, Graph* gp)
         }
         std::string rest;
         auto t = Split(line);
+        if (t.empty()) continue;
         const std::string w = t[0];  // a copy: t is split again below
         bool known = true;
         if (w == "group" && t.size() >= 3) {

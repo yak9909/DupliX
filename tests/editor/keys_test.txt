@@ -107,4 +107,46 @@ key z
 release ctrl
 expect-count 7
 expect-no-node last
+
+# Copy the Grid, then duplicate a different node without replacing the clipboard.
+point g title
+click
+hold ctrl
+key c
+release ctrl
+point m2 title
+click
+point 300 450
+hold shift
+key d
+release shift
+mark
+move 40 30 3
+expect-moved last
+click
+expect-count 8
+expect-at last
+hold ctrl
+key z
+release ctrl
+expect-count 7
+
+# Ctrl+V still places a Grid at the cursor. Escape restores that position.
+point 300 450
+hold ctrl
+key v
+release ctrl
+expect-count 8
+expect-at last
+expect-title last Grid
+mark
+move 40 30 3
+release-capture
+expect-moved last
+key esc
+expect-not-moved last
+hold ctrl
+key z
+release ctrl
+expect-count 7
 end

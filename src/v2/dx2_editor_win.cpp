@@ -141,6 +141,7 @@ struct Win {
     bool editSearch = false, enterPressed = false;
     POINT searchAt{};
     uint32_t selected = 0;
+    std::string clip;
     // a drag
     Drag drag = Drag::None;
     POINT start{}, now{};
@@ -1338,15 +1339,20 @@ void Save(const char* what, uint64_t drag = 0, bool live = false)
 
 POINT CursorInEditor();
 
-void StartGrab(const char* label, bool keepOnCancel)
+std::vector<uint32_t> PickedNodes()
 {
-    if (!g_win.s || g_win.view != View::Nodes || g_win.drag != Drag::None) return;
+    std::vector<uint32_t> nodes = g_win.multi;
+    if (g_win.selected && std::find(nodes.begin(), nodes.end(), g_win.selected) == nodes.end()) nodes.push_back(g_win.selected);
+    return nodes;
+}
+
+bool StartGrab(const char* label, bool keepOnCancel)
+{
+    if (!g_win.s || g_win.view != View::Nodes || g_win.drag != Drag::None) return false;
     g_win.moveFrom.clear();
-    for (uint32_t id : g_win.multi)
+    for (uint32_t id : PickedNodes())
         if (const dx5::Node* n = G().Find(id)) g_win.moveFrom.push_back({id, n->x, n->y});
-    if (std::find(g_win.multi.begin(), g_win.multi.end(), g_win.selected) == g_win.multi.end())
-        if (const dx5::Node* n = G().Find(g_win.selected)) g_win.moveFrom.push_back({n->id, n->x, n->y});
-    if (g_win.moveFrom.empty()) return;
+    if (g_win.moveFrom.empty()) return false;
 
     g_win.start = g_win.now = CursorInEditor();
     g_win.moved = false;
@@ -1355,6 +1361,7 @@ void StartGrab(const char* label, bool keepOnCancel)
     g_win.drag = Drag::Grab;
     SetCapture(g_win.wnd);
     Redraw();
+    return true;
 }
 
 void MoveFromStart(POINT p)
@@ -2183,7 +2190,10 @@ void GrabAddedNode(uint32_t id)
     dx5::MoveNode(G(), id, n->x - kNodeW / 2.0, n->y - WorldH(*n) / 2.0);
     g_win.selected = id;
     g_win.multi.clear();
-    StartGrab("add node", true);
+    if (!StartGrab("add node", true)) {
+        Save("add node");
+        Redraw();
+    }
 }
 
 // Adds a node of defs[index] (past the table: the user's groups, design v5 12.1) where the menu was opened.
@@ -2698,8 +2708,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
 // Ctrl+G: the picked nodes (Shift-click, a box) and the selected one become a group (design v5 12.1)
 void GroupPicked()
 {
-    std::vector<uint32_t> nodes = g_win.multi;
-    if (g_win.selected && std::find(nodes.begin(), nodes.end(), g_win.selected) == nodes.end()) nodes.push_back(g_win.selected);
+    const auto nodes = PickedNodes();
     if (nodes.empty()) return Refused("pick nodes first (drag a box, or Shift+click their titles), then Ctrl+G");
     const dx5::Graph before = G();
     uint32_t gn = 0;
@@ -2716,10 +2725,8 @@ void GroupPicked()
 // X / Delete: the selected nodes go
 void DeletePicked()
 {
-    std::vector<uint32_t> nodes = g_win.multi;
-    if (g_win.selected && std::find(nodes.begin(), nodes.end(), g_win.selected) == nodes.end()) nodes.push_back(g_win.selected);
     bool any = false;
-    for (uint32_t id : nodes) {
+    for (uint32_t id : PickedNodes()) {
         const dx5::Node* n = G().Find(id);
         if (!n || n->type == "param" || n->type == "param_geo" || n->type == "group_output") continue;  // a group's frame stays
         any |= dx5::RemoveNode(G(), id);
@@ -2727,6 +2734,41 @@ void DeletePicked()
     g_win.selected = 0, g_win.multi.clear();
     if (any) Save("remove node");
     Redraw();
+}
+
+void PastePicked(const std::string& text, const char* label)
+{
+    const POINT cursor = CursorInEditor();
+    const double x = (cursor.x - g_win.panX) / g_win.zoom;
+    const double y = (cursor.y - kTabH - g_win.panY) / g_win.zoom;
+    std::string why;
+    dx5::Graph& g = G();
+    auto ids = dx5::PasteNodes(g, text, x, y, &why);
+    if (ids.empty()) {
+        if (!why.empty()) Refused(why);
+        return;
+    }
+
+    // The core centres the node positions. Here the bounds include the drawn widths and heights.
+    double top = g.Find(ids.front())->y, bottom = top;
+    for (uint32_t id : ids) {
+        const dx5::Node& n = *g.Find(id);
+        top = std::min(top, n.y);
+        bottom = std::max(bottom, n.y + WorldH(n));
+    }
+    const double dy = y - (top + bottom) / 2;
+    for (uint32_t id : ids) {
+        dx5::Node& n = *g.Find(id);
+        n.x -= kNodeW / 2.0;
+        n.y += dy;
+    }
+    g_win.selected = ids.back();
+    g_win.lastAddedKey = g.Find(g_win.selected)->key;
+    g_win.multi = std::move(ids);
+    if (!StartGrab(label, true)) {
+        Save(label);
+        Redraw();
+    }
 }
 
 // the nodes a "Collapse into Expression" from `node` takes: it and the formula nodes above it that only it uses
@@ -3891,6 +3933,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             POINT cp = CursorInEditor();
             if (!In(CanvasRect(), cp)) cp = {CanvasRect().left + 40, CanvasRect().top + 40};
             AddMenu(cp, true);
+        } else if (w == 'C' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
+            g_win.clip = dx5::CopyNodes(G(), PickedNodes());
+        } else if (w == 'V' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
+            if (g_win.drag == Drag::None) PastePicked(g_win.clip, "paste");
+        } else if (w == 'D' && Held(VK_SHIFT) && !Held(VK_CONTROL) && g_win.view == View::Nodes) {
+            if (g_win.drag == Drag::None) PastePicked(dx5::CopyNodes(G(), PickedNodes()), "duplicate");
         } else if (w == VK_HOME && g_win.view == View::Nodes) {
             FitAll();
         } else if (w == VK_TAB && g_win.view == View::Nodes) {
