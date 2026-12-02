@@ -1,5 +1,34 @@
 # 引き継ぎメモ（最新: 2026-12-02（PC の時計）。再開はこの冒頭の「再開の手順」から）
 
+## 再開の手順（2026-12-02 17 時台、計画 A の Task 1〜4 が済み。Codex の使用量の上限で Task 5 の前で止まった）
+
+- **進め方（利用者の決定）:**
+  - Subagent-driven で進める。実装は Codex（codex-bridge の lender `mycodex`、`gpt-6.2-sol`、effort high）。見た目のデザインの作業とレビューは Opus 5.5。
+  - codex-bridge の共有フォルダに DupliX を write で足した（利用者の依頼）。
+- **台帳:** `.superpowers/sdd/2026-12-02-editor-a/progress.md`。決めたこと（Ruling）と後回しの指摘（minor）はここに書いてある。
+  - 依頼の共通の決まり: `implementer-common.md`。
+  - レビュー役の文面: `reviewer-template.md`・`rereview-template.md`・`global-constraints.md`。
+- **済んだタスク:**
+
+  | タスク | 中身 | commit |
+  |---|---|---|
+  | Task 1 | 撮影（`shot nodes\|rack`、`--editor-shot`） | `1b7c8ad` |
+  | Task 2 | Combine / Separate XYZ、ソケットの表示名、Rotate Vector の B | `d716c02`・`5c14d16` |
+  | Task 3 | `InputDef::dims`、Transform の Scale X/Y | `345f76b` |
+  | Task 4a | `ConnectSpread`・`ShowsRows`・スナップ・2D の要素の線 | `bb29235`・`ccd4d77` |
+  | Task 4b | Opus がベクトルの欄を Blender 風に描いた | `91a176e`・`7cde7f8` |
+
+  どれもレビューを通った。dxg5 は 3645 件 ALL PASS。エディターの台本 5 本（editor・rack・old_graph・shot・vec）PASS。
+- **次の 1 手:** Task 5（G・Shift+A・出る位置）。
+  - Codex の依頼 `t20261202-173452-7` が使用量の上限で止まった。何も変えていない。
+  - 再開は 20:19 以降。`send_task` の `continue_task_id` に `t20261202-173452-7` を渡して続ける。
+  - そのあと Task 6（コピー・貼り付け・Shift+D）、Task 7（回帰と全体のレビュー）。続けて計画 B と計画 C を書く。
+- **利用者に聞くこと（最後にまとめて）:**
+  - マクロの色を、ベクトルの箱（マクロごとの色）・1 行の欄（白）・Macros の欄（青）で揃えるか（Task 4b のレビュー）。
+  - 私の判断 2 つ。
+    - 2D の欄も、要素ごとの線（ラックの Scale X にマクロ）は許す。
+    - 線のある Vector の欄にスカラーを落としても、アダプターにする。
+
 ## 再開の手順（2026-12-02、設計書は承認済み。計画 A を書いた。進め方の回答待ち）
 
 - **利用者: 設計書「これで進めてください」（承認）。**
