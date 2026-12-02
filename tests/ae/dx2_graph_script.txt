@@ -26,8 +26,9 @@ add math 0 0 as m
 op m sin
 == seed 3 ==
 # comp D: a circle of 7 not wired. run_dx2_graph.ps1 then drives the editor's window with the mouse: drags from the
-# circle's output (250, 418) to the Output's input (510, 148), clicks the circle's Count (200, 438) and types 9
-add Circle 20 330 as c
+# circle's output to the Output's input, clicks the circle's Count and types 9.
+# Leave room below the default Grid preset's M3 node.
+add Circle 20 360 as c
 set c count 7
 == seed 4 ==
 # comp E: what the Overview's Circle button does (the same function), not an editor script

@@ -43,8 +43,9 @@ function Send-Mouse {
     }
     $DOWN = 0x201; $UP = 0x202; $MOVE = 0x200; $MK_L = 1
     # design v5 P1.5e: select the circle (its title) and open it with Tab (a built-in group: read only), Tab goes back
-    Msg $DOWN 120 396 $MK_L
-    Msg $UP 120 396 0
+    # The fixture places the Circle at (20, 360), below the Grid preset's M3 node.
+    Msg $DOWN 120 426 $MK_L
+    Msg $UP 120 426 0
     $null = [AeBg]::PostMessage($h, 0x100, [IntPtr]0x09, [IntPtr]0)  # WM_KEYDOWN Tab
     Start-Sleep -Milliseconds 300
     $null = [AeBg]::PostMessage($h, 0x100, [IntPtr]0x09, [IntPtr]0)
@@ -63,8 +64,8 @@ function Send-Mouse {
         Write-Host "  tab: no 'back to the graph' after the second Tab: sent again (try $try)"
         $null = [AeBg]::PostMessage($h, 0x100, [IntPtr]0x09, [IntPtr]0)
     }
-    Msg $DOWN 250 418 $MK_L                          # the circle's output
-    foreach ($t in 1..5) { Msg $MOVE (250 + 52 * $t) (418 - 54 * $t) $MK_L }
+    Msg $DOWN 250 448 $MK_L                          # the circle's output
+    foreach ($t in 1..5) { Msg $MOVE (250 + 52 * $t) (448 - 60 * $t) $MK_L }
     Msg $UP 524 158 0                                # near the Output's input (510, 148): the wire snaps to it
     Start-Sleep -Seconds 1
     # the edit box a click on a value opens (looked for up to 3 s: AE may be busy with the wire's write)
@@ -76,8 +77,8 @@ function Send-Mouse {
         }
         return [IntPtr]::Zero
     }
-    Msg $DOWN 200 438 $MK_L                          # the circle's Count
-    Msg $UP 200 438 0
+    Msg $DOWN 200 468 $MK_L                          # the circle's Count
+    Msg $UP 200 468 0
     $e = Wait-EditBox
     Write-Host ("mouse: editor {0}, edit box {1}" -f $w.Hwnd, [long]$e)
     if ($e -ne [IntPtr]::Zero) {
@@ -85,8 +86,8 @@ function Send-Mouse {
         [AeText]::SetText($e, "m1 * 2")
         $null = [AeBg]::PostMessage($e, 0x100, [IntPtr]0x0D, [IntPtr]0)  # WM_KEYDOWN Enter
         Start-Sleep -Milliseconds 500
-        Msg $DOWN 200 438 $MK_L
-        Msg $UP 200 438 0
+        Msg $DOWN 200 468 $MK_L
+        Msg $UP 200 468 0
         $e = Wait-EditBox
     }
     if ($e -ne [IntPtr]::Zero) {

@@ -230,6 +230,17 @@ std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
     };
     for (Node& n : clip.nodes) {
         if (!copied.count(n.zone)) n.zone = 0;
+        if (n.type == "expr") {
+            // Leave cut macro inputs out so the parser can wire them again from the formula.
+            n.inputs.erase(std::remove_if(n.inputs.begin(), n.inputs.end(), [&](const InputSlot& in) {
+                if (!in.link.from || copied.count(in.link.from)) return false;
+                const Node* source = g.Find(in.link.from);
+                if (!source || (source->type != "macro" && source->type != "int_macro")) return false;
+                bool isInt = false;
+                int k = 0;
+                return MacroName(in.name, &isInt, &k);
+            }), n.inputs.end());
+        }
         for (InputSlot& in : n.inputs) {
             cut(in.link);
             for (Link& part : in.part) cut(part);
@@ -1292,12 +1303,12 @@ static Preset FromCode(const char* code)
     Preset p;
     std::vector<Diag> e, n;
     CodeToGraph(code, Graph(), &p.graph, &e, &n);
-    // the node view's places: the macros on the left, the layout, the Output (tests/ae/run_dx2_graph.ps1 clicks them)
+    // Keep the scale expression and its macro below the Grid. The AE mouse fixture also needs room below them.
     const struct {
         const char* key;
         double x, y;
-    } places[] = {{"i1", 20, 40}, {"m2", 20, 130}, {"m3", 20, 260}, {"g", 250, 40},
-                  {"c", 250, 40}, {"s", 480, 220}, {"s.scale", 250, 230}, {"out", 480, 60}};
+    } places[] = {{"i1", 20, 40}, {"m2", 20, 130}, {"m3", 20, 290}, {"g", 250, 40},
+                  {"c", 250, 40}, {"s", 480, 220}, {"s.scale", 250, 290}, {"out", 480, 60}};
     for (const auto& pl : places)
         if (Node* x = p.graph.FindKey(pl.key)) x->x = pl.x, x->y = pl.y;
     return p;

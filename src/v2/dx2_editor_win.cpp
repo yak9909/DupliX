@@ -1119,7 +1119,7 @@ void PaintNodes(HDC dc, const RECT& client)
             // the operator in the values' column, its label in the names' (the rows line up: the user, 11/29)
             const RECT tr = TextRect(n);
             RECT lab = {r.left + Z(10), tr.top, r.left + Z(kNodeW / 2 - 4), tr.bottom};
-            Text(dc, "op", lab, kDim, DT_LEFT);
+            Text(dc, "Op", lab, kDim, DT_LEFT);
             RECT box = {r.left + Z(kNodeW / 2), tr.top, r.right - Z(6), tr.bottom};
             FillRect(dc, box, RGB(40, 40, 44));
             box.left += Z(5), box.right -= Z(5);

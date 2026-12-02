@@ -145,6 +145,28 @@ TEST(paste_drops_outside_links)
     CHECK(g.Find(position)->In("geometry")->link.from == grid);
 }
 
+TEST(paste_expression_restores_macro)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t original = g.FindKey("s.scale")->id;
+    const uint32_t originalMacro = g.Find(original)->In("m3")->link.from;
+    std::string why;
+    const auto ids = PasteNodes(g, CopyNodes(g, {original}), 500, 100, &why);
+    CHECK(ids.size() == 2);
+    if (ids.size() != 2) return;
+
+    const Node& expr = *g.Find(ids[0]);
+    const Node& macro = *g.Find(ids[1]);
+    CHECK(expr.type == "expr" && expr.text == g.Find(original)->text);
+    const InputSlot* m3 = expr.In("m3");
+    CHECK(m3 && m3->link.from == macro.id);
+    CHECK(macro.type == "macro" && macro.id != originalMacro);
+    CHECK(Connect(g, expr.id, 0, g.FindKey("s")->id, "scale", &why));
+    const auto result = Evaluate(g, Ctx({{false, 2, 50}}));
+    CHECK(result.elements.size() == 25 && result.warnings.empty());
+    if (!result.elements.empty()) CHECK_NEAR(result.elements.front().scale[0], 0.5, 1e-9);
+}
+
 TEST(paste_twice_unique_keys)
 {
     Graph g;

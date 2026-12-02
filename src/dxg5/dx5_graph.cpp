@@ -369,7 +369,7 @@ void FromV1(const dxg::Graph& v1, Graph* out)
                 continue;
             }
             // the Output's Copy Scale (removed 11/30) is kept as an unknown input for MigrateCopyScale
-            const bool copyScale = idx < 0 && near.type == "output" && name == "copy_scale";
+            const bool copyScale = idx < 0 && near.type == "output" && std::strcmp(name, "copy_scale") == 0;
             if (copyScale) {
                 InputSlot cs;
                 cs.name = name, cs.value = Value::F(100);
