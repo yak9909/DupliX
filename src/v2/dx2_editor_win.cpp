@@ -1094,13 +1094,22 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         const COLORREF adapterColor = RGB(58, 58, 66);
         FillRect(dc, block, adapterColor);
         if (dims == 3) {
-            const COLORREF tip = aimed && snap.axis == kAdapterTop ? RGB(111, 111, 127) : adapterColor;
-            HBRUSH brush = CreateSolidBrush(tip);
+            // the top: a face sloping up to the name socket, lighter than the block so it reads as the block's lid
+            // (the user's sketch, 利用者の手元の絵); a drop there wires all three parts
+            const bool hotTop = aimed && snap.axis == kAdapterTop;
+            const POINT name = InPort(n, i);
+            HBRUSH brush = CreateSolidBrush(hotTop ? RGB(118, 118, 136) : RGB(72, 72, 82));
             HGDIOBJ oldBrush = SelectObject(dc, brush), oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
-            const POINT triangle[] = {InPort(n, i), {block.right, block.top + 1}, {block.left, block.top + 1}};
-            Polygon(dc, triangle, 3);
+            const POINT face[] = {name, {block.right, block.top + 1}, {block.left, block.top + 1}};
+            Polygon(dc, face, 3);
             SelectObject(dc, oldBrush), SelectObject(dc, oldPen);
             DeleteObject(brush);
+            // its sloped edge
+            HPEN edge = CreatePen(PS_SOLID, 1, hotTop ? kText : RGB(104, 104, 116));
+            oldPen = SelectObject(dc, edge);
+            MoveToEx(dc, block.left, block.top, nullptr), LineTo(dc, name.x, name.y);
+            SelectObject(dc, oldPen);
+            DeleteObject(edge);
         }
         // the brace: in the margin between the node's edge and the boxes, clear of the letters; a line down the
         // component rows, ends turned toward the boxes, a point toward the sockets
