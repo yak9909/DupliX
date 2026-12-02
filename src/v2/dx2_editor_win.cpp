@@ -189,8 +189,6 @@ struct Win {
     RackEdit rackEdit = RackEdit::None;  // the edit box's rack field
     int rackEditPart = -1, rackEditRow = -1;
     bool dragTurn = false;  // the Scrub drags an arrangement's Turn (dragNode: the arrangement)
-    int dragMacroK = -1;    // the Scrub drags the value of the macro a rack field is wired to (0..31)
-    bool dragMacroInt = false;
 } g_win;
 
 // keys held: the real ones, or those a test script holds
@@ -2844,9 +2842,10 @@ void NodeMenu(POINT client, uint32_t node)
 bool Scrubbable(const dx5::Node& n, int input, int axis)
 {
     const dx5::InputSlot& s = n.inputs[input];
+    if (s.link.from) return false;
     if (axis >= 0) return !s.part[axis].from;  // a vector's row (Rack design 6.6)
     const dx5::InputDef* d = InDef(n, s.name);
-    if (s.link.from || (d && !d->choices.empty())) return false;
+    if (d && !d->choices.empty()) return false;
     return s.value.type == dx5::Type::Float || s.value.type == dx5::Type::Int;
 }
 
@@ -2898,7 +2897,7 @@ void FitAll()
 //   shot nodes|rack PATH | expect-file PATH | expect-part KEY INPUT AXIS FROMKEY
 //   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
 //   expect-title KEY TEXT | expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
-//   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves-min N (since mark)
+//   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
 //   expect-macro-listed I|M N | expect-op KEY OP | expect-status TEXT (in the status line) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
 //   "last" is the key of the last node added from the menu or dropped from the Macros panel.
@@ -3162,7 +3161,7 @@ void TestStep(const std::string& line)
         }
         Check(t == Rest(line, 2), line + " (it is " + t + ")");
     } else if (c == "expect-macro-value") {
-        // expect-macro-value M|I K VALUE: the value the editor last wrote or was told (a rack drag writes it)
+        // expect-macro-value M|I K VALUE: the value last reported to the editor
         const bool isInt = w.size() > 1 && w[1] == "I";
         const int k = w.size() > 2 ? (int)num(2) - 1 : -1;
         std::string t = "(no macro)";
@@ -3331,9 +3330,9 @@ void TestStep(const std::string& line)
         if (marked)
             snprintf(b, sizeof(b), "(%.1f, %.1f) -> (%.1f, %.1f)", it->second.first, it->second.second, n->x, n->y);
         Check(marked && moved == (c == "expect-moved"), line + " " + b);
-    } else if (c == "expect-saves-min") {
+    } else if (c == "expect-saves" || c == "expect-saves-min") {
         const int n = g_win.saves - g_test.savesAtMark;
-        Check(n >= (int)num(1), line + " (" + std::to_string(n) + ")");
+        Check(c == "expect-saves" ? n == (int)num(1) : n >= (int)num(1), line + " (" + std::to_string(n) + ")");
     } else if (c == "expect-macro-listed") {
         const bool isInt = w.size() > 1 && w[1] == "I";
         const int k = (int)num(2) - 1;
@@ -3459,29 +3458,16 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 SetCapture(h);
                 return 0;
             }
-            // a field wired to a macro: dragged, it changes the macro's value (Rack design 2.3); a click types it
-            if (const RackHit* sh = RackHitAt(p); sh && sh->what == SHit::Value && sh->input >= 0 && g_win.frames.empty()) {
-                const dx5::Node* n = G().Find(sh->node);
-                const dx5::Link l = !n ? dx5::Link{} : sh->axis >= 0 ? n->inputs[sh->input].part[sh->axis] : n->inputs[sh->input].link;
-                const dx5::Node* m = l.from ? G().Find(l.from) : nullptr;
-                if (m && (m->type == "macro" || m->type == "int_macro") && m->setting >= 1 && m->setting <= 32) {
-                    g_win.dragTurn = false;
-                    g_win.dragMacroInt = m->type == "int_macro", g_win.dragMacroK = m->setting - 1;
-                    g_win.dragNode = n->id, g_win.dragIndex = sh->input, g_win.dragAxis = sh->axis, g_win.rackEditRect = sh->r;
-                    const dx5::EvalContext ctx = RackCtx();
-                    g_win.startValue = g_win.dragMacroInt ? (double)ctx.intMacro(g_win.dragMacroK, 0) : ctx.macro(g_win.dragMacroK, 0);
-                    g_win.drag = Drag::Scrub;
-                    static uint64_t macroDrags = 0;
-                    g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++macroDrags + 0x2000;
-                    g_win.liveWrites = 0;
-                    SetCapture(h);
-                    return 0;
-                }
-            }
-            // a constant: dragged left / right changes it (written while dragged), a click types it (as in the node view)
+            // Value rows use the same gesture as in Nodes. A wired row only responds to a click.
             if (const RackHit* sh = RackHitAt(p); sh && sh->what == SHit::Value && sh->input >= 0) {
                 const dx5::Node* n = G().Find(sh->node);
-                if (n && sh->input < (int)n->inputs.size() && !n->inputs[sh->input].link.from && Scrubbable(*n, sh->input, sh->axis)) {
+                if (n && sh->input < (int)n->inputs.size()) {
+                    const dx5::InputSlot& slot = n->inputs[sh->input];
+                    const bool wired = slot.link.from || (sh->axis >= 0 && slot.part[sh->axis].from);
+                    if (!wired && !Scrubbable(*n, sh->input, sh->axis)) {
+                        RackClick(p);
+                        return 0;
+                    }
                     g_win.dragTurn = false;
                     g_win.dragNode = n->id, g_win.dragIndex = sh->input, g_win.dragAxis = sh->axis, g_win.rackEditRect = sh->r;
                     g_win.drag = Drag::Scrub;
@@ -3637,21 +3623,6 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             FindSnap(p, &g_win.snapNode, &g_win.snapInput, &g_win.snapAxis);
         } else if (g_win.drag == Drag::Pan) {
             g_win.panX = g_win.startX + dx, g_win.panY = g_win.startY + dy;
-        } else if (g_win.drag == Drag::Scrub && g_win.moved && g_win.dragMacroK >= 0) {
-            const double step = Held(VK_SHIFT) ? 10.0 : Held(VK_CONTROL) ? 0.1 : 1.0;
-            double v = g_win.startValue + dx * step;
-            const int k = g_win.dragMacroK;
-            if (g_win.dragMacroInt) v = (double)std::llround(g_win.startValue + dx * (Held(VK_CONTROL) ? 0.1 : step));
-            else v = std::round(v * 1000) / 1000;
-            const double now = g_win.dragMacroInt ? (double)g_win.intVal[k] : g_win.macroVal[k];
-            if (v != now || !((g_win.dragMacroInt ? g_win.knownI : g_win.knownM) >> k & 1)) {
-                if (g_win.dragMacroInt) g_win.intVal[k] = (int64_t)v, g_win.knownI |= 1u << k;
-                else g_win.macroVal[k] = v, g_win.knownM |= 1u << k;
-                dx5::MacroWrite mw;
-                mw.isInt = g_win.dragMacroInt, mw.k = k, mw.value = v;
-                Commit("drag macro", {mw}, g_win.dragSerial, true);
-                g_win.liveWrites++;
-            }
         } else if (g_win.drag == Drag::Scrub && g_win.moved && g_win.dragTurn) {
             double step = Held(VK_SHIFT) ? 10.0 : Held(VK_CONTROL) ? 0.1 : 1.0;
             const double v = std::round((g_win.startValue + dx * step) * 1000) / 1000;
@@ -3766,18 +3737,6 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 }
             }
             g_win.macroDragK = -1;
-        } else if (d == Drag::Scrub && g_win.dragMacroK >= 0) {
-            const int k = g_win.dragMacroK;
-            g_win.dragMacroK = -1;
-            if (g_win.moved) {
-                if (g_win.liveWrites) {
-                    dx5::MacroWrite mw;
-                    mw.isInt = g_win.dragMacroInt, mw.k = k, mw.value = g_win.dragMacroInt ? (double)g_win.intVal[k] : g_win.macroVal[k];
-                    Commit("drag macro", {mw}, g_win.dragSerial, false);
-                }
-            } else if (const dx5::Node* n = G().Find(g_win.dragNode)) {
-                BeginValueEditAt(*n, g_win.dragIndex, g_win.rackEditRect, g_win.font, g_win.dragAxis);
-            }
         } else if (d == Drag::Scrub && g_win.dragTurn) {
             g_win.dragTurn = false;
             if (g_win.moved) {
@@ -3846,8 +3805,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
             // a drag cut short (another window took the mouse): keep what it did as one step
             if (g_win.drag == Drag::Move && g_win.moved) Save("drag");
-            if (g_win.drag == Drag::Scrub && g_win.moved && g_win.dragMacroK < 0) Save("drag value", g_win.dragSerial, false);
-            g_win.dragTurn = false, g_win.dragMacroK = -1;
+            if (g_win.drag == Drag::Scrub && g_win.liveWrites)
+                Save(g_win.dragTurn ? "drag turn" : "drag value", g_win.dragSerial, false);
+            g_win.dragTurn = false;
             if (g_win.drag == Drag::Wire && g_win.lifted && s) G() = g_win.liftBefore;  // the lifted wire goes back
             g_win.lifted = false, g_win.snapNode = 0, g_win.snapInput = -1, g_win.macroDragK = -1;
             g_win.drag = Drag::None;

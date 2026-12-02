@@ -2,6 +2,19 @@
 # The default preset: g (grid, I1 Count, M2 Spacing) -> s (Set Scale, scale = m3 / 100) -> out.
 size 960 600
 wait 300
+# Dragging Grid Count X in Nodes preserves I1 and its wire.
+mark
+point g value count.x
+down
+move -30 0 3
+wait 100
+expect-macro-value I 1 5
+up
+wait 200
+expect-macro-value I 1 5
+expect-link g count.x I1 Count | 5
+expect-saves 0
+
 # the Rack tab
 point 120 13
 click
@@ -9,15 +22,27 @@ wait 200
 expect-chains *Grid of This Layer
 expect-parts layer grid nodes
 
-# a field wired to a macro (Count Y: I1, 5): dragged, the macro's value changes (the wire stays)
-point rack part 1 value count.y
+# Dragging Grid Count X in the rack preserves I1 and its wire.
+mark
+point rack part 1 value count.x
 down
-move 6 0 3
+move 30 0 3
 wait 100
+expect-macro-value I 1 5
 up
 wait 200
-expect-macro-value I 1 11
-expect-link g count.y I1 Count | 11
+expect-macro-value I 1 5
+expect-link g count.x I1 Count | 5
+point rack part 1 value count.x
+down
+move -30 0 3
+wait 100
+expect-macro-value I 1 5
+up
+wait 200
+expect-macro-value I 1 5
+expect-link g count.x I1 Count | 5
+expect-saves 0
 
 # a grid's field: M2 Spacing X typed over with 150 (the macro's wire comes off)
 point rack part 1 value spacing.x
@@ -46,14 +71,14 @@ release ctrl
 wait 200
 expect-const g spacing.x 183.0
 
-# a vector's row, right-clicked: the menu acts on the row (Rack design 6.6). Count Y: Disconnect Macro keeps 11
+# a vector's row, right-clicked: the menu acts on the row (Rack design 6.6). Count Y: Disconnect Macro keeps 5
 point rack part 1 value count.y
 rclick
 wait 200
 menu-click Disconnect Macro
 wait 200
-expect-const g count.y 11.0
-expect-link g count.x I1 Count | 11
+expect-const g count.y 5.0
+expect-link g count.x I1 Count | 5
 # Spacing X: Reset (the default), its wire and the other rows as they were
 point rack part 1 value spacing.x
 rclick
