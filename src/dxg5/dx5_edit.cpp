@@ -113,8 +113,11 @@ bool Feeds(const Graph& g, uint32_t from, uint32_t to)
         if (n == from) return true;
         if (!seen.insert(n).second) continue;
         if (const Node* x = g.Find(n)) {
-            for (const InputSlot& s : x->inputs)
+            for (const InputSlot& s : x->inputs) {
                 if (s.link.from) todo.push_back(s.link.from);
+                for (const Link& part : s.part)
+                    if (part.from) todo.push_back(part.from);
+            }
             if (x->type == "each")
                 for (const Node& z : g.nodes)
                     if (z.zone == n) todo.push_back(z.id);
@@ -257,8 +260,11 @@ bool RemoveNode(Graph& g, uint32_t id)
         if (n.zone == id) gone.insert(n.id);
     g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& n) { return gone.count(n.id) > 0; }), g.nodes.end());
     for (Node& n : g.nodes)
-        for (InputSlot& s : n.inputs)
+        for (InputSlot& s : n.inputs) {
             if (gone.count(s.link.from)) s.link = {};
+            for (Link& part : s.part)
+                if (gone.count(part.from)) part = {};
+        }
     return true;
 }
 
@@ -287,7 +293,9 @@ bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
     if (!PartName(now.empty() ? input : now, &base, &axis)) return false;
     InputSlot* s = n->In(base);
     const InputDef* d = DefOf(g, id, base);
-    if (!s || !d || d->type != Type::Vector) return false;
+    if (!s || !d) return false;
+    const Type type = n->type == "vmath" ? MathInputType(g, *n, (int)(s - n->inputs.data())) : d->type;
+    if (type != Type::Vector) return false;
     *r = {s, axis, d};
     return true;
 }
@@ -311,6 +319,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     if (!a || !b || from == to) return no("no such node");
     if (PartRef pr; ResolvePart(g, to, input, &pr)) {
         // a wire into one component: the adapter (Rack design 6.6)
+        if (pr.def->dims != 3) return no(input + " cannot take a component wire");
         if (output < 0 || output >= (int)OutputsOf(g, *a).size()) return no(a->key + " has no output " + std::to_string(output));
         const Type ot = OutputType(g, *a, output);
         if (!(ot == Type::Float || ot == Type::Int || ot == Type::Bool || ot == Type::Any))
@@ -346,6 +355,64 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     slot->link = {from, output};
     for (Link& p : slot->part) p = {};  // a whole vector takes off the components' wires
     return true;
+}
+
+bool ShowsRows(const Graph& g, const Node& n, int k)
+{
+    if (k < 0 || k >= (int)n.inputs.size() || n.inputs[k].link.from || n.type == "expr") return false;
+    if (n.type == "vmath") return MathInputType(g, n, k) == Type::Vector;
+    if (IsMathFamily(n.type)) return false;
+    const NodeDef* d = DefFor(g, n.type);
+    const int in = d ? d->Input(n.inputs[k].name) : -1;
+    return in >= 0 && d->inputs[in].type == Type::Vector;
+}
+
+namespace {
+
+bool ScalarType(Type t) { return t == Type::Float || t == Type::Int || t == Type::Bool; }
+
+bool ScalarOutput(const Graph& g, const Node& n, int output, std::map<uint32_t, bool>& checked)
+{
+    const Type type = OutputType(g, n, output);
+    if (type != Type::Any || n.type != "math") return ScalarType(type);
+
+    // Math's operators are polymorphic. Scalar operands give a scalar result.
+    const MathOpDef* m = MathOpOf(n);
+    if (!m || m->arity > (int)n.inputs.size()) return false;
+    const auto [result, firstVisit] = checked.emplace(n.id, false);
+    if (!firstVisit) return result->second;
+    for (int k = 0; k < m->arity; k++) {
+        const InputSlot& s = n.inputs[k];
+        if (HasAdapter(s)) return false;
+        if (!s.link.from) {
+            if (!ScalarType(s.value.type)) return false;
+        } else {
+            const Node* from = g.Find(s.link.from);
+            if (!from || !ScalarOutput(g, *from, s.link.output, checked)) return false;
+        }
+    }
+    return result->second = true;
+}
+
+}  // namespace
+
+bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why)
+{
+    const Node* a = g.Find(from);
+    Node* b = g.Find(to);
+    InputSlot* slot = b ? b->In(input) : nullptr;
+    const InputDef* d = slot ? DefOf(g, to, input) : nullptr;
+    if (a && d && d->dims == 3 && !PartName(input, nullptr, nullptr) &&
+        ShowsRows(g, *b, (int)(slot - b->inputs.data())) && output >= 0 && output < (int)OutputsOf(g, *a).size()) {
+        std::map<uint32_t, bool> checked;
+        if (ScalarOutput(g, *a, output, checked)) {
+            // The same type, field and cycle checks apply to each part.
+            if (!Connect(g, from, output, to, input + ".x", why)) return false;
+            slot->part[1] = slot->part[2] = slot->part[0];
+            return true;
+        }
+    }
+    return Connect(g, from, output, to, input, why);
 }
 
 bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why)
@@ -585,6 +652,7 @@ void WireAllExprMacros(Graph& g)
 bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component: an Expression into it (Rack design 6.6)
+        if (pr.def->dims != 3) return false;
         const Node* n = g.Find(id);
         const std::string now = OldPartName(n->type, input).empty() ? input : OldPartName(n->type, input);
         const uint32_t ex = AddNode(g, "expr", UniqueKey(g, n->key + "." + now), n->x - 220, n->y);
@@ -625,7 +693,7 @@ std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, T
 bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int k)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {
-        if (k < 0 || k >= 32) return false;
+        if (pr.def->dims != 3 || k < 0 || k >= 32) return false;
         const Node* n = g.Find(id);
         const uint32_t m = MacroNode(g, isInt, k, n->x, n->y);
         ResolvePart(g, id, input, &pr);  // MacroNode may have moved the nodes

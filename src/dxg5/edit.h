@@ -37,6 +37,9 @@ bool MoveNode(Graph& g, uint32_t id, double x, double y);
 // Feeds `input` of `to` from `output` of `from` (replacing what fed it). Refused (with why) for a type that does
 // not fit, a field into an input that takes single values, or a loop.
 bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why);
+// Like Connect, with scalar drops onto a three-component vector socket wired to all three parts.
+bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why);
+bool ShowsRows(const Graph& g, const Node& n, int k);
 bool Disconnect(Graph& g, uint32_t to, const std::string& input);
 // Sets an unwired value (the wire is taken off). Structural inputs are rounded, choices kept in range.
 bool SetConst(Graph& g, uint32_t id, const std::string& input, double v);

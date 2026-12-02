@@ -253,14 +253,21 @@ int TextRows(const dx5::Node& n)
 bool HasTextRow(const dx5::Node& n) { return n.type == "expr"; }
 // inputs drawn: a math node hides those its operator does not use (design v5 6.2)
 bool Shown(const dx5::Node& n, int k) { return dx5::InputVisible(G(), n, k); }
-// a vector input shown as its X / Y / Z rows (Rack design 6.6): a node's own vector input that no whole wire feeds
-bool VecRows(const dx5::Node& n, int k)
+bool VecRows(const dx5::Node& n, int k) { return dx5::ShowsRows(G(), n, k); }
+int VecDims(const dx5::Node& n, int k)
 {
-    if (dx5::IsMathFamily(n.type) || n.type == "expr" || n.inputs[k].link.from) return false;
     const dx5::InputDef* d = InDef(n, n.inputs[k].name);
-    return d && d->type == dx5::Type::Vector;
+    return d ? d->dims : 3;
 }
-int RowsOf(const dx5::Node& n, int k) { return !Shown(n, k) ? 0 : VecRows(n, k) ? 3 : 1; }
+bool HasPartPorts(const dx5::Node& n, int k)
+{
+    if (!VecRows(n, k) || VecDims(n, k) != 3) return false;
+    if (dx5::HasAdapter(n.inputs[k])) return true;
+    // Keep the adapter's sockets available until the lifted wire is dropped.
+    const dx5::Node* before = g_win.lifted && g_win.liftNode == n.id ? g_win.liftBefore.Find(n.id) : nullptr;
+    return before && dx5::HasAdapter(before->inputs[k]);
+}
+int RowsOf(const dx5::Node& n, int k) { return !Shown(n, k) ? 0 : VecRows(n, k) ? VecDims(n, k) : 1; }
 int ShownIndex(const dx5::Node& n, int k)
 {
     int r = 0;
@@ -388,14 +395,17 @@ HitInfo HitTest(POINT p)
         for (int k = 0; k < NumOutputs(n); k++)
             if (Near(OutPort(n, k), p, PortR() + 3)) return {Hit::OutPort, n.id, k};
         for (int k = 0; k < (int)n.inputs.size(); k++) {
-            if (Shown(n, k) && VecRows(n, k) && dx5::HasAdapter(n.inputs[k]))
+            if (!Shown(n, k)) continue;
+            if (HasPartPorts(n, k)) {
                 for (int a = 0; a < 3; a++)
                     if (Near(PartPort(n, k, a), p, PortR() + 3)) {
                         HitInfo pi{Hit::InPort, n.id, k};
                         pi.axis = a;
                         return pi;
                     }
-            if (Shown(n, k) && Near(InPort(n, k), p, PortR() + 3)) return {Hit::InPort, n.id, k};
+            } else if (Near(InPort(n, k), p, PortR() + 3)) {
+                return {Hit::InPort, n.id, k};
+            }
         }
         const RECT r = NodeRect(n);
         if (!In(r, p)) continue;
@@ -408,7 +418,7 @@ HitInfo HitTest(POINT p)
         for (int i = 0; i < (int)n.inputs.size(); i++) {
             if (!Shown(n, i)) continue;
             if (VecRows(n, i)) {
-                for (int a = 0; a < 3; a++)
+                for (int a = 0; a < VecDims(n, i); a++)
                     if (In(ValueRect(n, i, a), p)) {
                         HitInfo v{Hit::Value, n.id, i};
                         v.axis = a;
@@ -571,7 +581,7 @@ dx5::Type OutType(const dx5::Graph& g, uint32_t node, int out)
     return t == dx5::Type::Any ? dx5::Type::Float : t;
 }
 
-// The input nearest to p (within kSnap px on the screen) that the wire being dragged can feed (Connect would take it).
+// The nearest compatible socket within kSnap screen pixels.
 bool FindSnap(POINT p, uint32_t* node, int* input, int* axis)
 {
     Session* s = g_win.s;
@@ -581,12 +591,13 @@ bool FindSnap(POINT p, uint32_t* node, int* input, int* axis)
     for (const dx5::Node& n : G().nodes)
         for (int k = 0; k < (int)n.inputs.size(); k++) {
             if (!Shown(n, k)) continue;
-            for (int a = VecRows(n, k) ? 2 : -1; a >= -1; a--) {
+            const bool adapter = HasPartPorts(n, k);
+            for (int a = adapter ? 2 : -1; a >= (adapter ? 0 : -1); a--) {
                 const POINT q = a < 0 ? InPort(n, k) : PartPort(n, k, a);
                 const double d2 = double(q.x - p.x) * (q.x - p.x) + double(q.y - p.y) * (q.y - p.y);
                 if (d2 > kSnap * kSnap || d2 >= best) continue;
                 dx5::Graph probe = G();
-                if (!dx5::Connect(probe, g_win.dragNode, g_win.dragIndex, n.id, SlotName(n, k, a), nullptr)) continue;
+                if (!dx5::ConnectSpread(probe, g_win.dragNode, g_win.dragIndex, n.id, SlotName(n, k, a), nullptr)) continue;
                 best = d2, *node = n.id, *input = k, *axis = a;
             }
         }
@@ -857,7 +868,7 @@ void PaintRack(HDC dc)
             // an arrangement: its inputs (a vector a row each), then its Turn
             for (int k : RackInputs(*main)) {
                 const bool vec = VecRows(*main, k);
-                for (int ax = vec ? 0 : -1; ax < (vec ? 3 : 0); ax++) {
+                for (int ax = vec ? 0 : -1; ax < (vec ? VecDims(*main, k) : 0); ax++) {
                     const dx5::RackValue v = dx5::RackValueOf(g, main->id, main->inputs[k].name, ax, ctx);
                     const std::string label = ShownName(*main, k) + (ax >= 0 ? std::string(" ") + char('X' + ax) : "");
                     const RECT r = field(label, v);
@@ -902,25 +913,23 @@ void Paint(HDC dc, const RECT& client)
     PaintTabs(dc, client);
 }
 
-// A vector input as its rows (Rack design 6.6): the name, a brace over the rows, a value a row (a wired row shows
-// what feeds it); with a row wired, the adapter at the left edge with a socket a row. The input's own socket stays
-// on its first row (a whole vector's wire takes the rows' wires off).
+// A vector input as its rows (Rack design 6.6). The adapter's sockets replace the vector socket.
 void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, RECT lr, const std::string& name)
 {
     const dx5::InputSlot& in = n.inputs[i];
     const int h = Z(kRowH);
-    RECT nr = {lr.left, lr.top, lr.right - Z(14), lr.top + h * 3};
+    const int dims = VecDims(n, i);
+    RECT nr = {lr.left, lr.top, lr.right - Z(14), lr.top + h * dims};
     Text(dc, name, nr, kDim, DT_LEFT | DT_VCENTER);
-    // the brace: a line down the three rows, ends turned in, a point in the middle
+    // the brace: a line down the rows, ends turned in, a point in the middle
     HPEN bp = CreatePen(PS_SOLID, 1, kDim);
     HGDIOBJ op = SelectObject(dc, bp);
-    const int bx = lr.right - Z(6), top = lr.top + Z(4), bot = lr.top + h * 3 - Z(4), mid = (top + bot) / 2;
+    const int bx = lr.right - Z(6), top = lr.top + Z(4), bot = lr.top + h * dims - Z(4), mid = (top + bot) / 2;
     MoveToEx(dc, bx + Z(4), top, nullptr), LineTo(dc, bx, top + Z(3)), LineTo(dc, bx, mid - Z(3)), LineTo(dc, bx - Z(4), mid);
     LineTo(dc, bx, mid + Z(3)), LineTo(dc, bx, bot - Z(3)), LineTo(dc, bx + Z(4), bot);
     SelectObject(dc, op);
     DeleteObject(bp);
-    const bool adapter = dx5::HasAdapter(in);
-    for (int a = 0; a < 3; a++) {
+    for (int a = 0; a < dims; a++) {
         RECT vr = ValueRect(n, i, a);
         RECT ax = {vr.left - Z(14), vr.top, vr.left - Z(2), vr.bottom};
         Text(dc, std::string(1, char('X' + a)), ax, kDim, DT_RIGHT);
@@ -937,15 +946,16 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, RECT l
             if (!ls.name.empty()) Text(dc, ls.name, vr, RGB(120, 150, 175), ls.value.empty() ? DT_RIGHT : DT_LEFT);
         }
     }
-    if (adapter) {
+    if (HasPartPorts(n, i)) {
         // the adapter: a small block out at the left edge, a socket a row
         const POINT p0 = PartPort(n, i, 0), p2 = PartPort(n, i, 2);
         const RECT r = NodeRect(n);
         RECT box = {p0.x - Z(2), p0.y - h / 2 + Z(2), r.left, p2.y + h / 2 - Z(2)};
         FillRect(dc, box, RGB(58, 58, 66));
         for (int a = 0; a < 3; a++) Port(dc, PartPort(n, i, a), TypeColor(dx5::Type::Float), in.part[a].from != 0);
+    } else {
+        Port(dc, InPort(n, i), TypeColor(dx5::Type::Vector), false);
     }
-    Port(dc, InPort(n, i), TypeColor(dx5::Type::Vector), false);
 }
 
 void PaintNodes(HDC dc, const RECT& client)
@@ -997,7 +1007,7 @@ void PaintNodes(HDC dc, const RECT& client)
         }
     for (const dx5::Node& n : g.nodes)  // into a vector input's rows, through the adapter (Rack design 6.6)
         for (int k = 0; k < (int)n.inputs.size(); k++) {
-            if (!Shown(n, k) || !VecRows(n, k)) continue;
+            if (!Shown(n, k) || !HasPartPorts(n, k)) continue;
             for (int ax = 0; ax < 3; ax++) {
                 const dx5::Link& l = n.inputs[k].part[ax];
                 const dx5::Node* a = l.from ? g.Find(l.from) : nullptr;
@@ -2733,7 +2743,7 @@ void FitAll()
 //   down | up | click | dbl | rclick | move DX DY [STEPS]             at the cursor / from it (the button held)
 //   key NAME (tab esc enter delete x a g z home up down left right back) | type TEXT | edit TEXT (the edit box)
 //   menu-hover TEXT | menu-click TEXT | menu-point X Y (the first level's client point)
-//   shot nodes|rack PATH | expect-file PATH
+//   shot nodes|rack PATH | expect-file PATH | expect-part KEY INPUT AXIS FROMKEY
 //   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
 //   expect-title KEY TEXT | expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves-min N (since mark)
@@ -3116,6 +3126,14 @@ void TestStep(const std::string& line)
             t = ls.name + " | " + ls.value;
         }
         Check(t == Rest(line, 3), line + " (it is " + t + ")");
+    } else if (c == "expect-part") {
+        int axis = -1;
+        if (w.size() != 5 || w[3].size() != 1 || !dx5::PartName(w[2] + "." + w[3], nullptr, &axis))
+            return Check(false, "expected: expect-part KEY INPUT x|y|z FROMKEY");
+        const dx5::Node* n = NodeByKey(w[1]);
+        const dx5::InputSlot* in = n ? n->In(w[2]) : nullptr;
+        const dx5::Node* from = in ? G().Find(in->part[axis].from) : nullptr;
+        Check(from && from->key == w[4], line + " (it is " + (from ? from->key : "(no wire)") + ")");
     } else if (c == "expect-adapter") {
         const dx5::Node* n = w.size() > 3 ? NodeByKey(w[1]) : nullptr;
         const dx5::InputSlot* in = n ? n->In(w[2]) : nullptr;
@@ -3511,7 +3529,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             int toInput = -1, toAxis = -1;
             if (!FindSnap(p, &toNode, &toInput, &toAxis)) {
                 const HitInfo hi = HitTest(p);
-                if (hi.what == Hit::InPort || hi.what == Hit::Value) toNode = hi.node, toInput = hi.index, toAxis = hi.axis;
+                const dx5::Node* target = G().Find(hi.node);
+                if (hi.what == Hit::InPort ||
+                    (hi.what == Hit::Value && target && (hi.axis < 0 || HasPartPorts(*target, hi.index))))
+                    toNode = hi.node, toInput = hi.index, toAxis = hi.axis;
             }
             g_win.snapNode = 0, g_win.snapInput = -1, g_win.snapAxis = -1;
             const dx5::Node* to = toNode ? G().Find(toNode) : nullptr;
@@ -3519,7 +3540,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             bool wired = false;
             if (to && toInput >= 0) {
                 const std::string name = SlotName(*to, toInput, toAxis);
-                wired = dx5::Connect(G(), g_win.dragNode, g_win.dragIndex, toNode, name, &why);
+                wired = dx5::ConnectSpread(G(), g_win.dragNode, g_win.dragIndex, toNode, name, &why);
                 if (wired && g_win.lifted && toNode == g_win.liftNode && name == g_win.liftInput) {
                     G() = g_win.liftBefore;  // put back where it was: nothing changed
                     g_win.lifted = false;
@@ -3707,9 +3728,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             DeletePicked();  // X or Delete (design: Blender's X)
         } else if (w == 'A' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
             // Ctrl+A: the add menu at the cursor (typing searches it)
-            POINT cp;
-            GetCursorPos(&cp);
-            ScreenToClient(h, &cp);
+            POINT cp = g_test.cursor;
+            if (!g_test.active) {
+                GetCursorPos(&cp);
+                ScreenToClient(h, &cp);
+            }
             if (!In(CanvasRect(), cp)) cp = {CanvasRect().left + 40, CanvasRect().top + 40};
             AddMenu(cp);
         } else if (w == VK_HOME && g_win.view == View::Nodes) {

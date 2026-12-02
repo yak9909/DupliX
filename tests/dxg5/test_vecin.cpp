@@ -143,3 +143,101 @@ TEST(vecin_old_stored_graph)
     CHECK(out.find(" count.x link 1 0") != std::string::npos);
     CHECK(out.find(" cx ") == std::string::npos);
 }
+
+TEST(spread_scalar_makes_adapter)
+{
+    Graph g;
+    const uint32_t m = AddNode(g, "math", "m", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    const uint32_t grid = AddNode(g, "grid", "g", 200, 0);
+    const uint32_t ix = AddNode(g, "index", "ix", 0, 0);
+    std::string why;
+    CHECK(ConnectSpread(g, m, 0, grid, "spacing", &why));
+    const InputSlot& s = *g.Find(grid)->In("spacing");
+    CHECK(!s.link.from && HasAdapter(s));
+    for (const Link& part : s.part) CHECK(part.from == m && part.output == 0);
+
+    CHECK(!ConnectSpread(g, ix, 0, grid, "count", &why));
+    CHECK(!why.empty());
+    CHECK(!ConnectSpread(g, m, 1, grid, "spacing", &why));
+    CHECK(!why.empty());
+    for (const Link& part : s.part) CHECK(part.from == m && part.output == 0);
+}
+
+TEST(spread_vector_links_whole)
+{
+    Graph g;
+    const uint32_t v = AddNode(g, "combine_xyz", "v", 0, 0);
+    const uint32_t grid = AddNode(g, "grid", "g", 200, 0);
+    CHECK(LinkMacro(g, grid, "count.x", true, 0));
+    CHECK(ConnectSpread(g, v, 0, grid, "count", nullptr));
+    const InputSlot& s = *g.Find(grid)->In("count");
+    CHECK(s.link.from == v && s.link.output == 0 && !HasAdapter(s));
+
+    const uint32_t math = AddNode(g, "math", "m", 0, 0);
+    CHECK(SetMathOp(g, math, "add", nullptr));
+    CHECK(Connect(g, v, 0, math, "a", nullptr));
+    CHECK(ConnectSpread(g, math, 0, grid, "spacing", nullptr));
+    const InputSlot& spacing = *g.Find(grid)->In("spacing");
+    CHECK(spacing.link.from == math && !HasAdapter(spacing));
+}
+
+TEST(spread_2d_links_whole)
+{
+    Graph g;
+    const uint32_t m = AddNode(g, "math", "m", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    const uint32_t t = AddNode(g, "transform", "t", 200, 0);
+    CHECK(ConnectSpread(g, m, 0, t, "scale", nullptr));
+    const InputSlot& s = *g.Find(t)->In("scale");
+    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
+}
+
+TEST(unlink_last_part_drops_adapter)
+{
+    Graph g;
+    const uint32_t m = AddNode(g, "math", "m", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    const uint32_t grid = AddNode(g, "grid", "g", 200, 0);
+    CHECK(SetConst(g, grid, "spacing.x", 12));
+    CHECK(SetConst(g, grid, "spacing.y", 34));
+    CHECK(SetConst(g, grid, "spacing.z", 56));
+    CHECK(ConnectSpread(g, m, 0, grid, "spacing", nullptr));
+    const InputSlot& s = *g.Find(grid)->In("spacing");
+    CHECK(Disconnect(g, grid, "spacing.x"));
+    CHECK(HasAdapter(s));
+    CHECK(Disconnect(g, grid, "spacing.y"));
+    CHECK(HasAdapter(s));
+    CHECK(Disconnect(g, grid, "spacing.z"));
+    CHECK(!HasAdapter(s) && !s.link.from);
+    CHECK(s.value.type == Type::Vector && s.value.v.x == 12 && s.value.v.y == 34 && s.value.v.z == 56);
+}
+
+TEST(vmath_vector_inputs_show_rows)
+{
+    Graph g;
+    const uint32_t v = AddNode(g, "vmath", "v", 200, 0);
+    const uint32_t m = AddNode(g, "math", "m", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    CHECK(SetMathOp(g, v, "add", nullptr));
+    CHECK(ShowsRows(g, *g.Find(v), 0));
+    CHECK(ShowsRows(g, *g.Find(v), 1));
+    CHECK(SetMathOp(g, v, "len", nullptr));
+    CHECK(ShowsRows(g, *g.Find(v), 0));
+    CHECK(!ShowsRows(g, *g.Find(v), 1));
+    CHECK(!ShowsRows(g, *g.Find(m), 0));
+
+    CHECK(ConnectSpread(g, m, 0, v, "a", nullptr));
+    CHECK(Disconnect(g, v, "a.x"));
+    CHECK(SetConst(g, v, "a.x", 9));
+    const InputSlot& s = *g.Find(v)->In("a");
+    CHECK(s.value.v.x == 9 && s.part[1].from == m && s.part[2].from == m);
+    CHECK(!Connect(g, v, 0, m, "a", nullptr));
+
+    Graph loaded;
+    CHECK(Parse(Serialize(g), &loaded, nullptr));
+    const Node* node = loaded.Find(v);
+    CHECK(node && node->In("a") && node->In("a")->part[1].from == m);
+    CHECK(RemoveNode(g, m));
+    CHECK(!HasAdapter(s));
+}

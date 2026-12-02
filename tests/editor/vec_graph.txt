@@ -1,0 +1,18 @@
+DupliX graph 4
+revision 1
+nextid 8
+macro 2 0 400 Spacing
+node 1 macro 20 40 m2 setting=2
+node 2 grid 290 35 g
+in 2 spacing.x link 1 0
+in 2 spacing.y link 1 0
+node 3 grid 290 405 g2
+in 3 count.x link 1 0
+in 3 count.y link 1 0
+node 4 vmath 20 360 v op=add
+node 5 transform 585 35 t
+in 5 geometry link 2 0
+node 6 math 20 200 m op=add
+in 6 a const f:3
+node 7 output 585 405 out
+in 7 geometry link 5 0
