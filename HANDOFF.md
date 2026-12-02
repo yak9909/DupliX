@@ -8,7 +8,10 @@
     - レビューで Important が 1 件: Read のノードの見出しの色が変わった（`dx2_editor_win.cpp:595` の `TitleColor`）。アダプターの作業の後に直す（台帳に記録）。
   - アダプターは自動で 3 つに分けない。スカラーの線がスナップすると出てきて、上部に落とすと 3 つ、X / Y / Z に落とすとその 1 つ（7.2 節）。
     - 利用者の絵は `利用者の手元の絵`。
-    - Codex が作業中: `t20261202-232057-13`。要件は `.superpowers/sdd/2026-12-02-editor-a/adapter-popout-brief.md`。
+    - Codex `t20261202-232057-13` は 23 時台に使用量の上限で中断した。要件は `.superpowers/sdd/2026-12-02-editor-a/adapter-popout-brief.md`。
+      - 実装まではできている。ビルド・試験・撮影・報告・commit が残り。
+      - 作業ツリーに commit していない変更がある: `dx5_edit.cpp`・`edit.h`・`dx2_editor_win.cpp`・`vec_test.txt`。消さないこと。
+      - **12/03 01:41 以降に、`send_task` の `continue_task_id` に `t20261202-232057-13` を渡して続ける。**
     - そのあと Opus が見た目（上部の斜め）を仕上げる。
   - Blender・Node Wrangler の操作: 作り方 B（Frame と Reroute は画面だけの情報）を利用者が選んだ。
     - 設計書 `docs/superpowers/specs/2026-12-02-node-ops-design.md`（`c195b4a`）。レビュー役の疑問 3 つは私の判断で書き足した。
