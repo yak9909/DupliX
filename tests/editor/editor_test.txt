@@ -44,6 +44,70 @@ expect-const g count.x 4.0
 expect-macro-listed M 3
 expect-title i1 I1 (Count)
 
+# Shift+A separates per-copy readers from the whole-effect inputs.
+point 300 450
+hold shift
+key a
+release shift
+wait 200
+menu-hover Input
+wait 450
+expect-menu-levels 2
+expect-menu-item Position no
+expect-menu-item Macro yes
+expect-menu-item Int Macro yes
+expect-menu-item Layer Set yes
+expect-menu-item Time yes
+expect-menu-item Seed yes
+menu-hover Geometry
+wait 450
+expect-menu-item Place yes
+menu-hover Read
+wait 450
+expect-menu-levels 3
+expect-menu-item Position yes
+expect-menu-item Named Attribute yes
+expect-menu-item Count yes
+menu-hover Utility
+wait 450
+expect-menu-levels 2
+expect-menu-item Random yes
+type position
+wait 150
+expect-menu-item Position yes
+key esc
+wait 200
+expect-no-menu
+
+# Within an Expression, readers and formula utilities remain available.
+point s.scale title
+click
+key tab
+wait 200
+point 300 450
+hold shift
+key a
+release shift
+wait 200
+menu-hover Geometry
+wait 450
+expect-menu-levels 2
+expect-menu-item Place no
+menu-hover Read
+wait 450
+expect-menu-item Position yes
+menu-hover Utility
+wait 450
+expect-menu-item Random yes
+expect-menu-item Combine XYZ yes
+expect-menu-item Separate XYZ yes
+key esc
+key esc
+wait 150
+expect-no-menu
+key esc
+wait 200
+
 # the add menu: a point outside it highlights nothing (it went by the height alone)
 point 300 450
 rclick

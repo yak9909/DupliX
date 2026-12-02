@@ -45,7 +45,9 @@ NodeDef Set(const char* name, const char* label, const char* attr, Type t, Value
 
 NodeDef Read(const char* name, const char* label, Type t, bool field = true)
 {
-    return Def(name, label, "Input", {}, {Out("value", t, field)});
+    NodeDef d = Def(name, label, "Geometry", {}, {Out("value", t, field)});
+    d.menu = "Read";
+    return d;
 }
 
 NodeDef Math(const char* name, const char* label, int args, Type out = Type::Any)
@@ -115,7 +117,6 @@ std::vector<NodeDef> Base()
     d.push_back(Read("position", "Position", Type::Vector));
     d.push_back(Read("index", "Index", Type::Int));
     d.push_back(Read("id", "ID", Type::Int));
-    d.push_back(Read("count", "Count", Type::Int, false));
     d.push_back(Read("rotation", "Rotation", Type::Rotation));
     d.push_back(Read("scale", "Scale", Type::Vector));
     d.push_back(Read("conv", "Conv", Type::Xform));
@@ -129,22 +130,28 @@ std::vector<NodeDef> Base()
     d.push_back(Read("weight", "Weight", Type::Float));
     d.push_back(Read("q", "Order Q", Type::Float));
     d.push_back(Read("s", "Order Step", Type::Int));
-    d.push_back(Read("time", "Time", Type::Float, false));
-    d.push_back(Read("seed", "Seed", Type::Int, false));
     {
         NodeDef a = Read("attr", "Named Attribute", Type::Any);
         a.text = "name";
         d.push_back(a);
     }
+    d.push_back(Read("count", "Count", Type::Int, false));
+
     {
-        NodeDef m = Read("macro", "Macro", Type::Float, false);
+        InputDef k = Struct("k", 1, 1, 8);
+        d.push_back(Def("layer_set", "Layer Set", "Input", {k}, {Out("value", Type::Bool)}));
+    }
+    d.push_back(Def("time", "Time", "Input", {}, {Out("value", Type::Float)}));
+    d.push_back(Def("seed", "Seed", "Input", {}, {Out("value", Type::Int)}));
+    {
+        NodeDef m = Def("macro", "Macro", "Input", {}, {Out("value", Type::Float)});
         m.setting = "macro";
         d.push_back(m);
-        NodeDef i = Read("int_macro", "Int Macro", Type::Int, false);
+        NodeDef i = Def("int_macro", "Int Macro", "Input", {}, {Out("value", Type::Int)});
         i.setting = "int_macro";
         d.push_back(i);
     }
-    d.push_back(Read("random", "Random", Type::Float));  // salt: Node::salt
+    d.push_back(Def("random", "Random", "Utility", {}, {Out("value", Type::Float, true)}));  // salt: Node::salt
     {
         NodeDef e = Def("expr", "Expression", "Math", {}, {Out("value", Type::Any, true)});
         e.text = "expr";
@@ -191,10 +198,6 @@ std::vector<NodeDef> Base()
         NodeDef r = Def("reduce", "Reduce", "Utility", {Geo(), Field("value", Type::Any, Value::F(0))}, {Out("value", Type::Any)});
         r.setting = "op";
         d.push_back(r);
-    }
-    {
-        InputDef k = Struct("k", 1, 1, 8);
-        d.push_back(Def("layer_set", "Layer Set", "Input", {k}, {Out("value", Type::Bool)}));
     }
     {
         // the numbers a Choose takes (Rack design 4.2), the table in Node::text ("0 0 1 2 2 2"): table[(index +

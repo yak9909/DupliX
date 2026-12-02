@@ -2237,17 +2237,29 @@ void AddMenu(POINT client, bool fromShortcut = false)
                 }
                 c.sub.push_back(m);
             }
+        std::vector<MenuItem> submenus;
         for (size_t i = 0; i < defs.size(); i++) {
             const dx5::NodeDef& d = defs[i];
             if (d.category != cat || d.name == "each" || d.name == "macro" || d.name == "int_macro") continue;
-            if (inExpr && d.category != "Math" && d.category != "Input" &&
-                d.name != "combine_xyz" && d.name != "separate_xyz") continue;
+            if (inExpr && d.category != "Math" && d.category != "Input" && d.menu != "Read" &&
+                d.name != "random" && d.name != "combine_xyz" && d.name != "separate_xyz") continue;
             if (!g_win.frames.empty() && d.name == "output") continue;
             MenuItem it;
             it.text = MenuLabel(d), it.id = M_ADD + (int)i, it.alias = d.name;
             it.enabled = !(d.name == "output" && G().OutputNode());
-            c.sub.push_back(it);
+            if (d.menu.empty()) {
+                c.sub.push_back(std::move(it));
+            } else {
+                auto sub = std::find_if(submenus.begin(), submenus.end(),
+                                        [&](const MenuItem& m) { return m.text == d.menu; });
+                if (sub == submenus.end()) {
+                    submenus.emplace_back().text = d.menu;
+                    sub = submenus.end() - 1;
+                }
+                sub->sub.push_back(std::move(it));
+            }
         }
+        for (MenuItem& submenu : submenus) c.sub.push_back(std::move(submenu));
         if (std::string(cat) == "Group" && !inExpr)
             for (size_t j = 0; j < G().groups.size(); j++) {
                 MenuItem it;
@@ -3259,6 +3271,14 @@ void TestStep(const std::string& line)
     } else if (c == "menu-point") {
         if (!g_menu) return Check(false, "no menu for: " + line);
         PostMessageW(g_menu->levels[0].wnd, WM_MOUSEMOVE, 0, Pt({(long)num(1), (long)num(2)}));
+    } else if (c == "expect-menu-item") {
+        if (w.size() < 3 || (w.back() != "yes" && w.back() != "no") || !g_menu)
+            return Check(false, "expected an open menu and expect-menu-item TEXT yes|no");
+        const std::string arg = Rest(line, 1);
+        const std::string label = arg.substr(0, arg.size() - w.back().size() - 1);
+        const MenuLevel& L = g_menu->levels.back();
+        const bool has = std::any_of(L.shown.begin(), L.shown.end(), [&](int i) { return L.items[i].text == label; });
+        Check(has == (w.back() == "yes"), line + (has ? " (present)" : " (absent)"));
     } else if (c == "expect-menu-levels") {
         Check(g_menu && (int)g_menu->levels.size() == (int)num(1),
               line + " (it has " + std::to_string(g_menu ? (int)g_menu->levels.size() : 0) + ")");
@@ -4012,6 +4032,19 @@ bool EditorShot(const std::wstring& path, int view)
         g_win.view = view == 0 ? View::Nodes : View::Rack;
         Paint(mem, client);
         g_win.view = previousView;
+        // Test scripts can capture open menus using the same drawing code as their popup windows.
+        if (view == 0 && g_menu) {
+            for (const MenuLevel& level : g_menu->levels) {
+                POINT at{};
+                ClientToScreen(level.wnd, &at);
+                ScreenToClient(g_win.wnd, &at);
+                if (const int savedDc = SaveDC(mem)) {
+                    SetViewportOrgEx(mem, at.x, at.y, nullptr);
+                    PaintLevel(mem, *g_menu, level);
+                    RestoreDC(mem, savedDc);
+                }
+            }
+        }
         if (GdiFlush()) {
             auto* bgra = static_cast<uint8_t*>(pixels);
             // The 32-bit GDI bitmap leaves the alpha byte unused.

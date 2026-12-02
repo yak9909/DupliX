@@ -45,6 +45,7 @@ struct NodeDef {
     std::string name;      // the code's function name and the stored type (never change it)
     std::string label;     // the editor's title
     std::string category;  // Generate, Set, Geometry, Input, Math, Utility, Group, Zone, Output
+    std::string menu;      // optional submenu within the category
     std::vector<InputDef> inputs;
     std::vector<OutputDef> outputs;
     bool group = false;    // a built-in group (design v5 6.1): defined in code, evaluated natively when it can
