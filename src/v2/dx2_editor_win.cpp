@@ -25,7 +25,6 @@
 #include <windowsx.h>
 
 #include <algorithm>
-#include <array>
 #include <cctype>
 #include <charconv>
 #include <climits>
@@ -350,16 +349,6 @@ RECT AdapterBlock(const dx5::Node& n, int in)
     const long x = NodeRect(n).left;
     return {x - Z(kAdapterW), RowTop(n, row) + Z(2), x, RowTop(n, row + VecDims(n, in)) - Z(2)};
 }
-int PortR();
-// The adapter's roof: from the block's top it slopes up to the name row's top, wide enough at the top to take the
-// input's name socket in (the user, 12/03). Corners: block top-left, the slope's upper end, node edge at the name
-// row's top, node edge at the block's top.
-std::array<POINT, 4> AdapterRoof(const dx5::Node& n, int in)
-{
-    const RECT block = AdapterBlock(n, in);
-    const long top = RowTop(n, FirstInputRow(n) + ShownIndex(n, in)) + Z(2);
-    return {{{block.left, block.top}, {block.right - PortR() - Z(4), top}, {block.right, top}, {block.right, block.top}}};
-}
 POINT AdapterTop(const dx5::Node& n, int in)
 {
     const POINT tip = InPort(n, in);
@@ -649,22 +638,18 @@ double DistanceSquared(POINT a, POINT b)
     return x * x + y * y;
 }
 
-// Squared distance to the adapter's roof (a convex quad, AdapterRoof): 0 inside, else to the nearest edge.
-double AdapterTopDistance(POINT p, const std::array<POINT, 4>& roof)
+// Distance to the adapter's triangular tip, including its sloped edge.
+double AdapterTopDistance(POINT p, POINT tip, const RECT& block)
 {
-    bool inside = true;
-    double best = 1e300;
-    for (size_t i = 0; i < roof.size(); i++) {
-        const POINT a = roof[i], b = roof[(i + 1) % roof.size()];
-        const double ex = b.x - a.x, ey = b.y - a.y, px = p.x - a.x, py = p.y - a.y;
-        // the corners go clockwise on screen (y down): inside is on the right of every edge
-        if (ex * py - ey * px < 0) inside = false;
-        const double len = ex * ex + ey * ey;
-        const double t = len > 0 ? std::clamp((px * ex + py * ey) / len, 0.0, 1.0) : 0.0;
-        const double dx = px - t * ex, dy = py - t * ey;
-        best = std::min(best, dx * dx + dy * dy);
-    }
-    return inside ? 0 : best;
+    const double width = block.right - block.left, height = block.top - tip.y;
+    const double t = std::clamp(((tip.x - p.x) * width + (p.y - tip.y) * height) /
+                                (width * width + height * height), 0.0, 1.0);
+    if (p.x <= tip.x && p.y <= block.top && (tip.x - p.x) * height <= (p.y - tip.y) * width)
+        return 0;
+    const double x = p.x - (tip.x - t * width), y = p.y - (tip.y + t * height);
+    const POINT edge{std::clamp(p.x, block.left, block.right), block.top};
+    const POINT right{block.right, std::clamp(p.y, tip.y, block.top)};
+    return std::min({x * x + y * y, DistanceSquared(p, edge), DistanceSquared(p, right)});
 }
 
 double SnapToAdapter(POINT p, const dx5::Node& n, int k, int* axis)
@@ -672,7 +657,7 @@ double SnapToAdapter(POINT p, const dx5::Node& n, int k, int* axis)
     const POINT name = InPort(n, k);
     const RECT block = AdapterBlock(n, k);
     const double nameDistance = DistanceSquared(p, name);
-    const double topDistance = AdapterTopDistance(p, AdapterRoof(n, k));
+    const double topDistance = AdapterTopDistance(p, name, block);
     *axis = -1;
     if (nameDistance <= PortR() * PortR()) return nameDistance;
     double nearest = nameDistance;
@@ -1109,20 +1094,20 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         const COLORREF adapterColor = RGB(58, 58, 66);
         FillRect(dc, block, adapterColor);
         if (dims == 3) {
-            // the roof: a face sloping up past the name socket, which sits on it, lighter than the block so it reads
-            // as the block's lid (the user's sketch, 利用者の手元の絵); a drop there wires all
-            // three parts
+            // the top: a face sloping up to the name socket, lighter than the block so it reads as the block's lid
+            // (the user's sketch, 利用者の手元の絵); a drop there wires all three parts
             const bool hotTop = aimed && snap.axis == kAdapterTop;
-            const std::array<POINT, 4> roof = AdapterRoof(n, i);
+            const POINT name = InPort(n, i);
             HBRUSH brush = CreateSolidBrush(hotTop ? RGB(118, 118, 136) : RGB(72, 72, 82));
             HGDIOBJ oldBrush = SelectObject(dc, brush), oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
-            Polygon(dc, roof.data(), (int)roof.size());
+            const POINT face[] = {name, {block.right, block.top + 1}, {block.left, block.top + 1}};
+            Polygon(dc, face, 3);
             SelectObject(dc, oldBrush), SelectObject(dc, oldPen);
             DeleteObject(brush);
-            // its sloped edge and its top
+            // its sloped edge
             HPEN edge = CreatePen(PS_SOLID, 1, hotTop ? kText : RGB(104, 104, 116));
             oldPen = SelectObject(dc, edge);
-            MoveToEx(dc, roof[0].x, roof[0].y, nullptr), LineTo(dc, roof[1].x, roof[1].y), LineTo(dc, roof[2].x, roof[2].y);
+            MoveToEx(dc, block.left, block.top, nullptr), LineTo(dc, name.x, name.y);
             SelectObject(dc, oldPen);
             DeleteObject(edge);
         }
