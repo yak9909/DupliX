@@ -43,7 +43,9 @@ bool MoveNode(Graph& g, uint32_t id, double x, double y);
 bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why);
 // Like Connect, with scalar drops onto a three-component vector socket wired to all three parts.
 bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why);
+// Whether the input can show vector component rows when it has no whole wire.
 bool SupportsVectorRows(const Graph& g, const Node& n, int k);
+// Whether the output is Float, Int or Bool, including scalar results inferred for Math.
 bool IsScalarOutput(const Graph& g, uint32_t node, int output);
 bool ShowsRows(const Graph& g, const Node& n, int k);
 bool Disconnect(Graph& g, uint32_t to, const std::string& input);

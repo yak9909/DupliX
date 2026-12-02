@@ -69,8 +69,52 @@ ALL PASS
 
 ## 撮影と目視確認
 
-- `build/test/editor/shots/popout_before.png`（変更前）
+- `build/test/editor/shots/popout_before.png`（変更前。撮影専用の一時台本 `build/popout_before.txt` を手動で実行して取得）
 - `build/test/editor/shots/popout_drag.png`（Spacing の斜めの上部へドラッグ中）
 - `build/test/editor/shots/popout_connected.png`（ドロップ後）
 
 ドラッグ中は斜めの上部が明るく、下に3つの成分ソケットが見える。ドロップ後は同じ形に3本の線が残ることを確認した。斜めの上部と強調色は後工程で調整する前提の仮仕上げ。
+
+## 236bbbc のレビュー対応
+
+- ポップアウトを保持している間も、現在の行配置で接続可能なソケットを探す。ポップアウト全体までの距離より近い候補を優先する。ドロップ時にポインターが動いていなければ、行の開閉でソケットが移動しても直前に表示した接続先を使う。
+- 未配線の3成分入力では、値欄へのスカラーのドロップで3成分すべてにつなぐ動作を戻した。
+- `XyzAdapter` に3成分アダプターの条件をまとめ、`PaintVecRows` の強調判定を1回にした。`SupportsVectorRows` と `IsScalarOutput` の宣言に説明を追加した。
+- `vec_test.txt` で、Spacing の上にある Count と、下に配置した Math の A へのドロップを検査した。Grid の Element はジオメトリ用のため、下側の検査ではその高さにスカラーを受け付ける Math の A を配置した。未配線の Position の値欄へのドロップと、同じノードの Position を閉じたときに移動する Rotation へのドロップも検査した。
+
+### RED
+
+```powershell
+pwsh tests/editor/run_editor.ps1 -Script tests/editor/vec_test.txt -Graph tests/editor/vec_graph.txt
+```
+
+```text
+editor test FAIL line 179: expect-popout g2 spacing no (it is yes)
+editor test FAIL line 212: expect-popout g2 spacing no (it is yes)
+editor test FAIL line 225: expect-adapter t position yes (it is no)
+editor test: 80 checks, 18 failed
+EDITOR TEST FAIL
+```
+
+出力は `build/popout_review_red.log` に保存した。
+
+### GREEN
+
+`pwsh -NoProfile -File build/popout_verify.ps1` で、`tools/build.ps1` の editor・dxg5・v2 のビルド、`build/dxg5/dxg5_test.exe`、エディター台本6本を実行した。台本のコマンドとグラフ引数は上の GREEN と同じ。
+
+```text
+build editor exit 0
+build dxg5 exit 0
+build v2 exit 0
+dxg5_test exit 0
+3677 checks, 0 failed
+ALL PASS
+vec:       80 checks, 0 failed
+keys:      45 checks, 0 failed
+editor:    65 checks, 0 failed
+rack:      46 checks, 0 failed
+old_graph: 11 checks, 0 failed
+shot:       4 checks, 0 failed
+```
+
+エディター台本は合計251件、失敗0件。エディター試験でドラッグ中と接続後の PNG も再撮影した。

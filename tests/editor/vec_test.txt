@@ -160,4 +160,93 @@ expect-adapter t scale no
 expect-code-has t = transform(g, scale: m)
 expect-file build/test/editor/shots/popout_drag.png
 expect-file build/test/editor/shots/popout_connected.png
+
+# Start both neighbor checks with the Grid's Count and Spacing on whole wires.
+point v out 0
+down
+move 10 0 2
+point g2 in spacing
+up
+expect-adapter g2 spacing no
+
+# The Count socket above Spacing is closer than the open Spacing adapter.
+point m2 out 0
+down
+move 10 0 2
+point g2 in spacing
+expect-popout g2 spacing yes
+point g2 in count
+expect-popout g2 spacing no
+up
+expect-part g2 count x m2
+expect-part g2 count y m2
+expect-part g2 count z m2
+expect-adapter g2 spacing no
+
+# Restore the whole wires so the lower check starts from the same layout.
+point v out 0
+down
+move 10 0 2
+point g2 in count
+up
+point v out 0
+down
+move 10 0 2
+point g2 in spacing
+up
+
+# Grid's lower Element socket takes geometry. Move Math A alongside it
+# to provide a compatible socket just below the open Spacing adapter.
+zoom 1
+point m title
+down
+move 270 285 1
+up
+
+point m2 out 0
+down
+move 10 0 2
+point g2 in spacing
+expect-popout g2 spacing yes
+point m in a
+expect-popout g2 spacing no
+up
+expect-link m a M2 Spacing | 100.0
+expect-adapter g2 spacing no
+
+# Dropping on the value box of an unwired 3D input spreads to all parts.
+expect-adapter t position no
+point m2 out 0
+down
+move 10 0 2
+point t value position.z
+expect-popout t position no
+up
+expect-adapter t position yes
+expect-part t position x m2
+expect-part t position y m2
+expect-part t position z m2
+
+# Closing a popout can move a lower input on the same node. Release still
+# targets the socket that won the snap at the last pointer position.
+point v out 0
+down
+move 10 0 2
+point t in position
+up
+expect-adapter t position no
+
+point m2 out 0
+down
+move 10 0 2
+point t in position
+expect-popout t position yes
+point t in rotation
+expect-popout t position no
+expect-popout t rotation yes
+up
+expect-adapter t position no
+expect-part t rotation x m2
+expect-part t rotation y m2
+expect-part t rotation z m2
 end
