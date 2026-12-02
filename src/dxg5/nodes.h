@@ -21,6 +21,7 @@ struct InputDef {
     // inputs, or "make" (the elements a generator makes), or "" (a value node: where its output is used).
     std::string context;
     std::string label;  // the editor's name of the input ("" : made from `name`, InputLabel)
+    int dims = 3;       // visible components of a Vector input; the stored value is still a Vec3
 };
 
 // Display names only. The code and stored graph keep the socket names.

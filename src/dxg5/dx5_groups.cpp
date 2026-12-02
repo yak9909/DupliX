@@ -87,13 +87,17 @@ const std::map<std::string, std::string>& Sources()
     g = set_position(b, vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
     return g
 })"},
-        {"transform", R"(group transform(geometry: geometry, position: vector = vec(0, 0, 0), rotation: vector = vec(0, 0, 0), scale = 100, pivot: int structural = 0) {
+        {"transform", R"(group transform(geometry: geometry, position: vector = vec(0, 0, 0), rotation: vector = vec(0, 0, 0), scale: vector = vec(100, 100, 100), pivot: int structural = 0) {
     ep = (e) => e.position
     er = (e) => e.rotation
+    es = (e) => e.scale
     r = rot(rotation.x, rotation.y, rotation.z)
     c = pivot == 0 ? bounds(geometry, ep).center : vec(0, 0, 0)
-    a = set_position(geometry, position + r * ((ep - c) * (scale / 100)))
-    g = set_rotation(a, r * er)
+    axes = separate_xyz(scale)
+    s = vec(axes.x / 100, axes.y / 100, 1)
+    a = set_position(geometry, position + r * ((ep - c) * s))
+    b = set_rotation(a, r * er)
+    g = set_scale(b, es * s)
     return g
 })"},
         {"modify", R"(group modify(geometry: geometry, position: vector = vec(0, 0, 0), rotation: vector = vec(0, 0, 0), scale = 0, opacity = 0) {
@@ -337,11 +341,12 @@ bool TransformG(Evaluator& ev, const Node& n, Geometry* out)
     const Vec3 P = in.V("position");
     const Vec3 ra = in.V("rotation");
     const Rot R = RotXYZ(ra.x, ra.y, ra.z);
-    const double s = in.F("scale") / 100.0;
+    const Vec3 scale = in.V("scale");
+    const Vec3 s{scale.x / 100.0, scale.y / 100.0, 1};
     const bool center = in.I("pivot", 0, 1) == 0;
     if (!in.ok) return false;
     Geometry g = *ev.InputGeo(n, "geometry");
-    Column &pos = g.attrs["position"], &rot = g.attrs["rotation"];
+    Column &pos = g.attrs["position"], &rot = g.attrs["rotation"], &scl = g.attrs["scale"];
     Vec3 piv{0, 0, 0};
     if (center && g.count) {
         Vec3 lo = pos.v[0], hi = pos.v[0];
@@ -356,6 +361,7 @@ bool TransformG(Evaluator& ev, const Node& n, Geometry* out)
         const Vec3 d = R * ((pos.v[i] - piv) * s);
         pos.v[i] = P + d;
         rot.r[i] = R * rot.r[i];
+        scl.v[i] = scl.v[i] * s;
     }
     *out = std::move(g);
     return true;
@@ -570,7 +576,9 @@ std::vector<NodeDef> GroupDefs()
         InputDef p = V("position", "");
         p.field = false;
         InputDef r = VD("rotation", {0, 0, 0}, -180, 180, "");
-        InputDef sc = F("scale", 100, 0, 200, "");
+        InputDef sc = VD("scale", {100, 100, 100}, 0, 200, "");
+        sc.label = "Scale";
+        sc.dims = 2;
         for (InputDef* x : {&r, &sc}) x->field = false;
         d.push_back(Group("transform", "Transform", "Set", {G(), p, r, sc, I("pivot", 0, 0, 1, "Center|Origin")}));
     }

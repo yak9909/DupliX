@@ -1044,9 +1044,9 @@ private:
                 sub.attrs = &ctxAttrs;
             }
             if (!in.context.empty()) sub.lambda.clear();
-            // vec(a, b, c) into a vector input, not all numbers: one wire per component (the adapter)
-            if (in.type == Type::Vector && x.second->kind == Expr::Call && x.second->text == "vec" && x.second->args.size() == 3 &&
-                x.second->named.empty()) {
+            // A nonconstant vec(a, b, c) can form an adapter on a three-component input.
+            if (in.type == Type::Vector && in.dims == 3 && x.second->kind == Expr::Call && x.second->text == "vec" &&
+                x.second->args.size() == 3 && x.second->named.empty()) {
                 // each component a number, a macro or a variable (Rack design 6.6); other formulas stay an Expression
                 auto simple = [&](const Expr& c) {
                     bool isInt = false;

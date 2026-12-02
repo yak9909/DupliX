@@ -270,6 +270,15 @@ bool PlainMacro(const dxg::Input& in, int* k)
     return *k >= 0;
 }
 
+bool ConvertStoredInput(const Node& n, const std::string& name, const Value& stored, Type type, Value* out)
+{
+    if (n.type == "transform" && name == "scale" && stored.type == Type::Float && type == Type::Vector) {
+        *out = Value::V({stored.f, stored.f, 100});
+        return true;
+    }
+    return Convert(stored, type, out);
+}
+
 void FromV1(const dxg::Graph& v1, Graph* out)
 {
     Graph g;
@@ -377,7 +386,7 @@ void FromV1(const dxg::Graph& v1, Graph* out)
                 link = {macroNode(k, near), 0};
             } else if (std::any_of(p.in.links.begin(), p.in.links.end(), [](const dxg::Link& l) { return dxg::MacroIndex(l.src) >= 0; })) {
                 link = {exprNode(near.key + "." + name, FormulaOf(p.in), near), 0};
-            } else if (!Convert(Value::F(p.in.base), t, &v)) {
+            } else if (!ConvertStoredInput(near, name, Value::F(p.in.base), t, &v)) {
                 continue;
             }
             Node* m = g.Find(n.id);
@@ -988,7 +997,7 @@ bool ParseBody(const std::string& text, Graph* gp)
                     else {
                         Value c;
                         // a stored value of another type than the input's (an older build): converted if it can be
-                        if (Convert(s.value, have->value.type, &c)) have->value = c;
+                        if (ConvertStoredInput(*n, s.name, s.value, have->value.type, &c)) have->value = c;
                         else if (!(IsMathFamily(n->type) && s.value.type == Type::Float && s.value.f == 0 &&
                                    (have->value.type == Type::Rotation || have->value.type == Type::Xform)))
                             have->value = s.value;

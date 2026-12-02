@@ -96,6 +96,65 @@ TEST(group_matches_native)
     // (Source is gone: Layer + Choose, tests/dxg5/test_choose.cpp)
 }
 
+TEST(transform_scale_xy)
+{
+    const NodeDef* def = FindDef("transform");
+    const int scaleIndex = def ? def->Input("scale") : -1;
+    CHECK(scaleIndex >= 0);
+    if (scaleIndex < 0) return;
+    const InputDef& input = def->inputs[scaleIndex];
+    CHECK(input.type == Type::Vector && input.dims == 2 && InputLabel(input) == "Scale");
+    CHECK(input.dflt.type == Type::Vector && input.dflt.v.x == 100 && input.dflt.v.y == 100 && input.dflt.v.z == 100);
+    CHECK(def->inputs[def->Input("position")].dims == 3);
+
+    const struct { const char* arg; double x, y, z; bool linked; } cases[] = {
+        {"vec(200, 50, 100)", 200, 50, 100, false},
+        {"50", 50, 50, 50, false},
+        {"vec(m2, 50, 25)", 120, 50, 25, true},
+    };
+    for (const auto& [arg, x, y, z, linked] : cases) {
+        Graph g;
+        CHECK(Read(std::string("g = points(1)\nt = transform(g, scale: ") + arg + ")\noutput(t)\n", &g));
+        Graph saved;
+        CHECK(Parse(Serialize(g), &saved));
+        const Node* t = saved.FindKey("t");
+        const InputSlot* scale = t ? t->In("scale") : nullptr;
+        CHECK(scale && scale->value.type == Type::Vector);
+        if (!scale || scale->value.type != Type::Vector) continue;
+        CHECK(!scale->part[0].from && !scale->part[1].from && !scale->part[2].from);
+        CHECK((scale->link.from != 0) == linked);
+        if (!linked) {
+            CHECK(scale->value.v.x == x && scale->value.v.y == y && scale->value.v.z == z);
+        }
+        const auto r = Evaluate(saved, Ctx(false));
+        CHECK(r.warnings.empty());
+        CHECK(r.elements.size() == 1);
+        if (r.elements.size() != 1) continue;
+        const auto& s = r.elements[0].scale;
+        CHECK(s[0] == x / 100 && s[1] == y / 100 && s[2] == 1);
+    }
+}
+
+TEST(transform_scale_old_float)
+{
+    for (const char* data : {"DupliX graph 4\nrevision 1\nnextid 2\nnode 1 transform 0 0 t\nin 1 scale const f:50\n",
+                             "DupliX graph 1\nnextid 2\nnode 1 Transform 0 0\nparam 1 scale 50\n"}) {
+        Graph g;
+        CHECK(Parse(data, &g));
+        const Node* t = g.Find(1);
+        const InputSlot* scale = t ? t->In("scale") : nullptr;
+        CHECK(scale && scale->value.type == Type::Vector &&
+              scale->value.v.x == 50 && scale->value.v.y == 50 && scale->value.v.z == 100);
+    }
+}
+
+TEST(transform_group_matches_native)
+{
+    Same("g = grid(cx: 3, cy: 2, cz: 2)\nt = transform(g, position: vec(10, -20, 5), rotation_x: 10, rotation_y: 20, "
+         "rotation_z: 30, scale: vec(200, 50, 25))\noutput(t)\n");
+    Same("g = points(1)\nt = transform(g, scale: m2)\noutput(t)\n");
+}
+
 // P2 Task 1: Polar's places (ring r at radius + r * step, 12 o'clock first, clockwise)
 TEST(group_polar_places)
 {
@@ -137,9 +196,13 @@ TEST(group_field_input)
 
 TEST(v1_graphs_same_elements)
 {
-    std::vector<dxg::Graph> graphs;
-    graphs.push_back(dxg::DefaultPreset().graph);
-    graphs.push_back(dxg::CirclePreset().graph);
+    struct LegacyCase {
+        dxg::Graph graph;
+        double transformSizeXY = 1;
+    };
+    std::vector<LegacyCase> graphs;
+    graphs.push_back({dxg::DefaultPreset().graph});
+    graphs.push_back({dxg::CirclePreset().graph});
     {
         dxg::Graph g;
         const uint32_t c = dxg::AddNode(g, dxg::NodeType::Circle, 0, 0);
@@ -152,7 +215,7 @@ TEST(v1_graphs_same_elements)
         dxg::LinkMacro(g, t, "posY", 1, 0.5);
         dxg::SetValue(g, m, "rotX", 15), dxg::SetValue(g, m, "opacity", -40);
         dxg::SetValue(g, o, "copyScale", 50);
-        graphs.push_back(g);
+        graphs.push_back({g, 0.8});  // Transform now scales copy size as well as the layout.
     }
     {
         dxg::Graph g;
@@ -162,21 +225,24 @@ TEST(v1_graphs_same_elements)
         dxg::Connect(g, l, s, 0), dxg::Connect(g, s, o, 0);
         // Sequential: the same order (a Source is a Layer and a Choose now; Random's order may differ, Rack design 4.2)
         dxg::SetValue(g, s, "first", 2), dxg::SetValue(g, s, "count", 4), dxg::SetValue(g, s, "assign", 0);
-        graphs.push_back(g);
+        graphs.push_back({g});
     }
     // the copies as drawn: the Copy Scale (v1's, removed from v5 on 11/30) folded into each element's scale
-    auto drawn = [](dxg::EvalResult r) {
-        for (dxg::Element& e : r.elements)
-            for (double& s : e.scale) s *= r.copyScale;
+    auto drawn = [](dxg::EvalResult r, double transformSizeXY = 1) {
+        for (dxg::Element& e : r.elements) {
+            e.scale[0] *= transformSizeXY * r.copyScale;
+            e.scale[1] *= transformSizeXY * r.copyScale;
+            e.scale[2] *= r.copyScale;
+        }
         r.copyScale = 1;
         return dxg::FormatElements(r);
     };
-    for (const dxg::Graph& v1 : graphs) {
+    for (const auto& [v1, transformSizeXY] : graphs) {
         dxg::EvalContext c1;
         c1.macro = [](int k, double) { return k == 0 ? 4.0 : k == 1 ? 120.0 : k == 2 ? 100.0 : 0.0; };
         c1.layersSet = 0x5E;
         c1.seed = 3;
-        const std::string want = drawn(dxg::Evaluate(v1, c1));
+        const std::string want = drawn(dxg::Evaluate(v1, c1), transformSizeXY);
         Graph g;
         std::string err;
         CHECK(Parse(dxg::Serialize(v1), &g, &err));
