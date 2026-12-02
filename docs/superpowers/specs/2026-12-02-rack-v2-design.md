@@ -41,6 +41,8 @@
 | 22 | ラック: ユニットを選べて X で消す、ドラッグで並べ替え、パラメータの偶数行の色を変える | 利用者 |
 | 23 | 不具合: Rotate Vector の B の既定値が float になる | 利用者 |
 | 24 | ノードとコードの片方だけにある情報: 位置は key で引き継ぐ、注記はノードに付ける、空白と改行は決まった整形にまかせる | 筆者の案（レビュー役の勧め）。利用者は反対なし |
+| 25 | エディターの中ではマクロの値を変えない（7.5 節）。例外は Expose の初めの値だけ | 利用者（12/02 夜） |
+| 26 | 追加のメニューは Blender と同じ分け方。全体で 1 つの値は Input、コピーごとの値は Geometry ▸ Read（7.6 節） | 利用者（12/02 夜） |
 
 ## 2. ラックの作り（コードの鎖から作る）
 
@@ -250,6 +252,27 @@
 
 - `DupliX2Editor.exe` に `--editor-shot FILE`（ノード表示を PNG で）と `--rack-shot FILE`（ラック表示を PNG で）を足す。グラフは `--graph` で渡す（今のプレビューと同じ）。見えないデスクトップで撮る（OCR は使わない）。
 - 見た目を直すときは、撮った PNG を見て確かめる。直す前と後の画像を残す。
+
+### 7.5 マクロの値はエディターで変えない（利用者の決定、12/02 夜）
+
+- エディターのどの操作も、マクロの値を書かない。
+  - 対象のマクロ: Macro・Int Macro・Float3 Macro・Int3 Macro。
+  - 対象の画面: ノード表示・ラック表示・Macros の欄。
+  - ドラッグも、数を打つのも不可。マクロの値は AE の Effect Controls で入れる。
+- **例外（利用者の決定）:** Expose が空いているマクロを新しく割り当てるときは、欄の今の値を初めの値として書く。絵を変えないため。すでに使っているマクロの値は変えない。
+- マクロにつながった欄に数を打つと、マクロとの線が外れて定数になる。グラフの変更で、マクロの値は変わらない。
+- **きっかけ:** ラック v1 で、マクロにつながった欄を左右にドラッグするとマクロの値が変わっていた（利用者が見つけた不具合）。
+
+### 7.6 追加のメニューの分け方（利用者の決定、12/02 夜: Blender と同じ）
+
+| 置き場所 | 中身 |
+|---|---|
+| **Input**（全体で 1 つの値） | Macro ▸・Int Macro ▸（Float3 Macro ▸・Int3 Macro ▸ もここ）、Layer Set、Time、Seed |
+| **Geometry ▸ Read**（コピーごとの値。Blender の Geometry ▸ Read） | Position、Index、ID、Rotation、Scale、Conv、World Position / Rotation / Scale、Opacity、Source、Visible、Weight、Order Q、Order Step、Named Attribute、Count |
+| **Utility** | Random（Blender の Utilities ▸ Random Value） |
+
+- Count は field ではないが、そのジオメトリの要素の数を読むので Read に置く（Blender の Domain Size に近い）。
+- 文字を打つ検索は、今のとおり全部のノードから見つける。
 
 ## 8. ノードとコードの片方だけにある情報（筆者の案。利用者は反対なし）
 
