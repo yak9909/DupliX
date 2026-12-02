@@ -45,7 +45,7 @@
     <Link>
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
-      <AdditionalDependencies>user32.lib;gdi32.lib;shell32.lib;gdiplus.lib;comdlg32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>user32.lib;gdi32.lib;shell32.lib;gdiplus.lib;comdlg32.lib;ole32.lib;windowscodecs.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <TargetMachine>MachineX64</TargetMachine>
     </Link>
   </ItemDefinitionGroup>
@@ -66,6 +66,7 @@
     <ClCompile Include="editor_app.cpp" />
     <ClCompile Include="preview_win.cpp" />
     <ClCompile Include="..\v2\dx2_editor_win.cpp" />
+    <ClCompile Include="..\v2\dx2_png.cpp" />
     <ClCompile Include="..\graph\*.cpp" />
     <ClCompile Include="..\dxg5\*.cpp" />
   </ItemGroup>

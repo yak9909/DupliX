@@ -36,6 +36,10 @@ void WindowGone(Session* s);
 HWND CreateEditorWindow(Session* s, HWND owner);
 // The graph changed outside the editor (AE's undo): redraw it as it is now.
 void GraphReloaded(HWND wnd);
+// Fits the node view of the open editor to the client area.
+void EditorFitAll();
+// Saves the editor's client area as a PNG. View 0 is Nodes, view 1 is Rack.
+bool EditorShot(const std::wstring& path, int view);
 // Tests: runs the editor test script at `path` on the open window (one step every 40 ms; see dx2_editor_win.cpp).
 // When it ends it logs "EDITOR TEST PASS" or "EDITOR TEST FAIL" and, if `closeAtEnd`, closes the window.
 void StartTestScript(const std::string& path, bool closeAtEnd);

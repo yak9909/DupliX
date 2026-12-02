@@ -210,7 +210,7 @@ function Send-AeScript([System.Diagnostics.Process]$Ae, [string]$Exe, [string]$J
     throw "$(Split-Path $Jsx -Leaf): refused $Tries times (AE kept counting the previous script as running)"
 }
 
-function Start-AeHidden([string]$Exe, [string]$Arguments) {
+function Start-AeHidden([string]$Exe, [string]$Arguments, [string]$WorkingDirectory = (Split-Path $Exe)) {
     # Tests start AE with few fonts: its start was mostly CoolType reading every installed font through GDI (about 25 of
     # 40 s here, 11/30). tools/aefonts (build: tools/build.ps1 -Target aefonts) is loaded into this AE only and hides
     # the fonts not asked for; the machine is not touched. AE's own (MS Gothic, Arial) are always there.
@@ -229,7 +229,7 @@ function Start-AeHidden([string]$Exe, [string]$Arguments) {
     }
     $was = $env:DUPLIX_AE_FONTS
     if ($inject) { $env:DUPLIX_AE_FONTS = $fonts }  # what the DLL reads in AE
-    try { $id = [AeBg]::Start($Exe, $Arguments, (Split-Path $Exe)) } finally { $env:DUPLIX_AE_FONTS = $was }
+    try { $id = [AeBg]::Start($Exe, $Arguments, $WorkingDirectory) } finally { $env:DUPLIX_AE_FONTS = $was }
     if ($inject) {
         Start-Sleep -Milliseconds 150  # its kernel32 loaded; CoolType lists the fonts seconds later
         if (-not [AeBg]::Inject($id, (Resolve-Path $dll).Path)) { Write-Host "[bg] aefonts: not loaded into AE (pid $id): every font" }

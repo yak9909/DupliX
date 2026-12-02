@@ -14,7 +14,7 @@ Get-ChildItem $out -File | Remove-Item -Confirm:$false
 $log = Join-Path $out "editor.log"
 $args = "--log `"$log`" --out `"$(Join-Path $out 'graph.txt')`" --test `"$(Resolve-Path $Script)`""
 if ($Graph) { $args += " --graph `"$(Resolve-Path $Graph)`"" }
-$p = Start-AeHidden -Exe $exe -Arguments $args
+$p = Start-AeHidden -Exe $exe -Arguments $args -WorkingDirectory $root
 if (-not $p.WaitForExit($TimeoutSec * 1000)) {
     Stop-Process -Id $p.Id -Force -Confirm:$false
     Write-Host "the editor did not end in $TimeoutSec s: killed"

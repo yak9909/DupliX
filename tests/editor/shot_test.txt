@@ -1,0 +1,7 @@
+size 1200 800
+fit
+shot nodes build/test/editor/shots/nodes.png
+expect-file build/test/editor/shots/nodes.png
+shot rack build/test/editor/shots/rack.png
+expect-file build/test/editor/shots/rack.png
+end

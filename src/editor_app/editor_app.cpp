@@ -2,6 +2,7 @@
 // to try the editor and to test it (the user, 11/30). Here the host keeps the graph, its undo steps and the macros'
 // values itself, and works the graph out to show what a render would find wrong.
 //   DupliX2Editor.exe [--graph FILE] [--out FILE] [--log FILE] [--test SCRIPT]
+//                     [--editor-shot FILE | --rack-shot FILE]
 //     --graph  the graph to open (its stored text; default: the default preset)
 //     --out    where each change is written (the stored text; FILE.code.txt gets its code). Default: --graph's file
 //     --log    the log (as the effect's; the test script's results go there)
@@ -162,7 +163,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     int argc = 0;
     LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     std::string graphPath, testPath;
-    std::wstring shotPath;
+    std::wstring shotPath, editorShotPath;
+    int editorShotView = -1;
     std::vector<std::wstring> looks;  // --look N=WHAT (the preview: 0 This Layer, 1..8)
     auto u8 = [](const wchar_t* w) {
         const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
@@ -170,8 +172,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         if (n > 1) WideCharToMultiByte(CP_UTF8, 0, w, -1, &s[0], n, nullptr, nullptr);
         return s;
     };
-    for (int i = 1; i + 1 < argc; i += 2) {
-        const std::string k = u8(argv[i]), v = u8(argv[i + 1]);
+    for (int i = 1; i < argc; i += 2) {
+        const std::string k = u8(argv[i]);
+        if (k == "--editor-shot" || k == "--rack-shot") {
+            editorShotView = k == "--editor-shot" ? 0 : 1;
+            editorShotPath = i + 1 < argc ? argv[i + 1] : L"";
+            continue;
+        }
+        if (i + 1 == argc) break;
+        const std::string v = u8(argv[i + 1]);
         if (k == "--graph") graphPath = v;
         else if (k == "--out") g_outPath = v;
         else if (k == "--log") g_logPath = v;
@@ -205,7 +214,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     g_open = true;
     g_session.wnd = ed::CreateEditorWindow(&g_session, nullptr);
     Log("editor app: opened (%s)", graphPath.empty() ? "the default preset" : graphPath.c_str());
-    if (!g_session.wnd) return 2;
+    if (!g_session.wnd) return editorShotView >= 0 ? 4 : 2;
+    if (editorShotView >= 0) {
+        ed::EditorFitAll();
+        return ed::EditorShot(editorShotPath, editorShotView) ? 0 : 4;
+    }
     if (!shotPath.empty()) return preview::PreviewShot(shotPath) ? 0 : 4;  // the preview as a PNG, then out
     if (!testPath.empty()) ed::StartTestScript(testPath, true);
     MSG msg;

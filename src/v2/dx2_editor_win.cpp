@@ -20,6 +20,7 @@
 //   middle-drag                  pan;  wheel: zoom about the cursor;  Home: zoom to fit
 //   the ▸ of a group's title     open it (as Tab)
 #include "v2/dx2_editor.h"
+#include "v2/dx2_png.h"
 
 #include <windowsx.h>
 
@@ -29,6 +30,7 @@
 #include <climits>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <fstream>
 #include <map>
 #include <set>
@@ -2729,6 +2731,7 @@ void FitAll()
 //   down | up | click | dbl | rclick | move DX DY [STEPS]             at the cursor / from it (the button held)
 //   key NAME (tab esc enter delete x a g z home up down left right back) | type TEXT | edit TEXT (the edit box)
 //   menu-hover TEXT | menu-click TEXT | menu-point X Y (the first level's client point)
+//   shot nodes|rack PATH | expect-file PATH
 //   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
 //   expect-title KEY TEXT | expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves-min N (since mark)
@@ -2879,6 +2882,15 @@ void TestStep(const std::string& line)
         ZoomAt({(cr.left + cr.right) / 2, (cr.top + cr.bottom) / 2}, num(1));
     } else if (c == "fit") {
         FitAll();
+    } else if (c == "shot") {
+        if (w.size() < 3 || (w[1] != "nodes" && w[1] != "rack")) return Check(false, "expected: shot nodes|rack PATH");
+        const bool rack = w[1] == "rack";
+        SetView(rack ? View::Rack : View::Nodes);
+        Check(EditorShot(W(Rest(line, 2)), rack ? 1 : 0), line);
+    } else if (c == "expect-file") {
+        std::error_code error;
+        const auto size = std::filesystem::file_size(W(Rest(line, 1)), error);
+        Check(!error && size > 0, line);
     } else if (c == "wait") {
         g_test.waitUntil = GetTickCount64() + (ULONGLONG)num(1);
     } else if (c == "hold" || c == "release") {
@@ -3767,6 +3779,58 @@ HWND CreateEditorWindow(Session* s, HWND owner)
         Commit("number Macro nodes");
     }
     return wnd;
+}
+
+void EditorFitAll() { FitAll(); }
+
+bool EditorShot(const std::wstring& path, int view)
+{
+    RECT client{};
+    if (!g_win.s || !g_win.wnd || path.empty() || (view != 0 && view != 1) ||
+        !GetClientRect(g_win.wnd, &client)) return false;
+    const int width = client.right, height = client.bottom;
+    if (width <= 0 || height <= 0 || width > INT_MAX / 4) return false;
+    const int stride = width * 4;
+    const uint64_t bytes = uint64_t(stride) * height;
+    if (bytes > UINT_MAX) return false;
+
+    std::filesystem::path file(path);
+    file.make_preferred();
+    if (file.has_parent_path()) {
+        std::error_code error;
+        std::filesystem::create_directories(file.parent_path(), error);
+        if (error) return false;
+    }
+
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader);
+    info.bmiHeader.biWidth = width;
+    info.bmiHeader.biHeight = -height;  // top-down rows
+    info.bmiHeader.biPlanes = 1;
+    info.bmiHeader.biBitCount = 32;
+    info.bmiHeader.biCompression = BI_RGB;
+    HDC mem = CreateCompatibleDC(nullptr);
+    if (!mem) return false;
+    void* pixels = nullptr;
+    const HBITMAP bitmap = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &pixels, nullptr, 0);
+    const HGDIOBJ oldBitmap = bitmap ? SelectObject(mem, bitmap) : nullptr;
+    bool saved = false;
+    if (oldBitmap) {
+        const View previousView = g_win.view;
+        g_win.view = view == 0 ? View::Nodes : View::Rack;
+        Paint(mem, client);
+        g_win.view = previousView;
+        if (GdiFlush()) {
+            auto* bgra = static_cast<uint8_t*>(pixels);
+            // The 32-bit GDI bitmap leaves the alpha byte unused.
+            for (size_t i = 3; i < bytes; i += 4) bgra[i] = 255;
+            saved = SavePngBgra(file.native(), bgra, width, height, stride);
+        }
+        SelectObject(mem, oldBitmap);
+    }
+    if (bitmap) DeleteObject(bitmap);
+    DeleteDC(mem);
+    return saved;
 }
 
 void GraphReloaded(HWND wnd)
