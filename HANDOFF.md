@@ -13,7 +13,9 @@
   - **書き換えで commit の番号が変わった。** このメモや `.superpowers/` の文書に出てくる 12/02 夜以降の番号は古い。主な対応: `db0447b`→`a75c92f`、`236bbbc`→`a064337`、`5ab7977`→`9319d54`、`566c43f`→`fd549a7`、`1ee09f8`→`3695c19`。直しその 2 は `b44aa15`・`f287196`・`a14a80d`。
 - 直しその 2（Codex `t20261203-021136-16`、報告 `fix-batch2-report.md`）は commit 済み（ビルド 3 つ、dxg5 3678 件・エディター台本 256 件 PASS と報告）。
 - 直しその 2 は私がレビューして承認（撮影で I1・M2・M3 の色が箱・1 行の欄・Macros の欄・ラックで同じ、Position の見出しが Math と同じ紫。コピーの差分も要件どおり）。
-- **次の 1 手:** 下の節の手順 3: 計画 D（`docs/superpowers/plans/2026-12-03-node-ops-d.md`）を writing-plans で書き、利用者の確認を得る。
+- 計画 D を書いた: `docs/superpowers/plans/2026-12-03-node-ops-d.md`（10 タスク: 核 1〜7、エディター 8〜10）。
+  - 筆者の判断: Frame・Reroute の id はノードと同じ `nextId` の列。形の計算はグラフの座標で核に置き、位置はエディターが関数で渡す。挿入で上流の Reroute は残す。Remove from Frame は 1 つ外の Frame へ（Blender の detach）。
+- **利用者の確認待ち（計画 D）。** 承認されたら Subagent-driven（Codex が実装、Opus がレビューと見た目）で Task 1 から。台帳は `.superpowers/sdd/2026-12-03-node-ops-d/`。
 - 利用者の設定: 利用枠の見張りの週間枠は「見ない」（12/03 01 時、利用者の指示）。5 時間枠は 90% で止める。
 
 ## 再開の手順（2026-12-02 23 時台、操作の設計書は承認済み。Codex の上限で止まっている。セッションをクリア）
