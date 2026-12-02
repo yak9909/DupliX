@@ -137,6 +137,37 @@ TEST(tidy_drops_missing_members)
     CHECK(!TidyViewParts(g));
 }
 
+TEST(tidy_frame_drops_empty_self_parent)
+{
+    Graph g;
+    CHECK(Parse("DupliX graph 5\nframe 5 5 - X\n", &g));
+    CHECK(g.frames.empty());
+}
+
+TEST(tidy_frame_drops_empty_mutual_parents)
+{
+    Graph g;
+    CHECK(Parse("DupliX graph 5\nframe 5 6 - X\nframe 6 5 - Y\n", &g));
+    CHECK(g.frames.empty());
+}
+
+TEST(tidy_frame_breaks_cycle_and_keeps_members)
+{
+    Graph g;
+    CHECK(Parse("DupliX graph 5\n"
+                "node 1 grid 0 0 a\nnode 2 grid 0 0 b\nnode 3 grid 0 0 c\n"
+                "frame 4 5 - Tail\nfnode 4 a\n"
+                "frame 5 6 - X\nfnode 5 b\n"
+                "frame 6 5 - Y\nfnode 6 c\n", &g));
+    CHECK(g.frames.size() == 3);
+    CHECK(FrameOfNode(g, "a") == 4 && FrameOfNode(g, "b") == 5 && FrameOfNode(g, "c") == 6);
+    const Frame* tail = g.FindFrame(4);
+    const Frame* x = g.FindFrame(5);
+    const Frame* y = g.FindFrame(6);
+    CHECK(tail && x && y && tail->parent == x->id && x->parent == y->id && y->parent == 0);
+    CHECK(!TidyViewParts(g));
+}
+
 TEST(viewparts_in_group_body_saved)
 {
     Graph g;

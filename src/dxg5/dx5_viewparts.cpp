@@ -104,9 +104,16 @@ bool TidyViewParts(Graph& g)
     for (Frame& f : g.frames) {
         changed |= EraseIf(f.nodes, [&](const std::string& key) { return !g.FindKey(key); });
         changed |= EraseIf(f.reroutes, [&](uint32_t id) { return !g.FindReroute(id); });
-        if (f.parent && !g.FindFrame(f.parent)) {
-            f.parent = 0;
-            changed = true;
+        std::unordered_set<uint32_t> seen;
+        for (Frame* child = &f; child->parent;) {
+            seen.insert(child->id);
+            Frame* parent = g.FindFrame(child->parent);
+            if (!parent || seen.count(parent->id)) {
+                child->parent = 0;
+                changed = true;
+                break;
+            }
+            child = parent;
         }
     }
     while (!g.frames.empty()) {
