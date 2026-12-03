@@ -5,8 +5,8 @@
 // AE matches saved values and keys by Disk ID, and names a parameter's match name after it ("DupliX2-0005" is M1).
 // The macros are named "M1".."M32" and "I1".."I32" (the user, 11/30 night; before: "Macro 1", "Int Macro 1"); the
 // Effect Controls show the graph's name for each beside it (dx2_rowname.cpp). Never change a Disk ID; new parameters
-// take new Disk IDs (the name rows and legends of 11/30 evening and night, never released, had 0104..0169: not used
-// again).
+// take new Disk IDs after Rendering (0104..0107). The 11/30 name rows and legends used 0104..0169 in unreleased
+// experiments and were removed before Rendering was added.
 #pragma once
 
 #include "dxg5/graph.h"
