@@ -708,6 +708,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
     if (t == "affine") {
         const Column pos = Input(n, "position", ctx), rot = Input(n, "rotation", ctx),
                      scale = Input(n, "scale", ctx), pivot = Input(n, "pivot", ctx);
+        if (rot.type != Type::Rotation) Warn(n.key + ": rotation wants Rotation, got " + TypeName(rot.type));
         const size_t size = pos.size() == 1 && rot.size() == 1 && scale.size() == 1 && pivot.size() == 1 ? 1 : cnt;
         Column c = MakeColumn(Type::Xform, size, Value::X(Mat4{}));
         for (size_t k = 0; k < size; ++k) {

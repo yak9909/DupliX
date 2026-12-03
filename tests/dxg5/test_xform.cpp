@@ -125,6 +125,25 @@ TEST(xform_editor_rejects_scalar_edits)
     }
 }
 
+TEST(affine_warns_on_non_rotation_column)
+{
+    Graph g;
+    const uint32_t points = AddNode(g, "points", "p", 0, 0);
+    const uint32_t decompose = AddNode(g, "decompose", "d", 0, 0);
+    const uint32_t affine = AddNode(g, "affine", "a", 0, 0);
+    const uint32_t set = AddNode(g, "set_conv", "s", 0, 0);
+    const uint32_t output = AddNode(g, "output", "out", 0, 0);
+    // An invalid connection can reach evaluation without going through the editor's type check.
+    g.Find(affine)->In("rotation")->link = {decompose, 3};
+    g.Find(set)->In("geometry")->link = {points, 0};
+    g.Find(set)->In("conv")->link = {affine, 0};
+    g.Find(output)->In("geometry")->link = {set, 0};
+
+    const auto result = Evaluate(g, {});
+    CHECK(!result.elements.empty());
+    CHECK(result.warnings == std::vector<std::string>{"a: rotation wants Rotation, got Xform"});
+}
+
 TEST(xform_set_conv_then_read)
 {
     const std::string code =

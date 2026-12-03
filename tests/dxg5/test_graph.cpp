@@ -188,6 +188,45 @@ TEST(v1_expression_link)
     CHECK(hp->link.from == 0 && hp->value.v.x == 5 && hp->value.v.y == 0 && hp->value.v.z == -1);
 }
 
+TEST(serialized_quat_from_tiny_components_reads)
+{
+    Graph g;
+    const std::string code = "p = points(1)\nturn = set_rotation(p, quat(5e-324,5e-324,0,0))\noutput(turn)\n";
+    const bool lowered = CodeToGraph(code, Graph{}, &g, nullptr, nullptr);
+    CHECK(lowered);
+    if (!lowered) return;
+
+    auto checkRotation = [](const Graph& graph) {
+        const Node* turn = graph.FindKey("turn");
+        CHECK(turn != nullptr);
+        if (!turn) return;
+        const Value& rotation = turn->In("rotation")->value;
+        CHECK(rotation.type == Type::Rotation && SameRotation(rotation.q, QuatXYZ(90, 0, 0), 1e-12));
+    };
+    auto readRotation = [&](const std::string& saved) {
+        Graph back;
+        CHECK(Parse(saved, &back));
+        for (const auto& line : back.unknownLines) std::printf("unread saved line: %s\n", line.c_str());
+        CHECK(back.unknownLines.empty());
+        checkRotation(back);
+        return back;
+    };
+
+    checkRotation(g);
+    const std::string saved = Serialize(g);
+    CHECK(saved.find("rotation const quat(") != std::string::npos);
+    CHECK(Serialize(readRotation(saved)) == saved);
+
+    // The current format must also read the non-unit value produced before normalization was fixed.
+    const std::string input = "DupliX graph " + std::to_string(kFormatVersion) +
+                              "\nnode 1 set_rotation 0 0 turn\nin 1 rotation const ";
+    readRotation(input + "quat(1,1,0,0)\n");
+    readRotation(input + "quat(1.7e308,1.7e308,0,0)\n");
+    Graph zero;
+    CHECK(Parse(input + "quat(0,0,0,0)\n", &zero));
+    CHECK(zero.unknownLines.size() == 1);
+}
+
 TEST(quat_negative_same)
 {
     const Quat q = QuatXYZ(42, -17, 63);

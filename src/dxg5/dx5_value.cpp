@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 
 namespace dx5 {
 
@@ -124,6 +125,23 @@ Quat ToQuat(const Rot& r)
     v[j] = (m[3 * i + j] + m[3 * j + i]) / s;
     v[k] = (m[3 * i + k] + m[3 * k + i]) / s;
     return Normalized({(m[3 * k + j] - m[3 * j + k]) / s, v[0], v[1], v[2]});
+}
+
+bool NormalizeQuat(Quat* q)
+{
+    const double largest = std::max({std::abs(q->w), std::abs(q->x), std::abs(q->y), std::abs(q->z)});
+    if (largest == 0 || !std::isfinite(largest)) return false;
+
+    // Scale first so the norm stays representable even for subnormal or very large components.
+    const Quat scaled{q->w / largest, q->x / largest, q->y / largest, q->z / largest};
+    const double norm = std::sqrt(Dot(scaled, scaled));
+    if (!std::isfinite(norm)) return false;
+
+    // Preserve the exact serialized components of a quaternion already unit to rounding precision.
+    const double unitLargest = 1 / norm;
+    if (std::abs(largest - unitLargest) > 2 * std::numeric_limits<double>::epsilon() * unitLargest)
+        *q = Scale(scaled, unitLargest);
+    return true;
 }
 
 Quat operator*(const Quat& a, const Quat& b)

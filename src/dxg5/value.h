@@ -39,6 +39,7 @@ struct Quat { double w = 1, x = 0, y = 0, z = 0; };
 Quat QuatXYZ(double rx, double ry, double rz);
 Rot ToRot(const Quat& q);
 Quat ToQuat(const Rot& r);  // an orthonormal rotation matrix
+bool NormalizeQuat(Quat* q);  // accepts any finite nonzero quaternion
 Quat operator*(const Quat& a, const Quat& b);
 Vec3 operator*(const Quat& q, Vec3 v);
 Quat Inverse(const Quat& q);
