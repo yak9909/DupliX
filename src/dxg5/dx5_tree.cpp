@@ -91,6 +91,26 @@ Value Read(const Geometry& g, const char* name, size_t k, const Value& fallback)
     return col ? col->Get(k) : fallback;
 }
 
+// dst[r] = src[k]: copy matrices directly, including #basis and the residual #L.
+void CopyCell(Column& dst, size_t r, const Column& src, size_t k)
+{
+    const size_t n = src.size();
+    if (!n) return;
+    if (k >= n) k = n - 1;
+    if (dst.type == src.type) {
+        switch (dst.type) {
+        case Type::Float: dst.f[r] = src.f[k]; return;
+        case Type::Int:
+        case Type::Bool: dst.i[r] = src.i[k]; return;
+        case Type::Vector: dst.v[r] = src.v[k]; return;
+        case Type::Rotation: dst.r[r] = src.r[k]; return;
+        case Type::Xform: dst.x[r] = src.x[k]; return;
+        default: break;
+        }
+    }
+    dst.Set(r, src.Get(k));
+}
+
 double Dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
 Vec3 Cross(Vec3 a, Vec3 b)
 {
@@ -244,7 +264,7 @@ private:
             for (const auto* attr : named) names_.push_back({&attr->first, &attr->second, k});
             PathState entry;
             entry.position = Read(g, "position", k, Value::V({})).v;
-            entry.rotation = Read(g, "rotation", k, Value::R(Rot{})).r;
+            if (const Column* rotation = FindColumn(g, "rotation")) entry.rotation = rotation->RotationMatrix(k);
             entry.scale = Read(g, "scale", k, Value::V({1, 1, 1})).v;
             entry.opacity = Read(g, "opacity", k, Value::F(1)).f;
             entry.visible = Read(g, "visible", k, Value::B(true)).b();
@@ -257,7 +277,7 @@ private:
                 if (o > entry.ord[a]) entry.ord[a] = o, entry.ordered[a] = Read(g, kOrdered[a], k, Value{});
             }
             const Column* basis = FindColumn(g, "#basis");
-            const Rot localBasis = basis ? basis->Get(k).r : entry.rotation;
+            const Rot localBasis = basis ? basis->RotationMatrix(k) : entry.rotation;
 
             if (child || parent) {
                 const Mat4 m = EntryTransform(g, k);
@@ -289,8 +309,8 @@ private:
                     if (const Column* l = FindColumn(g, "#L")) {
                         auto it = flat_.attrs.find("#L");
                         if (it == flat_.attrs.end())
-                            it = flat_.attrs.emplace("#L", MakeColumn(Type::Rotation, flat_.count, Value::R(Rot{}))).first;
-                        it->second.Set(row_ - 1, l->Get(k));
+                            it = flat_.attrs.emplace("#L", MakeColumn(Type::Rotation, flat_.count, Value::R(Quat{}))).first;
+                        it->second.r[row_ - 1] = l->RotationMatrix(k);
                     }
                 }
             }
@@ -332,7 +352,7 @@ private:
                 col.Resize(flat_.count, Value{});
                 out.column = &attrs.emplace(*it->name, std::move(col)).first->second;
             }
-            out.column->Set(row_, it->column->Get(it->index));
+            CopyCell(*out.column, row_, *it->column, it->index);
             out.nextRow = row_ + 1;
         }
         flat_.id[row_] = PathId(entry.id);
@@ -521,7 +541,7 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
             auto src = g->attrs.find(name);
             if (src == g->attrs.end() && name == "#basis") src = g->attrs.find("rotation");
             if (src == g->attrs.end() || !src->second.size()) continue;
-            for (size_t i = 0; i < g->count; ++i) col.Set(offset + i, src->second.Get(i));
+            for (size_t i = 0; i < g->count; ++i) CopyCell(col, offset + i, src->second, i);
         }
         offset += g->count;
     }
@@ -597,7 +617,7 @@ void CollectPaths(const Geometry& g, const std::string& level, size_t cap, std::
 Value DefaultOf(const std::string& name, Type type)
 {
     if (const BuiltinAttr* b = FindBuiltin(name)) return b->dflt;
-    if (name == "#L") return Value::R(Rot{});
+    if (name == "#L") return Value::R(Quat{});
     Value v;
     v.type = type;
     return v;
@@ -615,26 +635,6 @@ Column& ColumnFor(Geometry& g, const std::string& name, Type type)
     return g.attrs.emplace(name, MakeColumn(type, g.count, DefaultOf(name, type))).first->second;
 }
 
-// dst[r] = src[k]: the arrays directly when the types agree, else converted (a column of 1 is a single value)
-void CopyCell(Column& dst, size_t r, const Column& src, size_t k)
-{
-    const size_t n = src.size();
-    if (!n) return;
-    if (k >= n) k = n - 1;
-    if (dst.type == src.type) {
-        switch (dst.type) {
-        case Type::Float: dst.f[r] = src.f[k]; return;
-        case Type::Int:
-        case Type::Bool: dst.i[r] = src.i[k]; return;
-        case Type::Vector: dst.v[r] = src.v[k]; return;
-        case Type::Rotation: dst.r[r] = src.r[k]; return;
-        case Type::Xform: dst.x[r] = src.x[k]; return;
-        default: break;
-        }
-    }
-    dst.Set(r, src.Get(k));
-}
-
 bool SameValue(const Value& a, const Value& b)
 {
     if (a.type != b.type) return false;
@@ -643,7 +643,7 @@ bool SameValue(const Value& a, const Value& b)
     case Type::Int:
     case Type::Bool: return a.i == b.i;
     case Type::Vector: return a.v.x == b.v.x && a.v.y == b.v.y && a.v.z == b.v.z;
-    case Type::Rotation: return std::equal(a.r.m, a.r.m + 9, b.r.m);
+    case Type::Rotation: return SameRotation(a.q, b.q, 1e-12);
     case Type::Xform: return std::equal(a.x, a.x + 16, b.x);
     default: return true;
     }
@@ -997,7 +997,7 @@ Column WorldColumn(const Geometry& ctx, int which)
         const BuiltinAttr* b = FindBuiltin(own[which]);
         return MakeColumn(b->type, n, b->dflt);
     }
-    Column c = MakeColumn(which == 1 ? Type::Rotation : Type::Vector, n, which == 1 ? Value::R(Rot{}) : Value::V({}));
+    Column c = MakeColumn(which == 1 ? Type::Rotation : Type::Vector, n, which == 1 ? Value::R(Quat{}) : Value::V({}));
     for (size_t k = 0; k < n; ++k) {
         const Mat4 w = Mul(AsXform(pw->second.Get(k)), EntryTransform(ctx, k));
         if (which == 0) {

@@ -33,6 +33,19 @@ Rot operator*(const Rot& a, const Rot& b);
 Vec3 operator*(const Rot& r, Vec3 v);
 Rot Inverse(const Rot& r);  // the transpose (a rotation)
 
+// A unit quaternion representing a Rotation value.
+struct Quat { double w = 1, x = 0, y = 0, z = 0; };
+
+Quat QuatXYZ(double rx, double ry, double rz);
+Rot ToRot(const Quat& q);
+Quat ToQuat(const Rot& r);  // an orthonormal rotation matrix
+Quat operator*(const Quat& a, const Quat& b);
+Vec3 operator*(const Quat& q, Vec3 v);
+Quat Inverse(const Quat& q);
+Quat Slerp(const Quat& a, const Quat& b, double t);
+bool SameRotation(const Quat& a, const Quat& b, double eps);
+std::string QuatText(const Quat& q);
+
 struct Mat4;
 
 struct Value {
@@ -40,7 +53,7 @@ struct Value {
     double f = 0;
     int64_t i = 0;  // Int, and Bool as 0 / 1
     Vec3 v;
-    Rot r;
+    Quat q;
     double x[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     static Value F(double x) { Value a; a.type = Type::Float, a.f = x; return a; }
     static Value I(int64_t x) { Value a; a.type = Type::Int, a.i = x; return a; }
@@ -53,7 +66,7 @@ struct Value {
         a.v = {static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)};
         return a;
     }
-    static Value R(const Rot& x) { Value a; a.type = Type::Rotation, a.r = x; return a; }
+    static Value R(const Quat& x) { Value a; a.type = Type::Rotation, a.q = x; return a; }
     static Value X(const double* x);
     static Value X(const Mat4& x);
     bool b() const { return i != 0; }

@@ -68,7 +68,7 @@ Value Dummy(Type t)
     case Type::Bool: return Value::B(true);
     case Type::Int3: return Value::I3(1, 1, 1);
     case Type::Vector: return Value::V({1, 1, 1});
-    case Type::Rotation: return Value::R(Rot{});
+    case Type::Rotation: return Value::R(Quat{});
     case Type::Xform: return Value::X(Mat4{});
     default: return Value::F(1);
     }
@@ -553,6 +553,13 @@ private:
             return true;
         }
         case Expr::Call:
+            if (e.text == "quat") {
+                Value v;
+                if (!EvalConst(e, &v)) return Err(e.pos, "quat needs four constant components and nonzero length");
+                *type = v.type;
+                *out = Clone(e);
+                return true;
+            }
             if (IsAttrCall(e)) {
                 *type = env.attrs && env.attrs->count(e.args[0]->text) ? env.attrs->at(e.args[0]->text) : Type::Any;
                 f.field = true, f.names = true;

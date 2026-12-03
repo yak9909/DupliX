@@ -78,6 +78,18 @@ bool MathOp(const std::string& op, const Value* a, int n, Value* out, std::strin
     const Value& x = a[0];
     const Value y = n > 1 ? a[1] : Value::F(0);
     bool ok = false;
+    if (op == "quat") {
+        if (n != 4 || !Scalar(a[0]) || !Scalar(a[1]) || !Scalar(a[2]) || !Scalar(a[3]))
+            return Fail(err, op, a, n);
+        const Quat q{AsFloat(a[0]), AsFloat(a[1]), AsFloat(a[2]), AsFloat(a[3])};
+        const double norm = std::hypot(std::hypot(q.w, q.x), std::hypot(q.y, q.z));
+        if (!std::isfinite(norm) || norm == 0) {
+            if (err) *err = "quat needs finite components and nonzero length";
+            return false;
+        }
+        *out = Value::R({q.w / norm, q.x / norm, q.y / norm, q.z / norm});
+        return true;
+    }
     if (op == "xform_mul" || op == "xform_apply" || op == "xform_inverse" || op == "xform_pow") {
         if (x.type != Type::Xform) return Fail(err, op, a, n);
         const Mat4 m = AsXform(x);
@@ -107,8 +119,8 @@ bool MathOp(const std::string& op, const Value* a, int n, Value* out, std::strin
     if (op == "add") ok = Arith(x, y, out, true, [](double p, double q) { return p + q; });
     else if (op == "sub") ok = Arith(x, y, out, true, [](double p, double q) { return p - q; });
     else if (op == "mul") {
-        if (x.type == Type::Rotation && y.type == Type::Rotation) *out = Value::R(x.r * y.r), ok = true;
-        else if (x.type == Type::Rotation && y.type == Type::Vector) *out = Value::V(x.r * y.v), ok = true;
+        if (x.type == Type::Rotation && y.type == Type::Rotation) *out = Value::R(x.q * y.q), ok = true;
+        else if (x.type == Type::Rotation && y.type == Type::Vector) *out = Value::V(x.q * y.v), ok = true;
         else ok = Arith(x, y, out, true, [](double p, double q) { return p * q; });
     } else if (op == "div") ok = Arith(x, y, out, false, [](double p, double q) { return q == 0 ? 0.0 : p / q; });
     else if (op == "floordiv") {
@@ -204,16 +216,16 @@ bool MathOp(const std::string& op, const Value* a, int n, Value* out, std::strin
         *out = XYZComponent(x, op.back() - 'x'), ok = true;
     } else if (op == "rot" && n >= 3) {
         if (!Scalar(x) || !Scalar(y) || !Scalar(a[2])) return Fail(err, op, a, n);
-        *out = Value::R(RotXYZ(AsFloat(x), AsFloat(y), AsFloat(a[2]))), ok = true;
+        *out = Value::R(QuatXYZ(AsFloat(x), AsFloat(y), AsFloat(a[2]))), ok = true;
     } else if (op == "rot_mul") {
         if (x.type != Type::Rotation || y.type != Type::Rotation) return Fail(err, op, a, n);
-        *out = Value::R(x.r * y.r), ok = true;
+        *out = Value::R(x.q * y.q), ok = true;
     } else if (op == "rot_apply") {
         if (x.type != Type::Rotation || y.type != Type::Vector) return Fail(err, op, a, n);
-        *out = Value::V(x.r * y.v), ok = true;
+        *out = Value::V(x.q * y.v), ok = true;
     } else if (op == "inverse") {
         if (x.type != Type::Rotation) return Fail(err, op, a, n);
-        *out = Value::R(Inverse(x.r)), ok = true;
+        *out = Value::R(Inverse(x.q)), ok = true;
     } else {
         if (err) *err = "unknown operation " + op;
         return false;

@@ -15,8 +15,8 @@ namespace dx5 {
 
 // 3: a node's level= and space= (design v5 20.4); 4: a vector input's components (`in <id> count.x link ...`), X / Y /
 // Z inputs of one vector (Rack design 6.6). 2 and 3 read the same (their cx / sx / rotation_x ... become components).
-// 5: view-only frames and reroutes.
-constexpr int kFormatVersion = 5;
+// 5: view-only frames and reroutes. 6: Rotation constants as quaternions.
+constexpr int kFormatVersion = 6;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumLayers = 8;

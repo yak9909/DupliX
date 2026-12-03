@@ -614,7 +614,7 @@ std::string ConstText(const dx5::Node& n, const dx5::InputSlot& s)
         return std::to_string(dx5::XYZComponent(v, 0).i) + ", " + std::to_string(dx5::XYZComponent(v, 1).i) +
                ", " + std::to_string(dx5::XYZComponent(v, 2).i);
     case dx5::Type::Vector: return FloatText(v.v.x) + ", " + FloatText(v.v.y) + ", " + FloatText(v.v.z);
-    case dx5::Type::Rotation: return "(rotation)";
+    case dx5::Type::Rotation: return dx5::QuatText(v.q);
     default: return FloatText(v.f);
     }
 }

@@ -114,3 +114,20 @@ TEST(type_words_float3_int3)
     CHECK(WordType("float3") == Type::Vector);
     CHECK(WordType("int3") == Type::Int3);
 }
+
+TEST(quat_matches_rotxyz)
+{
+    for (int i = 0; i < 50; ++i) {
+        const double x = 13 * i - 360, y = 7 * i - 175, z = 280 - 11 * i;
+        const Rot expected = RotXYZ(x, y, z);
+        const Rot actual = ToRot(QuatXYZ(x, y, z));
+        for (int j = 0; j < 9; ++j) CHECK_NEAR(actual.m[j], expected.m[j], 1e-12);
+    }
+}
+
+TEST(quat_rot_round_trip)
+{
+    const Quat rotations[] = {Quat{}, QuatXYZ(180, 0, 0), QuatXYZ(0, 180, 0), QuatXYZ(0, 0, 180),
+                              QuatXYZ(50, 90, -40), QuatXYZ(25, -60, 121)};
+    for (const Quat& q : rotations) CHECK(SameRotation(ToQuat(ToRot(q)), q, 1e-12));
+}

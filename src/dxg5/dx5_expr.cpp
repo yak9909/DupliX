@@ -61,11 +61,11 @@ struct ExprEval {
         for (const Column& c : in)
             if (c.size() != 1) size = ctx->count;
         std::vector<Value> out(size);
-        Value a[3];
+        std::vector<Value> a(in.size());
         for (size_t e = 0; e < size; e++) {
-            for (size_t k = 0; k < in.size() && k < 3; k++) a[k] = in[k].Get(e);
+            for (size_t k = 0; k < in.size(); k++) a[k] = in[k].Get(e);
             std::string err;
-            if (!MathOp(op, a, (int)std::min<size_t>(in.size(), 3), &out[e], &err)) {
+            if (!MathOp(op, a.data(), (int)a.size(), &out[e], &err)) {
                 ev.Warn(n.key + ": " + err);
                 out[e] = Value::F(0);
             }

@@ -21,6 +21,7 @@ struct Column {
     std::vector<Rot> r;
     std::vector<std::array<double, 16>> x;
     size_t size() const;
+    Rot RotationMatrix(size_t k) const;  // raw matrix for geometry transforms, including #basis and #L
     Value Get(size_t k) const;          // k is clamped to the last element (a column of 1 is a single value)
     void Set(size_t k, const Value& value); // converted to the column's type (design v5 3)
     void Resize(size_t n, const Value& fill);

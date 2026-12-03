@@ -1,6 +1,7 @@
 // DupliX 2 (design v5, 3): values and rotations.
 #include "dxg5/value.h"
 
+#include <algorithm>
 #include <charconv>
 #include <cmath>
 #include <cstdio>
@@ -10,7 +11,27 @@ namespace dx5 {
 
 namespace {
 constexpr double kDeg = 3.14159265358979323846 / 180.0;
+
+double Dot(const Quat& a, const Quat& b)
+{
+    return a.w * b.w + a.x * b.x + a.y * b.y + a.z * b.z;
 }
+
+Quat Scale(const Quat& q, double s)
+{
+    return {q.w * s, q.x * s, q.y * s, q.z * s};
+}
+
+Quat Normalized(const Quat& q)
+{
+    return Scale(q, 1 / std::sqrt(Dot(q, q)));
+}
+
+Vec3 Cross(Vec3 a, Vec3 b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+}  // namespace
 
 const char* TypeName(Type t)
 {
@@ -63,6 +84,95 @@ Rot RotXYZ(double rx, double ry, double rz)
     // Z turns first, then Y, then X: After Effects' order (DupliX's copy matrix S Rz Ry Rx in row vectors, which
     // matches AE's 3D layers pixel for pixel; 12/01: Z Y X here differed from DupliX's Fast when two axes turned)
     return (X * Y) * Z;
+}
+
+Quat QuatXYZ(double rx, double ry, double rz)
+{
+    const double x = rx * (kDeg / 2), y = ry * (kDeg / 2), z = rz * (kDeg / 2);
+    const Quat X{std::cos(x), std::sin(x), 0, 0};
+    const Quat Y{std::cos(y), 0, std::sin(y), 0};
+    const Quat Z{std::cos(z), 0, 0, std::sin(z)};
+    return (X * Y) * Z;  // the same column-vector order as RotXYZ
+}
+
+Rot ToRot(const Quat& q)
+{
+    const double xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+    const double xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+    const double wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+    return {{1 - 2 * (yy + zz), 2 * (xy - wz), 2 * (xz + wy),
+             2 * (xy + wz), 1 - 2 * (xx + zz), 2 * (yz - wx),
+             2 * (xz - wy), 2 * (yz + wx), 1 - 2 * (xx + yy)}};
+}
+
+Quat ToQuat(const Rot& r)
+{
+    const double* m = r.m;
+    const double trace = m[0] + m[4] + m[8];
+    if (trace > 0) {
+        const double s = 2 * std::sqrt(1 + trace);
+        return Normalized({s / 4, (m[7] - m[5]) / s, (m[2] - m[6]) / s, (m[3] - m[1]) / s});
+    }
+
+    // Near a half turn, use the largest diagonal term to recover the largest vector component.
+    int i = m[0] < m[4] ? 1 : 0;
+    if (m[4 * i] < m[8]) i = 2;
+    const int j = (i + 1) % 3, k = (i + 2) % 3;
+    const double s = 2 * std::sqrt(1 + m[4 * i] - m[4 * j] - m[4 * k]);
+    double v[3];
+    v[i] = s / 4;
+    v[j] = (m[3 * i + j] + m[3 * j + i]) / s;
+    v[k] = (m[3 * i + k] + m[3 * k + i]) / s;
+    return Normalized({(m[3 * k + j] - m[3 * j + k]) / s, v[0], v[1], v[2]});
+}
+
+Quat operator*(const Quat& a, const Quat& b)
+{
+    return Normalized({a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+                       a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+                       a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+                       a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w});
+}
+
+Vec3 operator*(const Quat& q, Vec3 v)
+{
+    const Vec3 axis{q.x, q.y, q.z};
+    const Vec3 t = Cross(axis, v) * 2;
+    return v + t * q.w + Cross(axis, t);
+}
+
+Quat Inverse(const Quat& q)
+{
+    return {q.w, -q.x, -q.y, -q.z};
+}
+
+Quat Slerp(const Quat& a, const Quat& b, double t)
+{
+    if (t == 0) return a;
+    if (t == 1) return b;
+    const double dot = Dot(a, b);
+    const Quat end = dot < 0 ? Scale(b, -1) : b;
+    const double cosAngle = std::min(1.0, std::abs(dot));
+    double u = 1 - t, v = t;
+    if (cosAngle < 0.9995) {
+        const double angle = std::acos(cosAngle);
+        const double sinAngle = std::sin(angle);
+        u = std::sin(u * angle) / sinAngle;
+        v = std::sin(v * angle) / sinAngle;
+    }
+    return Normalized({u * a.w + v * end.w, u * a.x + v * end.x, u * a.y + v * end.y, u * a.z + v * end.z});
+}
+
+bool SameRotation(const Quat& a, const Quat& b, double eps)
+{
+    const Quat sameSign = Dot(a, b) < 0 ? Scale(b, -1) : b;
+    return std::abs(a.w - sameSign.w) <= eps && std::abs(a.x - sameSign.x) <= eps &&
+           std::abs(a.y - sameSign.y) <= eps && std::abs(a.z - sameSign.z) <= eps;
+}
+
+std::string QuatText(const Quat& q)
+{
+    return "quat(" + Num(q.w) + "," + Num(q.x) + "," + Num(q.y) + "," + Num(q.z) + ")";
 }
 
 int64_t RoundHalfAway(double v)

@@ -106,7 +106,7 @@ void SetEntryTransform(Geometry& g, size_t k, const Trsl& trsl)
     if (basis != g.attrs.end()) basis->second.r[k] = trsl.rotation;
     auto l = g.attrs.find("#L");
     if (trsl.hasL && l == g.attrs.end())
-        l = g.attrs.emplace("#L", MakeColumn(Type::Rotation, g.count, Value::R(Rot{}))).first;
+        l = g.attrs.emplace("#L", MakeColumn(Type::Rotation, g.count, Value::R(Quat{}))).first;
     if (l != g.attrs.end()) l->second.r[k] = trsl.L;
 }
 
@@ -171,9 +171,9 @@ Column Evaluator::ToParentSpace(const Node& n, const Geometry& ctx, const std::s
     if (pw == ctx.attrs.end() || pw->second.size() != cnt) return v;  // the outermost level: world is the parent's
     if (attr != "position" && attr != "rotation" && attr != "scale" && attr != "conv") return v;
     skip->assign(cnt, 0);
-    Column out = MakeColumn(v.type, cnt, v.Get(0));
+    Column out = v;
+    out.Resize(cnt, v.Get(cnt));
     for (size_t k = 0; k < cnt; ++k) {
-        out.Set(k, v.Get(k));
         const Mat4 parent = AsXform(pw->second.Get(k));
         Mat4 inv;
         if (!Invert(parent, &inv)) {
@@ -185,8 +185,8 @@ Column Evaluator::ToParentSpace(const Node& n, const Geometry& ctx, const std::s
         if (attr == "position") {
             Value p;
             if (Convert(x, Type::Vector, &p)) out.Set(k, Value::V(Apply(inv, p.v)));
-        } else if (attr == "rotation") {
-            out.Set(k, Value::R(Decompose(Mul(inv, Affine({}, x.r, {1, 1, 1}, {}))).rotation));
+        } else if (attr == "rotation" && v.type == Type::Rotation) {
+            out.r[k] = Decompose(Mul(inv, Affine({}, v.RotationMatrix(k), {1, 1, 1}, {}))).rotation;
         } else if (attr == "scale") {
             Value s;
             if (!Convert(x, Type::Vector, &s)) continue;
@@ -620,12 +620,10 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         auto basis = t == "set_rotation" ? g->attrs.find("#basis") : g->attrs.end();
         for (size_t k = 0; k < cnt; k++) {
             if (skipped(k)) continue;
-            if (basis != g->attrs.end()) {
-                const Rot previous = c.Get(k).r;
-                Rot& current = basis->second.r[k];
-                if (std::equal(previous.m, previous.m + 9, current.m)) basis->second.Set(k, v.Get(k));
-            }
+            const bool updateBasis = basis != g->attrs.end() && c.type == Type::Rotation &&
+                                     std::equal(c.r[k].m, c.r[k].m + 9, basis->second.r[k].m);
             c.Set(k, v.Get(k));
+            if (updateBasis) basis->second.r[k] = c.r[k];
         }
         if (IsOrderedAttr(attr)) {
             // set later wins along the path (design v5 20.3.2): the entries it set carry this execution number
@@ -717,13 +715,13 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
             Convert(pos.Get(k), Type::Vector, &p);
             Convert(scale.Get(k), Type::Vector, &s);
             Convert(pivot.Get(k), Type::Vector, &pivotValue);
-            c.Set(k, Value::X(Affine(p.v, rot.Get(k).r, s.v, pivotValue.v)));
+            c.Set(k, Value::X(Affine(p.v, rot.RotationMatrix(k), s.v, pivotValue.v)));
         }
         return c;
     }
     if (t == "decompose") {
         const Column conv = Input(n, "conv", ctx);
-        const Type type = output == 1 || output == 3 ? Type::Rotation : Type::Vector;
+        const Type type = output == 1 ? Type::Rotation : output == 3 ? Type::Xform : Type::Vector;
         Column c = MakeColumn(type, Size(conv, cnt), Value{});
         for (size_t k = 0; k < c.size(); ++k) {
             const Trsl trsl = Decompose(AsXform(conv.Get(k)));
@@ -732,7 +730,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
             case 0: c.v[k] = trsl.position; break;
             case 1: c.r[k] = trsl.rotation; break;
             case 2: c.v[k] = trsl.scale; break;
-            case 3: c.r[k] = trsl.L; break;
+            case 3: c.Set(k, Value::X(Affine({}, trsl.L, {1, 1, 1}, {}))); break;
             }
         }
         return c;

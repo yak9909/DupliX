@@ -20,6 +20,11 @@ size_t Column::size() const
     }
 }
 
+Rot Column::RotationMatrix(size_t k) const
+{
+    return r.empty() ? Rot{} : r[std::min(k, r.size() - 1)];
+}
+
 Value Column::Get(size_t k) const
 {
     const size_t n = size();
@@ -35,7 +40,7 @@ Value Column::Get(size_t k) const
     case Type::Bool: return Value::B(i[k] != 0);
     case Type::Int3: return Value::I3(RoundHalfAway(v[k].x), RoundHalfAway(v[k].y), RoundHalfAway(v[k].z));
     case Type::Vector: return Value::V(v[k]);
-    case Type::Rotation: return Value::R(r[k]);
+    case Type::Rotation: return Value::R(ToQuat(r[k]));
     case Type::Xform: return Value::X(x[k].data());
     default: return Value{};
     }
@@ -51,7 +56,7 @@ void Column::Set(size_t k, const Value& value)
     case Type::Bool: i[k] = type == Type::Bool ? (c.i != 0) : c.i; break;
     case Type::Int3:
     case Type::Vector: v[k] = c.v; break;
-    case Type::Rotation: r[k] = c.r; break;
+    case Type::Rotation: r[k] = ToRot(c.q); break;
     case Type::Xform: std::copy_n(c.x, 16, x[k].begin()); break;
     default: break;
     }
@@ -67,7 +72,7 @@ void Column::Resize(size_t n, const Value& fill)
     case Type::Bool: i.resize(n, c.i); break;
     case Type::Int3:
     case Type::Vector: v.resize(n, c.v); break;
-    case Type::Rotation: r.resize(n, c.r); break;
+    case Type::Rotation: r.resize(n, ToRot(c.q)); break;
     case Type::Xform: {
         std::array<double, 16> matrix;
         std::copy_n(c.x, 16, matrix.begin());
@@ -90,7 +95,7 @@ const std::vector<BuiltinAttr>& BuiltinAttrs()
 {
     static const std::vector<BuiltinAttr> a = {
         {"position", Type::Vector, Value::V({0, 0, 0})},
-        {"rotation", Type::Rotation, Value::R(Rot{})},
+        {"rotation", Type::Rotation, Value::R(Quat{})},
         {"scale", Type::Vector, Value::V({1, 1, 1})},
         {"opacity", Type::Float, Value::F(1)},
         {"source", Type::Int, Value::I(kSourceUnset)},  // read and drawn as -1 (design v5 20.3.2)
@@ -187,11 +192,13 @@ Mat4 EntryTransform(const Geometry& g, size_t k)
     };
     Trsl t;
     t.position = read("position", Value::V({})).v;
-    t.rotation = read("#basis", read("rotation", Value::R(Rot{}))).r;
+    auto rotation = g.attrs.find("#basis");
+    if (rotation == g.attrs.end()) rotation = g.attrs.find("rotation");
+    if (rotation != g.attrs.end()) t.rotation = rotation->second.RotationMatrix(k);
     t.scale = read("scale", Value::V({1, 1, 1})).v;
     const auto l = g.attrs.find("#L");
     if (l != g.attrs.end()) {
-        t.L = l->second.Get(k).r;
+        t.L = l->second.RotationMatrix(k);
         t.hasL = true;
     }
     return Compose(t);

@@ -181,7 +181,9 @@ TEST(xform_shear_reaches_output)
         "p = points(1, elm: points(1))\n"
         "s = set_conv(p, conv: m)\n"
         "t = set_rotation(s, rotation: d.rotation)\n"
-        "output(t)\n";
+        "trs = affine(position: d.position, rotation: d.rotation, scale: d.scale)\n"
+        "u = set_conv(points(1), conv: xform_mul(trs, d.L))\n"
+        "output(merge(t, u))\n";
     std::vector<Diag> errors, notes;
     CHECK(CodeToGraph(code, Graph{}, &g, &errors, &notes));
     if (!errors.empty()) std::printf("%s\n", errors.front().msg.c_str());
@@ -189,11 +191,10 @@ TEST(xform_shear_reaches_output)
                              Affine({}, RotXYZ(0, 0, -30), {1, 1, 1}, {}));
     auto checkOutput = [&](const Graph& graph) {
         const auto result = Evaluate(graph, {});
-        CHECK(result.elements.size() == 1 && result.warnings.empty());
-        if (result.elements.size() != 1) return;
-        const auto& entry = result.elements[0];
-        for (int i = 0; i < 9; ++i)
-            CHECK_NEAR(entry.basis[i] * entry.scale[i % 3], expected.m[(i / 3) * 4 + i % 3], 1e-9);
+        CHECK(result.elements.size() == 2 && result.warnings.empty());
+        for (const auto& entry : result.elements)
+            for (int i = 0; i < 9; ++i)
+                CHECK_NEAR(entry.basis[i] * entry.scale[i % 3], expected.m[(i / 3) * 4 + i % 3], 1e-9);
     };
     checkOutput(g);
     Graph printed;

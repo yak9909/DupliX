@@ -28,7 +28,7 @@ TEST(viewparts_roundtrip_v5)
     g.frames.push_back(f);
 
     const std::string text = Serialize(g);
-    CHECK(text.rfind("DupliX graph 5\n", 0) == 0);
+    CHECK(text.rfind("DupliX graph " + std::to_string(kFormatVersion) + "\n", 0) == 0);
     CHECK(text.find("frame " + std::to_string(f.id) + " 0 336699 Grid part\n") != std::string::npos);
     Graph back;
     CHECK(Parse(text, &back));

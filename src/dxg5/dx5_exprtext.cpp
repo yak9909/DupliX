@@ -81,7 +81,7 @@ bool IsMathFunction(const std::string& n)
     static const char* fns[] = {"sin",  "cos",   "tan", "asin",  "acos",   "atan2",     "sqrt",     "abs",     "floor",
                                 "ceil", "round", "min", "max",   "clamp",  "mix",       "smoothstep", "len",   "normalize",
                                 "dot",  "cross", "vec", "int3", "rot",   "inverse", "floordiv", "rot_mul",  "rot_apply", "sep_x",
-                                "sep_y", "sep_z"};
+                                "sep_y", "sep_z", "quat"};
     for (const char* f : fns)
         if (n == f) return true;
     return false;
@@ -151,8 +151,8 @@ bool EvalConst(const Expr& e, Value* out)
             *out = Value::X(Mat4{});
             return true;
         }
-        if (!IsMathFunction(e.text) || !e.named.empty() || e.args.size() > 3) return false;
-        Value a[3];
+        if (!IsMathFunction(e.text) || !e.named.empty() || e.args.size() > (e.text == "quat" ? 4u : 3u)) return false;
+        Value a[4];
         for (size_t k = 0; k < e.args.size(); k++)
             if (!EvalConst(*e.args[k], &a[k])) return false;
         return MathOp(e.text, a, (int)e.args.size(), out, &err);

@@ -176,3 +176,26 @@ TEST(math_op_change_keeps_same_type)
     const Value& a = g.Find(id)->In("a")->value;
     CHECK(a.type == Type::Float && a.f == 3);
 }
+
+TEST(quat_mul_matches_rot_mul)
+{
+    const Quat a = QuatXYZ(10, 20, 30), b = QuatXYZ(-40, 50, -60);
+    const Rot expected = ToRot(a) * ToRot(b), actual = ToRot(a * b);
+    for (int i = 0; i < 9; ++i) CHECK_NEAR(actual.m[i], expected.m[i], 1e-12);
+    const Vec3 v{2, -3, 4};
+    const Vec3 turned = (a * b) * v, reference = expected * v;
+    CHECK_NEAR(turned.x, reference.x, 1e-12);
+    CHECK_NEAR(turned.y, reference.y, 1e-12);
+    CHECK_NEAR(turned.z, reference.z, 1e-12);
+    CHECK(SameRotation(Inverse(a) * a, Quat{}, 1e-12));
+}
+
+TEST(quat_slerp_half)
+{
+    const Quat a = QuatXYZ(0, 0, 0), b = QuatXYZ(0, 0, 90);
+    const Quat half = QuatXYZ(0, 0, 45);
+    CHECK(SameRotation(Slerp(a, b, 0.5), half, 1e-12));
+    CHECK(SameRotation(Slerp(a, b, 0), a, 1e-12));
+    CHECK(SameRotation(Slerp(a, b, 1), b, 1e-12));
+    CHECK(SameRotation(Slerp(a, {-b.w, -b.x, -b.y, -b.z}, 0.5), half, 1e-12));
+}

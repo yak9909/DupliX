@@ -3,7 +3,6 @@
 // expression that uses it, other value nodes are statements of their own (a formula over elements as (e) => ...).
 #include <algorithm>
 #include <cctype>
-#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <map>
@@ -45,15 +44,7 @@ std::string ConstText(const Value& v)
         return "int3(" + ConstText(XYZComponent(v, 0)) + ", " + ConstText(XYZComponent(v, 1)) +
                ", " + ConstText(XYZComponent(v, 2)) + ")";
     case Type::Vector: return "vec(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
-    case Type::Rotation: {
-        const double* r = v.r.m;
-        const double cosY = std::hypot(r[0], r[3]);
-        const double degrees = 180 / std::acos(-1.0);
-        const double x = cosY > 1e-12 ? std::atan2(r[7], r[8]) : 0;
-        const double y = std::atan2(-r[6], cosY);
-        const double z = cosY > 1e-12 ? std::atan2(r[3], r[0]) : std::atan2(-r[1], r[4]);
-        return "rot(" + Num(x * degrees) + ", " + Num(y * degrees) + ", " + Num(z * degrees) + ")";
-    }
+    case Type::Rotation: return QuatText(v.q);
     case Type::Xform: return "affine()";
     case Type::Float: return Num(v.f);
     default: return "0";
@@ -68,10 +59,7 @@ bool ValueEqual(const Value& a, const Value& b)
     if (a.type != b.type) return false;
     if (IsXYZ(a.type)) return a.v.x == b.v.x && a.v.y == b.v.y && a.v.z == b.v.z;
     if (a.type == Type::Xform) return std::equal(a.x, a.x + 16, b.x);
-    if (a.type == Type::Rotation) {
-        for (int i = 0; i < 9; ++i)
-            if (std::abs(a.r.m[i] - b.r.m[i]) > 1e-12) return false;
-    }
+    if (a.type == Type::Rotation) return SameRotation(a.q, b.q, 1e-12);
     return true;
 }
 

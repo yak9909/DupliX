@@ -90,7 +90,7 @@ std::vector<NodeDef> Base()
         d.push_back(Def("choose", "Choose", "Geometry", in, {Out("geometry", Type::Geometry)}));
     }
     d.push_back(Set("set_position", "Set Position", "position", Type::Vector, Value::V({0, 0, 0})));
-    d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Rot{})));
+    d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Quat{})));
     d.push_back(Set("set_scale", "Set Scale", "scale", Type::Vector, Value::V({1, 1, 1})));
     d.push_back(Set("set_conv", "Set Conv", "conv", Type::Xform, Value::X(Mat4{})));
     d.push_back(Set("set_opacity", "Set Opacity", "opacity", Type::Float, Value::F(1)));
@@ -160,13 +160,13 @@ std::vector<NodeDef> Base()
 
     d.push_back(Def("affine", "Affine", "Math",
                     {Field("position", Type::Vector, Value::V({}), ""),
-                     Field("rotation", Type::Rotation, Value::R(Rot{}), ""),
+                     Field("rotation", Type::Rotation, Value::R(Quat{}), ""),
                      Field("scale", Type::Vector, Value::V({1, 1, 1}), ""),
                      Field("pivot", Type::Vector, Value::V({}), "")},
                     {Out("value", Type::Xform, true)}));
     d.push_back(Def("decompose", "Decompose", "Math", {Field("conv", Type::Xform, Value::X(Mat4{}), "")},
                     {Out("position", Type::Vector, true), Out("rotation", Type::Rotation, true),
-                     Out("scale", Type::Vector, true), Out("L", Type::Rotation, true)}));
+                     Out("scale", Type::Vector, true), Out("L", Type::Xform, true)}));
 
     // The operator is chosen on the node (design v5 6.2).
     for (const auto& f : std::vector<std::pair<const char*, const char*>>{

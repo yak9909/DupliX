@@ -4,6 +4,7 @@
 #include "dxg5/edit.h"
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
+#include "dxg5/lang.h"
 #include "graph/edit.h"
 #include "graph/graph.h"
 #include "test.h"
@@ -79,7 +80,7 @@ TEST(v3_round_trip)
     g.Find(s)->space = 1;
     g.Find(o)->In("geometry")->link = {s, 0};
     const std::string text = Serialize(g);
-    CHECK(text.rfind("DupliX graph 5\n", 0) == 0);
+    CHECK(text.rfind("DupliX graph " + std::to_string(kFormatVersion) + "\n", 0) == 0);
     CHECK(text.find(" level=leaves space=world") != std::string::npos);
     Graph back;
     std::string err;
@@ -185,4 +186,45 @@ TEST(v1_expression_link)
     CHECK(Parse("DupliX graph 1\nnextid 2\nnode 1 Modify 0 0\nparam 1 posX 5\nparam 1 posZ -1\n", &h, &err));
     const InputSlot* hp = h.FindKey("modify1")->In("position");
     CHECK(hp->link.from == 0 && hp->value.v.x == 5 && hp->value.v.y == 0 && hp->value.v.z == -1);
+}
+
+TEST(quat_negative_same)
+{
+    const Quat q = QuatXYZ(42, -17, 63);
+    const Quat neg{-q.w, -q.x, -q.y, -q.z};
+    CHECK(SameRotation(q, neg, 1e-12));
+
+    Graph a = Sample();
+    const uint32_t s = AddNode(a, "set_rotation", "turn", 0, 0);
+    a.Find(s)->In("rotation")->value = Value::R(q);
+    Graph b = a;
+    b.Find(s)->In("rotation")->value = Value::R(neg);
+    CHECK(SameGraph(a, b, nullptr));
+    b.Find(s)->In("rotation")->value = Value::R(QuatXYZ(42, -17, 62));
+    CHECK(!SameGraph(a, b, nullptr));
+}
+
+TEST(old_matrix_constant_reads)
+{
+    const std::string old =
+        "DupliX graph 5\nrevision 1\nnextid 4\nnode 1 points 0 0 p\n"
+        "node 2 set_rotation 0 0 turn\nin 2 geometry link 1 0\nin 2 rotation const r:0,-1,0,1,0,0,0,0,1\n"
+        "node 3 output 0 0 out\nin 3 geometry link 2 0\n";
+    Graph g;
+    CHECK(Parse(old, &g));
+    const Node* turn = g.FindKey("turn");
+    CHECK(turn != nullptr);
+    if (!turn) return;
+    const Value& v = turn->In("rotation")->value;
+    CHECK(v.type == Type::Rotation && SameRotation(v.q, QuatXYZ(0, 0, 90), 1e-12));
+
+    const std::string saved = Serialize(g);
+    CHECK(saved.rfind("DupliX graph 6\n", 0) == 0);
+    CHECK(saved.find("in 2 rotation const quat(") != std::string::npos);
+    Graph back;
+    CHECK(Parse(saved, &back) && SameGraph(g, back, nullptr));
+
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("quat(") != std::string::npos);
+    CHECK(CodeToGraph(code, g, &back, nullptr, nullptr) && SameGraph(g, back, nullptr));
 }

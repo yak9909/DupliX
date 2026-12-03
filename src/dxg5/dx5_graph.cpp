@@ -155,20 +155,39 @@ std::string ValueText(const Value& v)
     case Type::Int3: return "j:" + std::to_string(RoundHalfAway(v.v.x)) + "," +
                              std::to_string(RoundHalfAway(v.v.y)) + "," + std::to_string(RoundHalfAway(v.v.z));
     case Type::Vector: return "v:" + Num(v.v.x) + "," + Num(v.v.y) + "," + Num(v.v.z);
-    case Type::Rotation:
+    case Type::Rotation: return QuatText(v.q);
     case Type::Xform: {
-        const bool rotation = v.type == Type::Rotation;
-        const double* matrix = rotation ? v.r.m : v.x;
-        std::string s = rotation ? "r:" : "x:";
-        for (int i = 0; i < (rotation ? 9 : 16); ++i) s += (i ? "," : "") + Num(matrix[i]);
+        std::string s = "x:";
+        for (int i = 0; i < 16; ++i) s += (i ? "," : "") + Num(v.x[i]);
         return s;
     }
     default: return "";
     }
 }
 
+bool ParseNumbers(const std::string& text, double* values, int size)
+{
+    size_t begin = 0;
+    for (int i = 0; i < size; ++i) {
+        const size_t end = text.find(',', begin);
+        if ((end == std::string::npos) != (i == size - 1) ||
+            !ParseNum(text.substr(begin, end - begin), &values[i])) return false;
+        if (end != std::string::npos) begin = end + 1;
+    }
+    return true;
+}
+
 bool ParseValue(const std::string& s, Value* v)
 {
+    if (s.size() >= 6 && s.compare(0, 5, "quat(") == 0 && s.back() == ')') {
+        double components[4];
+        if (!ParseNumbers(s.substr(5, s.size() - 6), components, 4)) return false;
+        const Quat q{components[0], components[1], components[2], components[3]};
+        const double norm = std::hypot(std::hypot(q.w, q.x), std::hypot(q.y, q.z));
+        if (std::abs(norm - 1) > 1e-12) return false;
+        *v = Value::R(q);
+        return true;
+    }
     if (s.size() < 2 || s[1] != ':') return false;
     const std::string b = s.substr(2);
     switch (s[0]) {
@@ -205,25 +224,16 @@ bool ParseValue(const std::string& s, Value* v)
         *v = Value::V({CleanFloat(x.x), CleanFloat(x.y), CleanFloat(x.z)});
         return true;
     }
-    case 'r':
+    case 'r': {  // Rotation constants through version 5
+        Rot matrix;
+        if (!ParseNumbers(b, matrix.m, 9)) return false;
+        *v = Value::R(ToQuat(matrix));
+        return true;
+    }
     case 'x': {
-        const bool rotation = s[0] == 'r';
-        const int size = rotation ? 9 : 16;
         double matrix[16];
-        size_t begin = 0;
-        for (int i = 0; i < size; ++i) {
-            const size_t end = b.find(',', begin);
-            if ((end == std::string::npos) != (i == size - 1) ||
-                !ParseNum(b.substr(begin, end - begin), &matrix[i])) return false;
-            if (end != std::string::npos) begin = end + 1;
-        }
-        if (rotation) {
-            Rot r;
-            std::copy_n(matrix, 9, r.m);
-            *v = Value::R(r);
-        } else {
-            *v = Value::X(matrix);
-        }
+        if (!ParseNumbers(b, matrix, 16)) return false;
+        *v = Value::X(matrix);
         return true;
     }
     default: return false;
