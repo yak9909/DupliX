@@ -115,6 +115,132 @@ TEST(connect_rejects)
     CHECK(!g.Find(sp));
 }
 
+TEST(field_through_math_refused_late)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t math = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(Connect(g, math, 0, grid, "count.x", &why));
+    const std::string before = Serialize(g);
+    CHECK(!Connect(g, index, 0, math, "a", &why));
+    CHECK(why == "g.count.x cannot vary per element (through math1)");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(field_through_math_chain_refused)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t first = AddNodeAt(g, "math", 0, 0);
+    const uint32_t second = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(Connect(g, second, 0, grid, "count.x", &why));
+    CHECK(Connect(g, first, 0, second, "a", &why));
+    CHECK(!Connect(g, index, 0, first, "a", &why));
+    CHECK(why == "g.count.x cannot vary per element (through math1)");
+}
+
+TEST(field_through_combine_refused)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t combine = AddNodeAt(g, "combine_xyz", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(Connect(g, combine, 0, grid, "count", &why));
+    CHECK(!Connect(g, index, 0, combine, "x", &why));
+    CHECK(why.find("g.count cannot vary per element") != std::string::npos);
+}
+
+TEST(field_into_math_feeding_field_input_ok)
+{
+    Graph g;
+    const uint32_t position = AddNodeAt(g, "set_position", 0, 0);
+    const uint32_t math = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(Connect(g, math, 0, position, "position", &why));
+    CHECK(Connect(g, index, 0, math, "a", &why));
+    CHECK(IsField(g, math, 0));
+}
+
+TEST(expr_formula_adds_field_refused)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    std::string why;
+    CHECK(SetFormula(g, expr, "2", &why));
+    CHECK(Connect(g, expr, 0, grid, "count.x", &why));
+    const std::string before = Serialize(g);
+    CHECK(!SetFormula(g, expr, "index + 1", &why));
+    CHECK(why.find("g.count.x cannot vary per element") != std::string::npos);
+    CHECK(g.Find(expr)->text == "2");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(expr_formula_adds_field_after_removing_wired_output_ok)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    std::string why;
+    CHECK(SetFormula(g, expr, "old = 2", &why));
+    CHECK(Connect(g, expr, 0, grid, "count.x", &why));
+    CHECK(SetFormula(g, expr, "value = index + 1", &why));
+    CHECK(IsField(g, expr, 0));
+    CHECK(g.Find(grid)->In("count")->part[0].from == 0);
+}
+
+TEST(field_through_spread_refused)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t math = AddNodeAt(g, "vmath", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(Connect(g, math, 0, grid, "count", &why));
+    const std::string before = Serialize(g);
+    CHECK(!ConnectSpread(g, index, 0, math, "a", &why));
+    CHECK(why.find("g.count cannot vary per element") != std::string::npos);
+    CHECK(Serialize(g) == before);
+}
+
+TEST(field_through_inactive_math_link_ok)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t first = AddNodeAt(g, "math", 0, 0);
+    const uint32_t second = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(Connect(g, second, 0, grid, "count.x", &why));
+    CHECK(Connect(g, first, 0, second, "b", &why));
+    CHECK(SetMathOp(g, second, "sin", &why));
+    CHECK(!LinkActive(g, *g.Find(second), 1));
+    CHECK(Connect(g, index, 0, first, "a", &why));
+    CHECK(IsField(g, first, 0));
+    CHECK(!IsField(g, second, 0));
+}
+
+TEST(field_through_expression_refused)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t math = AddNodeAt(g, "math", 0, 0);
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(SetFormula(g, expr, "factor + 2", &why));
+    CHECK(Connect(g, expr, 0, grid, "count.x", &why));
+    CHECK(Connect(g, math, 0, expr, "factor", &why));
+    CHECK(!Connect(g, index, 0, math, "a", &why));
+    CHECK(why == "g.count.x cannot vary per element (through math1)");
+}
+
 TEST(copy_paste_keeps_inner_links)
 {
     Graph g;

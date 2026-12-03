@@ -232,6 +232,38 @@ wait 200
 expect-node m3
 expect-title m3 M3 (Scale)
 
+# With Math already connected to Count X, Index cannot make it vary per copy.
+point math1 out 0
+down
+move 10 0 2
+point g value count.x
+up
+wait 200
+expect-part g count x math1
+point 120 430
+hold ctrl
+key a
+release ctrl
+wait 200
+type index
+wait 150
+expect-menu-hot Index
+key enter
+wait 200
+expect-node index1
+click
+wait 100
+mark
+point index1 out 0
+down
+move 10 0 2
+point math1 value a
+up
+wait 200
+expect-status g.count.x cannot vary per element (through math1)
+expect-saves 0
+expect-part g count x math1
+
 # zoomed out, a node moves wherever it is grabbed, also on the second press of a quick double click
 zoom 0.4
 wait 100
