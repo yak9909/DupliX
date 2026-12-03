@@ -596,18 +596,34 @@ TEST(dissolve_frame_and_contents)
 {
     Graph g;
     const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
-    const uint32_t scale = AddNode(g, "set_scale", "scale", 220, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 220, 120);
+    const uint32_t position = AddNode(g, "set_position", "position", 440, 120);
     const uint32_t out = AddNode(g, "output", "out", 440, 0);
     CHECK(Connect(g, grid, 0, scale, "geometry", nullptr));
-    CHECK(Connect(g, scale, 0, out, "geometry", nullptr));
+    CHECK(Connect(g, scale, 0, position, "geometry", nullptr));
+    CHECK(Connect(g, grid, 0, out, "geometry", nullptr));
+    const uint32_t reroute = NewViewId(g);
+    g.reroutes.push_back({reroute, 220, 30, grid, 0, 0});
+    const uint32_t tail = NewViewId(g);
+    g.reroutes.push_back({tail, 330, 30, 0, 0, reroute});
+    InputLink(g, out, "geometry")->via = tail;
+    const uint32_t parent = NewViewId(g);
+    g.frames.push_back({parent, "Parent", 0, 0, {"grid"}, {}});
     const uint32_t frame = NewViewId(g);
-    g.frames.push_back({frame, "Outer"});
+    g.frames.push_back({frame, "Outer", 0, parent, {}, {reroute}});
     const uint32_t child = NewViewId(g);
-    g.frames.push_back({child, "Inner", 0, frame, {"scale"}, {}});
+    g.frames.push_back({child, "Inner", 0, frame, {"scale"}, {tail}});
 
     CHECK(DeleteKeepingLinks(g, {frame}));
-    CHECK(!g.FindFrame(frame) && !g.FindFrame(child) && !g.Find(scale));
-    CHECK(g.Find(out)->In("geometry")->link.from == grid);
+    CHECK(!g.FindFrame(frame));
+    CHECK(!g.FindFrame(child));
+    CHECK(!g.Find(scale));
+    CHECK(!g.FindReroute(reroute) && !g.FindReroute(tail));
+    const Frame* remaining = g.FindFrame(parent);
+    CHECK(remaining && remaining->reroutes.empty());
+    const Link& wire = g.Find(out)->In("geometry")->link;
+    CHECK(wire.from == grid && wire.output == 0 && !wire.via);
+    CHECK(g.Find(position)->In("geometry")->link.from == grid);
 }
 
 TEST(dissolve_vector_part_wire)

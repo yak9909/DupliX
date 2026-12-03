@@ -618,20 +618,22 @@ void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLa
 
 bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
 {
-    std::unordered_set<uint32_t> selectedNodes, seenFrames;
+    std::unordered_set<uint32_t> selectedNodes, selectedReroutes, selectedFrames;
     std::vector<uint32_t> pendingFrames;
     for (uint32_t id : ids) {
         if (g.Find(id)) selectedNodes.insert(id);
+        if (g.FindReroute(id)) selectedReroutes.insert(id);
         if (g.FindFrame(id)) pendingFrames.push_back(id);
     }
-    // RemoveFrame changes the frame tree, so collect the descendant nodes first.
+    // Collect the full selection before RemoveFrame and RemoveReroute change membership.
     while (!pendingFrames.empty()) {
         const uint32_t id = pendingFrames.back();
         pendingFrames.pop_back();
-        if (!seenFrames.insert(id).second) continue;
+        if (!selectedFrames.insert(id).second) continue;
         const Frame* frame = g.FindFrame(id);
         for (const std::string& key : frame->nodes)
             if (const Node* node = g.FindKey(key)) selectedNodes.insert(node->id);
+        selectedReroutes.insert(frame->reroutes.begin(), frame->reroutes.end());
         for (const Frame& child : g.frames)
             if (child.parent == id) pendingFrames.push_back(child.id);
     }
@@ -640,10 +642,8 @@ bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
         if (selectedNodes.count(node.zone)) selectedNodes.erase(node.id);
 
     bool changed = false;
-    for (uint32_t id : ids) {
-        changed |= RemoveReroute(g, id);
-        changed |= RemoveFrame(g, id);
-    }
+    for (uint32_t id : selectedReroutes) changed |= RemoveReroute(g, id);
+    for (uint32_t id : selectedFrames) changed |= RemoveFrame(g, id);
     for (uint32_t id : UpstreamFirst(g, selectedNodes))
         changed |= DissolveNode(g, id);
     if (changed) TidyViewParts(g);
