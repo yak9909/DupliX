@@ -72,7 +72,11 @@ struct ExprEval {
         }
         Type t = out.empty() ? Type::Float : out[0].type;
         for (const Value& v : out)
-            if (v.type != t) t = (v.type == Type::Vector || t == Type::Vector) ? Type::Vector : Type::Float;
+            if (v.type != t) {
+                if (v.type == Type::Vector || t == Type::Vector) t = Type::Vector;
+                else if (v.type == Type::Int3 || t == Type::Int3) t = Type::Int3;
+                else t = Type::Float;
+            }
         Column c = MakeColumn(t, size, Value::F(0));
         for (size_t e = 0; e < size; e++) c.Set(e, out[e]);
         return c;

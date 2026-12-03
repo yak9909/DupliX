@@ -41,6 +41,9 @@ std::string ConstText(const Value& v)
     switch (v.type) {
     case Type::Int: return std::to_string(v.i);
     case Type::Bool: return v.i ? "true" : "false";
+    case Type::Int3:
+        return "int3(" + ConstText(XYZComponent(v, 0)) + ", " + ConstText(XYZComponent(v, 1)) +
+               ", " + ConstText(XYZComponent(v, 2)) + ")";
     case Type::Vector: return "vec(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
     case Type::Rotation: {
         const double* r = v.r.m;
@@ -63,7 +66,7 @@ bool ValueEqual(const Value& a, const Value& b)
     const bool sb = b.type == Type::Float || b.type == Type::Int || b.type == Type::Bool;
     if (sa && sb) return AsFloat(a) == AsFloat(b);
     if (a.type != b.type) return false;
-    if (a.type == Type::Vector) return a.v.x == b.v.x && a.v.y == b.v.y && a.v.z == b.v.z;
+    if (IsXYZ(a.type)) return a.v.x == b.v.x && a.v.y == b.v.y && a.v.z == b.v.z;
     if (a.type == Type::Xform) return std::equal(a.x, a.x + 16, b.x);
     if (a.type == Type::Rotation) {
         for (int i = 0; i < 9; ++i)
@@ -359,14 +362,13 @@ private:
     // ---- expressions ----
     std::string Arg(const Node&, const InputSlot& s, Out ctx, const std::string& lambda)
     {
-        if (HasAdapter(s)) {  // vec(i1, i1, 1): the components' wires (Rack design 6.6)
-            Value vec;
-            if (!Convert(s.value, Type::Vector, &vec)) vec = Value::V({});
-            const double c[3] = {vec.v.x, vec.v.y, vec.v.z};
-            std::string t = "vec(";
+        if (HasAdapter(s)) {  // the components' wires (Rack design 6.6)
+            Value base = s.value;
+            if (!IsXYZ(base.type) && !Convert(base, Type::Vector, &base)) base = Value::V({});
+            std::string t = base.type == Type::Int3 ? "int3(" : "vec(";
             for (int a = 0; a < 3; a++)
                 t += (a ? ", " : "") +
-                     (s.part[a].from ? Val({s.part[a].from, s.part[a].output}, ctx, lambda) + MacroNote(s.part[a]) : ConstText(Value::F(c[a])));
+                     (s.part[a].from ? Val({s.part[a].from, s.part[a].output}, ctx, lambda) + MacroNote(s.part[a]) : ConstText(XYZComponent(base, a)));
             return t + ")";
         }
         if (!s.link.from) return ConstText(s.value);

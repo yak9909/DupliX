@@ -90,7 +90,7 @@ TEST(vecin_code_round_trip)
     Graph g;
     CHECK(ReadV("g = grid(count: vec(i1, i1, 1), spacing: vec(m2, m2, 100))\noutput(g)\n", &g));
     const std::string code = GraphToCode(g);
-    CHECK(code.find("count: vec(i1, i1, 1)") != std::string::npos);
+    CHECK(code.find("count: int3(i1, i1, 1)") != std::string::npos);
     CHECK(code.find("spacing: vec(m2, m2, 100)") != std::string::npos);
     CHECK(code.find("expr") == std::string::npos);
     Graph h;
@@ -267,6 +267,10 @@ TEST(vmath_vector_inputs_show_rows)
     CHECK(ShowsRows(g, *g.Find(v), 0));
     CHECK(ShowsRows(g, *g.Find(v), 1));
     CHECK(SetMathOp(g, v, "len", nullptr));
+    CHECK(SetConst(g, v, "a", 2));
+    CHECK(SetConst(g, v, "a.x", 9));
+    const Value& edited = g.Find(v)->In("a")->value;
+    CHECK(edited.type == Type::Vector && edited.v.x == 9 && edited.v.y == 2 && edited.v.z == 2);
     CHECK(ShowsRows(g, *g.Find(v), 0));
     CHECK(!ShowsRows(g, *g.Find(v), 1));
     CHECK(!ShowsRows(g, *g.Find(m), 0));

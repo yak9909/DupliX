@@ -73,7 +73,7 @@ TEST(print_v1_default_preset)
     CHECK(Parse(dxg::Serialize(v1), &g, &err));
     const std::string code = GraphToCode(g);
     if (code.find("spacing: vec(m2 /*Spacing*/, m2 /*Spacing*/, 100))") == std::string::npos) std::printf("%s", code.c_str());
-    CHECK(code.find("grid1 = grid(count: vec(m1 /*Count*/, m1 /*Count*/, 1), spacing: vec(m2 /*Spacing*/, m2 /*Spacing*/, 100))") != std::string::npos);
+    CHECK(code.find("grid1 = grid(count: int3(m1 /*Count*/, m1 /*Count*/, 1), spacing: vec(m2 /*Spacing*/, m2 /*Spacing*/, 100))") != std::string::npos);
     // the Output's Copy Scale (removed 11/30) is a Set Scale before it
     CHECK(code.find("copy_scale = set_scale(grid1, ") != std::string::npos && code.find("output(copy_scale)") != std::string::npos);
     if (code.find("output(copy_scale)") == std::string::npos) std::printf("%s", code.c_str());

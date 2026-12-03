@@ -5,6 +5,8 @@ wait 200
 # The loaded fixture has an adapter on each of these two inputs.
 expect-adapter g spacing yes
 expect-adapter g2 count yes
+shot nodes build/test/editor/shots/b2_grid_count.png
+expect-file build/test/editor/shots/b2_grid_count.png
 
 # A vector can replace an existing adapter at the name socket.
 point v out 0

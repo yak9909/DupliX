@@ -1,6 +1,8 @@
 // Task 4: the lexer and the parser (code -> syntax tree).
 #include <string>
 
+#include "dxg5/eval.h"
+#include "dxg5/lang.h"
 #include "dxg5/lang_ast.h"
 #include "test.h"
 
@@ -134,4 +136,32 @@ TEST(parse_errors)
     CHECK(!ParseProgram("x = @\n", &p, &d) && d.pos.col == 5);
     CHECK(!ParseProgram("x = \"open\n", &p, &d));
     CHECK(!ParseProgram("f(a b)\n", &p, &d));
+}
+
+TEST(int3_code_round_trip)
+{
+    const std::string code = "a = grid(count: int3(4, 3, 1))\noutput(a)\n";
+    Graph g;
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph(code, Graph(), &g, &errors, &notes));
+    CHECK(GraphToCode(g) == code);
+    Graph saved;
+    CHECK(Parse(Serialize(g), &saved));
+    CHECK(GraphToCode(saved) == code);
+
+    for (const char* component : {"int3(4, 3, 1).x", "int3(3, 4, 1).y", "int3(1, 3, 4).z"}) {
+        std::unique_ptr<Expr> expr;
+        Diag diag;
+        Value value;
+        CHECK(ParseExpr(component, &expr, &diag) && EvalConst(*expr, &value));
+        CHECK(value.type == Type::Int && value.i == 4);
+    }
+
+    CHECK(CodeToGraph("axes = separate_xyz(int3(4, 3, 1))\na = points(axes.y)\noutput(a)\n",
+                      Graph(), &g, &errors, &notes));
+    CHECK(Parse(Serialize(g), &saved));
+    const Node* axes = saved.FindKey("axes");
+    for (int k = 0; k < 3; ++k) CHECK(axes && OutputType(saved, *axes, k) == Type::Int);
+    const auto result = Evaluate(saved, {});
+    CHECK(result.warnings.empty() && result.elements.size() == 3);
 }

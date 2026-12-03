@@ -13,6 +13,9 @@ Get-ChildItem $out -File | Remove-Item -Confirm:$false
 . (Join-Path $root "spike\tools\ae_bg.ps1")
 $log = Join-Path $out "editor.log"
 $args = "--log `"$log`" --out `"$(Join-Path $out 'graph.txt')`" --test `"$(Resolve-Path $Script)`""
+if (-not $Graph -and (Split-Path $Script -Leaf) -eq "link_search_test.txt") {
+    $Graph = Join-Path $PSScriptRoot "nodeops_reroute_graph.txt"
+}
 if ($Graph) { $args += " --graph `"$(Resolve-Path $Graph)`"" }
 $p = Start-AeHidden -Exe $exe -Arguments $args -WorkingDirectory $root
 if (-not $p.WaitForExit($TimeoutSec * 1000)) {

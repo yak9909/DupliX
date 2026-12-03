@@ -61,22 +61,12 @@ bool MacroName(const std::string& s, bool* isInt, int* k)
     return true;
 }
 
-bool Compatible(Type from, Type to)
-{
-    if (from == to || to == Type::Any || from == Type::Any) return from != Type::Geometry || to == Type::Geometry;
-    if (from == Type::Geometry || to == Type::Geometry) return false;
-    const bool scalarFrom = from == Type::Float || from == Type::Int || from == Type::Bool;
-    if (to == Type::Float || to == Type::Int) return scalarFrom;
-    if (to == Type::Vector) return from == Type::Float || from == Type::Int;
-    if (to == Type::Bool) return false;
-    return false;
-}
-
 Value Dummy(Type t)
 {
     switch (t) {
     case Type::Int: return Value::I(1);
     case Type::Bool: return Value::B(true);
+    case Type::Int3: return Value::I3(1, 1, 1);
     case Type::Vector: return Value::V({1, 1, 1});
     case Type::Rotation: return Value::R(Rot{});
     case Type::Xform: return Value::X(Mat4{});
@@ -292,12 +282,8 @@ public:
             const bool field = di >= 0 ? def->inputs[di].field : !prm.structural;
             const uint32_t id = NewNode(geo ? "param_geo" : "param", prm.name);
             g_.Find(id)->text = prm.name;
-            Type t = Type::Float;
-            if (prm.type == "int") t = Type::Int;
-            else if (prm.type == "bool") t = Type::Bool;
-            else if (prm.type == "vector") t = Type::Vector;
-            else if (prm.type == "rotation") t = Type::Rotation;
-            else if (prm.type == "xform") t = Type::Xform;
+            Type t = WordType(prm.type);
+            if (t == Type::Any) t = Type::Float;
             if (geo) {
                 geoAttrs_[{id, 0}] = {};
                 Bind(prm.name, Ref{id, 0, Type::Geometry});
@@ -560,8 +546,8 @@ private:
             std::unique_ptr<Expr> a;
             Type at;
             if (!Rewrite(b, env, key, f, &a, &at)) return false;
-            if (at != Type::Vector && at != Type::Any) return Err(e.pos, "." + e.text + " needs a Vector, not " + TypeName(at));
-            *type = Type::Float;
+            if (!IsXYZ(at) && at != Type::Any) return Err(e.pos, "." + e.text + " needs a float3 or int3");
+            *type = XYZComponentType(at);
             c->args.push_back(std::move(a));
             *out = std::move(c);
             return true;
@@ -613,7 +599,7 @@ private:
         for (size_t k = 0; k < outs.size(); k++)
             if (outs[k].name == name) {
                 *r = v;
-                r->output = (int)k, r->type = outs[k].type, r->constant = false;
+                r->output = (int)k, r->type = n->type == "separate_xyz" ? v.type : outs[k].type, r->constant = false;
                 r->field = (n->type == "decompose" || n->type == "separate_xyz") ? v.field : outs[k].field;
                 return true;
             }
@@ -843,7 +829,8 @@ private:
                 const int o = d->Output(e.text);
                 if (o < 0) return Err(e.pos, call.text + " has no output '" + e.text + "'");
                 const bool field = r->field;
-                r->output = o, r->type = d->outputs[o].type;
+                r->output = o;
+                if (d->name != "separate_xyz") r->type = d->outputs[o].type;
                 r->field = (d->name == "decompose" || d->name == "separate_xyz") ? field : d->outputs[o].field;
                 return true;
             }
@@ -1048,8 +1035,9 @@ private:
                 sub.attrs = &ctxAttrs;
             }
             if (!in.context.empty()) sub.lambda.clear();
-            // A nonconstant vec(a, b, c) can form an adapter on a three-component input.
-            if (in.type == Type::Vector && in.dims == 3 && x.second->kind == Expr::Call && x.second->text == "vec" &&
+            // A nonconstant XYZ constructor can form an adapter on a three-component input.
+            if (IsXYZ(in.type) && in.dims == 3 && x.second->kind == Expr::Call &&
+                (x.second->text == "vec" || (in.type == Type::Int3 && x.second->text == "int3")) &&
                 x.second->args.size() == 3 && x.second->named.empty()) {
                 // each component a number, a macro or a variable (Rack design 6.6); other formulas stay an Expression
                 auto simple = [&](const Expr& c) {
@@ -1071,19 +1059,20 @@ private:
             Ref v;
             if (!Value_(*x.second, nkey + "." + in.name, sub, &v)) return false;
             if (v.geo()) return Err(x.second->pos, "type mismatch: " + in.name + " wants " + TypeName(in.type) + ", got a Geometry");
-            if (!Compatible(v.type, in.type))
+            if (!TypeFits(v.type, in.type))
                 return Err(x.second->pos, "type mismatch: " + in.name + " wants " + TypeName(in.type) + ", got " + TypeName(v.type));
             if (v.field && (in.structural || !in.field)) return Err(x.second->pos, in.name + " cannot vary per element");
             argField |= v.field;
             InputSlot* s = g_.Find(id)->In(in.name);
             if (v.constant) {
                 Value c;
-                if (!Convert(v.value, in.type == Type::Any ? v.value.type : in.type, &c)) c = v.value;
+                if (!Convert(v.value, InputValueType(*g_.Find(id), in.type, v.type), &c)) c = v.value;
                 s->value = c;
             } else {
                 s->link = {v.node, v.output};
             }
             if (in.name == "value") storedType = v.type;
+            if (d->name == "separate_xyz" && in.name == "vector") outType = XYZComponentType(v.type);
             if (in.type == Type::Any && (d->name == "at" || d->name == "accumulate" || d->name == "capture" || d->name == "reduce") &&
                 in.name == "value")
                 outType = v.type;
@@ -1093,7 +1082,7 @@ private:
             int axis = -1;
             PartName(x.first, &base, &axis);
             const int k = d->Input(base);
-            if (k < 0 || d->inputs[k].type != Type::Vector) return Err(x.second->pos, e.text + "() has no input '" + x.first + "'");
+            if (k < 0 || !IsXYZ(d->inputs[k].type)) return Err(x.second->pos, e.text + "() has no input '" + x.first + "'");
             const InputDef& in = d->inputs[k];
             Env sub = env;
             Attrs ctxAttrs;
@@ -1107,7 +1096,7 @@ private:
             if (!in.context.empty()) sub.lambda.clear();
             Ref v;
             if (!Value_(*x.second, nkey + "." + x.first, sub, &v)) return false;
-            if (v.geo() || !(v.type == Type::Float || v.type == Type::Int || v.type == Type::Bool || v.type == Type::Any))
+            if (!TypeFits(v.type, XYZComponentType(in.type)))
                 return Err(x.second->pos, "type mismatch: " + x.first + " wants a number, got " + TypeName(v.type));
             if (v.field && (in.structural || !in.field)) return Err(x.second->pos, x.first + " cannot vary per element");
             argField |= v.field;
@@ -1117,7 +1106,7 @@ private:
                 if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
                 const double c = AsFloat(v.value);
                 (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = in.structural ? (double)RoundHalfAway(c) : c;
-                s->value = vec;
+                Convert(vec, in.type, &s->value);
                 s->part[axis] = {};
             } else {
                 s->part[axis] = {v.node, v.output};
@@ -1541,7 +1530,7 @@ private:
         Ref v;
         if (!Value_(value, n->key + "." + inName, env, &v)) return false;
         const InputDef& def = Def(type)->inputs[Def(type)->Input(inName)];
-        if (v.geo() || !Compatible(v.type, def.type))
+        if (v.geo() || !TypeFits(v.type, def.type))
             return Err(value.pos, "type mismatch: " + attr + " wants " + TypeName(def.type) + ", got " + TypeName(v.type));
         n = g_.Find(id);
         if (v.constant) {

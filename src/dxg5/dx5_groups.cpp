@@ -22,10 +22,10 @@ constexpr double kDeg = 3.14159265358979323846 / 180.0;
 const std::map<std::string, std::string>& Sources()
 {
     static const std::map<std::string, std::string> s = {
-        {"grid", R"(group grid(count: vector structural = vec(5, 5, 1), spacing: vector = vec(100, 100, 100), elm: geometry) {
-    cx = round(count.x)
-    cy = round(count.y)
-    cz = round(count.z)
+        {"grid", R"(group grid(count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 100, 100), elm: geometry) {
+    cx = count.x
+    cy = count.y
+    cz = count.z
     pts = points(cx * cy * cz, elm: elm)
     a = store(pts, "ix", index % cx)
     b = store(a, "iy", floordiv(index, cx) % cy)
@@ -156,11 +156,6 @@ struct In {
         return Convert(c.Get(0), Type::Vector, &v) ? v.v : Vec3{};
     }
     int64_t I(const char* name, int64_t lo, int64_t hi) { return std::clamp<int64_t>(AsInt(ev.Single(n, name)), lo, hi); }
-    Vec3 SingleV(const char* name)  // a structural vector (Grid's Count): single values only
-    {
-        Value v;
-        return Convert(ev.Single(n, name), Type::Vector, &v) ? v.v : Vec3{};
-    }
 };
 
 void Attr(Geometry& g, const char* name, Type t)
@@ -172,9 +167,11 @@ bool Grid(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
     const int64_t cap = (int64_t)std::min<size_t>(ev.Ctx().maxElements, 1000000);
-    const Vec3 count = in.SingleV("count"), spacing = in.V("spacing");
-    auto whole = [&](double v) { return std::clamp<int64_t>((int64_t)std::llround(v), 0, cap); };  // as round()
-    const int64_t cx = whole(count.x), cy = whole(count.y), cz = whole(count.z);
+    Value count = Value::I3(0, 0, 0);
+    Convert(ev.Single(n, "count"), Type::Int3, &count);
+    const Vec3 spacing = in.V("spacing");
+    auto whole = [&](int axis) { return std::clamp<int64_t>(XYZComponent(count, axis).i, 0, cap); };
+    const int64_t cx = whole(0), cy = whole(1), cz = whole(2);
     const double sx = spacing.x, sy = spacing.y, sz = spacing.z;
     if (!in.ok) return false;
     const double total = (double)cx * (double)cy * (double)cz;
@@ -530,11 +527,11 @@ InputDef VD(const char* n, Vec3 d, double lo, double hi, const char* ctx)
     i.dflt = Value::V(d), i.softMin = lo, i.softMax = hi;
     return i;
 }
-// a structural vector (Grid's Count): single values, each component rounded
-InputDef SV(const char* n, Vec3 d, double lo, double hi)
+InputDef Count3()
 {
-    InputDef i = VD(n, d, lo, hi, "");
-    i.field = false, i.structural = true;
+    InputDef i;
+    i.name = "count", i.type = Type::Int3, i.dflt = Value::I3(5, 5, 1);
+    i.softMin = 1, i.softMax = 50, i.structural = true;
     return i;
 }
 InputDef G(const char* name = "geometry")
@@ -557,7 +554,7 @@ std::vector<NodeDef> GroupDefs()
 {
     std::vector<NodeDef> d;
     d.push_back(Group("grid", "Grid", "Generate",
-                      {SV("count", {5, 5, 1}, 1, 50), VD("spacing", {100, 100, 100}, 0, 400, "make"), G("elm")}));
+                      {Count3(), VD("spacing", {100, 100, 100}, 0, 400, "make"), G("elm")}));
     d.push_back(Group("circle", "Circle", "Generate",
                       {I("count", 12, 1, 100), F("radius", 300, 0, 1000, "make"), F("start_angle", 0, -180, 180, "make"),
                        F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward"), G("elm")}));

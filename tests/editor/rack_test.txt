@@ -77,7 +77,7 @@ rclick
 wait 200
 menu-click Disconnect Macro
 wait 200
-expect-const g count.y 5.0
+expect-const g count.y 5
 expect-link g count.x I1 Count | 5
 # Spacing X: Reset (the default), its wire and the other rows as they were
 point rack part 1 value spacing.x

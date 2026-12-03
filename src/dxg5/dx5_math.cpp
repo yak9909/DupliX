@@ -196,9 +196,12 @@ bool MathOp(const std::string& op, const Value* a, int n, Value* out, std::strin
     } else if (op == "vec" && n >= 3) {
         if (!Scalar(x) || !Scalar(y) || !Scalar(a[2])) return Fail(err, op, a, n);
         *out = Value::V({AsFloat(x), AsFloat(y), AsFloat(a[2])}), ok = true;
+    } else if (op == "int3" && n == 3) {
+        if (!Scalar(x) || !Scalar(y) || !Scalar(a[2])) return Fail(err, op, a, n);
+        *out = Value::I3(AsInt(x), AsInt(y), AsInt(a[2])), ok = true;
     } else if (op == "sep_x" || op == "sep_y" || op == "sep_z") {
-        if (x.type != Type::Vector) return Fail(err, op, a, n);
-        *out = Value::F(op == "sep_x" ? x.v.x : op == "sep_y" ? x.v.y : x.v.z), ok = true;
+        if (!IsXYZ(x.type)) return Fail(err, op, a, n);
+        *out = XYZComponent(x, op.back() - 'x'), ok = true;
     } else if (op == "rot" && n >= 3) {
         if (!Scalar(x) || !Scalar(y) || !Scalar(a[2])) return Fail(err, op, a, n);
         *out = Value::R(RotXYZ(AsFloat(x), AsFloat(y), AsFloat(a[2]))), ok = true;

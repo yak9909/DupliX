@@ -465,7 +465,7 @@ bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
     const InputDef* d = DefOf(g, id, base);
     if (!s || !d || axis >= d->dims) return false;
     const Type type = n->type == "vmath" ? MathInputType(g, *n, (int)(s - n->inputs.data())) : d->type;
-    if (type != Type::Vector) return false;
+    if (!IsXYZ(type)) return false;
     *r = {s, axis, d};
     return true;
 }
@@ -530,7 +530,7 @@ void SetComponent(InputSlot* s, int axis, double v)
     Value vec;
     if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
     (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = v;
-    s->value = vec;
+    Convert(vec, s->value.type == Type::Int3 ? Type::Int3 : Type::Vector, &s->value);
 }
 }  // namespace
 
@@ -557,7 +557,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         // a wire into one component: the adapter (Rack design 6.6)
         if (output < 0 || output >= (int)OutputsOf(g, *a).size()) return no(a->key + " has no output " + std::to_string(output));
         const Type ot = OutputType(g, *a, output);
-        if (!(ot == Type::Float || ot == Type::Int || ot == Type::Bool || ot == Type::Any))
+        if (!TypeFits(ot, XYZComponentType(target.def->type)))
             return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
         if (Feeds(g, from, output, to, input)) return no("that would make a loop");
         const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, target.def, input);
@@ -572,13 +572,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     if (output < 0 || output >= (int)outs.size()) return no(a->key + " has no output " + std::to_string(output));
     const Type ot = OutputType(g, *a, output);
     const Type it = in ? in->type : Type::Any;
-    if ((ot == Type::Geometry) != (it == Type::Geometry)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(it));
-    if (ot != Type::Geometry && it != Type::Any && ot != Type::Any && ot != it) {
-        Value probe;
-        const bool scalar = ot == Type::Float || ot == Type::Int || ot == Type::Bool;
-        const bool ok = (it == Type::Float || it == Type::Int) ? scalar : it == Type::Vector ? (ot == Type::Float || ot == Type::Int) : false;
-        if (!ok) return no(std::string("type mismatch: ") + input + " wants " + TypeName(it) + ", got " + TypeName(ot));
-    }
+    if (!TypeFits(ot, it)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(it) + ", got " + TypeName(ot));
     // a math node's input takes what its operator takes (design v5 6.2: rot_apply's a is a Rotation)
     if (ot != Type::Geometry) {
         const std::string r = LinkRefusal(g, to, input, ot);
@@ -602,7 +596,7 @@ bool SupportsVectorRows(const Graph& g, const Node& n, int k)
     if (IsMathFamily(n.type)) return false;
     const NodeDef* d = DefFor(g, n.type);
     const int in = d ? d->Input(n.inputs[k].name) : -1;
-    return in >= 0 && d->inputs[in].type == Type::Vector;
+    return in >= 0 && IsXYZ(d->inputs[in].type);
 }
 
 namespace {
@@ -706,7 +700,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {
         if (!std::isfinite(v)) return false;
         v = CleanFloat(v);
-        SetComponent(pr.slot, pr.axis, pr.def->structural ? (double)RoundHalfAway(v) : v);
+        SetComponent(pr.slot, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
         pr.slot->part[pr.axis] = {};
         return true;
     }
@@ -723,6 +717,8 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
         if (!d->choices.empty()) {
             const int64_t cnt = 1 + std::count(d->choices.begin(), d->choices.end(), '|');
             x = Value::I(std::clamp<int64_t>(RoundHalfAway(v), 0, cnt - 1));
+        } else if (d->type == Type::Int3) {
+            Convert(x, Type::Int3, &x);
         } else if (d->type == Type::Int || d->structural) {
             x = Value::I(RoundHalfAway(v));
         } else if (d->type == Type::Vector) {
@@ -753,18 +749,19 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
     Value v;
     if (!EvalConst(*e, &v)) return no("a formula goes in an Expression node");
     if (part) {
-        if (v.type == Type::Vector || v.type == Type::Xform) return no(input + " is one number");
+        if (IsXYZ(v.type) || v.type == Type::Xform) return no(input + " is one number");
         return SetConst(g, id, input, AsFloat(v)) || no("cannot set " + input);
     }
     const InputDef* def = DefOf(g, id, input);
-    if (v.type == Type::Vector || v.type == Type::Xform) {
+    if (IsXYZ(v.type) || v.type == Type::Xform) {
         InputSlot* s = n->In(input);
         Value c;
-        if (def && !Convert(v, def->type, &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
+        if (def && !Convert(v, InputValueType(*n, def->type, v.type), &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
         s->value = def ? c : v;
         if (s->value.type == Type::Vector)
             s->value.v = {CleanFloat(s->value.v.x), CleanFloat(s->value.v.y), CleanFloat(s->value.v.z)};
         s->link = {};
+        for (Link& p : s->part) p = {};
         return true;
     }
     return SetConst(g, id, input, AsFloat(v)) || no("cannot set " + input);
@@ -972,7 +969,7 @@ std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, T
     if (want == Type::Any) {
         if (const InputDef* d = DefOf(g, id, input)) want = d->type;
     }
-    if (TypeFits(from, want)) return "";
+    if (TypeFits(from, want, MathInputType(g, *n, k) != Type::Any)) return "";
     const MathOpDef* m = MathOpOf(*n);
     return input + " of " + (m ? m->op : n->type) + " is a " + TypeName(want) + ": a " + TypeName(from) + " cannot go in";
 }
@@ -1122,7 +1119,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component (Rack design 6.6)
         if (pr.slot->part[pr.axis].from) return false;
-        const bool isInt = pr.def->structural;
+        const bool isInt = pr.def->structural || pr.def->type == Type::Int3;
         const int k = FreeMacro(g, isInt);
         if (k < 0) return false;
         Value vec;
@@ -1138,7 +1135,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
     Node* n = g.Find(id);
     InputSlot* s = n ? n->In(input) : nullptr;
     const InputDef* d = DefOf(g, id, input);
-    if (!s || !d || s->link.from || !d->choices.empty() || d->type == Type::Geometry || d->type == Type::Vector ||
+    if (!s || !d || s->link.from || !d->choices.empty() || d->type == Type::Geometry || IsXYZ(d->type) ||
         d->type == Type::Bool || d->type == Type::Rotation || d->type == Type::Xform)
         return false;
     const bool isInt = d->type == Type::Int || d->structural;
@@ -1381,6 +1378,8 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
     slot = [&](const InputSlot& s) -> std::string {
         if (!s.link.from) {
             const Value& v = s.value;
+            if (v.type == Type::Int3) return "int3(" + std::to_string(XYZComponent(v, 0).i) + ", " +
+                std::to_string(XYZComponent(v, 1).i) + ", " + std::to_string(XYZComponent(v, 2).i) + ")";
             if (v.type == Type::Vector) return "vec(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
             if (v.type == Type::Bool) return v.i ? "true" : "false";
             if (v.type == Type::Int) return std::to_string(v.i);

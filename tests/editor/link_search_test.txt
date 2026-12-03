@@ -1,4 +1,4 @@
-# Run with -Graph tests/editor/nodeops_reroute_graph.txt.
+# run_editor.ps1 loads nodeops_reroute_graph.txt for this script.
 size 1380 880
 wait 350
 

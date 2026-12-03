@@ -1,5 +1,6 @@
 // Task 1: types, values, the geometry and the node table.
 #include "dxg5/geometry.h"
+#include "dxg5/graph.h"
 #include "dxg5/nodes.h"
 #include "dxg5/value.h"
 #include "graph/eval.h"
@@ -75,4 +76,41 @@ TEST(defs_have_points_and_set_position)
     CHECK(FindDef("nope") == nullptr);
     CHECK(FindDef("math_add") != nullptr);
     CHECK(FindDef("bounds") && FindDef("bounds")->outputs.size() == 3);
+}
+
+TEST(int3_converts)
+{
+    Value out;
+    CHECK(Convert(Value::V({2.5, -2.5, 1.4}), Type::Int3, &out));
+    CHECK(out.type == Type::Int3 && out.v.x == 3 && out.v.y == -3 && out.v.z == 1);
+    CHECK(Convert(Value::I(4), Type::Int3, &out));
+    CHECK(out.type == Type::Int3 && out.v.x == 4 && out.v.y == 4 && out.v.z == 4);
+    CHECK(Convert(Value::F(-2.5), Type::Int3, &out));
+    CHECK(out.type == Type::Int3 && out.v.x == -3 && out.v.y == -3 && out.v.z == -3);
+    CHECK(Convert(Value::B(true), Type::Int3, &out));
+    CHECK(out.type == Type::Int3 && out.v.x == 1 && out.v.y == 1 && out.v.z == 1);
+    CHECK(Convert(Value::I3(1, 2, 3), Type::Vector, &out));
+    CHECK(out.type == Type::Vector && out.v.x == 1 && out.v.y == 2 && out.v.z == 3);
+    CHECK(!Convert(Value::I3(1, 2, 3), Type::Int, &out));
+    CHECK(!Convert(Value::I3(1, 2, 3), Type::Float, &out));
+}
+
+TEST(int3_fits)
+{
+    CHECK(TypeFits(Type::Int3, Type::Vector));
+    CHECK(TypeFits(Type::Vector, Type::Int3));
+    CHECK(TypeFits(Type::Int, Type::Int3));
+    CHECK(TypeFits(Type::Float, Type::Int3));
+    CHECK(TypeFits(Type::Bool, Type::Int3));
+    CHECK(!TypeFits(Type::Int3, Type::Int));
+    CHECK(!TypeFits(Type::Int3, Type::Float));
+}
+
+TEST(type_words_float3_int3)
+{
+    CHECK(std::string(TypeWord(Type::Vector)) == "float3");
+    CHECK(std::string(TypeWord(Type::Int3)) == "int3");
+    CHECK(WordType("vector") == Type::Vector);
+    CHECK(WordType("float3") == Type::Vector);
+    CHECK(WordType("int3") == Type::Int3);
 }

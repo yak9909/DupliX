@@ -186,8 +186,8 @@ TEST(print_chain)
 {
     const Graph g = MustRead("g = circle(count: 3) |> grid(cx: 2)\noutput(g)\n");
     const std::string code = PrintBack(g);
-    CHECK(HasLine(code, "g = circle(count: 3) |> grid(count: vec(2, 5, 1))"));
-    if (!HasLine(code, "g = circle(count: 3) |> grid(count: vec(2, 5, 1))")) std::printf("%s", code.c_str());
+    CHECK(HasLine(code, "g = circle(count: 3) |> grid(count: int3(2, 5, 1))"));
+    if (!HasLine(code, "g = circle(count: 3) |> grid(count: int3(2, 5, 1))")) std::printf("%s", code.c_str());
 }
 
 TEST(print_one_stage_chain)
@@ -207,7 +207,7 @@ TEST(print_mixed_keys)
     const Graph one = MustRead("g = grid(cx: 2)\noutput(g)\n");
     const Graph two = MustRead("g = grid(cx: 2) |> repeat(count: 3)\noutput(g)\n", one);
     const std::string code = PrintBack(two);
-    CHECK(HasLine(code, "g = grid#g(count: vec(2, 5, 1)) |> repeat(count: 3)"));
+    CHECK(HasLine(code, "g = grid#g(count: int3(2, 5, 1)) |> repeat(count: 3)"));
     Graph fresh;
     CHECK(Read(code, Graph{}, &fresh) && Has(fresh, "g", "grid") && Has(fresh, "g_repeat", "repeat"));
 }
@@ -276,7 +276,7 @@ TEST(print_chain_with_one_more_statement)
     for (const char* tail : {"r = set_rotation(h, rot(0, 0, 9), level: h_circle)\noutput(r)\n", "f = flatten(h)\noutput(f)\n"}) {
         const Graph g = MustRead(std::string("h = circle(count: 3) |> grid(cx: 2)\n") + tail);
         const std::string code = PrintBack(g);
-        CHECK(HasLine(code, "h = circle(count: 3) |> grid(count: vec(2, 5, 1))"));
-        if (!HasLine(code, "h = circle(count: 3) |> grid(count: vec(2, 5, 1))")) std::printf("%s", code.c_str());
+        CHECK(HasLine(code, "h = circle(count: 3) |> grid(count: int3(2, 5, 1))"));
+        if (!HasLine(code, "h = circle(count: 3) |> grid(count: int3(2, 5, 1))")) std::printf("%s", code.c_str());
     }
 }

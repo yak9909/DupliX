@@ -3,6 +3,7 @@
 #include <cmath>
 #include <string>
 
+#include "dxg5/edit.h"
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "dxg5/lang.h"
@@ -250,4 +251,54 @@ TEST(v1_graphs_same_elements)
         if (got != want) std::printf("--- want:\n%s--- got:\n%s", want.substr(0, 600).c_str(), got.substr(0, 600).c_str());
         CHECK(got == want);
     }
+}
+
+TEST(grid_count_int3_rounds)
+{
+    Graph g;
+    CHECK(Read("counts = combine_xyz(2.6, 2.4, 1)\na = grid(count: counts)\noutput(a)\n", &g));
+    const Node* a = g.FindKey("a");
+    const InputSlot* count = a ? a->In("count") : nullptr;
+    CHECK(count && count->value.type == Type::Int3);
+    if (!count) return;
+    const Node* source = g.Find(count->link.from);
+    CHECK(source && OutputType(g, *source, count->link.output) == Type::Vector);
+    for (bool byDefinition : {false, true}) {
+        const auto result = Evaluate(g, Ctx(byDefinition));
+        CHECK(result.warnings.empty() && result.elements.size() == 6);
+    }
+
+    const uint32_t grid = a->id;
+    const uint32_t macro = AddNode(g, "macro", "size", 0, 0);
+    g.Find(macro)->setting = 1;
+    CHECK(Connect(g, macro, 0, grid, "count.x", nullptr));
+    count = g.Find(grid)->In("count");
+    CHECK(HasAdapter(*count));
+    CHECK(Connect(g, macro, 0, grid, "count", nullptr));
+    CHECK(count->link.from == macro && !HasAdapter(*count));
+    for (bool byDefinition : {false, true}) {
+        EvalContext context = Ctx(byDefinition);
+        context.macro = [](int, double) { return 2.5; };
+        const auto result = Evaluate(g, context);
+        CHECK(result.warnings.empty() && result.elements.size() == 27);
+    }
+}
+
+TEST(old_vector_word_reads)
+{
+    Graph g;
+    CHECK(Parse("DupliX graph 4\nrevision 1\nnextid 3\n"
+                "node 1 grid 0 0 a\nin 1 count const v:2.6,2.4,1\n"
+                "node 2 output 0 0 out\nin 2 geometry link 1 0\n"
+                "group old_vector 0\ngparam value vector 0 0 v:2.6,2.4,1\n"
+                "gout value vector 0\nnextid 1\nend\n", &g));
+    const UserGroup* old = FindUserGroup(g, "old_vector");
+    CHECK(old && old->def.outputs[0].type == Type::Vector);
+    CHECK(old && old->def.inputs[0].type == Type::Vector && old->def.inputs[0].dflt.v.x == 2.6);
+    const Node* a = g.Find(1);
+    const InputSlot* count = a ? a->In("count") : nullptr;
+    CHECK(count && count->value.type == Type::Int3 && count->value.v.x == 3 &&
+          count->value.v.y == 2 && count->value.v.z == 1);
+    const auto result = Evaluate(g, Ctx(false));
+    CHECK(result.warnings.empty() && result.elements.size() == 6);
 }

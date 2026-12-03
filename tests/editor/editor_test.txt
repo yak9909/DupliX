@@ -14,7 +14,7 @@ click
 wait 150
 edit 2
 wait 200
-expect-const g count.z 2.0
+expect-const g count.z 2
 expect-link g count.x I1 Count | 5
 point i1 out 0
 down
@@ -40,7 +40,7 @@ wait 150
 edit 1
 wait 200
 expect-adapter g count no
-expect-const g count.x 4.0
+expect-const g count.x 4
 expect-macro-listed M 3
 expect-title i1 I1 (Count)
 

@@ -57,6 +57,7 @@ COLORREF TypeColor(dx5::Type t)
 {
     switch (t) {
     case dx5::Type::Geometry: return RGB(90, 200, 140);
+    case dx5::Type::Int3:
     case dx5::Type::Int: return RGB(60, 140, 90);
     case dx5::Type::Bool: return RGB(200, 120, 160);
     case dx5::Type::Vector: return RGB(120, 110, 220);
@@ -609,6 +610,9 @@ std::string ConstText(const dx5::Node& n, const dx5::InputSlot& s)
     switch (v.type) {
     case dx5::Type::Int: return Num((double)v.i, true);
     case dx5::Type::Bool: return v.i ? "true" : "false";
+    case dx5::Type::Int3:
+        return std::to_string(dx5::XYZComponent(v, 0).i) + ", " + std::to_string(dx5::XYZComponent(v, 1).i) +
+               ", " + std::to_string(dx5::XYZComponent(v, 2).i);
     case dx5::Type::Vector: return FloatText(v.v.x) + ", " + FloatText(v.v.y) + ", " + FloatText(v.v.z);
     case dx5::Type::Rotation: return "(rotation)";
     default: return FloatText(v.f);
@@ -1176,6 +1180,12 @@ int TextW(HDC dc, const std::string& s)
     return sz.cx;
 }
 
+std::string ComponentText(const dx5::InputSlot& in, int axis)
+{
+    const dx5::Value v = dx5::XYZComponent(in.value, axis);
+    return v.type == dx5::Type::Int ? std::to_string(v.i) : FloatText(Component(in, axis));
+}
+
 // A vector input as Blender draws it (Rack design 7.1, 7.2): its name's row, then a box a component with the
 // component's letter at the left and its value at the right. The XYZ adapter adds sockets on a block at the
 // node's left edge.
@@ -1184,6 +1194,8 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
     const dx5::InputSlot& in = n.inputs[i];
     const RECT r = NodeRect(n);
     const int dims = VecDims(n, i);
+    const dx5::InputDef* def = InDef(n, in.name);
+    const dx5::Type type = def && def->type == dx5::Type::Int3 ? dx5::Type::Int3 : dx5::Type::Vector;
     const int nameRow = InputRow(n, i);
     const RECT nr = {r.left + Z(10), RowTop(n, nameRow), r.right - Z(10), RowTop(n, nameRow + 1)};
     Text(dc, name, nr, kDim, DT_LEFT);
@@ -1201,7 +1213,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         Text(dc, letter, inner, kDim, DT_LEFT);
         const int nameL = inner.left + TextW(dc, letter) + Z(8);
         if (!row.link.from) {
-            Text(dc, FloatText(Component(in, a)), inner, kText, DT_RIGHT);
+            Text(dc, ComponentText(in, a), inner, kText, DT_RIGHT);
             continue;
         }
         // a macro: its value at the right in the macro's colour (Rack design 2.3, as the rack colours it), then its
@@ -1251,12 +1263,12 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         DeleteObject(bp);
         for (int a = 0; a < dims; a++) {
             const bool hot = dims == 3 && aimed && snap.axis == a;
-            Port(dc, PartPort(n, i, a), hot ? kText : TypeColor(dx5::Type::Float), hot || in.part[a].from != 0);
+            Port(dc, PartPort(n, i, a), hot ? kText : TypeColor(dx5::XYZComponentType(type)), hot || in.part[a].from != 0);
         }
     }
     if (!adapter || dims == 3) {
         const bool hot = adapter && aimed && snap.axis == -1;
-        Port(dc, InPort(n, i), hot ? kText : TypeColor(dx5::Type::Vector), hot || in.link.from != 0);
+        Port(dc, InPort(n, i), hot ? kText : TypeColor(type), hot || in.link.from != 0);
     }
 }
 
@@ -2116,7 +2128,7 @@ void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font, 
         s.link = s.part[axis];
         s.value = dx5::Value::F(Component(n.inputs[input], axis));
     }
-    std::string text = axis >= 0 && !s.link.from ? FloatText(s.value.f) : ConstText(n, s);
+    std::string text = axis >= 0 && !s.link.from ? ComponentText(n.inputs[input], axis) : ConstText(n, s);
     if (s.link.from) {
         const dx5::Node* f = G().Find(s.link.from);
         text = f && f->type == "expr" ? dx5::ExprText(G(), f->id, 0) : LinkText(G(), s);
@@ -3317,7 +3329,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
     const dx5::InputSlot whole = n->inputs[index];
     const dx5::InputDef* d = InDef(*n, whole.name);
     if (d && d->type == dx5::Type::Geometry) return;
-    if (axis > 2 || (axis >= 0 && (!d || d->type != dx5::Type::Vector))) axis = -1;
+    if (axis > 2 || (axis >= 0 && (!d || !dx5::IsXYZ(d->type)))) axis = -1;
     // the row as the operations name it ("count.x") and its own wire
     dx5::InputSlot slot = whole;
     if (axis >= 0) slot.name += std::string(".") + (char)('x' + axis), slot.link = whole.part[axis];
@@ -3339,7 +3351,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
             a = b == std::string::npos ? b : b + 1;
         }
     } else {
-        const bool isInt = d && (d->type == dx5::Type::Int || d->structural);
+        const bool isInt = d && (d->type == dx5::Type::Int || d->type == dx5::Type::Int3 || d->structural);
         // Expose writes the macro's value with the graph: at the effect's graph only; without a free macro it says why
         const std::string refusal = dx5::ExposeRefusal(s->graph, isInt);
         add(!refusal.empty() ? refusal : isInt ? "Expose to Int Macro" : "Expose to Macro", M_EXPOSE,
@@ -3909,7 +3921,8 @@ void TestStep(const std::string& line)
         ambient[VK_SHIFT] |= 0x80;
         ambient[VK_LSHIFT] |= 0x80;
         if (!SetKeyboardState(ambient.data())) return Check(false, "SetKeyboardState failed");
-        const bool ignored = GetKeyState(VK_SHIFT) < 0 && !Held(VK_SHIFT);
+        std::array<BYTE, 256> actual{};
+        const bool ignored = GetKeyboardState(actual.data()) && (actual[VK_SHIFT] & 0x80) && !Held(VK_SHIFT);
         const bool restored = SetKeyboardState(saved.data()) != FALSE;
         Check(ignored && restored, line);
     } else if (c == "mark") {
@@ -4209,7 +4222,7 @@ void TestStep(const std::string& line)
         if (in0 && axis >= 0) row.link = in0->part[axis], row.value = dx5::Value::F(Component(*in0, axis));
         const dx5::InputSlot* in = in0 ? &row : nullptr;
         std::string t = "(no input)";
-        if (in && c == "expect-const") t = axis >= 0 ? FloatText(row.value.f) : ConstText(*n, *in);
+        if (in && c == "expect-const") t = axis >= 0 ? ComponentText(*in0, axis) : ConstText(*n, *in);
         if (in && c == "expect-link" && w.size() == 4 && w[3] == "none") {
             Check(!in->link.from, line);
             return;

@@ -94,6 +94,7 @@ int SocketPriority(Type type)
     switch (type) {
     case Type::Geometry: return 6;
     case Type::Color: return 5;
+    case Type::Int3:
     case Type::Vector:
     case Type::Rotation: return 4;
     case Type::Float: return 3;
@@ -105,12 +106,8 @@ int SocketPriority(Type type)
 
 bool WireTypesFit(Type from, Type declared, Type mathType, int axis)
 {
-    if (axis >= 0)
-        return from == Type::Float || from == Type::Int || from == Type::Bool || from == Type::Any;
-    // Connect requires a geometry socket for geometry, and a Bool socket only accepts Bool or Any.
-    if (from == Type::Geometry || declared == Type::Geometry) return from == declared;
-    if (declared == Type::Bool && from != Type::Bool && from != Type::Any) return false;
-    return TypeFits(from, declared) && TypeFits(from, mathType);
+    if (axis >= 0) return TypeFits(from, XYZComponentType(declared));
+    return TypeFits(from, declared) && (declared == Type::Geometry || TypeFits(from, mathType, true));
 }
 
 bool WireTypeFits(const Graph& g, Type from, const Node& to, const WireRef& wire)

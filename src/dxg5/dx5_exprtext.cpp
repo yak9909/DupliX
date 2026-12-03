@@ -80,7 +80,7 @@ bool IsMathFunction(const std::string& n)
 {
     static const char* fns[] = {"sin",  "cos",   "tan", "asin",  "acos",   "atan2",     "sqrt",     "abs",     "floor",
                                 "ceil", "round", "min", "max",   "clamp",  "mix",       "smoothstep", "len",   "normalize",
-                                "dot",  "cross", "vec", "rot",   "inverse", "floordiv", "rot_mul",  "rot_apply", "sep_x",
+                                "dot",  "cross", "vec", "int3", "rot",   "inverse", "floordiv", "rot_mul",  "rot_apply", "sep_x",
                                 "sep_y", "sep_z"};
     for (const char* f : fns)
         if (n == f) return true;
@@ -140,10 +140,10 @@ bool EvalConst(const Expr& e, Value* out)
     }
     case Expr::Member: {
         Value a;
-        if (!EvalConst(*e.args[0], &a) || a.type != Type::Vector) return false;
+        if (!EvalConst(*e.args[0], &a) || !IsXYZ(a.type)) return false;
         const std::string& m = e.text;
         if (m != "x" && m != "y" && m != "z") return false;
-        *out = Value::F(m == "x" ? a.v.x : m == "y" ? a.v.y : a.v.z);
+        *out = XYZComponent(a, m[0] - 'x');
         return true;
     }
     case Expr::Call: {

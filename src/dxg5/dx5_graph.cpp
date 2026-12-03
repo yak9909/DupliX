@@ -152,6 +152,8 @@ std::string ValueText(const Value& v)
     case Type::Float: return "f:" + Num(v.f);
     case Type::Int: return "i:" + std::to_string(v.i);
     case Type::Bool: return std::string("b:") + (v.i ? "1" : "0");
+    case Type::Int3: return "j:" + std::to_string(RoundHalfAway(v.v.x)) + "," +
+                             std::to_string(RoundHalfAway(v.v.y)) + "," + std::to_string(RoundHalfAway(v.v.z));
     case Type::Vector: return "v:" + Num(v.v.x) + "," + Num(v.v.y) + "," + Num(v.v.z);
     case Type::Rotation:
     case Type::Xform: {
@@ -186,6 +188,14 @@ bool ParseValue(const std::string& s, Value* v)
         if (b != "0" && b != "1") return false;
         *v = Value::B(b == "1");
         return true;
+    case 'j': {
+        const size_t c1 = b.find(','), c2 = c1 == std::string::npos ? c1 : b.find(',', c1 + 1);
+        int64_t x = 0, y = 0, z = 0;
+        if (c2 == std::string::npos || !ParseInt(b.substr(0, c1), &x) || !ParseInt(b.substr(c1 + 1, c2 - c1 - 1), &y) ||
+            !ParseInt(b.substr(c2 + 1), &z)) return false;
+        *v = Value::I3(x, y, z);
+        return true;
+    }
     case 'v': {
         const size_t c1 = b.find(','), c2 = c1 == std::string::npos ? c1 : b.find(',', c1 + 1);
         Vec3 x;
@@ -309,7 +319,7 @@ bool ConvertStoredInput(const Node& n, const std::string& name, const Value& sto
         *out = Value::V({stored.f, stored.f, 100});
         return true;
     }
-    return Convert(stored, type, out);
+    return Convert(stored, InputValueType(n, type, stored.type), out);
 }
 
 void FromV1(const dxg::Graph& v1, Graph* out)
@@ -397,7 +407,7 @@ void FromV1(const dxg::Graph& v1, Graph* out)
                     Value vec;
                     if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
                     (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = p.in.base;
-                    s->value = vec;
+                    Convert(vec, s->value.type == Type::Int3 ? Type::Int3 : Type::Vector, &s->value);
                 }
                 continue;
             }
@@ -547,7 +557,11 @@ std::vector<OutputDef> OutputsOf(const Graph& g, const Node& n)
     }
     if (const MathOpDef* m = MathOpOf(n)) return {{"value", m->out, true}};
     const NodeDef* d = DefFor(g, n.type);
-    return d ? d->outputs : std::vector<OutputDef>{};
+    if (!d) return {};
+    auto outputs = d->outputs;
+    if (n.type == "separate_xyz")
+        for (int k = 0; k < (int)outputs.size(); ++k) outputs[k].type = OutputType(g, n, k);
+    return outputs;
 }
 
 const UserGroup* FindUserGroup(const Graph& g, const std::string& name)
@@ -570,7 +584,19 @@ Type OutputType(const Graph& g, const Node& n, int output)
 {
     if (const MathOpDef* m = MathOpOf(n)) return m->out;
     const NodeDef* d = DefFor(g, n.type);
-    return d && output >= 0 && output < (int)d->outputs.size() ? d->outputs[output].type : Type::Any;
+    if (!d || output < 0 || output >= (int)d->outputs.size()) return Type::Any;
+    if (n.type == "separate_xyz") {
+        const InputSlot* input = n.In("vector");
+        if (input && !HasAdapter(*input)) {
+            if (!input->link.from) return XYZComponentType(input->value.type);
+            const Node* from = g.Find(input->link.from);
+            if (from && from->type != "separate_xyz") {
+                const Type type = OutputType(g, *from, input->link.output);
+                return type == Type::Any ? Type::Any : XYZComponentType(type);
+            }
+        }
+    }
+    return d->outputs[output].type;
 }
 
 bool InputVisible(const Graph&, const Node& n, int k)
@@ -599,13 +625,18 @@ Type MathInputType(const Graph&, const Node& n, int k)
     return m && k >= 0 && k < m->arity ? m->inTypes[k] : Type::Any;
 }
 
-bool TypeFits(Type ot, Type it)
+bool TypeFits(Type ot, Type it, bool mathOperand)
 {
-    if (it == Type::Any || ot == Type::Any || it == ot) return true;
-    const bool scalar = ot == Type::Float || ot == Type::Int || ot == Type::Bool;
-    if (it == Type::Float || it == Type::Int || it == Type::Bool) return scalar;
-    if (it == Type::Vector) return ot == Type::Float || ot == Type::Int;
-    return false;
+    if (it == ot) return true;
+    if (it == Type::Geometry || ot == Type::Geometry) return false;
+    if (it == Type::Any || ot == Type::Any) return true;
+    if (it == Type::Bool)
+        return mathOperand && (ot == Type::Float || ot == Type::Int);
+    // Bool already broadcasts in value conversion. A float3 socket only accepts numeric broadcasts.
+    if (it == Type::Vector && ot == Type::Bool) return false;
+    Value in, out;
+    in.type = ot;
+    return Convert(in, it, &out);
 }
 
 bool LinkActive(const Graph& g, const Node& n, int k)
@@ -618,12 +649,7 @@ bool LinkActive(const Graph& g, const Node& n, int k)
     if (!m || k >= m->arity) return false;
     const Node* f = g.Find(s.link.from);
     if (!f) return false;
-    const Type it = m->inTypes[k], ot = OutputType(g, *f, s.link.output);
-    if (it == Type::Any || ot == Type::Any || it == ot) return true;
-    const bool scalar = ot == Type::Float || ot == Type::Int || ot == Type::Bool;
-    if (it == Type::Float || it == Type::Int || it == Type::Bool) return scalar;
-    if (it == Type::Vector) return ot == Type::Float || ot == Type::Int;
-    return false;
+    return TypeFits(OutputType(g, *f, s.link.output), m->inTypes[k], true);
 }
 
 bool NormalizeMath(Node& n)
@@ -650,13 +676,20 @@ std::string MacroTitle(bool isInt, int k, const std::string& name)
     return name.empty() ? tag : tag + " (" + name + ")";
 }
 
+Type InputValueType(const Node& n, Type declared, Type source)
+{
+    // Separate XYZ accepts float3 broadcasts and keeps int3 so its components stay Int.
+    return n.type == "separate_xyz" && declared == Type::Vector && source == Type::Int3 ? source : declared;
+}
+
 std::string TypeWord(Type t)
 {
     switch (t) {
     case Type::Geometry: return "geometry";
     case Type::Int: return "int";
     case Type::Bool: return "bool";
-    case Type::Vector: return "vector";
+    case Type::Vector: return "float3";
+    case Type::Int3: return "int3";
     case Type::Rotation: return "rotation";
     case Type::Xform: return "xform";
     case Type::Float: return "float";
@@ -668,7 +701,8 @@ Type WordType(const std::string& w)
     if (w == "geometry") return Type::Geometry;
     if (w == "int") return Type::Int;
     if (w == "bool") return Type::Bool;
-    if (w == "vector") return Type::Vector;
+    if (w == "vector" || w == "float3") return Type::Vector;
+    if (w == "int3") return Type::Int3;
     if (w == "rotation") return Type::Rotation;
     if (w == "xform") return Type::Xform;
     if (w == "float") return Type::Float;
@@ -1040,7 +1074,7 @@ bool ParseBody(const std::string& text, Graph* gp)
                     if (!Convert(have->value, Type::Vector, &vec)) vec = Value::V({});
                     const double x = Convert(s.value, Type::Float, &c) ? c.f : 0;
                     (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = x;
-                    have->value = vec;
+                    Convert(vec, have->value.type == Type::Int3 ? Type::Int3 : Type::Vector, &have->value);
                 }
             } else if (ok) {
                 if (InputSlot* have = n->In(s.name)) {

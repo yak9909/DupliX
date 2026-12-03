@@ -19,7 +19,8 @@ const char* TypeName(Type t)
     case Type::Float: return "Float";
     case Type::Int: return "Int";
     case Type::Bool: return "Bool";
-    case Type::Vector: return "Vector";
+    case Type::Vector: return "float3";
+    case Type::Int3: return "int3";
     case Type::Rotation: return "Rotation";
     case Type::Color: return "Color";
     case Type::Xform: return "Xform";
@@ -67,8 +68,8 @@ Rot RotXYZ(double rx, double ry, double rz)
 int64_t RoundHalfAway(double v)
 {
     if (!(v == v)) return 0;
-    if (v > 9.2e18) return INT64_MAX;
-    if (v < -9.2e18) return INT64_MIN;
+    if (v >= 0x1p63) return INT64_MAX;
+    if (v <= -0x1p63) return INT64_MIN;
     return (int64_t)std::llround(v);
 }
 
@@ -92,6 +93,12 @@ int64_t AsInt(const Value& v)
     }
 }
 
+Value XYZComponent(const Value& v, int axis)
+{
+    const double x = axis == 0 ? v.v.x : axis == 1 ? v.v.y : v.v.z;
+    return v.type == Type::Int3 ? Value::I(RoundHalfAway(x)) : Value::F(x);
+}
+
 bool Convert(const Value& in, Type to, Value* out)
 {
     if (in.type == to || to == Type::Any) {
@@ -108,7 +115,22 @@ bool Convert(const Value& in, Type to, Value* out)
         if (in.type != Type::Float && in.type != Type::Bool) return false;
         *out = Value::I(AsInt(in));
         return true;
+    case Type::Int3:
+        if (in.type == Type::Vector) {
+            *out = Value::I3(RoundHalfAway(in.v.x), RoundHalfAway(in.v.y), RoundHalfAway(in.v.z));
+            return true;
+        }
+        if (!scalar) return false;
+        {
+            const int64_t x = AsInt(in);
+            *out = Value::I3(x, x, x);
+        }
+        return true;
     case Type::Vector:
+        if (in.type == Type::Int3) {
+            *out = Value::V(in.v);
+            return true;
+        }
         if (!scalar) return false;
         {
             const double x = AsFloat(in);

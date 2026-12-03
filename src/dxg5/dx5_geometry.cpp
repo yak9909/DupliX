@@ -12,6 +12,7 @@ size_t Column::size() const
     case Type::Float: return f.size();
     case Type::Int:
     case Type::Bool: return i.size();
+    case Type::Int3:
     case Type::Vector: return v.size();
     case Type::Rotation: return r.size();
     case Type::Xform: return x.size();
@@ -32,6 +33,7 @@ Value Column::Get(size_t k) const
     case Type::Float: return Value::F(f[k]);
     case Type::Int: return Value::I(i[k]);
     case Type::Bool: return Value::B(i[k] != 0);
+    case Type::Int3: return Value::I3(RoundHalfAway(v[k].x), RoundHalfAway(v[k].y), RoundHalfAway(v[k].z));
     case Type::Vector: return Value::V(v[k]);
     case Type::Rotation: return Value::R(r[k]);
     case Type::Xform: return Value::X(x[k].data());
@@ -47,6 +49,7 @@ void Column::Set(size_t k, const Value& value)
     case Type::Float: f[k] = c.f; break;
     case Type::Int:
     case Type::Bool: i[k] = type == Type::Bool ? (c.i != 0) : c.i; break;
+    case Type::Int3:
     case Type::Vector: v[k] = c.v; break;
     case Type::Rotation: r[k] = c.r; break;
     case Type::Xform: std::copy_n(c.x, 16, x[k].begin()); break;
@@ -62,6 +65,7 @@ void Column::Resize(size_t n, const Value& fill)
     case Type::Float: f.resize(n, c.f); break;
     case Type::Int:
     case Type::Bool: i.resize(n, c.i); break;
+    case Type::Int3:
     case Type::Vector: v.resize(n, c.v); break;
     case Type::Rotation: r.resize(n, c.r); break;
     case Type::Xform: {
@@ -150,6 +154,7 @@ void Geometry::Filter(const std::vector<char>& keep)
         case Type::Float: pick(c.f); break;
         case Type::Int:
         case Type::Bool: pick(c.i); break;
+        case Type::Int3:
         case Type::Vector: pick(c.v); break;
         case Type::Rotation: pick(c.r); break;
         case Type::Xform: pick(c.x); break;

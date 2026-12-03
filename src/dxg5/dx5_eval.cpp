@@ -18,6 +18,7 @@ Column FromValues(const std::vector<Value>& vals, Type fallback)
     for (const Value& v : vals) {
         if (v.type == t) continue;
         if (v.type == Type::Vector || t == Type::Vector) t = Type::Vector;
+        else if (v.type == Type::Int3 || t == Type::Int3) t = Type::Int3;
         else if ((v.type == Type::Float || t == Type::Float) && v.type != Type::Rotation && t != Type::Rotation) t = Type::Float;
     }
     if (t == Type::Any || t == Type::Geometry) t = Type::Float;
@@ -403,17 +404,16 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
             parts[a] = s->part[a].from ? Field(s->part[a].from, s->part[a].output, ctx) : One(Value::F(v));
             n0 = std::max(n0, parts[a].size());
         }
-        Column c = MakeColumn(Type::Vector, n0, Value::V({}));
+        Column c = MakeColumn(s->value.type == Type::Int3 ? Type::Int3 : Type::Vector, n0, base);
         for (size_t k = 0; k < n0; k++) {
             double x[3];
             for (int a = 0; a < 3; a++) x[a] = AsFloat(parts[a].Get(parts[a].size() == 1 ? 0 : k));
-            c.v[k] = {x[0], x[1], x[2]};
+            c.Set(k, Value::V({x[0], x[1], x[2]}));
         }
         return c;
     }
     if (!s->link.from) return One(s->value);
     Column source = Field(s->link.from, s->link.output, ctx);
-    if (source.type != Type::Float && source.type != Type::Int) return source;
 
     Type expected = MathInputType(g_, n, (int)(s - n.inputs.data()));
     if (expected == Type::Any) {
@@ -421,9 +421,10 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
         const int k = d ? d->Input(input) : -1;
         if (k >= 0) expected = d->inputs[k].type;
     }
-    if (expected != Type::Vector) return source;
+    expected = InputValueType(n, expected, source.type);
+    if (!IsXYZ(expected) || expected == source.type || !TypeFits(source.type, expected)) return source;
 
-    Column vector = MakeColumn(Type::Vector, source.size(), Value::V({}));
+    Column vector = MakeColumn(expected, source.size(), Value::V({}));
     for (size_t k = 0; k < source.size(); ++k) vector.Set(k, source.Get(k));
     return vector;
 }
@@ -745,11 +746,10 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
     }
     if (t == "separate_xyz") {
         const Column vector = Input(n, "vector", ctx);
-        Column c = MakeColumn(Type::Float, Size(vector, cnt), Value::F(0));
+        Column c = MakeColumn(XYZComponentType(vector.type), Size(vector, cnt), Value::F(0));
         for (size_t k = 0; k < c.size(); ++k) {
-            Value v = Value::V({});
-            Convert(vector.Get(k), Type::Vector, &v);
-            c.f[k] = output == 0 ? v.v.x : output == 1 ? v.v.y : v.v.z;
+            const Value v = vector.Get(k);
+            c.Set(k, IsXYZ(v.type) ? XYZComponent(v, output) : Value::F(AsFloat(v)));
         }
         return c;
     }
