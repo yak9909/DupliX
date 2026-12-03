@@ -651,6 +651,47 @@ bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
     return changed;
 }
 
+bool DetachKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
+{
+    std::vector<uint32_t> nodes;
+    for (uint32_t id : ids)
+        if (const Node* node = g.Find(id); node && !IsGroupInterfaceNode(*node)) nodes.push_back(id);
+    if (nodes.empty()) return false;
+
+    // Dissolve on a copy so consecutive nodes bypass in the same order as Ctrl+X.
+    // The missing nodes also identify the body of any detached Each.
+    Graph dissolved = g;
+    DeleteKeepingLinks(dissolved, nodes);
+    std::unordered_set<uint32_t> detached;
+    for (const Node& node : g.nodes)
+        if (!dissolved.Find(node.id)) detached.insert(node.id);
+
+    bool changed = false;
+    const auto fromDetached = [&](const Link& link) { return detached.count(link.from) != 0; };
+    const auto clearIncoming = [&](Link& link) {
+        if (link.from && !fromDetached(link)) {
+            link = {};
+            changed = true;
+        }
+    };
+    for (Node& node : g.nodes) {
+        const Node* outside = dissolved.Find(node.id);
+        for (InputSlot& input : node.inputs) {
+            if (!outside) {
+                clearIncoming(input.link);
+                for (Link& part : input.part) clearIncoming(part);
+            } else if (fromDetached(input.link) || std::any_of(input.part, input.part + 3, fromDetached)) {
+                const InputSlot& bypass = *outside->In(input.name);
+                input.link = bypass.link;
+                std::copy_n(bypass.part, 3, input.part);
+                changed = true;
+            }
+        }
+    }
+    if (changed) TidyViewParts(g);
+    return changed;
+}
+
 uint32_t LazyNodeAt(const Graph& g, Pt p, const std::function<Box(const Node&)>& nodeBox)
 {
     if (!nodeBox) return 0;

@@ -667,6 +667,110 @@ TEST(dissolve_each_zone)
     CHECK(g.Find(out)->In("geometry")->link.from == grid);
 }
 
+TEST(detach_geometry_chain)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 220, 0);
+    const uint32_t c = AddNode(g, "output", "c", 440, 0);
+    CHECK(Connect(g, a, 0, b, "geometry", nullptr));
+    CHECK(Connect(g, b, 0, c, "geometry", nullptr));
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 350, 40, b, 0, 0});
+    InputLink(g, c, "geometry")->via = via;
+
+    CHECK(DetachKeepingLinks(g, {b}));
+    CHECK(g.Find(b) && !InputLink(g, b, "geometry")->from);
+    CHECK(InputLink(g, c, "geometry")->from == a);
+    CHECK(!InputLink(g, c, "geometry")->via && !g.FindReroute(via));
+    CHECK(!DetachKeepingLinks(g, {b}));
+}
+
+TEST(detach_consecutive_keeps_internal_wire)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t c = AddNode(g, "set_position", "c", 440, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 220, 0);
+    const uint32_t d = AddNode(g, "output", "d", 660, 0);
+    CHECK(Connect(g, a, 0, b, "geometry", nullptr));
+    CHECK(Connect(g, b, 0, c, "geometry", nullptr));
+    CHECK(Connect(g, c, 0, d, "geometry", nullptr));
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 350, 40, b, 0, 0});
+    InputLink(g, c, "geometry")->via = via;
+
+    CHECK(DetachKeepingLinks(g, {c, b, c}));
+    CHECK(g.Find(b) && g.Find(c));
+    CHECK(!InputLink(g, b, "geometry")->from);
+    CHECK(InputLink(g, c, "geometry")->from == b && InputLink(g, c, "geometry")->via == via);
+    CHECK(InputLink(g, d, "geometry")->from == a);
+    CHECK(g.FindReroute(via));
+}
+
+TEST(detach_no_fitting_input)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t capture = AddNode(g, "capture", "capture", 220, 0);
+    const uint32_t opacity = AddNode(g, "set_opacity", "opacity", 440, 0);
+    CHECK(SetConst(g, opacity, "opacity", 0.25));
+    CHECK(Connect(g, grid, 0, capture, "geometry", nullptr));
+    CHECK(Connect(g, capture, 0, opacity, "geometry", nullptr));
+    CHECK(Connect(g, capture, 1, opacity, "opacity", nullptr));
+
+    CHECK(DetachKeepingLinks(g, {capture}));
+    CHECK(!InputLink(g, capture, "geometry")->from);
+    CHECK(InputLink(g, opacity, "geometry")->from == grid);
+    CHECK(!InputLink(g, opacity, "opacity")->from);
+    CHECK_NEAR(g.Find(opacity)->In("opacity")->value.f, 0.25, 1e-9);
+}
+
+TEST(detach_group_interface_is_protected)
+{
+    Graph g;
+    const uint32_t param = AddNode(g, "param_geo", "param", 0, 0);
+    const uint32_t out = AddNode(g, "group_output", "out", 220, 0);
+    InputSlot returned;
+    returned.name = "geometry";
+    returned.link = {param, 0};
+    g.Find(out)->inputs.push_back(returned);
+    const std::string before = Serialize(g);
+
+    CHECK(!DetachKeepingLinks(g, {param, out}));
+    CHECK(Serialize(g) == before);
+}
+
+TEST(detach_middle_of_each_body)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t each = AddNode(g, "each", "each", 220, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 250, 100);
+    const uint32_t position = AddNode(g, "set_position", "position", 450, 100);
+    const uint32_t out = AddNode(g, "output", "out", 660, 0);
+    g.Find(scale)->zone = g.Find(position)->zone = each;
+    CHECK(Connect(g, grid, 0, each, "geometry", nullptr));
+    CHECK(Connect(g, each, 0, out, "geometry", nullptr));
+    g.Find(scale)->In("geometry")->link = {each, 1};
+    g.Find(position)->In("geometry")->link = {scale, 0};
+    g.Find(each)->In("body")->link = {position, 0};
+
+    CHECK(DetachKeepingLinks(g, {scale}));
+    CHECK(g.Find(scale)->zone == each && !InputLink(g, scale, "geometry")->from);
+    CHECK(InputLink(g, position, "geometry")->from == each);
+    CHECK(InputLink(g, position, "geometry")->output == 1);
+    CHECK(InputLink(g, each, "body")->from == position);
+    CHECK(InputLink(g, out, "geometry")->from == each);
+
+    CHECK(DetachKeepingLinks(g, {each, position}));
+    CHECK(!InputLink(g, each, "geometry")->from);
+    CHECK(InputLink(g, each, "body")->from == position);
+    CHECK(InputLink(g, position, "geometry")->from == each);
+    CHECK(g.Find(position)->zone == each && g.Find(scale)->zone == each);
+    CHECK(InputLink(g, out, "geometry")->from == grid);
+}
+
 TEST(dissolve_reroute_keeps_wire)
 {
     Branch f;

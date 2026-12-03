@@ -431,6 +431,183 @@ key z
 release ctrl
 expect-not-moved s
 
+# Wire Set Scale into a second branch, leaving Grid to Output available for insertion.
+point s out 0
+down
+move 16 0 3
+point set_position1 in geometry
+up
+expect-link set_position1 geometry from s
+
+# A stationary Ctrl+click and movement of exactly 3 px leave the graph alone.
+point g title
+click
+point s title
+mark
+hold ctrl
+click
+release ctrl
+expect-not-moved s
+expect-link s geometry from g
+expect-link set_position1 geometry from s
+expect-saves 0
+
+hold ctrl
+down
+move 3 0 1
+up
+release ctrl
+expect-not-moved s
+expect-link s geometry from g
+expect-link set_position1 geometry from s
+expect-saves 0
+
+# Crossing the threshold detaches immediately, even before release.
+point s title
+mark
+hold ctrl
+down
+move 0 85 6
+release ctrl
+expect-link s geometry none
+expect-link set_position1 geometry from g
+expect-moved s
+expect-saves 0
+key esc
+up
+expect-not-moved s
+expect-link s geometry from g
+expect-link set_position1 geometry from s
+expect-saves 0
+
+point s title
+mark
+hold ctrl
+down
+move 0 85 6
+release ctrl
+rclick
+up
+expect-no-menu
+expect-not-moved s
+expect-link s geometry from g
+expect-link set_position1 geometry from s
+expect-saves 0
+
+point s title
+mark
+hold ctrl
+down
+move 0 85 6
+release ctrl
+hold alt
+up
+release alt
+expect-node s
+expect-moved s
+expect-link s geometry none
+expect-link s scale none
+expect-link set_position1 geometry from g
+expect-link out geometry from g
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-not-moved s
+expect-link s geometry from g
+expect-link s scale from separate_xyz1
+expect-link set_position1 geometry from s
+
+# The detached node can insert onto the other branch on the same drag.
+point s title
+mark
+hold ctrl
+down
+point 610 150
+release ctrl
+up
+expect-link out geometry from s
+expect-link s geometry from g
+expect-link s scale none
+expect-link set_position1 geometry from g
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-not-moved s
+expect-not-moved out
+expect-link out geometry from g
+expect-link s geometry from g
+expect-link s scale from separate_xyz1
+expect-link set_position1 geometry from s
+
+# Dragging a picked node moves the selection and keeps its internal wire.
+point s title
+click
+point set_position1 title
+hold shift
+click
+release shift
+point s title
+mark
+hold ctrl
+down
+move -25 -55 6
+up
+release ctrl
+expect-moved s
+expect-same-move s set_position1
+expect-link s geometry none
+expect-link set_position1 geometry from s
+expect-link out geometry from g
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-not-moved s
+expect-not-moved set_position1
+expect-link s geometry from g
+expect-link set_position1 geometry from s
+
+# Opening Math's operator menu makes it active without clearing the other picks.
+point s title
+click
+point set_position1 title
+hold shift
+click
+release shift
+point math1 op
+click
+expect-menu-levels 1
+key esc
+expect-no-menu
+point math1 title
+mark
+hold ctrl
+down
+move -25 -55 6
+up
+release ctrl
+expect-moved math1
+expect-same-move math1 s
+expect-same-move math1 set_position1
+expect-link s geometry none
+expect-link set_position1 geometry from s
+expect-link out geometry from g
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-not-moved math1
+expect-not-moved s
+expect-not-moved set_position1
+expect-link s geometry from g
+expect-link set_position1 geometry from s
+hold ctrl
+key z
+release ctrl
+expect-link set_position1 geometry none
+
 # Cut Set Scale out of the chain and verify that one undo restores it.
 point s out 0
 down

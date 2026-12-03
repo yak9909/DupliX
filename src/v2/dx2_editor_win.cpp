@@ -162,8 +162,9 @@ struct Win {
     double startX = 0, startY = 0, startValue = 0;
     std::vector<MoveOrigin> moveFrom;
     std::vector<uint32_t> moveFrames;
+    std::vector<uint32_t> detachNodes;
     dx5::Pt frameDelta;
-    dx5::Graph frameMoveBefore;
+    dx5::Graph moveBefore;
     uint32_t wireReroute = 0;
     bool moved = false;
     std::string grabLabel;
@@ -1626,6 +1627,7 @@ void PaintPanel(HDC dc, const RECT& client)
         L"Wheel: zoom.  Middle-drag: pan.  Home: fit.\n"
         L"Drag a macro onto a value to link it; double-click it to rename.\n"
         L"Ctrl+J: frame the selection. Ctrl+drag a reroute: wire it.\n"
+        L"Ctrl+drag a node: detach and move it. Esc or right-click: cancel.\n"
         L"Delete: remove the selection. Ctrl+Z: undo.\n"
         L"Keys go on Macro / Int Macro in the Effect Controls.";
     DrawTextW(dc, hint, -1, &help, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
@@ -1690,8 +1692,9 @@ void ClearMove()
 {
     g_win.moveFrom.clear();
     g_win.moveFrames.clear();
+    g_win.detachNodes.clear();
     g_win.frameDelta = {};
-    g_win.frameMoveBefore = {};
+    g_win.moveBefore = {};
     g_win.offsetUpstream = false;
 }
 
@@ -1716,7 +1719,7 @@ bool PrepareMove(const std::vector<uint32_t>& nodes, const std::vector<uint32_t>
     for (uint32_t id : nodes)
         if (const dx5::Node* n = g.Find(id); n && !covered(dx5::FrameOfNode(g, n->key)))
             g_win.moveFrom.push_back({id, n->x, n->y});
-    if (!g_win.moveFrames.empty()) g_win.frameMoveBefore = g;
+    if (!g_win.moveFrames.empty()) g_win.moveBefore = g;
     return !g_win.moveFrom.empty() || !g_win.moveFrames.empty();
 }
 
@@ -1765,7 +1768,7 @@ void EndGrab(bool cancel)
 {
     if (cancel) {
         if (g_win.moveFrames.empty()) MoveFromStart(g_win.start);
-        else G() = std::move(g_win.frameMoveBefore);
+        else G() = std::move(g_win.moveBefore);
     } else {
         InsertMovedNode(g_win.grabNewlyAdded);
     }
@@ -1773,6 +1776,20 @@ void EndGrab(bool cancel)
     ClearMove();
     if (GetCapture() == g_win.wnd) ReleaseCapture();
     if (!cancel || g_win.grabNewlyAdded) Save(g_win.grabLabel.c_str());
+    Redraw();
+}
+
+bool IsDetachMove()
+{
+    return g_win.drag == Drag::Move && !g_win.detachNodes.empty();
+}
+
+void CancelDetachMove()
+{
+    if (g_win.s && g_win.moved) G() = std::move(g_win.moveBefore);
+    g_win.drag = Drag::None;
+    ClearMove();
+    if (GetCapture() == g_win.wnd) ReleaseCapture();
     Redraw();
 }
 
@@ -4126,7 +4143,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         break;
     case WM_LBUTTONDOWN: {
-        if (!s || IsRightDrag(g_win.drag)) return 0;
+        if (!s || IsRightDrag(g_win.drag) || IsDetachMove()) return 0;
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         if (g_win.drag == Drag::Grab) {
             MoveFromStart(p);
@@ -4218,10 +4235,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 if (canMove) g_win.drag = Drag::Move;
             }
         } else if (hi.what == Hit::Title) {
+            const bool detach = Held(VK_CONTROL);
+            const bool picked = (detach && g_win.selected == hi.node) ||
+                                std::find(g_win.multi.begin(), g_win.multi.end(), hi.node) != g_win.multi.end();
             bool deselected = false;
-            if (!shift && std::find(g_win.multi.begin(), g_win.multi.end(), hi.node) == g_win.multi.end())
-                g_win.parts.clear();
-            if (shift) {
+            if ((!shift || detach) && !picked) g_win.parts.clear();
+            if (shift && !detach) {
                 // Shift: pick more nodes (Ctrl+G groups them)
                 if (g_win.selected && std::find(g_win.multi.begin(), g_win.multi.end(), g_win.selected) == g_win.multi.end())
                     g_win.multi.push_back(g_win.selected);
@@ -4229,14 +4248,19 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 deselected = it != g_win.multi.end();
                 if (deselected) g_win.multi.erase(it);
                 else g_win.multi.push_back(hi.node);
-            } else if (std::find(g_win.multi.begin(), g_win.multi.end(), hi.node) == g_win.multi.end()) {
+            } else if (!picked) {
                 g_win.multi.clear();
             }
             if (!deselected) g_win.selected = hi.node;
             else if (g_win.selected == hi.node) g_win.selected = g_win.multi.empty() ? 0 : g_win.multi.back();
             g_win.drag = Drag::Move;
-            if (deselected) PrepareMove({hi.node}, {});
-            else PrepareMove(PickedNodes(), g_win.parts);
+            if (deselected) {
+                PrepareMove({hi.node}, {});
+            } else {
+                auto nodes = PickedNodes();
+                PrepareMove(nodes, g_win.parts);
+                if (detach) g_win.detachNodes = std::move(nodes);
+            }
         } else if (hi.what == Hit::GroupOpen) {
             g_win.selected = hi.node;
             OpenNode(hi.node);
@@ -4334,7 +4358,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MBUTTONDOWN:
-        if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag)) return 0;
+        if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag) || IsDetachMove()) return 0;
         g_win.drag = Drag::Pan;
         g_win.start = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         g_win.startX = g_win.panX, g_win.startY = g_win.panY;
@@ -4350,7 +4374,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         g_win.now = p;
         const int dx = p.x - g_win.start.x, dy = p.y - g_win.start.y;
-        if (std::abs(dx) > 3 || std::abs(dy) > 3) g_win.moved = true;
+        if (!g_win.moved && (std::abs(dx) > 3 || std::abs(dy) > 3)) {
+            if (IsDetachMove()) {
+                if (g_win.moveFrames.empty()) g_win.moveBefore = G();
+                dx5::DetachKeepingLinks(G(), g_win.detachNodes);
+            }
+            g_win.moved = true;
+        }
         if ((g_win.drag == Drag::Move && g_win.moved) || g_win.drag == Drag::Grab) {
             MoveFromStart(p);
         } else if (g_win.drag == Drag::Wire) {
@@ -4402,7 +4432,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (g_win.moved) {
                 MoveFromStart(p);
                 InsertMovedNode(false);
-                Save(g_win.parts.empty() ? "move node" : "move selection");
+                Save(!g_win.detachNodes.empty() ? "detach and move" :
+                     g_win.parts.empty() ? "move node" : "move selection");
             }
             ClearMove();
         } else if (d == Drag::Box) {
@@ -4529,7 +4560,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MBUTTONUP:
-        if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag)) return 0;
+        if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag) || IsDetachMove()) return 0;
         g_win.drag = Drag::None;  // first (see WM_LBUTTONUP)
         ReleaseCapture();
         return 0;
@@ -4544,6 +4575,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         if (g_win.drag == Drag::Grab) {
             if (s && (HWND)l != h) EndGrab(true);
+            return 0;
+        }
+        if (IsDetachMove() && (HWND)l != h) {
+            CancelDetachMove();
             return 0;
         }
         if (g_win.drag != Drag::None && (HWND)l != h) {
@@ -4574,6 +4609,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.ignoreRightUp = g_win.drag == Drag::Grab || ctrl || shift || alt;
         if (g_win.drag == Drag::Grab) {
             EndGrab(true);
+            return 0;
+        }
+        if (IsDetachMove()) {
+            g_win.ignoreRightUp = true;
+            CancelDetachMove();
             return 0;
         }
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
@@ -4638,7 +4678,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_LBUTTONDBLCLK: {
-        if (!s || IsRightDrag(g_win.drag)) return 0;
+        if (!s || IsRightDrag(g_win.drag) || IsDetachMove()) return 0;
         if (g_win.drag == Drag::Grab) return Proc(h, WM_LBUTTONDOWN, w, l);
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         const HitInfo hi = HitTest(p);
@@ -4689,6 +4729,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (w == VK_ESCAPE) EndGrab(true);
             return 0;
         }
+        if (IsDetachMove() && w == VK_ESCAPE) {
+            CancelDetachMove();
+            return 0;
+        }
         if (g_win.drag == Drag::Move || IsRightDrag(g_win.drag)) return 0;
         if ((w == VK_DELETE || w == 'X') && g_win.view == View::Nodes) {
             if (Held(VK_CONTROL)) DeletePickedKeepingLinks(w == 'X');
@@ -4726,6 +4770,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         DestroyWindow(h);
         return 0;
     case WM_DESTROY: {
+        if (IsDetachMove() && s && g_win.moved) G() = std::move(g_win.moveBefore);
         g_win.drag = Drag::None;
         Session* gone = g_win.s;
         if (g_win.edit) g_win.edit = nullptr;
@@ -4847,8 +4892,8 @@ bool EditorShot(const std::wstring& path, int view)
 void GraphReloaded(HWND wnd)
 {
     if (wnd != g_win.wnd) return;
-    if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag)) {
-        if (g_win.drag == Drag::Grab) ClearMove();
+    if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag) || IsDetachMove()) {
+        if (g_win.drag == Drag::Grab || IsDetachMove()) ClearMove();
         g_win.drag = Drag::None;
         g_win.rightPath.clear();
         if (GetCapture() == wnd) ReleaseCapture();
