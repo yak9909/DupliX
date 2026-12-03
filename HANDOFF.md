@@ -5,17 +5,16 @@
 ### 今どこまで
 
 - ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れている（計画 D）。
-- **計画 D:** Task 1〜4 は完了（〜`9dc9eb6`）。Task 5〜10 が残り。
+- **計画 D:** Task 1〜4 は完了（〜`e5ef726`）。Task 5 を Codex `t20261203-094852-28` に依頼中（BASE `efb2077`）。Task 6〜10 が残り。
   - 進み具合・判断・後回しにした指摘は台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md` にある。再開はそこから。
-- **割り込みの不具合の直し（利用者の報告）:** Math → count.x のあとに index → Math.a をつなぐと通ってしまう。Codex が直した（`deb2634`）。レビュー中。
+- **割り込みの不具合の直し（利用者の報告）は完了（`deb2634`・`efb2077`）。** Math → count.x のあとに index → Math.a をつなぐと通ってしまう件。Math の演算子の変更で同じことが起きる道も塞いだ。
   - 要件と報告は同じフォルダーの `bugfix-field-propagation-brief.md`・`-report.md`。
 - 過去の版からアダプターの絵のファイル名を消した（利用者の指示、12/03 10 時ごろ。強制 push 済み）。commit の番号が変わり、新旧の対応は台帳にある。
 
 ### 次の手（この順）
 
-1. 不具合の直しのレビューの結果を受けて直す（台帳の決まりどおり）。済んだら利用者に報告する。
-2. 計画 D の Task 5 から続ける。最後に全体のレビューをする。
-3. そのあと計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）、計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の順に進める。
+1. 計画 D の Task 5 の結果をレビューに回し、Task 10 まで続ける。最後に全体のレビューをする。
+2. そのあと計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）、計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の順に進める。
 
 ### 利用者に伝えること・試してもらうこと
 
