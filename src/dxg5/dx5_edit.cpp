@@ -670,6 +670,17 @@ bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why)
         if (why) *why = n->type + " has no operation " + op;
         return false;
     }
+    // An operator change can reactivate a stored wire.
+    Node proposed = *n;
+    proposed.text = op;
+    if (IsFieldValue(g, proposed, 0) && !IsField(g, id, 0)) {
+        const std::string refusal = DownstreamFieldRefusal(g, *n);
+        if (!refusal.empty()) {
+            if (why) *why = refusal;
+            return false;
+        }
+    }
+
     const MathOpDef* previous = MathOpOf(*n);
     for (int k = 0; k < next->arity && k < (int)n->inputs.size(); ++k) {
         InputSlot& s = n->inputs[k];
@@ -680,7 +691,7 @@ bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why)
         s.value = Value{};
         if (type != Type::Any) s.value.type = type;
     }
-    n->text = op;
+    n->text = std::move(proposed.text);
     return true;
 }
 

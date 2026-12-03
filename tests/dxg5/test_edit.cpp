@@ -224,6 +224,31 @@ TEST(field_through_inactive_math_link_ok)
     CHECK(Connect(g, index, 0, first, "a", &why));
     CHECK(IsField(g, first, 0));
     CHECK(!IsField(g, second, 0));
+
+    const std::string before = Serialize(g);
+    CHECK(!SetMathOp(g, second, "add", &why));
+    CHECK(why == "g.count.x cannot vary per element (through math2)");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(field_connected_to_hidden_math_input_refused_on_activation)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t grid = g.FindKey("g")->id;
+    const uint32_t math = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    std::string why;
+    CHECK(SetMathOp(g, math, "sin", &why));
+    CHECK(Connect(g, math, 0, grid, "count.x", &why));
+    CHECK(Connect(g, index, 0, math, "b", &why));
+    CHECK(g.Find(math)->In("b")->link.from == index);
+    CHECK(!LinkActive(g, *g.Find(math), 1));
+    CHECK(!IsField(g, math, 0));
+
+    const std::string before = Serialize(g);
+    CHECK(!SetMathOp(g, math, "add", &why));
+    CHECK(why == "g.count.x cannot vary per element (through math1)");
+    CHECK(Serialize(g) == before);
 }
 
 TEST(field_through_expression_refused)
