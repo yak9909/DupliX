@@ -39,6 +39,8 @@ expect-not-moved s
 shot nodes build/test/editor/shots/nodeops_frame.png
 expect-file build/test/editor/shots/nodeops_frame.png
 
+# A Shift state in the window's input queue must not turn this click into a deselect.
+expect-system-shift-ignored
 point frame-title Grid part
 click
 key delete

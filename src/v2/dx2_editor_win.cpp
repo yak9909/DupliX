@@ -211,9 +211,9 @@ struct Win {
     bool dragTurn = false;  // the Scrub drags an arrangement's Turn (dragNode: the arrangement)
 } g_win;
 
-// keys held: the real ones, or those a test script holds
+// Keys and mouse buttons held by a test script.
 std::set<int> g_testHeld;
-bool Held(int vk) { return g_testHeld.count(vk) != 0 || GetKeyState(vk) < 0; }
+bool Held(int vk);
 
 // The graph the node view shows: the effect's, or the inside of what is opened.
 dx5::Graph& G() { return g_win.frames.empty() ? g_win.s->graph : g_win.frames.back().graph; }
@@ -3568,6 +3568,12 @@ struct TestRun {
 TestRun g_test;
 int g_testResult = -1;
 
+bool Held(int vk)
+{
+    // The script owns the input state, including keys it has not pressed.
+    return g_test.active ? g_testHeld.count(vk) != 0 : GetKeyState(vk) < 0;
+}
+
 std::vector<std::string> Words(const std::string& s)
 {
     std::vector<std::string> w;
@@ -3748,6 +3754,16 @@ void TestStep(const std::string& line)
         const int vk = key == "shift" ? VK_SHIFT : key == "alt" ? VK_MENU : VK_CONTROL;
         if (c == "hold") g_testHeld.insert(vk);
         else g_testHeld.erase(vk);
+    } else if (c == "expect-system-shift-ignored") {
+        std::array<BYTE, 256> saved{};
+        if (!GetKeyboardState(saved.data())) return Check(false, "GetKeyboardState failed");
+        auto ambient = saved;
+        ambient[VK_SHIFT] |= 0x80;
+        ambient[VK_LSHIFT] |= 0x80;
+        if (!SetKeyboardState(ambient.data())) return Check(false, "SetKeyboardState failed");
+        const bool ignored = GetKeyState(VK_SHIFT) < 0 && !Held(VK_SHIFT);
+        const bool restored = SetKeyboardState(saved.data()) != FALSE;
+        Check(ignored && restored, line);
     } else if (c == "mark") {
         g_test.marked.clear();
         for (const dx5::Node& n : G().nodes) g_test.marked[n.key] = {n.x, n.y};
