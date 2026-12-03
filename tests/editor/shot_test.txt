@@ -34,4 +34,63 @@ fit
 expect-title-color position1 math1
 shot nodes build/test/editor/shots/batch2_position_after.png
 expect-file build/test/editor/shots/batch2_position_after.png
+
+# Geometry rows on generators and Set nodes.
+point 125 650
+hold shift
+key a
+release shift
+type points
+menu-click Points
+click
+expect-node points1
+point 375 650
+hold shift
+key a
+release shift
+type circle
+menu-click Circle
+click
+expect-node circle1
+point 625 650
+hold shift
+key a
+release shift
+type set position
+menu-click Set Position
+click
+expect-node set_position1
+fit
+expect-socket-y g in elm above in count
+expect-socket-y points1 in elm above in count
+expect-socket-y circle1 in elm above in count
+expect-socket-y set_position1 in geometry same out 0
+expect-socket-y set_position1 in geometry above in where
+
+# The displayed Element sockets accept wires at their new positions.
+point circle1 out 0
+down
+move 12 0 3
+point points1 in elm
+up
+expect-link points1 elm from circle1
+point points1 out 0
+down
+move 12 0 3
+point g in elm
+up
+expect-link g elm from points1
+
+point g title
+click
+shot nodes build/test/editor/shots/b1b_grid.png
+expect-file build/test/editor/shots/b1b_grid.png
+point circle1 title
+click
+shot nodes build/test/editor/shots/b1b_circle.png
+expect-file build/test/editor/shots/b1b_circle.png
+point set_position1 title
+click
+shot nodes build/test/editor/shots/b1b_set_position.png
+expect-file build/test/editor/shots/b1b_set_position.png
 end

@@ -195,12 +195,11 @@ move 10 0 2
 point g2 in spacing
 up
 
-# Grid's lower Element socket takes geometry. Move Math A alongside it
-# to provide a compatible socket just below the open Spacing adapter.
+# Move Math A just below Grid's open Spacing adapter.
 zoom 1
 point m title
 down
-move 270 285 1
+move 270 305 1
 up
 
 point m2 out 0

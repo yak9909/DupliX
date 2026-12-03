@@ -308,14 +308,44 @@ bool HasPartPorts(const dx5::Node& n, int k)
     const dx5::Node* before = g_win.lifted && g_win.liftNode == n.id ? g_win.liftBefore.Find(n.id) : nullptr;
     return before && hasPart(before->inputs[k]);
 }
-// a vector input shown as rows: its name's row, then a box a component (Rack design 7.1, as Blender draws it)
-int RowsOf(const dx5::Node& n, int k) { return !Shown(n, k) ? 0 : VecRows(n, k) ? 1 + VecDims(n, k) : 1; }
-int ShownIndex(const dx5::Node& n, int k)
+bool IsGeometryInput(const dx5::Node& n, int k)
 {
-    int r = 0;
-    for (int i = 0; i < k; i++) r += RowsOf(n, i);
-    return r;
+    const dx5::InputDef* d = InDef(n, n.inputs[k].name);
+    return d && d->type == dx5::Type::Geometry;
 }
+
+struct SocketRows {
+    std::vector<int> inputs;  // row by input index
+    int count;
+};
+
+SocketRows RowsFor(const dx5::Node& n, const std::vector<dx5::OutputDef>& outs)
+{
+    // Outputs keep their rows. A Geometry input can share a same-named output row because it has no value box.
+    SocketRows rows{std::vector<int>(n.inputs.size(), -1), (int)outs.size() + TextRows(n)};
+    std::vector<bool> paired(outs.size(), false);
+    for (const bool geometry : {true, false}) {
+        for (int i = 0; i < (int)n.inputs.size(); i++) {
+            if (!Shown(n, i) || IsGeometryInput(n, i) != geometry) continue;
+            if (geometry) {
+                for (int out = 0; out < (int)outs.size(); out++) {
+                    if (paired[out] || outs[out].type != dx5::Type::Geometry || outs[out].name != n.inputs[i].name)
+                        continue;
+                    rows.inputs[i] = out;
+                    paired[out] = true;
+                    break;
+                }
+                if (rows.inputs[i] >= 0) continue;
+            }
+            rows.inputs[i] = rows.count++;
+            if (VecRows(n, i)) rows.count += VecDims(n, i);
+        }
+    }
+    return rows;
+}
+
+SocketRows RowsFor(const dx5::Node& n) { return RowsFor(n, dx5::OutputsOf(G(), n)); }
+int InputRow(const dx5::Node& n, int in) { return RowsFor(n).inputs[in]; }
 // "count" / "count.x": what the edits call an input or one of its rows
 std::string SlotName(const dx5::Node& n, int k, int axis)
 {
@@ -327,8 +357,6 @@ double Component(const dx5::InputSlot& s, int axis)
     if (!dx5::Convert(s.value, dx5::Type::Vector, &v)) return 0;
     return axis == 0 ? v.v.x : axis == 1 ? v.v.y : v.v.z;
 }
-int ShownCount(const dx5::Node& n) { return ShownIndex(n, (int)n.inputs.size()); }
-
 // ---- layout ----
 RECT CanvasRect()
 {
@@ -339,10 +367,9 @@ RECT CanvasRect()
     c.bottom = std::max(c.top, c.bottom - kStatusH);
     return c;
 }
-int FirstInputRow(const dx5::Node& n) { return NumOutputs(n) + TextRows(n); }
 // a length of the node view on the screen
 int Z(double v) { return (int)std::lround(v * g_win.zoom); }
-int WorldH(const dx5::Node& n) { return kTitleH + (FirstInputRow(n) + ShownCount(n)) * kRowH + 4; }
+int WorldH(const dx5::Node& n) { return kTitleH + RowsFor(n).count * kRowH + 4; }
 dx5::Pt ToGraph(POINT client)
 {
     return {(client.x - g_win.panX) / g_win.zoom, (client.y - kTabH - g_win.panY) / g_win.zoom};
@@ -356,10 +383,10 @@ RECT NodeRect(const dx5::Node& n)
     const POINT p = ToScreen({n.x, n.y});
     return {p.x, p.y, p.x + Z(kNodeW), p.y + Z(WorldH(n))};
 }
-int RowTop(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + row * kRowH); }
-int RowMid(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + row * kRowH + kRowH / 2); }
-POINT OutPort(const dx5::Node& n, int out) { return {NodeRect(n).right, RowMid(n, out)}; }
-POINT InPort(const dx5::Node& n, int in) { return {NodeRect(n).left, RowMid(n, FirstInputRow(n) + ShownIndex(n, in))}; }
+int RowTop(const dx5::Node& n, int row) { return ToScreen({n.x, n.y}).y + Z(kTitleH + row * kRowH); }
+int RowMid(const dx5::Node& n, int row) { return ToScreen({n.x, n.y}).y + Z(kTitleH + row * kRowH + kRowH / 2); }
+POINT OutPort(const dx5::Node& n, int out) { return {ToScreen({n.x, n.y}).x + Z(kNodeW), RowMid(n, out)}; }
+POINT InPort(const dx5::Node& n, int in) { return {ToScreen({n.x, n.y}).x, RowMid(n, InputRow(n, in))}; }
 // a vector input's component boxes: the whole width but a margin at the left for the adapter's brace (Rack design 7.2)
 constexpr int kVecBoxL = 22, kVecBoxR = 6;
 // the adapter: a block out at the node's left edge, its sockets in the middle of it
@@ -368,8 +395,8 @@ constexpr int kAdapterW = 20;
 constexpr int kAdapterTop = -2;
 RECT AdapterBlock(const dx5::Node& n, int in)
 {
-    const int row = FirstInputRow(n) + ShownIndex(n, in) + 1;
-    const long x = NodeRect(n).left;
+    const int row = InputRow(n, in) + 1;
+    const long x = ToScreen({n.x, n.y}).x;
     return {x - Z(kAdapterW), RowTop(n, row) + Z(2), x, RowTop(n, row + VecDims(n, in)) - Z(2)};
 }
 POINT AdapterTop(const dx5::Node& n, int in)
@@ -381,7 +408,7 @@ POINT AdapterTop(const dx5::Node& n, int in)
 // a component's socket on the adapter, at its box's row (Rack design 7.2)
 POINT PartPort(const dx5::Node& n, int in, int axis)
 {
-    return {NodeRect(n).left - Z(kAdapterW / 2), RowMid(n, FirstInputRow(n) + ShownIndex(n, in) + 1 + axis)};
+    return {ToScreen({n.x, n.y}).x - Z(kAdapterW / 2), RowMid(n, InputRow(n, in) + 1 + axis)};
 }
 dx5::LegLayout Layout()
 {
@@ -438,13 +465,15 @@ int RerouteR() { return std::max(2, Z(FrameLay().rerouteR)); }
 // an input's value field; a vector input's component box (axis < 0: its X box)
 RECT ValueRect(const dx5::Node& n, int in, int axis = -1)
 {
-    const RECT r = NodeRect(n);
+    const long x = ToScreen({n.x, n.y}).x;
+    const long right = x + Z(kNodeW);
+    const int row = InputRow(n, in);
     if (VecRows(n, in)) {
-        const int y = RowTop(n, FirstInputRow(n) + ShownIndex(n, in) + 1 + std::max(axis, 0));
-        return {r.left + Z(kVecBoxL), y + 1, r.right - Z(kVecBoxR), y + Z(kRowH) - 1};
+        const int y = RowTop(n, row + 1 + std::max(axis, 0));
+        return {x + Z(kVecBoxL), y + 1, right - Z(kVecBoxR), y + Z(kRowH) - 1};
     }
-    const int y = RowTop(n, FirstInputRow(n) + ShownIndex(n, in));
-    return {r.left + Z(kNodeW / 2), y + 1, r.right - Z(6), y + Z(kRowH) - 1};
+    const int y = RowTop(n, row);
+    return {x + Z(kNodeW / 2), y + 1, right - Z(6), y + Z(kRowH) - 1};
 }
 RECT TextRect(const dx5::Node& n)
 {
@@ -548,7 +577,7 @@ HitInfo HitTest(POINT p)
         if (Z(kRowH) < 12) return {Hit::Title, n.id, 0};
         if (TextRows(n) && In(TextRect(n), p)) return {dx5::IsMathFamily(n.type) ? Hit::OpRow : Hit::ExprText, n.id, 0};
         for (int i = 0; i < (int)n.inputs.size(); i++) {
-            if (!Shown(n, i)) continue;
+            if (!Shown(n, i) || IsGeometryInput(n, i)) continue;
             if (VecRows(n, i)) {
                 for (int a = 0; a < VecDims(n, i); a++)
                     if (In(ValueRect(n, i, a), p)) {
@@ -1203,7 +1232,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
     const dx5::InputSlot& in = n.inputs[i];
     const RECT r = NodeRect(n);
     const int dims = VecDims(n, i);
-    const int nameRow = FirstInputRow(n) + ShownIndex(n, i);
+    const int nameRow = InputRow(n, i);
     const RECT nr = {r.left + Z(10), RowTop(n, nameRow), r.right - Z(10), RowTop(n, nameRow + 1)};
     Text(dc, name, nr, kDim, DT_LEFT);
     const bool adapter = HasPartPorts(n, i) || IsPopout(n, i);
@@ -1442,6 +1471,7 @@ void PaintNodes(HDC dc, const RECT& client)
         Text(dc, NodeTitle(g, n), t, kText, DT_LEFT);
         SelectObject(dc, g_win.zFont);
         const std::vector<dx5::OutputDef> outs = dx5::OutputsOf(g, n);
+        const SocketRows rows = RowsFor(n, outs);
         for (int k = 0; k < (int)outs.size(); k++) {
             RECT orow = {r.left + Z(10), RowTop(n, k), r.right - Z(12), RowTop(n, k) + Z(kRowH)};
             Text(dc, dx5::SocketLabel(outs[k].name), orow, kDim, DT_RIGHT);
@@ -1475,10 +1505,15 @@ void PaintNodes(HDC dc, const RECT& client)
             Text(dc, "\xE2\x96\xBE", box, kDim, DT_RIGHT);  // ▾
         }
         for (int i = 0; i < (int)n.inputs.size(); i++) {
-            if (!Shown(n, i)) continue;
+            const int row = rows.inputs[i];
+            if (row < 0) continue;
             const dx5::InputSlot& in = n.inputs[i];
+            if (row < (int)outs.size()) {
+                Port(dc, InPort(n, i), TypeColor(dx5::Type::Geometry), in.link.from != 0);
+                continue;
+            }
             const dx5::InputDef* id = InDef(n, in.name);
-            RECT lr = {r.left + Z(10), RowTop(n, FirstInputRow(n) + ShownIndex(n, i)), r.left + Z(kNodeW / 2 - 4), 0};
+            RECT lr = {r.left + Z(10), RowTop(n, row), r.left + Z(kNodeW / 2 - 4), 0};
             lr.bottom = lr.top + Z(kRowH);
             // a math node's input says what its operator takes (rot_apply: a is a Rotation, b a Vector)
             const dx5::Type mt = dx5::MathInputType(g, n, i);
@@ -3692,6 +3727,15 @@ void TestStep(const std::string& line)
         std::error_code error;
         const auto size = std::filesystem::file_size(W(Rest(line, 1)), error);
         Check(!error && size > 0, line);
+    } else if (c == "expect-socket-y") {
+        if (w.size() != 7 || (w[4] != "above" && w[4] != "same") ||
+            (w[2] != "in" && w[2] != "out") || (w[5] != "in" && w[5] != "out"))
+            return Check(false, "expected: expect-socket-y NODE in|out SOCKET above|same in|out SOCKET");
+        POINT a{}, b{};
+        if (!NodePoint({"point", w[1], w[2], w[3]}, &a) || !NodePoint({"point", w[1], w[5], w[6]}, &b))
+            return Check(false, "no such socket: " + line);
+        Check(w[4] == "above" ? a.y < b.y : a.y == b.y,
+              line + " (y: " + std::to_string(a.y) + ", " + std::to_string(b.y) + ")");
     } else if (c == "wait") {
         g_test.waitUntil = GetTickCount64() + (ULONGLONG)num(1);
     } else if (c == "hold" || c == "release") {
