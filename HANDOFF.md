@@ -5,7 +5,7 @@
 ### 今どこまで
 
 - ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れている（計画 D）。
-- **計画 D:** Task 1〜5 は完了（〜`d202822`）。Task 6 を Codex `t20261203-100859-29` に依頼中（BASE `d202822`）。Task 7〜10 が残り。
+- **計画 D:** Task 1〜6 は完了（〜`6fa7b17`）。Task 7 を Codex `t20261203-102837-31` に依頼中（BASE `6fa7b17`）。Task 8〜10（エディター）が残り。
   - 進み具合・判断・後回しにした指摘は台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md` にある。再開はそこから。
 - **割り込みの不具合の直し（利用者の報告）は完了（`deb2634`・`efb2077`）。** Math → count.x のあとに index → Math.a をつなぐと通ってしまう件。Math の演算子の変更で同じことが起きる道も塞いだ。
   - 要件と報告は同じフォルダーの `bugfix-field-propagation-brief.md`・`-report.md`。
@@ -13,7 +13,7 @@
 
 ### 次の手（この順）
 
-1. 計画 D の Task 6 の結果をレビューに回し、Task 10 まで続ける。最後に全体のレビューをする。
+1. 計画 D の Task 7 の結果をレビューに回し、Task 10 まで続ける。最後に全体のレビューをする。
 2. そのあと計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）、計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の順に進める。
 
 ### 利用者に伝えること・試してもらうこと
