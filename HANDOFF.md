@@ -18,6 +18,8 @@
 - 利用者: 「わざわざ確認しなくていい。進めて」（計画は確認なしで実行する）。
 - **計画 D を Subagent-driven で実行中。** 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（再開はここから）。Codex への共通の決まりは同じフォルダーの `implementer-contract.md`。Task 1〜4 は完了（〜`9dc9eb6`）。
   - **割り込み（利用者の報告、12/03 朝）:** Math → count.x のあとに index → Math.a をつなぐと通ってしまう（Connect がつなぐ入力しか見ない）。原因は調べ済み。直しを Codex `t20261203-091043-26` に依頼中（要件 `.superpowers/sdd/2026-12-03-node-ops-d/bugfix-field-propagation-brief.md`）。終わったらレビュー → 利用者に報告 → Task 5。
+  - **利用者の指示（12/03 9 時台）: アダプターの絵のファイル名を指す記述を、過去の版からも消す。** 今の文書と `.superpowers/` からは消した。過去の版は 5 つの commit に残る（`git log --all -S` に絵のファイル名を渡して探す。**ファイル名をどの文書にも書かないこと**）。
+    - Codex の直しが commit し終わってから: `git filter-branch --tree-filter`（`4de5b20^..feat/mvp`）でファイル名を「利用者の手元の絵」に置き換える → `refs/original` を消し reflog を切って gc → `git log --all -S` が 0 件 → `git push --force-with-lease`。commit の番号はまた変わる。
   - 利用者に伝えること: Task 2 で、Expression の出力の順が変わったとき要素の線（X / Y / Z）も正しい出力に付け替えるようになった（不具合の直し。該当する古いグラフでは結果が変わる）。
 - 利用者の設定: 利用枠の見張りの週間枠は「見ない」（12/03 01 時、利用者の指示）。5 時間枠は 90% で止める。
 
