@@ -1,22 +1,19 @@
-# 引き継ぎメモ（最新: 2026-12-03 9 時台）
+# 引き継ぎメモ（最新: 2026-12-03 17 時台）
 
 ## 再開の手順
 
 ### 今どこまで
 
-- ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れている（計画 D）。
-- **計画 D:** 10 タスクすべて完了（〜`43d0a3c`）。途中で入れた不具合の直し 2 つ（要素ごとの値の伝わり、Expression の Macro ノードの重複 `ee4fdac`）も完了。全体レビューは「直せばマージ可」。最後の直し（Each のゾーンの中の線がループとして断られる件ほか 8 項目、`final-fix-brief.md`）を Codex `t20261203-135450-41` が作業中に**使用量の上限で中断（再開 12/03 16:44、16:46 に再開の予約あり）**。
-  - 直しは作業ツリーにある（commit していない 10 ファイル: `src/dxg5`・`src/v2`・`tests`）。消さない。
-  - 再開: `continue_task_id = t20261203-135450-41` で「試験を流し直し、全部 PASS なら commit、`final-fix-report.md`」。そのあと再レビュー 1 回（FIX_BASE `2dcc395`）。
-  - エディターの台本は、今後 9 本を流す。従来の 7 本に、`tests/editor/nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `tests/editor/nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
-  - 進み具合・判断・後回しにした指摘は台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md` にある。再開はそこから。
-- **割り込みの不具合の直し（利用者の報告）は完了（`deb2634`・`efb2077`）。** Math → count.x のあとに index → Math.a をつなぐと通ってしまう件。Math の演算子の変更で同じことが起きる道も塞いだ。
-  - 要件と報告は同じフォルダーの `bugfix-field-propagation-brief.md`・`-report.md`。
-- 過去の版からアダプターの絵のファイル名を消した（利用者の指示、12/03 10 時ごろ。強制 push 済み）。commit の番号が変わり、新旧の対応は台帳にある。
+- ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れた（計画 D）。
+- **計画 D は完了（`e75f610..79ed856`）。** 10 タスク、不具合の直し 2 つ、全体レビューの最後の直し 8 項目（`073cdfe`、報告 `79ed856`）。再レビューは「8 項目すべて直っている、新しい重大な不具合なし」。
+  - 確かめた試験（`79ed856`）: ビルド 3 つ（消してから作り直し）、`dxg5_test` 4,279 件 失敗 0、エディターの台本 9 本 PASS（485 件）。
+  - エディターの台本は今後 9 本を流す。従来の 7 本に、`nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
+  - 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に、判断（`Ruling:` 16 件）と後回しにした指摘がある。統合の方法が決まるまで消さない。
+- **利用者の回答待ち:** finishing-a-development-branch の 3 択（1. `main` にローカルでマージ、2. push して PR、3. このまま残す）。`feat/mvp` には次の計画 B・C も積む予定なので、それも踏まえて選んでもらう。
 
 ### 次の手（この順）
 
-1. 全体レビューの指摘を、1 回の直し（Codex に全部まとめて）と 1 回の再レビューで片付ける（subagent-driven-development の `references/final-review.md`）。そのあと台帳の `Ruling:` を全部まとめて利用者に報告し、finishing-a-development-branch。
+1. 利用者の 3 択の回答に従う。
 2. そのあと計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）、計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の順に進める。
 
 ### 利用者に伝えること・試してもらうこと
@@ -24,7 +21,8 @@
 - Task 2 で、Expression の出力の順が変わったとき、要素の線（X / Y / Z）も正しい出力に付け替えるようになった。不具合の直しだが、該当する古いグラフでは結果が変わる。
 - 次の操作は、AE の中では自動で確かめられない。利用者の試用の結果をまだ聞いていない。
   - G・Shift+A・Ctrl+C / Ctrl+V・Shift+D・Ctrl+Z。
-  - AE のショートカットが反応してしまわないか。
+  - AE のショートカットが反応してしまわないか。Alt を離したときに AE のメニューに入ってしまわないか。
+- 新しいノードを線の上に落とすと、その線に挟み込まれるようになった（Alt を押しながらだと挟まない）。
 
 ### 気を付けること
 
