@@ -5,9 +5,8 @@
 ### 今どこまで
 
 - ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れている（計画 D）。
-- **計画 D:** 核の Task 1〜7 は完了（〜`e6f4cca`）。Task 8（エディター）は `57e32b6`。レビューの直し 1 を Codex `t20261203-111156-33` が作業中に**使用量の上限で中断（再開 12/03 11:43、11:44 に再開の予約あり）**。Task 9・10 が残り。
-  - 作業ツリーに commit していない変更あり（`dx2_editor_win.cpp`、`tests/editor/nodeops_reroute_*.txt`）。消さない。
-  - 再開: `continue_task_id = t20261203-111156-33` で「台本 8 本を流し直し、全部 PASS なら 1 commit、報告に直し 1」。そのあと再レビュー（FIX_BASE `57e32b6`）→ Task 9。
+- **計画 D:** Task 1〜8 は完了（〜`547cb93`）。Task 9 を Codex `t20261203-115252-36` に依頼中（BASE `547cb93`）。Task 10 が残り。
+  - エディターの台本は、今後 7 本と `tests/editor/nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）の 8 本を流す。
   - 進み具合・判断・後回しにした指摘は台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md` にある。再開はそこから。
 - **割り込みの不具合の直し（利用者の報告）は完了（`deb2634`・`efb2077`）。** Math → count.x のあとに index → Math.a をつなぐと通ってしまう件。Math の演算子の変更で同じことが起きる道も塞いだ。
   - 要件と報告は同じフォルダーの `bugfix-field-propagation-brief.md`・`-report.md`。
@@ -15,7 +14,7 @@
 
 ### 次の手（この順）
 
-1. 計画 D の Task 8 の結果をレビューに回し（撮影の PNG は Opus が見る）、Task 10 まで続ける。最後に全体のレビューをする。
+1. 計画 D の Task 9 の結果をレビューに回し（撮影の PNG は Opus が見る）、Task 10 まで続ける。最後に全体のレビューをする。
 2. そのあと計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）、計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の順に進める。
 
 ### 利用者に伝えること・試してもらうこと
