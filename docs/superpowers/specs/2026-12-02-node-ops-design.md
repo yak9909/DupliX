@@ -28,6 +28,7 @@
 | 10 | Mute（Ctrl+Alt+RMB）・Lazy Mix・そのほかの Node Wrangler の機能は作らない（6 節） | 筆者の判断 |
 | 11 | ノードを Ctrl+ドラッグすると、線をつなぎ直してノードを切り離し、そのまま動かす（4.11 節。Blender の Alt+ドラッグ「Detach」に当たる） | 利用者（12/03） |
 | 12 | 色を決めていない Frame は背景より濃く描く。範囲選択で Frame（全部入ったとき）と Reroute も選べる（4.5 節） | 利用者（12/03）。細部は筆者の判断 |
+| 13 | 動かして離したとき、カーソルの点が Frame の中ならその Frame に入れる。動かしている間の F で出し入れ（4.5 節。Blender のソースのとおり） | 利用者（12/03） |
 
 ## 2. 作り方の候補（Approaches）
 
@@ -159,7 +160,20 @@
   - Frame は、矩形が範囲の中に全部入ったときだけ選ぶ（Blender と同じ。Frame の中でノードを範囲選択したときに、外の Frame まで選ばないため）。
   - Reroute も、点が範囲に入れば選ぶ（筆者の判断。同じ範囲選択の抜けを一緒に閉じる）。
   - 選んだ Frame・Reroute は、クリックで選んだときと同じに扱う（G・ドラッグで動かす、X / Delete、Ctrl+J、Ctrl+X）。Shift を押した範囲選択は選び足し（今のノードと同じ）。
-- ノードを動かして Frame の上で離しても、Frame には入らない。Blender の F（動かしている間に Frame に出し入れする）は作らない（6 節）。
+- **動かして Frame に入れる（利用者の要望、12/03。Blender main のソースを読んで写した）:**
+  - **どの程度かぶせると入るか:** ノードの重なりではなく、**離したときのマウスの点**が Frame の矩形の中にあるかで決める（Blender `node_find_frame_to_attach`: `BLI_rctf_isect_pt_v(frame の矩形, カーソル)`）。ノードの一部しかかぶっていなくても、カーソルが Frame の中なら入る。逆に、ノードが大きくかぶっていてもカーソルが外なら入らない。
+  - **どの Frame か:** カーソルを含む Frame のうち、いちばん上に描かれているもの（入れ子ならいちばん内側）。動かしている（選んでいる）Frame は相手にしない。
+  - **いつ:** G・タイトルのドラッグ・Shift+A・貼り付け・複製の直後の Grab・Ctrl+ドラッグ（4.11 節）を、離して確定したとき（Blender の G と左ドラッグは `node.translate_attach` ＝ 移動のあとに Attach）。Esc・右クリックでやめたら何も変えない。
+  - **何が入るか（Blender `can_attach_node_to_frame`）:** 動かしたものそれぞれ（ノード・Reroute・Frame）について:
+    - どの Frame にも入っていない → その Frame に入る。
+    - もうその Frame に入っている → 何もしない。
+    - 入っている Frame の中にある（子孫の）Frame に落とした → そちらへ移る。
+    - それ以外（関係のない別の Frame に落とした）→ 何もしない。
+    - Frame を自分の子孫の Frame に入れることはしない。
+  - **動かしている間:** 入る先になる Frame（動かしたもののどれかが入れるとき）を明るく描く（Blender `node_insert_on_frame_flag_set`）。
+  - **Frame から出す:** ドラッグで Frame の外へ動かしても出ない（Frame の矩形が中身に合わせて広がる。Blender の Shrink の Frame と同じ）。出すのは右クリックの「Remove from Frame」か、動かしている間に **F**。
+  - **F（動かしている間。Blender の Transform の「Attach/Detach Frame」）:** 動かしているもののうち Frame に入っているもの（親の Frame も一緒に動かしているものを除く）を、その場で Frame から出す。入っているものが 1 つもなければ、そのときカーソルの下にある Frame に入れる。Esc・右クリックでやめたら元の Frame に戻る。
+  - 線の上に落とす挿入（4.1 節）とは別々に効く（両方起きてよい）。取り消しは移動とまとめて 1 回。
 
 ### 4.6 Ctrl+X と Ctrl+Delete: つながりを保って消す
 
@@ -248,7 +262,7 @@ DupliX の Each のゾーンは、ノードごとの `Node::zone` という明�
 
 - Mute（Ctrl+Alt+RMB）。コードに「効かない線」を表す書き方がないため。
 - Lazy Mix（Shift+Ctrl+RMB）、Node Wrangler のほかの機能（Swap Links、Add Reroutes to Outputs、Merge など）。必要になったら足す。
-- 動かしている間の F（Frame への出し入れ）、Frame の大きさの手動の変更、Frame に文字のブロックを出すこと。
+- Frame の大きさの手動の変更、Frame に文字のブロックを出すこと。（動かしている間の F と、離したときに Frame に入れることは 12/03 に作ると決めた。4.5 節）
 - Auto-Offset のアニメーション。
 - ラック表示での Frame と Reroute（ラックはコードの鎖から作るので出ない）。
 
