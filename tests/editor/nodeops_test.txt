@@ -1,0 +1,68 @@
+# Frame commands on the default graph.
+size 1100 650
+wait 300
+point g title
+click
+point s title
+hold shift
+click
+release shift
+hold ctrl
+key j
+release ctrl
+expect-frame Frame g s
+
+point frame-title Frame
+click
+dbl
+up
+edit Grid part
+expect-frame Grid part g s
+
+mark
+point frame-title Grid part
+down
+move 36 24 4
+up
+expect-moved g
+expect-moved s
+expect-same-move g s
+point frame-title Grid part
+mark
+key g
+move 21 13 3
+expect-moved g
+expect-same-move g s
+key esc
+expect-not-moved g
+expect-not-moved s
+shot nodes build/test/editor/shots/nodeops_frame.png
+expect-file build/test/editor/shots/nodeops_frame.png
+
+point frame-title Grid part
+click
+key delete
+expect-no-frame Grid part
+expect-node g
+expect-node s
+
+point s.scale title
+click
+key tab
+hold ctrl
+key j
+release ctrl
+expect-status Frames cannot go inside an Expression
+expect-no-frame Frame
+key esc
+expect-no-frame Frame
+expect-reroutes 0
+
+# A modified right-click with no drag does not open a menu.
+point 60 540
+hold alt
+rdown
+rup
+release alt
+expect-no-menu
+end

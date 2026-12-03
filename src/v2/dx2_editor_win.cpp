@@ -21,6 +21,7 @@
 //   the ▸ of a group's title     open it (as Tab)
 #include "v2/dx2_editor.h"
 #include "v2/dx2_png.h"
+#include "dxg5/viewparts.h"
 
 #include <windowsx.h>
 
@@ -61,7 +62,7 @@ COLORREF TypeColor(dx5::Type t)
     }
 }
 
-enum class Hit { None, Canvas, Title, GroupOpen, OutPort, InPort, Value, ExprText, OpRow, Macro, UnusedToggle, Back, Panel };
+enum class Hit { None, Canvas, Title, GroupOpen, OutPort, InPort, Value, ExprText, OpRow, Macro, UnusedToggle, Back, Panel, FrameTitle, Reroute };
 struct HitInfo {
     Hit what = Hit::None;
     uint32_t node = 0;
@@ -152,13 +153,17 @@ struct Win {
     int dragIndex = 0, dragAxis = -1;
     double startX = 0, startY = 0, startValue = 0;
     std::vector<MoveOrigin> moveFrom;
+    std::vector<uint32_t> moveFrames;
+    dx5::Pt frameDelta;
+    dx5::Graph frameMoveBefore;
+    uint32_t wireReroute = 0;
     bool moved = false;
     std::string grabLabel;
     bool grabKeepOnCancel = false;
-    bool grabRightUp = false;
+    bool ignoreRightUp = false;
     std::string lastAddedKey;  // the test script's "last", even after undo
     // the edit box: what it edits
-    uint32_t editNode = 0;
+    uint32_t editNode = 0, editFrame = 0;
     int editInput = -1, editMacro = -1, editAxis = -1;
     bool editMacroInt = false, editExprText = false;
     WNDPROC editProc = nullptr;
@@ -172,7 +177,7 @@ struct Win {
     bool codeError = false;
     // opened Expression nodes and groups, outermost first; the nodes picked with Shift (Ctrl+G groups them)
     std::vector<Frame> frames;
-    std::vector<uint32_t> multi;
+    std::vector<uint32_t> multi, parts;
     bool unusedOpen = false;  // the macros panel's "unused" list unfolded
     bool editMultiline = false;
     std::string macroLog;     // the last "macros used / unused" logged
@@ -328,10 +333,18 @@ int FirstInputRow(const dx5::Node& n) { return NumOutputs(n) + TextRows(n); }
 // a length of the node view on the screen
 int Z(double v) { return (int)std::lround(v * g_win.zoom); }
 int WorldH(const dx5::Node& n) { return kTitleH + (FirstInputRow(n) + ShownCount(n)) * kRowH + 4; }
+dx5::Pt ToGraph(POINT client)
+{
+    return {(client.x - g_win.panX) / g_win.zoom, (client.y - kTabH - g_win.panY) / g_win.zoom};
+}
+POINT ToScreen(dx5::Pt p)
+{
+    return {std::lround(p.x * g_win.zoom + g_win.panX), std::lround(p.y * g_win.zoom + g_win.panY) + kTabH};
+}
 RECT NodeRect(const dx5::Node& n)
 {
-    const int x = (int)std::lround(n.x * g_win.zoom + g_win.panX), y = (int)std::lround(n.y * g_win.zoom + g_win.panY) + kTabH;
-    return {x, y, x + Z(kNodeW), y + Z(WorldH(n))};
+    const POINT p = ToScreen({n.x, n.y});
+    return {p.x, p.y, p.x + Z(kNodeW), p.y + Z(WorldH(n))};
 }
 int RowTop(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + row * kRowH); }
 int RowMid(const dx5::Node& n, int row) { return NodeRect(n).top + Z(kTitleH + row * kRowH + kRowH / 2); }
@@ -360,6 +373,43 @@ POINT PartPort(const dx5::Node& n, int in, int axis)
 {
     return {NodeRect(n).left - Z(kAdapterW / 2), RowMid(n, FirstInputRow(n) + ShownIndex(n, in) + 1 + axis)};
 }
+dx5::LegLayout Layout()
+{
+    return {
+        [](uint32_t node, int output) { return ToGraph(OutPort(*G().Find(node), output)); },
+        [](const dx5::WireRef& wire) {
+            const dx5::Node& n = *G().Find(wire.to);
+            const int k = (int)(n.In(wire.input) - n.inputs.data());
+            return ToGraph(wire.axis < 0 ? InPort(n, k) : PartPort(n, k, wire.axis));
+        }
+    };
+}
+
+dx5::FrameLayout FrameLay()
+{
+    return {[](const dx5::Node& n) { return dx5::Box{n.x, n.y, n.x + kNodeW, n.y + WorldH(n)}; }};
+}
+
+RECT FrameRect(uint32_t id, const dx5::FrameLayout& layout)
+{
+    const dx5::Box box = dx5::FrameBox(G(), id, layout);
+    const POINT a = ToScreen({box.l, box.t}), b = ToScreen({box.r, box.b});
+    return {a.x, a.y, b.x, b.y};
+}
+
+RECT FrameTitleRect(RECT r, const dx5::FrameLayout& layout)
+{
+    r.bottom = std::min(r.bottom, r.top + Z(layout.titleH));
+    return r;
+}
+
+bool PartPicked(uint32_t id)
+{
+    return std::find(g_win.parts.begin(), g_win.parts.end(), id) != g_win.parts.end();
+}
+
+int RerouteR() { return std::max(2, Z(FrameLay().rerouteR)); }
+
 // an input's value field; a vector input's component box (axis < 0: its X box)
 RECT ValueRect(const dx5::Node& n, int in, int axis = -1)
 {
@@ -439,7 +489,13 @@ HitInfo HitTest(POINT p)
         return {Hit::Panel, 0, 0};
     }
     if (!g_win.frames.empty() && In(BackRect(), p)) return {Hit::Back, 0, 0};
-    dx5::Graph& g = G();
+    const dx5::Graph& g = G();
+    for (auto it = g.reroutes.rbegin(); it != g.reroutes.rend(); ++it) {
+        const POINT center = ToScreen({it->x, it->y});
+        const double dx = p.x - center.x, dy = p.y - center.y;
+        const int radius = RerouteR();
+        if (dx * dx + dy * dy <= radius * radius) return {Hit::Reroute, it->id};
+    }
     for (auto it = g.nodes.rbegin(); it != g.nodes.rend(); ++it) {
         const dx5::Node& n = *it;
         for (int k = 0; k < NumOutputs(n); k++)
@@ -481,6 +537,9 @@ HitInfo HitTest(POINT p)
         }
         return {Hit::Title, n.id, 0};
     }
+    const auto layout = FrameLay();
+    for (auto it = g.frames.rbegin(); it != g.frames.rend(); ++it)
+        if (In(FrameTitleRect(FrameRect(it->id, layout), layout), p)) return {Hit::FrameTitle, it->id};
     return {Hit::Canvas, 0, 0};
 }
 
@@ -599,24 +658,25 @@ void FillRect(HDC dc, const RECT& r, COLORREF c)
     DeleteObject(b);
 }
 
-void Wire(HDC dc, POINT a, POINT b, COLORREF c, bool dashed)
+void Wire(HDC dc, dx5::Pt a, dx5::Pt b, double minDx, COLORREF c, bool dashed)
 {
     LOGBRUSH lb{BS_SOLID, c, 0};
     HPEN pen = dashed ? ExtCreatePen(PS_GEOMETRIC | PS_DASH, 2, &lb, 0, nullptr) : CreatePen(PS_SOLID, 2, c);
     HGDIOBJ old = SelectObject(dc, pen);
-    const int dx = std::max(Z(40), (int)std::abs(b.x - a.x) / 2);
-    POINT pts[4] = {a, {a.x + dx, a.y}, {b.x - dx, b.y}, b};
+    const auto controls = dx5::WireControls(a, b, minDx);
+    POINT pts[4];
+    std::transform(controls.begin(), controls.end(), pts, ToScreen);
     PolyBezier(dc, pts, 4);
     SelectObject(dc, old);
     DeleteObject(pen);
 }
 
-void Port(HDC dc, POINT p, COLORREF c, bool filled)
+void Port(HDC dc, POINT p, COLORREF c, bool filled, int radius = PortR(), bool picked = false)
 {
     HBRUSH b = CreateSolidBrush(filled ? c : kNodeC);
-    HPEN pen = CreatePen(PS_SOLID, 1, c);
+    HPEN pen = CreatePen(PS_SOLID, 1, picked ? kText : c);
     HGDIOBJ ob = SelectObject(dc, b), op = SelectObject(dc, pen);
-    const int k = PortR();
+    const int k = radius;
     Ellipse(dc, p.x - k, p.y - k, p.x + k + 1, p.y + k + 1);
     SelectObject(dc, ob), SelectObject(dc, op);
     DeleteObject(b), DeleteObject(pen);
@@ -640,6 +700,27 @@ dx5::Type OutType(const dx5::Graph& g, uint32_t node, int out)
     if (!n) return dx5::Type::Float;
     const dx5::Type t = dx5::OutputType(g, *n, out);
     return t == dx5::Type::Any ? dx5::Type::Float : t;
+}
+
+// Remove terminal legs with hidden sockets and upstream legs used only by those wires.
+std::vector<dx5::WireLeg> VisibleLegs(const dx5::Graph& g, const dx5::LegLayout& layout)
+{
+    auto legs = dx5::BuildLegs(g, layout);
+    std::set<uint32_t> visibleReroutes;
+    legs.erase(std::remove_if(legs.begin(), legs.end(), [&](const dx5::WireLeg& leg) {
+        if (leg.endReroute) return false;
+        const dx5::Node& n = *g.Find(leg.wire.to);
+        const dx5::InputSlot& in = *n.In(leg.wire.input);
+        const int axis = leg.wire.axis, k = (int)(&in - n.inputs.data());
+        if (!Shown(n, k) || (axis >= 0 && (!HasPartPorts(n, k) || axis >= VecDims(n, k)))) return true;
+        const auto via = dx5::ViaChain(g, axis < 0 ? in.link : in.part[axis]);
+        visibleReroutes.insert(via.begin(), via.end());
+        return false;
+    }), legs.end());
+    legs.erase(std::remove_if(legs.begin(), legs.end(), [&](const dx5::WireLeg& leg) {
+        return leg.endReroute && !visibleReroutes.count(leg.endReroute);
+    }), legs.end());
+    return legs;
 }
 
 double DistanceSquared(POINT a, POINT b)
@@ -697,12 +778,16 @@ void UpdateWireSnap(POINT p)
     // Opening or closing a popout moves later inputs. Keep the current layout during the search.
     const bool hadPopout = snap.popout;
     Win::WireSnap next;
+    const bool via = g_win.wireReroute != 0;
     const bool scalar = dx5::IsScalarOutput(G(), g_win.dragNode, g_win.dragIndex);
     double best = kSnap * kSnap + 1;
     auto consider = [&](const dx5::Node& n, int k, double distance, int axis, bool popout) {
         if (distance > kSnap * kSnap || distance >= best) return;
         dx5::Graph probe = G();
-        if (!dx5::ConnectSpread(probe, g_win.dragNode, g_win.dragIndex, n.id, SlotName(n, k, axis), nullptr)) return;
+        const std::string input = SlotName(n, k, axis);
+        const bool fits = via ? dx5::ConnectVia(probe, g_win.wireReroute, n.id, input, nullptr)
+                              : dx5::ConnectSpread(probe, g_win.dragNode, g_win.dragIndex, n.id, input, nullptr);
+        if (!fits) return;
         best = distance;
         next = {n.id, k, axis, popout};
     };
@@ -719,7 +804,9 @@ void UpdateWireSnap(POINT p)
             if (!Shown(n, k)) continue;
             const bool parts = HasPartPorts(n, k);
             const bool xyz = XyzAdapter(n, k);
-            if (parts && xyz && scalar) {
+            if (parts && via && scalar) {
+                for (int a = 0; a < VecDims(n, k); a++) consider(n, k, DistanceSquared(p, PartPort(n, k, a)), a, false);
+            } else if (parts && xyz && scalar) {
                 int axis;
                 const double distance = SnapToAdapter(p, n, k, &axis);
                 consider(n, k, distance, axis, false);
@@ -727,7 +814,7 @@ void UpdateWireSnap(POINT p)
                 const int dims = VecDims(n, k);
                 for (int a = 0; a < dims; a++) consider(n, k, DistanceSquared(p, PartPort(n, k, a)), a, false);
             } else {
-                consider(n, k, DistanceSquared(p, InPort(n, k)), -1, xyz && scalar);
+                consider(n, k, DistanceSquared(p, InPort(n, k)), -1, !via && xyz && scalar);
             }
         }
     }
@@ -1137,6 +1224,33 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
     }
 }
 
+void PaintFrames(HDC dc, const RECT& canvas)
+{
+    const auto layout = FrameLay();
+    if (G().frames.empty()) return;
+    HDC swatch = CreateCompatibleDC(dc);
+    HBITMAP pixel = CreateCompatibleBitmap(dc, 1, 1);
+    HGDIOBJ old = SelectObject(swatch, pixel);
+    SelectObject(dc, g_win.zBold);
+    for (const dx5::Frame& f : G().frames) {
+        const RECT r = FrameRect(f.id, layout);
+        RECT visible;
+        if (!IntersectRect(&visible, &r, &canvas)) continue;
+        const COLORREF color = f.color ? RGB((f.color >> 16) & 255, (f.color >> 8) & 255, f.color & 255) : RGB(62, 62, 68);
+        SetPixelV(swatch, 0, 0, color);
+        GdiAlphaBlend(dc, visible.left, visible.top, visible.right - visible.left, visible.bottom - visible.top,
+                      swatch, 0, 0, 1, 1, {AC_SRC_OVER, 0, 170, 0});
+        RECT title = FrameTitleRect(r, layout);
+        FillRect(dc, title, PartPicked(f.id) ? RGB(84, 94, 112) : color);
+        title.left += Z(8);
+        Text(dc, f.name, title, kText, DT_LEFT);
+    }
+    SelectObject(dc, g_win.zFont);
+    SelectObject(swatch, old);
+    DeleteObject(pixel);
+    DeleteDC(swatch);
+}
+
 void PaintNodes(HDC dc, const RECT& client)
 {
     Session* s = g_win.s;
@@ -1157,6 +1271,7 @@ void PaintNodes(HDC dc, const RECT& client)
     SelectObject(dc, g_win.zFont);
     if (!s) return;
     const dx5::Graph& g = G();
+    PaintFrames(dc, c);
     // Each zones: a frame around the nodes inside (design v5 9)
     for (const dx5::Node& z : g.nodes) {
         if (z.type != "each") continue;
@@ -1174,27 +1289,26 @@ void PaintNodes(HDC dc, const RECT& client)
         SelectObject(dc, op), SelectObject(dc, ob);
         DeleteObject(zp);
     }
-    for (const dx5::Node& n : g.nodes)
-        for (int k = 0; k < (int)n.inputs.size(); k++) {
-            const dx5::InputSlot& in = n.inputs[k];
-            const dx5::Node* a = in.link.from ? g.Find(in.link.from) : nullptr;
-            if (!a || !Shown(n, k)) continue;  // a hidden input keeps its wire unseen (design v5 6.2)
-            const dx5::Type t = OutType(g, a->id, in.link.output);
-            // a wire whose type does not fit the operator is kept, red, and not read
-            const COLORREF col = dx5::LinkActive(g, n, k) ? TypeColor(t) : RGB(200, 60, 60);
-            Wire(dc, OutPort(*a, in.link.output), InPort(n, k), col, t != dx5::Type::Geometry && dx5::IsField(g, a->id, in.link.output));
+    const auto layout = Layout();
+    for (const dx5::WireLeg& leg : VisibleLegs(g, layout)) {
+        uint32_t from;
+        int output;
+        bool active = true;
+        if (leg.endReroute) {
+            dx5::RerouteRoot(g, leg.endReroute, &from, &output);
+        } else {
+            const dx5::Node& n = *g.Find(leg.wire.to);
+            const dx5::InputSlot& in = *n.In(leg.wire.input);
+            if (g_win.lifted && g_win.wireReroute && leg.wire.to == g_win.liftNode &&
+                SlotName(n, (int)(&in - n.inputs.data()), leg.wire.axis) == g_win.liftInput) continue;
+            const dx5::Link& link = leg.wire.axis < 0 ? in.link : in.part[leg.wire.axis];
+            from = link.from, output = link.output;
+            active = leg.wire.axis >= 0 || dx5::LinkActive(g, n, (int)(&in - n.inputs.data()));
         }
-    for (const dx5::Node& n : g.nodes)  // into a vector input's rows, through the adapter (Rack design 6.6)
-        for (int k = 0; k < (int)n.inputs.size(); k++) {
-            if (!Shown(n, k) || !HasPartPorts(n, k)) continue;
-            for (int ax = 0; ax < VecDims(n, k); ax++) {
-                const dx5::Link& l = n.inputs[k].part[ax];
-                const dx5::Node* a = l.from ? g.Find(l.from) : nullptr;
-                if (!a) continue;
-                const dx5::Type t = OutType(g, a->id, l.output);
-                Wire(dc, OutPort(*a, l.output), PartPort(n, k, ax), TypeColor(t), dx5::IsField(g, a->id, l.output));
-            }
-        }
+        const dx5::Type type = OutType(g, from, output);
+        Wire(dc, leg.points.front(), leg.points.back(), layout.minDx, active ? TypeColor(type) : RGB(200, 60, 60),
+             type != dx5::Type::Geometry && dx5::IsField(g, from, output));
+    }
     if (g_win.drag == Drag::Wire) {
         const dx5::Node* a = g.Find(g_win.dragNode);
         const auto& snap = g_win.snap;
@@ -1205,7 +1319,11 @@ void PaintNodes(HDC dc, const RECT& client)
             else if (snap.axis >= 0) end = PartPort(*b, snap.input, snap.axis);
             else end = InPort(*b, snap.input);
         }
-        if (a) Wire(dc, OutPort(*a, g_win.dragIndex), end, b ? TypeColor(OutType(g, a->id, g_win.dragIndex)) : kLinkC, false);
+        if (a) {
+            const dx5::Reroute* r = g.FindReroute(g_win.wireReroute);
+            const dx5::Pt start = r ? dx5::Pt{r->x, r->y} : layout.outPort(a->id, g_win.dragIndex);
+            Wire(dc, start, ToGraph(end), layout.minDx, b ? TypeColor(OutType(g, a->id, g_win.dragIndex)) : kLinkC, false);
+        }
     }
     for (const dx5::Node& n : g.nodes) {
         const dx5::NodeDef* d = dx5::DefFor(g, n.type);
@@ -1294,6 +1412,12 @@ void PaintNodes(HDC dc, const RECT& client)
             }
             Port(dc, InPort(n, i), TypeColor(mt != dx5::Type::Any ? mt : id ? id->type : dx5::Type::Float), in.link.from != 0);
         }
+    }
+    for (const dx5::Reroute& r : g.reroutes) {
+        uint32_t from;
+        int output;
+        dx5::RerouteRoot(g, r.id, &from, &output);
+        Port(dc, ToScreen({r.x, r.y}), TypeColor(OutType(g, from, output)), true, RerouteR(), PartPicked(r.id));
     }
     if (g_win.drag == Drag::Box && g_win.moved) {
         HPEN bp = CreatePen(PS_DOT, 1, RGB(170, 190, 230));
@@ -1424,7 +1548,8 @@ void PaintPanel(HDC dc, const RECT& client)
         L"Drag from an output to an input to wire; drag from a wired input to lift its wire.\n"
         L"Wheel: zoom.  Middle-drag: pan.  Home: fit.\n"
         L"Drag a macro onto a value to link it; double-click it to rename.\n"
-        L"Delete: remove the node.  Ctrl+Z: undo.\n"
+        L"Ctrl+J: frame the selection. Ctrl+drag a reroute: wire it.\n"
+        L"Delete: remove the selection. Ctrl+Z: undo.\n"
         L"Keys go on Macro / Int Macro in the Effect Controls.";
     DrawTextW(dc, hint, -1, &help, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
 }
@@ -1476,13 +1601,50 @@ std::vector<uint32_t> PickedNodes()
     return nodes;
 }
 
+std::vector<uint32_t> PickedItems()
+{
+    auto ids = PickedNodes();
+    ids.insert(ids.end(), g_win.parts.begin(), g_win.parts.end());
+    return ids;
+}
+
+void ClearMove()
+{
+    g_win.moveFrom.clear();
+    g_win.moveFrames.clear();
+    g_win.frameDelta = {};
+    g_win.frameMoveBefore = {};
+}
+
+bool PrepareMove(const std::vector<uint32_t>& nodes)
+{
+    ClearMove();
+    const dx5::Graph& g = G();
+    auto covered = [&](uint32_t frame) {
+        while (const dx5::Frame* f = g.FindFrame(frame)) {
+            if (PartPicked(frame)) return true;
+            frame = f->parent;
+        }
+        return false;
+    };
+    for (uint32_t id : g_win.parts) {
+        if (const dx5::Frame* f = g.FindFrame(id)) {
+            if (!covered(f->parent)) g_win.moveFrames.push_back(id);
+        } else if (const dx5::Reroute* r = g.FindReroute(id)) {
+            if (!covered(dx5::FrameOfReroute(g, id))) g_win.moveFrom.push_back({id, r->x, r->y});
+        }
+    }
+    for (uint32_t id : nodes)
+        if (const dx5::Node* n = g.Find(id); n && !covered(dx5::FrameOfNode(g, n->key)))
+            g_win.moveFrom.push_back({id, n->x, n->y});
+    if (!g_win.moveFrames.empty()) g_win.frameMoveBefore = g;
+    return !g_win.moveFrom.empty() || !g_win.moveFrames.empty();
+}
+
 bool StartGrab(const char* label, bool keepOnCancel)
 {
     if (!g_win.s || g_win.view != View::Nodes || g_win.drag != Drag::None) return false;
-    g_win.moveFrom.clear();
-    for (uint32_t id : PickedNodes())
-        if (const dx5::Node* n = G().Find(id)) g_win.moveFrom.push_back({id, n->x, n->y});
-    if (g_win.moveFrom.empty()) return false;
+    if (!PrepareMove(PickedNodes())) return false;
 
     g_win.start = g_win.now = CursorInEditor();
     g_win.moved = false;
@@ -1498,15 +1660,24 @@ void MoveFromStart(POINT p)
 {
     const double dx = (p.x - g_win.start.x) / g_win.zoom;
     const double dy = (p.y - g_win.start.y) / g_win.zoom;
-    for (const MoveOrigin& m : g_win.moveFrom)
-        dx5::MoveNode(G(), m.id, m.x + dx, m.y + dy);
+    dx5::Graph& g = G();
+    for (uint32_t id : g_win.moveFrames)
+        dx5::MoveFrame(g, id, dx - g_win.frameDelta.x, dy - g_win.frameDelta.y);
+    g_win.frameDelta = {dx, dy};
+    for (const MoveOrigin& m : g_win.moveFrom) {
+        if (g.FindReroute(m.id)) dx5::MoveReroute(g, m.id, m.x + dx, m.y + dy);
+        else dx5::MoveNode(g, m.id, m.x + dx, m.y + dy);
+    }
 }
 
 void EndGrab(bool cancel)
 {
-    if (cancel) MoveFromStart(g_win.start);
+    if (cancel) {
+        if (g_win.moveFrames.empty()) MoveFromStart(g_win.start);
+        else G() = std::move(g_win.frameMoveBefore);
+    }
     g_win.drag = Drag::None;
-    g_win.moveFrom.clear();
+    ClearMove();
     if (GetCapture() == g_win.wnd) ReleaseCapture();
     if (!cancel || g_win.grabKeepOnCancel) Save(g_win.grabLabel.c_str());
     Redraw();
@@ -1538,7 +1709,7 @@ void OpenNode(uint32_t id)
     f.original = f.graph;
     if (g_win.edit) SetFocus(g_win.wnd);
     g_win.frames.push_back(f);
-    g_win.selected = 0, g_win.multi.clear();
+    g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
     Log("editor: open %s%s", f.key.c_str(), f.readOnly ? " (read only)" : "");
     FitAll();
     Redraw();
@@ -1551,7 +1722,7 @@ void Back()
     const Frame f = g_win.frames.back();
     g_win.frames.pop_back();
     g_win.panX = f.panX, g_win.panY = f.panY, g_win.zoom = f.zoom;
-    g_win.selected = G().Find(f.node) ? f.node : 0, g_win.multi.clear();
+    g_win.selected = G().Find(f.node) ? f.node : 0, g_win.multi.clear(), g_win.parts.clear();
     if (g_win.frames.empty()) Log("editor: back to the graph");
     else Log("editor: back to %s", g_win.frames.back().key.c_str());
     Redraw();
@@ -1761,6 +1932,8 @@ void EndEdit(bool commit)
 {
     HWND e = g_win.edit;
     if (!e) return;
+    const uint32_t frame = g_win.editFrame;
+    g_win.editFrame = 0;
     const RackEdit rackEdit = g_win.rackEdit;  // a rack field's box (it is cleared whatever happens)
     g_win.rackEdit = RackEdit::None;
     g_win.edit = nullptr;  // first: DestroyWindow sends WM_KILLFOCUS again
@@ -1776,7 +1949,10 @@ void EndEdit(bool commit)
     for (char c : U8(buf))
         if (c != '\r') text += c;
     if (rackEdit != RackEdit::None) return RackEditDone(rackEdit, text);
-    if (g_win.editMacro >= 0) {
+    if (frame) {
+        const dx5::Frame* f = G().FindFrame(frame);
+        if (f && f->name != text && dx5::RenameFrame(G(), frame, text)) Save("rename frame");
+    } else if (g_win.editMacro >= 0) {
         if (dx5::RenameMacro(s->graph, g_win.editMacroInt, g_win.editMacro, text)) Commit("rename macro");
     } else if (g_win.editExprText) {
         // the formula applies when it is committed: its inputs and outputs follow it, wires kept by name (8.3)
@@ -2320,6 +2496,7 @@ void GrabAddedNode(uint32_t id)
     dx5::MoveNode(G(), id, n->x - kNodeW / 2.0, n->y - WorldH(*n) / 2.0);
     g_win.selected = id;
     g_win.multi.clear();
+    g_win.parts.clear();
     if (!StartGrab("add node", true)) {
         Save("add node");
         Redraw();
@@ -2334,8 +2511,8 @@ void AddAt(POINT client, size_t index)
     if (index < defs.size()) type = defs[index].name;
     else if (index - defs.size() < G().groups.size()) type = G().groups[index - defs.size()].name;
     else return;
-    const double x = (client.x - g_win.panX) / g_win.zoom, y = (client.y - kTabH - g_win.panY) / g_win.zoom;
-    const uint32_t nid = dx5::AddNodeAt(G(), type, x, y);
+    const dx5::Pt p = ToGraph(client);
+    const uint32_t nid = dx5::AddNodeAt(G(), type, p.x, p.y);
     if (nid) {
         GrabAddedNode(nid);
     } else if (type == "macro" || type == "int_macro") {
@@ -2859,12 +3036,29 @@ void GroupPicked()
         return Refused("these nodes cannot be grouped");
     }
     Log("editor: group %s", G().Find(gn)->type.c_str());
-    g_win.multi.clear(), g_win.selected = gn;
+    g_win.multi.clear(), g_win.parts.clear(), g_win.selected = gn;
     Save("group");
     Redraw();
 }
 
-// X / Delete: the selected nodes go
+void JoinPicked()
+{
+    if (!g_win.frames.empty() && g_win.frames.back().expr)
+        return Refused("Frames cannot go inside an Expression");
+    std::vector<std::string> keys;
+    for (uint32_t id : PickedNodes())
+        if (const dx5::Node* n = G().Find(id)) keys.push_back(n->key);
+    const uint32_t id = dx5::JoinInFrame(G(), keys, g_win.parts);
+    if (!id) return;
+    g_win.selected = 0;
+    g_win.multi.clear();
+    g_win.parts = {id};
+    g_win.status.clear();
+    Save("join in frame");
+    Redraw();
+}
+
+// X / Delete: remove the selection.
 void DeletePicked()
 {
     bool any = false;
@@ -2873,16 +3067,18 @@ void DeletePicked()
         if (!n || n->type == "param" || n->type == "param_geo" || n->type == "group_output") continue;  // a group's frame stays
         any |= dx5::RemoveNode(G(), id);
     }
-    g_win.selected = 0, g_win.multi.clear();
-    if (any) Save("remove node");
+    for (uint32_t id : g_win.parts) {
+        if (G().FindFrame(id)) any |= dx5::RemoveFrame(G(), id);
+        else any |= dx5::RemoveReroute(G(), id);
+    }
+    g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
+    if (any) Save("delete selection");
     Redraw();
 }
 
 void PastePicked(const std::string& text, const char* label)
 {
-    const POINT cursor = CursorInEditor();
-    const double x = (cursor.x - g_win.panX) / g_win.zoom;
-    const double y = (cursor.y - kTabH - g_win.panY) / g_win.zoom;
+    const auto [x, y] = ToGraph(CursorInEditor());
     std::string why;
     dx5::Graph& g = G();
     auto ids = dx5::PasteNodes(g, text, x, y, &why);
@@ -2907,11 +3103,13 @@ void PastePicked(const std::string& text, const char* label)
         if (dx5::Node* n = g.Find(id)) {
             n->x += dx;
             n->y += dy;
-        } else if (dx5::Reroute* r = g.FindReroute(id)) {
-            r->x += dx;
-            r->y += dy;
+        } else if (const dx5::Reroute* r = g.FindReroute(id)) {
+            dx5::MoveReroute(g, id, r->x + dx, r->y + dy);
         }
     }
+    g_win.parts.clear();
+    for (uint32_t id : ids)
+        if (!g.Find(id)) g_win.parts.push_back(id);
     g_win.selected = nodes.empty() ? 0 : nodes.back();
     if (const dx5::Node* n = g.Find(g_win.selected)) g_win.lastAddedKey = n->key;
     g_win.multi = std::move(nodes);
@@ -2950,7 +3148,7 @@ void NodeMenu(POINT client, uint32_t node)
 {
     const dx5::Node* n = G().Find(node);
     if (!n) return;
-    enum { N_OPEN = 800, N_COPY, N_UNGROUP, N_MAKE, N_EXPAND, N_COLLAPSE, N_GROUP, N_DELETE };
+    enum { N_OPEN = 800, N_COPY, N_UNGROUP, N_MAKE, N_EXPAND, N_COLLAPSE, N_GROUP, N_DELETE, N_REMOVE_FROM_FRAME };
     const bool builtin = dx5::FindDef(n->type) && dx5::FindDef(n->type)->group;
     const bool user = dx5::FindUserGroup(G(), n->type) != nullptr;
     const bool formula = dx5::IsMathFamily(n->type) || n->type == "combine_xyz" || n->type == "separate_xyz";
@@ -2965,6 +3163,7 @@ void NodeMenu(POINT client, uint32_t node)
     if (user) add("Ungroup", N_UNGROUP);
     if (n->type == "expr") add("Make Group", N_MAKE), add("Expand Formula into Nodes", N_EXPAND);
     if (formula) add("Collapse into Expression", N_COLLAPSE);
+    if (dx5::FrameOfNode(G(), n->key)) add("Remove from Frame", N_REMOVE_FROM_FRAME);
     add("Group", N_GROUP, "Ctrl+G");
     add("Delete", N_DELETE, "X");
     const int id = PickMenu(client, items, false);
@@ -2975,6 +3174,11 @@ void NodeMenu(POINT client, uint32_t node)
     if (id == N_OPEN) return OpenNode(node);
     if (id == N_GROUP) return GroupPicked();
     if (id == N_DELETE) return DeletePicked();
+    if (id == N_REMOVE_FROM_FRAME) {
+        if (const dx5::Node* target = G().Find(node); target && dx5::RemoveFromFrame(G(), {target->key}, {}))
+            Save("remove from frame");
+        return Redraw();
+    }
     if (id == N_COPY) ok = dx5::CopyGroupForSelf(G(), node, &name), what = "copy group";
     else if (id == N_UNGROUP) ok = dx5::UngroupNode(G(), node), what = "ungroup";
     else if (id == N_MAKE) ok = dx5::ExpressionToGroup(G(), node, &name), what = "make group";
@@ -3008,7 +3212,7 @@ void ZoomAt(POINT about, double z)
     z = std::clamp(z, kZoomMin, kZoomMax);
     if (z == g_win.zoom) return;
     if (g_win.edit) SetFocus(g_win.wnd);  // a value's box would stay where the value was
-    const double wx = (about.x - g_win.panX) / g_win.zoom, wy = (about.y - kTabH - g_win.panY) / g_win.zoom;
+    const auto [wx, wy] = ToGraph(about);
     g_win.zoom = z;
     g_win.panX = about.x - wx * z, g_win.panY = about.y - kTabH - wy * z;
     Log("editor: zoom %.3f", z);
@@ -3115,6 +3319,7 @@ LPARAM Pt(POINT p) { return MAKELPARAM((WORD)(short)p.x, (WORD)(short)p.y); }
 WPARAM MouseKeys()
 {
     WPARAM k = g_test.down ? MK_LBUTTON : 0;
+    if (Held(VK_RBUTTON)) k |= MK_RBUTTON;
     if (Held(VK_CONTROL)) k |= MK_CONTROL;
     if (Held(VK_SHIFT)) k |= MK_SHIFT;
     return k;
@@ -3229,7 +3434,8 @@ void TestStep(const std::string& line)
     } else if (c == "wait") {
         g_test.waitUntil = GetTickCount64() + (ULONGLONG)num(1);
     } else if (c == "hold" || c == "release") {
-        const int vk = w.size() > 1 && w[1] == "shift" ? VK_SHIFT : VK_CONTROL;
+        const std::string key = w.size() > 1 ? w[1] : "";
+        const int vk = key == "shift" ? VK_SHIFT : key == "alt" ? VK_MENU : VK_CONTROL;
         if (c == "hold") g_testHeld.insert(vk);
         else g_testHeld.erase(vk);
     } else if (c == "mark") {
@@ -3340,6 +3546,22 @@ void TestStep(const std::string& line)
         const dx5::Node* n = w.size() > 2 ? NodeByKey(w[1]) : nullptr;
         const std::string lv = n ? (n->level.empty() ? "auto" : n->level) : "(no node)";
         Check(lv == Rest(line, 2), line + " (it is " + lv + ")");
+    } else if (c == "point" && w.size() >= 3 && w[1] == "frame-title") {
+        const auto& frames = G().frames;
+        const std::string name = Rest(line, 2);
+        const auto f = std::find_if(frames.rbegin(), frames.rend(), [&](const dx5::Frame& frame) { return frame.name == name; });
+        if (f == frames.rend()) return Check(false, "no such point: " + line);
+        const auto layout = FrameLay();
+        const RECT r = FrameTitleRect(FrameRect(f->id, layout), layout);
+        g_test.cursor = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
+        PostMouse(WM_MOUSEMOVE, g_test.cursor);
+    } else if (c == "point" && w.size() >= 3 && w[1] == "reroute") {
+        const double index = num(2);
+        if (index < 1 || index > G().reroutes.size() || std::floor(index) != index)
+            return Check(false, "no such point: " + line);
+        const dx5::Reroute& r = G().reroutes[(size_t)index - 1];
+        g_test.cursor = ToScreen({r.x, r.y});
+        PostMouse(WM_MOUSEMOVE, g_test.cursor);
     } else if (c == "point") {
         POINT p{};
         if (w.size() >= 3 && std::isdigit((unsigned char)w[1][0])) p = {(long)num(1), (long)num(2)};
@@ -3364,9 +3586,15 @@ void TestStep(const std::string& line)
         g_test.down = true;
         g_testHeld.insert(VK_LBUTTON);
         PostMouse(WM_LBUTTONDBLCLK, g_test.cursor);  // what Windows sends for a second quick press
-    } else if (c == "rclick") {
-        PostMouse(WM_RBUTTONDOWN, g_test.cursor);
-        PostMouse(WM_RBUTTONUP, g_test.cursor);
+    } else if (c == "rdown" || c == "rup" || c == "rclick") {
+        if (c != "rup") {
+            g_testHeld.insert(VK_RBUTTON);
+            PostMouse(WM_RBUTTONDOWN, g_test.cursor);
+        }
+        if (c != "rdown") {
+            g_testHeld.erase(VK_RBUTTON);
+            PostMouse(WM_RBUTTONUP, g_test.cursor);
+        }
     } else if (c == "release-capture") {
         const bool released = ReleaseCapture() != FALSE;
         Check(released && GetCapture() == g_win.wnd, line + " (editor recaptures the mouse)");
@@ -3438,6 +3666,31 @@ void TestStep(const std::string& line)
               line + " (it is " + hot + (g_menu ? ", search: " + g_menu->filter : "") + ")");
     } else if (c == "expect-no-menu") {
         Check(!g_menu, line);
+    } else if (c == "expect-frame" || c == "expect-no-frame") {
+        const std::string args = Rest(line, 1);
+        const auto& frames = G().frames;
+        const bool found = std::any_of(frames.begin(), frames.end(), [&](const dx5::Frame& frame) {
+            if (c == "expect-no-frame") return frame.name == args;
+            if (args != frame.name && args.compare(0, frame.name.size() + 1, frame.name + " ") != 0) return false;
+            auto keys = Words(args.substr(frame.name.size()));
+            auto members = frame.nodes;
+            std::sort(keys.begin(), keys.end());
+            std::sort(members.begin(), members.end());
+            return keys == members;
+        });
+        Check(found == (c == "expect-frame"), line);
+    } else if (c == "expect-reroutes") {
+        const size_t count = G().reroutes.size();
+        Check(w.size() == 2 && count == num(1), line + " (it is " + std::to_string(count) + ")");
+    } else if (c == "expect-via") {
+        if (w.size() != 4 || (w[3] != "yes" && w[3] != "no"))
+            return Check(false, "expected: expect-via KEY INPUT yes|no");
+        const dx5::Node* n = NodeByKey(w[1]);
+        std::string input = w[2];
+        int axis = -1;
+        if (dx5::PartName(input, nullptr, &axis)) input.resize(input.size() - 2);
+        const dx5::InputSlot* in = n ? n->In(input) : nullptr;
+        Check(in && ((axis < 0 ? in->link : in->part[axis]).via != 0) == (w[3] == "yes"), line);
     } else if (c == "expect-node") {
         Check(NodeByKey(w.size() > 1 ? w[1] : "") != nullptr, line);
     } else if (c == "expect-no-node") {
@@ -3499,6 +3752,14 @@ void TestStep(const std::string& line)
         const bool has = code.find(Rest(line, 1)) != std::string::npos;
         Check(c == "expect-code-has" ? has : !has, line);
         if (c == "expect-code-has" ? !has : has) Log("editor test: the code is:\n%s", code.c_str());
+    } else if (c == "expect-same-move") {
+        const dx5::Node* a = w.size() == 3 ? NodeByKey(w[1]) : nullptr;
+        const dx5::Node* b = w.size() == 3 ? NodeByKey(w[2]) : nullptr;
+        const auto ma = a ? g_test.marked.find(a->key) : g_test.marked.end();
+        const auto mb = b ? g_test.marked.find(b->key) : g_test.marked.end();
+        Check(ma != g_test.marked.end() && mb != g_test.marked.end() &&
+              std::abs((a->x - ma->second.first) - (b->x - mb->second.first)) < 1e-8 &&
+              std::abs((a->y - ma->second.second) - (b->y - mb->second.second)) < 1e-8, line);
     } else if (c == "expect-moved" || c == "expect-not-moved") {
         const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
         auto it = n ? g_test.marked.find(n->key) : g_test.marked.end();
@@ -3668,9 +3929,26 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.dragNode = hi.node;
         g_win.dragIndex = hi.index;
         g_win.lifted = false;
+        g_win.wireReroute = 0;
         g_win.snap = {};
-        if (hi.what == Hit::Title) {
-            if (Held(VK_SHIFT)) {
+        const bool shift = Held(VK_SHIFT);
+        if (hi.what == Hit::FrameTitle || hi.what == Hit::Reroute) {
+            if (!shift) {
+                g_win.selected = 0, g_win.multi.clear();
+                g_win.parts.clear();
+            }
+            if (!PartPicked(hi.node)) g_win.parts.push_back(hi.node);
+            if (hi.what == Hit::Reroute && Held(VK_CONTROL)) {
+                g_win.wireReroute = hi.node;
+                dx5::RerouteRoot(G(), hi.node, &g_win.dragNode, &g_win.dragIndex);
+                g_win.drag = Drag::Wire;
+            } else if (PrepareMove(PickedNodes())) {
+                g_win.drag = Drag::Move;
+            }
+        } else if (hi.what == Hit::Title) {
+            if (!shift && std::find(g_win.multi.begin(), g_win.multi.end(), hi.node) == g_win.multi.end())
+                g_win.parts.clear();
+            if (shift) {
                 // Shift: pick more nodes (Ctrl+G groups them)
                 if (g_win.selected && std::find(g_win.multi.begin(), g_win.multi.end(), g_win.selected) == g_win.multi.end())
                     g_win.multi.push_back(g_win.selected);
@@ -3682,12 +3960,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
             g_win.selected = hi.node;
             g_win.drag = Drag::Move;
-            // the picked nodes move together when one of them is dragged (11/29)
-            g_win.moveFrom.clear();
-            std::vector<uint32_t> moving = g_win.multi;
-            if (std::find(moving.begin(), moving.end(), hi.node) == moving.end()) moving = {hi.node};
-            for (uint32_t id : moving)
-                if (const dx5::Node* m = G().Find(id)) g_win.moveFrom.push_back({id, m->x, m->y});
+            PrepareMove(PickedNodes());
         } else if (hi.what == Hit::GroupOpen) {
             g_win.selected = hi.node;
             OpenNode(hi.node);
@@ -3748,7 +4021,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 g_win.liftLink = held;
                 g_win.dragNode = g_win.liftLink.from;
                 g_win.dragIndex = g_win.liftLink.output;
-                dx5::Disconnect(G(), hi.node, g_win.liftInput);
+                g_win.wireReroute = held.via;
+                if (!held.via) dx5::Disconnect(G(), hi.node, g_win.liftInput);
                 g_win.drag = Drag::Wire;
             }
         } else if (hi.what == Hit::Macro) {
@@ -3756,6 +4030,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_win.macroDragInt = hi.isInt, g_win.macroDragK = hi.index;
         } else if (hi.what == Hit::Value) {
             const dx5::Node* n = G().Find(hi.node);
+            if (!shift) g_win.parts.clear();
             g_win.selected = hi.node;
             g_win.drag = Drag::Scrub;
             g_win.dragAxis = hi.axis;
@@ -3765,6 +4040,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_win.liveWrites = 0;
         } else if (hi.what == Hit::ExprText) {
             const dx5::Node* n = G().Find(hi.node);
+            if (!shift) g_win.parts.clear();
             g_win.selected = hi.node;
             g_win.editNode = hi.node, g_win.editExprText = true, g_win.editMacro = -1, g_win.editInput = -1, g_win.editSearch = false;
             ZoomFonts();
@@ -3774,7 +4050,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             BeginEdit(er, n->text, g_win.zFont, true);
         } else if (hi.what == Hit::Canvas) {
             // a box from here picks the nodes it touches (Shift adds to the picked ones)
-            if (!Held(VK_SHIFT)) g_win.selected = 0, g_win.multi.clear();
+            if (!shift) g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
             g_win.drag = Drag::Box;
         }
         if (g_win.drag != Drag::None) SetCapture(h);
@@ -3794,7 +4070,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.now = p;
         const int dx = p.x - g_win.start.x, dy = p.y - g_win.start.y;
         if (std::abs(dx) > 3 || std::abs(dy) > 3) g_win.moved = true;
-        if (g_win.drag == Drag::Move || g_win.drag == Drag::Grab) {
+        if ((g_win.drag == Drag::Move && g_win.moved) || g_win.drag == Drag::Grab) {
             MoveFromStart(p);
         } else if (g_win.drag == Drag::Wire) {
             UpdateWireSnap(p);
@@ -3841,8 +4117,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (d == Drag::Wire && (p.x != g_win.now.x || p.y != g_win.now.y)) UpdateWireSnap(p);
         g_win.drag = Drag::None;
         ReleaseCapture();
-        if (d == Drag::Move && g_win.moved) {
-            Save("move node");
+        if (d == Drag::Move) {
+            if (g_win.moved) {
+                MoveFromStart(p);
+                Save(g_win.parts.empty() ? "move node" : "move selection");
+            }
+            ClearMove();
         } else if (d == Drag::Box) {
             if (g_win.moved) {
                 const RECT box = {std::min(g_win.start.x, p.x), std::min(g_win.start.y, p.y), std::max(g_win.start.x, p.x),
@@ -3871,9 +4151,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             const dx5::Node* to = toNode ? G().Find(toNode) : nullptr;
             std::string why;
             bool wired = false;
-            if (to && toInput >= 0 && toInput < (int)to->inputs.size()) {
+            if (to && toInput >= 0 && toInput < (int)to->inputs.size() && (g_win.moved || !g_win.wireReroute || g_win.lifted)) {
                 const std::string name = SlotName(*to, toInput, toAxis);
-                wired = dx5::ConnectSpread(G(), g_win.dragNode, g_win.dragIndex, toNode, name, &why);
+                wired = g_win.wireReroute ? dx5::ConnectVia(G(), g_win.wireReroute, toNode, name, &why)
+                                          : dx5::ConnectSpread(G(), g_win.dragNode, g_win.dragIndex, toNode, name, &why);
                 if (wired && g_win.lifted && toNode == g_win.liftNode && name == g_win.liftInput) {
                     G() = g_win.liftBefore;  // put back where it was: nothing changed
                     g_win.lifted = false;
@@ -3881,13 +4162,19 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                     return 0;
                 }
                 if (wired) {
+                    // A drop on a component already replaces that input's whole wire.
+                    const bool replacedWhole = toNode == g_win.liftNode && toAxis >= 0 && to->inputs[toInput].name == g_win.liftInput;
+                    if (g_win.lifted && g_win.wireReroute && !replacedWhole) dx5::Disconnect(G(), g_win.liftNode, g_win.liftInput);
                     g_win.status.clear();
                     Save("wire");  // with a lifted wire: its move, one step
                 } else {
                     Refused(why);
                 }
             }
-            if (!wired && g_win.lifted) Save("unwire");  // a lifted wire let go elsewhere comes off
+            if (!wired && g_win.lifted) {
+                if (g_win.wireReroute) dx5::Disconnect(G(), g_win.liftNode, g_win.liftInput);
+                Save("unwire");
+            }
             g_win.lifted = false;
         } else if (d == Drag::MacroLink) {
             HitInfo hi = HitTest(p);
@@ -3908,10 +4195,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 }
             } else if (g_win.moved && g_win.view == View::Nodes && hi.what == Hit::Canvas) {
                 // let go on empty space: a Macro node there (Rack design 6)
-                const double x = (p.x - g_win.panX) / g_win.zoom, y = (p.y - kTabH - g_win.panY) / g_win.zoom;
+                const auto [x, y] = ToGraph(p);
                 if (const uint32_t id = dx5::PlaceMacroNode(G(), g_win.macroDragInt, g_win.macroDragK, x, y)) {
                     g_win.lastAddedKey = G().Find(id)->key;
-                    g_win.selected = id, g_win.multi.clear();
+                    g_win.selected = id, g_win.multi.clear(), g_win.parts.clear();
                     Save("add macro node");
                 }
             }
@@ -3983,7 +4270,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 Log("editor: drag %d cut short: the mouse went to %p (%s)", (int)g_win.drag, (void*)l, U8(cls).c_str());
             }
             // a drag cut short (another window took the mouse): keep what it did as one step
-            if (g_win.drag == Drag::Move && g_win.moved) Save("drag");
+            if (g_win.drag == Drag::Move) {
+                if (g_win.moved) Save("drag");
+                ClearMove();
+            }
             if (g_win.drag == Drag::Scrub && g_win.liveWrites)
                 Save(g_win.dragTurn ? "drag turn" : "drag value", g_win.dragSerial, false);
             g_win.dragTurn = false;
@@ -3995,12 +4285,12 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         return 0;
     case WM_RBUTTONDOWN:
-        g_win.grabRightUp = g_win.drag == Drag::Grab;
-        if (g_win.grabRightUp) EndGrab(true);
+        g_win.ignoreRightUp = g_win.drag == Drag::Grab || Held(VK_CONTROL) || Held(VK_SHIFT) || Held(VK_MENU);
+        if (g_win.drag == Drag::Grab) EndGrab(true);
         return 0;
     case WM_RBUTTONUP: {
-        if (g_win.grabRightUp) {
-            g_win.grabRightUp = false;
+        if (g_win.ignoreRightUp) {
+            g_win.ignoreRightUp = false;
             return 0;
         }
         if (s && g_win.view == View::Rack) {
@@ -4021,6 +4311,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         else if (hi.what == Hit::Value) ValueMenu(p, hi.node, hi.index, hi.axis);
         else if (hi.what == Hit::Title || hi.what == Hit::GroupOpen || hi.what == Hit::OpRow || hi.what == Hit::ExprText) {
             g_win.selected = hi.node;
+            g_win.parts.clear();
             NodeMenu(p, hi.node);
         }
         else if (hi.what == Hit::InPort) {
@@ -4040,6 +4331,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (g_win.drag == Drag::Grab) return Proc(h, WM_LBUTTONDOWN, w, l);
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         const HitInfo hi = HitTest(p);
+        if (hi.what == Hit::FrameTitle) {
+            const auto layout = FrameLay();
+            ZoomFonts();
+            BeginEdit(FrameTitleRect(FrameRect(hi.node, layout), layout), G().FindFrame(hi.node)->name, g_win.zFont);
+            g_win.editFrame = hi.node;
+            return 0;
+        }
         // a second quick click on the "unused" heading folds it again (a double click is two clicks: 11/29)
         if (hi.what == Hit::UnusedToggle) {
             g_win.unusedOpen = !g_win.unusedOpen;
@@ -4067,6 +4365,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (w == VK_ESCAPE) EndGrab(true);
             return 0;
         }
+        if (g_win.drag == Drag::Move) return 0;
         if ((w == VK_DELETE || (w == 'X' && !Held(VK_CONTROL))) && g_win.view == View::Nodes) {
             DeletePicked();  // X or Delete (design: Blender's X)
         } else if (w == 'A' && (Held(VK_CONTROL) || Held(VK_SHIFT)) && g_win.view == View::Nodes) {
@@ -4074,11 +4373,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (!In(CanvasRect(), cp)) cp = {CanvasRect().left + 40, CanvasRect().top + 40};
             AddMenu(cp, true);
         } else if (w == 'C' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
-            g_win.clip = dx5::CopyNodes(G(), PickedNodes());
+            g_win.clip = dx5::CopyNodes(G(), PickedItems());
         } else if (w == 'V' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
             if (g_win.drag == Drag::None) PastePicked(g_win.clip, "paste");
         } else if (w == 'D' && Held(VK_SHIFT) && !Held(VK_CONTROL) && g_win.view == View::Nodes) {
-            if (g_win.drag == Drag::None) PastePicked(dx5::CopyNodes(G(), PickedNodes()), "duplicate");
+            if (g_win.drag == Drag::None) PastePicked(dx5::CopyNodes(G(), PickedItems()), "duplicate");
         } else if (w == VK_HOME && g_win.view == View::Nodes) {
             FitAll();
         } else if (w == VK_TAB && g_win.view == View::Nodes) {
@@ -4088,6 +4387,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             else Back();
         } else if (w == VK_ESCAPE && g_win.view == View::Nodes) {
             Back();
+        } else if (w == 'J' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
+            if (g_win.drag == Drag::None) JoinPicked();
         } else if (w == 'G' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
             GroupPicked();
         } else if (w == 'G' && g_win.view == View::Nodes) {
@@ -4223,7 +4524,7 @@ void GraphReloaded(HWND wnd)
     if (wnd != g_win.wnd) return;
     if (g_win.drag == Drag::Grab) {
         g_win.drag = Drag::None;
-        g_win.moveFrom.clear();
+        ClearMove();
         if (GetCapture() == wnd) ReleaseCapture();
     }
     // the graph changed outside (AE's undo): what was opened may be gone, so the view goes back to the graph
@@ -4233,6 +4534,7 @@ void GraphReloaded(HWND wnd)
         g_win.panX = outer.panX, g_win.panY = outer.panY, g_win.zoom = outer.zoom;
     }
     g_win.multi.clear();
+    g_win.parts.clear();
     if (g_win.selected && g_win.s && !g_win.s->graph.Find(g_win.selected)) g_win.selected = 0;
     if (g_win.view == View::Code && g_win.code) {
         // the code as the user left it stays; untouched code follows the graph
