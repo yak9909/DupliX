@@ -9,12 +9,13 @@
   - 確かめた試験（`79ed856`）: ビルド 3 つ（消してから作り直し）、`dxg5_test` 4,279 件 失敗 0、エディターの台本 9 本 PASS（485 件）。
   - エディターの台本は今後 9 本を流す。従来の 7 本に、`nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
   - 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に、判断（`Ruling:` 16 件）と後回しにした指摘がある。統合の方法が決まるまで消さない。
-- **利用者の回答待ち:** finishing-a-development-branch の 3 択（1. `main` にローカルでマージ、2. push して PR、3. このまま残す）。`feat/mvp` には次の計画 B・C も積む予定なので、それも踏まえて選んでもらう。
+- 利用者の回答（12/03 17 時）: `feat/mvp` はこのまま残し、計画 B・C を続ける。
+- **計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）を実行中。** 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md`、Codex への決まり `implementer-contract.md`（同じフォルダー）。Task 1（AE のパラメータの調べ物）を Codex `t20261203-171020-43` に依頼中。
 
 ### 次の手（この順）
 
-1. 利用者の 3 択の回答に従う。
-2. そのあと計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）、計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の順に進める。
+1. 計画 B を台帳から続ける（subagent-driven-development。Codex が実装、Opus がレビュー）。
+2. そのあと計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）。
 
 ### 利用者に伝えること・試してもらうこと
 
