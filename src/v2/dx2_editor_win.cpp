@@ -3266,15 +3266,22 @@ void JoinPicked()
     Redraw();
 }
 
+std::vector<uint32_t> DeletablePickedNodes()
+{
+    auto ids = PickedNodes();
+    ids.erase(std::remove_if(ids.begin(), ids.end(), [](uint32_t id) {
+        const dx5::Node* node = G().Find(id);
+        return !node || dx5::IsGroupInterfaceNode(*node);
+    }), ids.end());
+    return ids;
+}
+
 // X / Delete: remove the selection.
 void DeletePicked()
 {
     bool any = false;
-    for (uint32_t id : PickedNodes()) {
-        const dx5::Node* n = G().Find(id);
-        if (!n || n->type == "param" || n->type == "param_geo" || n->type == "group_output") continue;  // a group's frame stays
+    for (uint32_t id : DeletablePickedNodes())
         any |= dx5::RemoveNode(G(), id);
-    }
     for (uint32_t id : g_win.parts) {
         if (G().FindFrame(id)) any |= dx5::RemoveFrame(G(), id);
         else any |= dx5::RemoveReroute(G(), id);
@@ -3286,7 +3293,8 @@ void DeletePicked()
 
 void DeletePickedKeepingLinks(bool copy)
 {
-    const auto ids = PickedItems();
+    auto ids = DeletablePickedNodes();
+    ids.insert(ids.end(), g_win.parts.begin(), g_win.parts.end());
     if (copy) g_win.clip = dx5::CopyNodes(G(), ids);
     const bool changed = dx5::DeleteKeepingLinks(G(), ids);
     g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();

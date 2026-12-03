@@ -1,0 +1,38 @@
+# Run with -Graph tests/editor/nodeops_each_graph.txt.
+size 1200 650
+wait 300
+expect-link scale geometry from each
+expect-link each body from scale
+expect-link probe geometry none
+point probe title
+click
+mark
+key g
+move 0 -270 10
+expect-moved probe
+shot nodes build/test/editor/shots/task10_each_preview.png
+click
+expect-link scale geometry from each
+expect-link each body from scale
+expect-link probe geometry none
+expect-moved probe
+expect-not-moved scale
+expect-not-moved each
+expect-link out geometry from each
+expect-saves 1
+
+# Manually attempt the same two connections to surface Connect's refusal.
+point each out 1
+down
+move 16 0 3
+point probe in geometry
+up
+expect-link probe geometry from each
+point probe out 0
+down
+move 16 0 3
+point scale in geometry
+up
+expect-link scale geometry from each
+expect-status that would make a loop
+end

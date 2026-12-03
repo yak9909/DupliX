@@ -599,6 +599,9 @@ TEST(dissolve_frame_and_contents)
     const uint32_t scale = AddNode(g, "set_scale", "scale", 220, 120);
     const uint32_t position = AddNode(g, "set_position", "position", 440, 120);
     const uint32_t out = AddNode(g, "output", "out", 440, 0);
+    const uint32_t param = AddNode(g, "param", "param", 0, 240);
+    const uint32_t geo = AddNode(g, "param_geo", "geo", 0, 360);
+    const uint32_t ret = AddNode(g, "group_output", "return", 660, 120);
     CHECK(Connect(g, grid, 0, scale, "geometry", nullptr));
     CHECK(Connect(g, scale, 0, position, "geometry", nullptr));
     CHECK(Connect(g, grid, 0, out, "geometry", nullptr));
@@ -612,12 +615,13 @@ TEST(dissolve_frame_and_contents)
     const uint32_t frame = NewViewId(g);
     g.frames.push_back({frame, "Outer", 0, parent, {}, {reroute}});
     const uint32_t child = NewViewId(g);
-    g.frames.push_back({child, "Inner", 0, frame, {"scale"}, {tail}});
+    g.frames.push_back({child, "Inner", 0, frame, {"scale", "param", "geo"}, {tail}});
 
-    CHECK(DeleteKeepingLinks(g, {frame}));
+    CHECK(DeleteKeepingLinks(g, {frame, ret}));
     CHECK(!g.FindFrame(frame));
     CHECK(!g.FindFrame(child));
     CHECK(!g.Find(scale));
+    CHECK(g.Find(param) && g.Find(geo) && g.Find(ret));
     CHECK(!g.FindReroute(reroute) && !g.FindReroute(tail));
     const Frame* remaining = g.FindFrame(parent);
     CHECK(remaining && remaining->reroutes.empty());

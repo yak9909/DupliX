@@ -616,12 +616,17 @@ void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLa
     }
 }
 
+bool IsGroupInterfaceNode(const Node& node)
+{
+    return node.type == "param" || node.type == "param_geo" || node.type == "group_output";
+}
+
 bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
 {
     std::unordered_set<uint32_t> selectedNodes, selectedReroutes, selectedFrames;
     std::vector<uint32_t> pendingFrames;
     for (uint32_t id : ids) {
-        if (g.Find(id)) selectedNodes.insert(id);
+        if (const Node* node = g.Find(id); node && !IsGroupInterfaceNode(*node)) selectedNodes.insert(id);
         if (g.FindReroute(id)) selectedReroutes.insert(id);
         if (g.FindFrame(id)) pendingFrames.push_back(id);
     }
@@ -632,7 +637,7 @@ bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
         if (!selectedFrames.insert(id).second) continue;
         const Frame* frame = g.FindFrame(id);
         for (const std::string& key : frame->nodes)
-            if (const Node* node = g.FindKey(key)) selectedNodes.insert(node->id);
+            if (const Node* node = g.FindKey(key); node && !IsGroupInterfaceNode(*node)) selectedNodes.insert(node->id);
         selectedReroutes.insert(frame->reroutes.begin(), frame->reroutes.end());
         for (const Frame& child : g.frames)
             if (child.parent == id) pendingFrames.push_back(child.id);

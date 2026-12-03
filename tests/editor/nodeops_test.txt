@@ -89,6 +89,27 @@ release alt
 expect-link return value from line_value
 expect-saves 1
 
+# The Expression interface is protected even when deleting with links kept.
+point return title
+click
+mark
+hold ctrl
+key delete
+release ctrl
+expect-node return
+expect-link return value from line_value
+expect-saves 0
+
+point return title
+click
+mark
+hold ctrl
+key x
+release ctrl
+expect-node return
+expect-link return value from line_value
+expect-saves 0
+
 key esc
 expect-no-frame Frame
 expect-reroutes 0
@@ -310,6 +331,24 @@ expect-link last geometry none
 expect-not-moved last
 expect-not-moved out
 
+# Dropping the title with the mouse commits the same insertion in one step.
+point last title
+mark
+down
+move -110 -315 8
+up
+expect-link out geometry from last
+expect-link last geometry from g
+expect-moved out
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-link out geometry from g
+expect-link last geometry none
+expect-not-moved last
+expect-not-moved out
+
 # Holding Alt over the same wire still moves the node, without inserting it.
 mark
 point 720 465
@@ -347,6 +386,25 @@ key z
 release ctrl
 expect-link out geometry from g
 expect-not-moved g
+
+# Move the wired Set Scale onto the same wire. Its own links and Output's link stay put.
+point s title
+click
+mark
+key g
+move -36 -233 8
+expect-status
+click
+expect-moved s
+expect-link s geometry from g
+expect-link s scale.z from separate_xyz1
+expect-link out geometry from g
+expect-not-moved out
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-not-moved s
 
 # Cut Set Scale out of the chain and verify that one undo restores it.
 point s out 0

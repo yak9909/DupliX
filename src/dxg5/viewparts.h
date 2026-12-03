@@ -82,6 +82,7 @@ struct OffsetLayout {
 
 void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLayout& at);
 
+bool IsGroupInterfaceNode(const Node& node);
 bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids);
 
 uint32_t LazyNodeAt(const Graph& g, Pt p, const std::function<Box(const Node&)>& nodeBox);

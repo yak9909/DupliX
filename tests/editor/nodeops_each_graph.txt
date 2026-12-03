@@ -1,0 +1,13 @@
+DupliX graph 5
+revision 1
+nextid 7
+node 1 grid 20 410 grid
+node 2 each 50 65 each
+in 2 geometry link 1 0
+in 2 body link 3 0 via 6
+node 3 set_scale 570 65 scale zone=2
+in 3 geometry link 2 1
+node 4 output 20 330 out
+in 4 geometry link 2 0
+node 5 set_position 300 330 probe
+reroute 6 70 270 node 3 0
