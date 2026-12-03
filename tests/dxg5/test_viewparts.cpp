@@ -422,6 +422,56 @@ TEST(frame_at_innermost)
     }
 }
 
+
+TEST(attach_to_frame_membership)
+{
+    Graph g;
+    const uint32_t loose = AddNode(g, "grid", "loose", 0, 0);
+    const uint32_t nested = AddNode(g, "grid", "nested", 40, 40);
+    AddNode(g, "grid", "anchor", 100, 80);
+    AddNode(g, "grid", "other", 200, 80);
+    const uint32_t parent = AddFrame(g, {"nested"});
+    const uint32_t child = AddFrame(g, {"anchor"});
+    const uint32_t other = AddFrame(g, {"other"});
+    g.FindFrame(child)->parent = parent;
+
+    CHECK(CanAttachToFrame(g, loose, parent));
+    CHECK(AttachToFrame(g, {loose, loose}, parent));
+    CHECK(FrameOfNode(g, "loose") == parent);
+    CHECK(g.FindFrame(parent)->nodes.size() == 2);
+    CHECK(!CanAttachToFrame(g, loose, parent));
+    CHECK(!AttachToFrame(g, {loose}, parent));
+    CHECK(CanAttachToFrame(g, nested, child));
+    CHECK(AttachToFrame(g, {nested}, child));
+    CHECK(FrameOfNode(g, "nested") == child);
+    CHECK(!AttachToFrame(g, {nested}, other));
+    CHECK(!AttachToFrame(g, {nested}, parent));
+    CHECK(FrameOfNode(g, "nested") == child);
+    CHECK(!CanAttachToFrame(g, parent, child));
+    CHECK(!AttachToFrame(g, {parent, child}, child));
+    CHECK(AttachToFrame(g, {other}, child));
+    CHECK(g.FindFrame(other)->parent == child);
+    CHECK(g.Find(nested)->x == 40 && g.Find(nested)->y == 40);
+}
+
+TEST(frame_to_attach_uses_draw_order_and_skips_selection)
+{
+    Graph g;
+    AddNode(g, "grid", "a", 20, 30);
+    AddNode(g, "grid", "b", 20, 30);
+    const uint32_t child = AddFrame(g, {"a"});
+    const uint32_t parent = AddFrame(g, {});
+    const uint32_t overlay = AddFrame(g, {"b"});
+    g.FindFrame(child)->parent = parent;
+    const FrameLayout at{[](const Node& n) { return Box{n.x, n.y, n.x + 50, n.y + 20}; }};
+
+    CHECK(FrameToAttach(g, {30, 40}, at, {}) == child);
+    CHECK(FrameToAttach(g, {30, 40}, at, {child}) == overlay);
+    CHECK(FrameToAttach(g, {30, 40}, at, {child, overlay}) == parent);
+    CHECK(FrameToAttach(g, {30, 40}, at, {child, overlay, parent}) == 0);
+    CHECK(FrameToAttach(g, {200, 200}, at, {}) == 0);
+}
+
 TEST(connect_replaces_via)
 {
     Graph g = DefaultPreset().graph;

@@ -4,6 +4,61 @@ wait 350
 expect-reroutes 2
 expect-via s geometry yes
 expect-via t geometry no
+shot nodes build/test/editor/shots/b1d_frame_colored.png
+expect-file build/test/editor/shots/b1d_frame_colored.png
+
+# Shift-box the reroute to add it to the clicked node.
+point g title
+click
+hold shift
+point reroute 1
+move -12 -12
+down
+move 24 24
+up
+release shift
+mark
+key g
+move 0 16 3
+click
+expect-moved g
+expect-reroute-pos 1 315 154
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-reroute-pos 1 315 138
+
+# One drop attaches to the Frame at the cursor and inserts onto its routed wire.
+point reroute 1
+click
+hold ctrl
+key j
+release ctrl
+expect-frame Frame
+point t title
+mark
+down
+point reroute 1
+move 8 -8
+up
+expect-link t geometry from g
+expect-link s geometry from t
+expect-frame Frame t
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-not-moved t
+expect-link t geometry none
+expect-via s geometry yes
+expect-frame Frame
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-no-frame Frame
 
 point reroute 1
 click
@@ -255,4 +310,112 @@ click
 key delete
 expect-reroutes 0
 expect-via mb a no
+# A box that intersects a node without enclosing its Frame only picks the node.
+point t title
+click
+hold ctrl
+key j
+release ctrl
+expect-frame Frame t
+point 100 380
+click
+shot nodes build/test/editor/shots/b1d_frame_default.png
+expect-file build/test/editor/shots/b1d_frame_default.png
+point t title
+move 6 -56
+down
+move 145 100
+up
+expect-frame-picked Frame no
+mark
+key g
+move 0 20 3
+expect-moved t
+key esc
+expect-not-moved t
+
+# The drop cursor is left of the Frame even though most of s overlaps it.
+point s title
+mark
+down
+point t title
+move -58 0
+up
+expect-frame Frame t
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-not-moved s
+
+# F attaches at the cursor during Grab. Right-click restores membership and position.
+point s title
+click
+mark
+key g
+point t title
+move 168 0
+key f
+expect-frame Frame s t
+rclick
+expect-frame Frame t
+expect-not-moved s
+
+# The cursor is just inside the right edge, with only a small overlap.
+point s title
+mark
+down
+point t title
+move 168 0
+shot nodes build/test/editor/shots/b1d_attach_target.png
+expect-file build/test/editor/shots/b1d_attach_target.png
+up
+expect-frame Frame s t
+expect-saves 1
+
+# Dragging out retains membership. F detaches immediately and Esc restores it.
+point s title
+down
+move 115 25 4
+up
+expect-frame Frame s t
+point s title
+click
+mark
+key g
+move 0 50 4
+key f
+expect-frame Frame t
+key esc
+expect-frame Frame s t
+expect-not-moved s
+
+# Undo the outside move, then undo the original drop in one step.
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-frame Frame s t
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-frame Frame t
+
+# Enclose the entire Frame, then use G and Delete on the selection.
+point t title
+move -65 -60
+down
+move 250 215 4
+up
+expect-frame-picked Frame yes
+shot nodes build/test/editor/shots/b1d_frame_selected.png
+expect-file build/test/editor/shots/b1d_frame_selected.png
+mark
+key g
+move -15 0 3
+click
+expect-moved t
+key delete
+expect-frame-order Parent Frame
 end

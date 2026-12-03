@@ -22,6 +22,9 @@ struct Box { double l = 0, t = 0, r = 0, b = 0; };
 uint32_t JoinInFrame(Graph& g, const std::vector<std::string>& nodeKeys, const std::vector<uint32_t>& reroutes);
 bool RemoveFrame(Graph& g, uint32_t frame);
 bool RemoveFromFrame(Graph& g, const std::vector<std::string>& nodeKeys, const std::vector<uint32_t>& reroutes);
+bool CanAttachToFrame(const Graph& g, uint32_t part, uint32_t frame);
+bool AttachToFrame(Graph& g, const std::vector<uint32_t>& ids, uint32_t frame);
+bool DetachFromFrames(Graph& g, const std::vector<uint32_t>& ids);
 bool RenameFrame(Graph& g, uint32_t frame, const std::string& name);
 bool MoveFrame(Graph& g, uint32_t frame, double dx, double dy);
 
@@ -34,6 +37,8 @@ struct FrameLayout {
 
 Box FrameBox(const Graph& g, uint32_t frame, const FrameLayout& at);
 uint32_t FrameAt(const Graph& g, Pt p, const FrameLayout& at);
+std::vector<const Frame*> FramesInDrawOrder(const Graph& g);
+uint32_t FrameToAttach(const Graph& g, Pt p, const FrameLayout& at, const std::vector<uint32_t>& excluded);
 
 std::array<Pt, 4> WireControls(Pt a, Pt b, double minDx);
 std::vector<Pt> WireCurve(Pt a, Pt b, double minDx);

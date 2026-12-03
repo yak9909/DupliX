@@ -192,6 +192,18 @@ std::vector<uint32_t> FrameAncestors(const Graph& g, uint32_t id)
     return ancestors;
 }
 
+uint32_t FrameOfPart(const Graph& g, uint32_t id)
+{
+    if (const Node* node = g.Find(id)) return FrameOfNode(g, node->key);
+    if (const Frame* frame = g.FindFrame(id)) return frame->parent;
+    return FrameOfReroute(g, id);
+}
+
+bool IsWithinFrame(const std::vector<uint32_t>& ancestors, uint32_t frame)
+{
+    return std::find(ancestors.begin(), ancestors.end(), frame) != ancestors.end();
+}
+
 template <class T>
 void DetachMembers(std::vector<T>& members, const std::unordered_set<T>& selected,
                    std::vector<T>& detached)
@@ -327,6 +339,58 @@ bool RemoveFromFrame(Graph& g, const std::vector<std::string>& nodeKeys, const s
     return true;
 }
 
+bool CanAttachToFrame(const Graph& g, uint32_t part, uint32_t frame)
+{
+    if (!g.FindFrame(frame) || (!g.Find(part) && !g.FindReroute(part) && !g.FindFrame(part))) return false;
+    const auto ancestors = FrameAncestors(g, frame);
+    if (IsWithinFrame(ancestors, part)) return false;  // Self or descendant.
+    const uint32_t parent = FrameOfPart(g, part);
+    return !parent || (parent != frame && IsWithinFrame(ancestors, parent));
+}
+
+bool AttachToFrame(Graph& g, const std::vector<uint32_t>& ids, uint32_t frame)
+{
+    Frame* target = g.FindFrame(frame);
+    if (!target) return false;
+
+    bool changed = false;
+    for (uint32_t id : ids) {
+        if (!CanAttachToFrame(g, id, frame)) continue;
+        Frame* parent = g.FindFrame(FrameOfPart(g, id));
+        if (const Node* node = g.Find(id)) {
+            target->nodes.push_back(node->key);
+            if (parent) EraseIf(parent->nodes, [&](const std::string& key) { return key == node->key; });
+        } else if (Frame* child = g.FindFrame(id)) {
+            child->parent = frame;
+        } else {
+            target->reroutes.push_back(id);
+            if (parent) EraseIf(parent->reroutes, [&](uint32_t member) { return member == id; });
+        }
+        changed = true;
+    }
+    if (changed) TidyViewParts(g);
+    return changed;
+}
+
+bool DetachFromFrames(Graph& g, const std::vector<uint32_t>& ids)
+{
+    bool changed = false;
+    for (uint32_t id : ids) {
+        Frame* parent = g.FindFrame(FrameOfPart(g, id));
+        if (!parent) continue;
+        if (const Node* node = g.Find(id)) {
+            EraseIf(parent->nodes, [&](const std::string& key) { return key == node->key; });
+        } else if (Frame* child = g.FindFrame(id)) {
+            child->parent = 0;
+        } else {
+            EraseIf(parent->reroutes, [&](uint32_t member) { return member == id; });
+        }
+        changed = true;
+    }
+    if (changed) TidyViewParts(g);
+    return changed;
+}
+
 bool RenameFrame(Graph& g, uint32_t frame, const std::string& name)
 {
     Frame* target = g.FindFrame(frame);
@@ -389,6 +453,32 @@ uint32_t FrameAt(const Graph& g, Pt p, const FrameLayout& at)
         }
     }
     return hit;
+}
+
+// Keep frames at the same depth in stored order.
+std::vector<const Frame*> FramesInDrawOrder(const Graph& g)
+{
+    std::vector<std::pair<size_t, const Frame*>> byDepth;
+    byDepth.reserve(g.frames.size());
+    for (const Frame& f : g.frames) byDepth.emplace_back(FrameAncestors(g, f.id).size(), &f);
+    std::stable_sort(byDepth.begin(), byDepth.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    std::vector<const Frame*> order;
+    order.reserve(byDepth.size());
+    for (const auto& [depth, frame] : byDepth) order.push_back(frame);
+    return order;
+}
+
+uint32_t FrameToAttach(const Graph& g, Pt p, const FrameLayout& at, const std::vector<uint32_t>& excluded)
+{
+    const auto order = FramesInDrawOrder(g);
+    FrameBoundsCache boxes;
+    for (auto it = order.rbegin(); it != order.rend(); ++it) {
+        const Frame& frame = **it;
+        if (std::find(excluded.begin(), excluded.end(), frame.id) != excluded.end()) continue;
+        const auto box = CollectFrameBounds(g, frame, at, boxes);
+        if (box && p.x >= box->l && p.x <= box->r && p.y >= box->t && p.y <= box->b) return frame.id;
+    }
+    return 0;
 }
 
 }  // namespace dx5
