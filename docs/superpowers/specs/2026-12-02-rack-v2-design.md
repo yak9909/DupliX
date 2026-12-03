@@ -197,6 +197,7 @@
 - **マクロ（利用者の決定）:** マクロの種類に Float3 Macro と Int3 Macro を足す。Effect Controls では、Macros のグループの中に「Float3 Macros」「Int3 Macros」のグループを生やし、その中に Point 3D に似た 3 つの数の行を並べる。
   - 数と Disk ID は計画で決める（今の最後の Disk ID の後ろに足す。出した後は変えない）。AE のパラメータの種類（3 つの数のスライダーをまとめるか、Point 3D を使うか）は計画の最初の調べ物にする（筆者の判断）。
   - コードの名前は `f3m1`・`i3m1` のような形（作る人に任せる）。
+  - **調べ物の結論（計画 B の Task 1、12/03。`docs/experiments/2026-12-03-macro3-params.md`）:** Float3 Macro は小数のスライダー 3 つ（X / Y / Z）のグループ、Int3 Macro は整数のスライダー 3 つのグループ。Point 3D は使わない（既定値がレイヤーの大きさで変わり、コンポに点のハンドルが出るため）。各 8 個。Effect Controls の行の名前は `F3M1`〜`F3M8`・`I3M1`〜`I3M8`、要素は `F3M1 X` のように。Disk ID は 108〜191。
 
 ### 6.2 Set 系・回転
 
