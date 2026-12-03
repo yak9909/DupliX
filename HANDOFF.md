@@ -5,7 +5,9 @@
 ### 今どこまで
 
 - ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れている（計画 D）。
-- **計画 D:** 10 タスクすべて完了（〜`43d0a3c`）。途中で入れた不具合の直し 2 つ（要素ごとの値の伝わり、Expression の Macro ノードの重複 `ee4fdac`）も完了。全体レビューは「直せばマージ可」。最後の直し（Each のゾーンの中の線がループとして断られる件ほか 8 項目、`final-fix-brief.md`）を Codex `t20261203-135450-41` に依頼中（BASE `d5b29f4`）。
+- **計画 D:** 10 タスクすべて完了（〜`43d0a3c`）。途中で入れた不具合の直し 2 つ（要素ごとの値の伝わり、Expression の Macro ノードの重複 `ee4fdac`）も完了。全体レビューは「直せばマージ可」。最後の直し（Each のゾーンの中の線がループとして断られる件ほか 8 項目、`final-fix-brief.md`）を Codex `t20261203-135450-41` が作業中に**使用量の上限で中断（再開 12/03 16:44、16:46 に再開の予約あり）**。
+  - 直しは作業ツリーにある（commit していない 10 ファイル: `src/dxg5`・`src/v2`・`tests`）。消さない。
+  - 再開: `continue_task_id = t20261203-135450-41` で「試験を流し直し、全部 PASS なら commit、`final-fix-report.md`」。そのあと再レビュー 1 回（FIX_BASE `2dcc395`）。
   - エディターの台本は、今後 9 本を流す。従来の 7 本に、`tests/editor/nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `tests/editor/nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
   - 進み具合・判断・後回しにした指摘は台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md` にある。再開はそこから。
 - **割り込みの不具合の直し（利用者の報告）は完了（`deb2634`・`efb2077`）。** Math → count.x のあとに index → Math.a をつなぐと通ってしまう件。Math の演算子の変更で同じことが起きる道も塞いだ。
