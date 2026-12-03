@@ -51,6 +51,7 @@
 | 32 | 同じ名前の入力と出力（Set 系の Geometry など）は、Blender と同じく 1 つの行に左右のソケットで描く（6.3 節） | 利用者（12/03） |
 | 33 | XYZ のアダプター: 斜めの上部の当たり判定をなくす。Vector のソケット本体に落とすとアダプターを出さず、そのまま 1 本の線でつなぐ（7.2 節） | 利用者（12/03） |
 | 34 | G → G は深さの変え方で Generator（＋1）・Set（0）・Flatten（−1）の 3 つ。ある種類だけに特別な引数を足さない。配置の Rotation は配置の後ろの Set（Orbit）、Pick と Reassign は `pick` の Set、Each はゾーンをやめてグループ（v5 20.6 節、3・5 節。1 の 6・7 の作り方をこれで改めた） | 利用者（12/03） |
+| 35 | v1 の **Merge のラック**を残す: Merge の行を選ぶと、Merge から Output までの `\|>` の鎖（合流の後のユニット）を出す。Layers はなく、深さ 0 の Set・Flatten・配置を置ける。新しいユニット **Set Layer**（`set_source`）で、合流したコピーに候補のレイヤーを順に・乱数で割り当てる（2.2・2.3・4.1・5.2 節） | 利用者の決定（レビュー役の勧め）、12/03 |
 
 ## 2. ラックの作り（コードの鎖から作る）
 
@@ -62,10 +63,12 @@
   - 引数が定数・マクロ・マクロを使う式・Selection のリスト（4 節）のどれか。
 - **満たさない段** は、その段だけを**文字のユニット**にする（その段のコードを文字で見せる。クリックで編集、右クリックで Show in Nodes）。鎖の残りはユニットのまま。
 - 1 つの途中の結果を何か所でも使い、分かれては合流する形（一般の DAG）は、ラックでは見せない。左の鎖の一覧と Merge で表せる所まで（2.2 節）で、それ以外は文字のユニット。
+- **Merge のラック（利用者の決定（レビュー役の勧め）、12/03）:** Merge から Output までの鎖も 1 つのラックで、ユニットの決まりは同じ。ただし Layers はない（そこで候補を受け取る配置がないため）。置けるのは、深さ 0 の Set のユニット（Rotate・Scale・Move・Fade・Orbit・Each・深さ 0 の利用者のグループ・Set Layer）、Flatten、配置（深さ ＋1。「合流した結果の全体を並べる」）。Reassign は置けない（鎖の Layers から選び直すものなので）。
 
 ### 2.2 左の鎖の一覧と Merge（v1 のまま）
 
 - Output に合流する鎖を 1 行ずつ、Merge は一番下に固定（v1 の 2.1 節のまま）。
+- **Merge のラック（利用者の決定（レビュー役の勧め）、12/03。v1 の 2.1 節のまま。v2 を書いたときに書き落としていた）:** Merge の行を選ぶと、右に「合流の後」のラック（Merge から Output までの `|>` の鎖）を出す。鎖が 1 本だけのときも Merge の行は出す。グラフに Merge のノードがなければ、Merge のラックにユニットを足した時点で Merge のノードを作る（v1 と同じ）。置けるユニットは 2.1 節。
 - **候補に使われている鎖（筆者の判断）:** 別の鎖の Layers の行（5.1 節）に入っている鎖は、一覧に「used in <鎖の名前>」と薄く出す。そのまま Merge に入る鎖と見分けられるようにするため。
 
 ### 2.3 ユニットの一覧（v2）
@@ -80,6 +83,7 @@
 | **Move** | Position X / Y / Z、Selection | `move(…)` |
 | **Fade** | Opacity（%）、Selection | `fade(…)` |
 | **Reassign**（選び直し。名前は 5.3 節） | Order、候補の行（Layers の候補から選ぶ）、Selection | 5.2 節 |
+| **Set Layer**（Merge のラック。12/03、利用者の決定（レビュー役の勧め）） | 候補の行（レイヤーだけ）、Order（In sequence / Random）、× 回数 / Chance、Start at copy / Seed、Selection | `set_source(index_table("0 1"), level: leaves)`（In sequence: Blue × 1・Red × 1 で Selection なしに `index % 2` の絵）、`set_source(index_table("0 1", index: weighted_random("1 1", seed: 3, rows: "1 2")), level: leaves)`（Random） |
 | 利用者のグループ | グループの引数（表示名・既定値・範囲は作った人が付ける） | `ring(…)` |
 | **Each**（グループのユニット。12/03、v5 20.6.3 節） | なし。~~▸ で中の Set 系を字下げのラックで見せる~~ ▸ で中身をコードの文字で見せる（✎ でコード表示を開く）。中の文をユニットに対応させない（2 回目のレビューを受けて改めた。筆者の判断） | `g \|> each { … }`（深さ 0 の G → G なので `\|>` の鎖に置ける） |
 
@@ -122,7 +126,7 @@
 ### 4.1 名前と見せ方
 
 - Set 系のノードの入力 `where` を **Selection** に改名する（コードの引数も `selection:`）。保存済みの `where` は読むときに直す。
-- ラックでは Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・選び直し（Reassign として見せる `pick` の Set））に**いつも** Selection の行を出す（Orbit と `pick` は 12/03 に足した。Layers に畳んだ `pick` は Selection を持たない。5.2 節）。閉じた状態は 1 行の要約、▸ で条件のリスト。
+- ラックでは Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・選び直し（Reassign として見せる `pick` の Set）・Set Layer（12/03、Merge のラック））に**いつも** Selection の行を出す（Orbit と `pick` は 12/03 に足した。Layers に畳んだ `pick` は Selection を持たない。5.2 節）。閉じた状態は 1 行の要約、▸ で条件のリスト。
 
 ```
  [ 30 ]  Rotation Z          Rotate
@@ -138,6 +142,8 @@
 - **要約（レビュー役の勧め）:** 空なら「All」。2 件まで書き、残りは「… ほか N 件」。モードは「and」（Intersect）・「or」（Add）・「except」（Subtract）、Invert は「not」。
 - **数える単位（利用者の決定）:** 条件はその行のすぐ上の配置のコピーの番号で数え、名詞（「of circle」「of grid」。すぐ上がなければ「of copy」）を行に出す。選択肢の増える欄ではなく決まった規則。外の配置の番号で選ぶのは、ノード表示で `index(level: …)` を使う。
   - **例外（筆者の判断、12/03）:** Reassign の Selection は、すぐ上の配置ではなく、その Reassign が書く階層（`level:`。5.2 節）のコピーの番号で数える。名詞もその配置の名前を出す。
+  - **Merge のラック（利用者の決定（レビュー役の勧め）、12/03）:** Merge のラックには「すぐ上の配置」がないので、その Set のユニットの扱う階層と Selection は全部のコピー（`level: leaves`）で数え、名詞は「of copy」。書き出しはいつも `level: leaves` を書く。
+    - Merge のラックに置いた配置より下のユニットは、その配置が「すぐ上の配置」になるので、鎖と同じ規則で数える（筆者の判断）。
 
 ### 4.2 条件の行
 
@@ -209,6 +215,8 @@
     - ~~書き直すと~~ 選び直しの Selection が選んだコピーは（番号が前と同じでも）、見えている中身をその番号の候補から作り直す。値が変わったかどうかでは決めない。前に選んでから中身に書いた変更（Set の値・Store・Capture・Delete・Sort）は消える（v5 20.6.2 節。12/03 に改めた）。候補がどれもレイヤー（葉）なら、Set Source と同じ計算で済む。
   - 下流が勝つ（v5 20.3.2 節）。
 - **上書きの見せ方（筆者の判断。レビュー役の勧め）:** 下の選び直しが Selection なしでコピー全部を選び直すとき、Layers の Order の欄に「ⓘ Reassign below re-picks every copy」と出し、Order の欄だけを薄くする。候補の行は薄くしない（候補としては使われているため）。注記を押すとその行へ飛ぶ。
+- **Merge のラックの Set Layer の上書き（利用者の決定（レビュー役の勧め）、12/03）:** Merge のラックの Set Layer が Selection なしで全部のコピーに書くとき、各鎖の Layers の Order の欄に「ⓘ Set Layer in Merge sets every copy」と出す（上の Reassign の注記と同じ見せ方）。鎖の一覧の「used in」の印は変えない。
+- **Set Layer（筆者の判断の細部）:** 中身は `set_source` に `index_table`（In sequence）か `index_table(…, index: weighted_random(…, rows: …))`（Random）をつないだ決まった形。Random は空の欄のレイヤーの重みを 0 にする（`rows`。v5 20.6.2 節）。In sequence で欄が空のレイヤーに当たったコピーは、今の Set Source と同じ扱い。鎖のラックには出さない（鎖では Layers と Reassign が同じ役をするため）。
 - 利用者のグループや文字のユニットの中で Layers の候補を書き換える形は、ラックでは見せない（文字のユニット）。
 
 ### 5.3 選び直しのユニットの名前
@@ -377,6 +385,7 @@
   - 選び直しの Selection が選ばなかったコピーは、内側への変更が残る。同じ番号を選び直しても、選ばれたコピーの変更は消える（12/03）。
   - 入れ子の `pick`（候補自身が `pick` を持つ）、葉のエントリの `pick` は何もしない、左の鎖の候補（`鎖 |> points(1)`）の ID が包む前と同じ（12/03）。
   - 利用者のグループの配置の後ろでも `pick`・Orbit が同じに効く。
+- **Merge のラック（12/03）:** Merge の行を選ぶと合流の後のラック。Merge のノードがなければユニットを足したときに作る。Set Layer の In sequence・Random・Selection、上書きの注記。4 つの塊の例 `merge(circle(3) |> circle(4), circle(4)) |> set_source(index % 2 == 0 ? blue : red, level: leaves)` をラックで作り、コード → ラック → コードで同じ文字。
 - **配置の Rotation:** 位置だけが回り、コピーの向きは 0° のまま。`circle |> orbit(…) |> grid` が各リングをその場で回す。ラックで配置の Rotation の欄を 0 でなくすると Orbit が足され、~~0 に戻すと消える~~ マウスを離したときに値が全部定数の 0 なら消える（マクロや式がつながっていれば消えない）。畳んだ Orbit は配置と一緒に動き・消える（3 節。12/03）。
 - **Each:** 保存済みの Each ゾーンを読むとグループになり、同じ要素・同じ ID（中のノードの key も同じ）。コードの `each { }` と `g |> each { … }` が往復で同じ文字（決まった形のコードについて）。外の名前を読む Each に入口のソケットが付く（v5 20.6.3 節。12/03）。
 - **型:** int3・float3 の変換、Float3 / Int3 Macro が AE の Effect Controls に出て式に効く。
