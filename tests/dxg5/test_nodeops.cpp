@@ -282,3 +282,210 @@ TEST(connect_via_reroute_component)
     CHECK(ConnectVia(g, via, dst, "sz", nullptr));  // legacy name for spacing.z
     CHECK(spacing.part[2].from == src && spacing.part[2].output == 2 && spacing.part[2].via == via);
 }
+
+namespace {
+
+const OffsetLayout kOffsetLayout{[](const Node& n) {
+    return Box{n.x, n.y, n.x + 200, n.y + 100};
+}};
+
+}  // namespace
+
+TEST(main_socket_priority)
+{
+    Graph g;
+    const uint32_t pos = AddNode(g, "set_position", "pos", 0, 0);
+    const uint32_t math = AddNode(g, "math", "math", 0, 0);
+    const uint32_t out = AddNode(g, "output", "out", 0, 0);
+    for (const uint32_t id : {pos, math}) {
+        const Node& n = *g.Find(id);
+        const int input = MainInput(g, n), output = MainOutput(g, n);
+        const auto outputs = OutputsOf(g, n);
+        CHECK(input >= 0 && input < (int)n.inputs.size());
+        CHECK(output >= 0 && output < (int)outputs.size());
+        if (input >= 0 && input < (int)n.inputs.size())
+            CHECK(n.inputs[input].name == (id == pos ? "geometry" : "a"));
+        if (output >= 0 && output < (int)outputs.size())
+            CHECK(outputs[output].name == (id == pos ? "geometry" : "value"));
+    }
+    CHECK(MainOutput(g, *g.Find(out)) == -1);
+    CHECK(!CanInsertOnWire(g, out, true));
+}
+
+TEST(insert_on_geometry_wire)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 220, 0);
+    const uint32_t out = AddNode(g, "output", "out", 440, 0);
+    CHECK(Connect(g, grid, 0, out, "geometry", nullptr));
+    CHECK(CanInsertOnWire(g, scale, false));
+    CHECK(InsertOnWire(g, scale, {out, "geometry"}, nullptr));
+    CHECK(g.Find(scale)->In("geometry")->link.from == grid);
+    CHECK(g.Find(out)->In("geometry")->link.from == scale);
+}
+
+TEST(insert_refuses_wired_old_node)
+{
+    Graph g;
+    const uint32_t math = AddNode(g, "math", "math", 0, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
+    CHECK(Connect(g, math, 0, grid, "count.x", nullptr));
+    CHECK(!CanInsertOnWire(g, math, false));
+    CHECK(!CanInsertOnWire(g, grid, false));
+    CHECK(CanInsertOnWire(g, math, true));
+    CHECK(CanInsertOnWire(g, grid, true));
+}
+
+TEST(insert_output_does_not_fit)
+{
+    Graph g;
+    const uint32_t math = AddNode(g, "math", "math", 0, 0);
+    const uint32_t pos = AddNode(g, "set_position", "pos", 220, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 440, 0);
+    CHECK(Connect(g, math, 0, scale, "scale", nullptr));
+    CHECK(InsertOnWire(g, pos, {scale, "scale"}, nullptr));
+    CHECK(!g.Find(pos)->In("geometry")->link.from);
+    CHECK(!g.Find(scale)->In("scale")->link.from);
+}
+
+TEST(insert_takes_target_zone)
+{
+    Branch f;
+    const uint32_t zone = AddNode(f.g, "each", "zone", 0, 0);
+    const uint32_t inserted = AddNode(f.g, "set_position", "pos", 220, 0);
+    f.g.Find(f.b)->zone = zone;
+    CHECK(InsertOnWire(f.g, inserted, {f.b, "geometry"}, nullptr));
+    CHECK(f.g.Find(inserted)->zone == zone);
+}
+
+TEST(insert_refused_by_zone_rule)
+{
+    Graph g;
+    const uint32_t each = AddNode(g, "each", "each", 0, 0);
+    const uint32_t body = AddNode(g, "set_scale", "body", 440, 0);
+    const uint32_t inserted = AddNode(g, "set_position", "pos", 220, 0);
+    // The lowered graph's inner wire exists before the editor checks its zone dependency.
+    g.Find(body)->zone = each;
+    g.Find(body)->In("geometry")->link = {each, 1};
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!InsertOnWire(g, inserted, {body, "geometry"}, &why));
+    CHECK(why == "that would make a loop");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(wire_under_node_picks_nearest)
+{
+    Branch f;
+    const uint32_t inserted = AddNode(f.g, "set_position", "pos", 220, 0);
+    const uint32_t reroute = f.Share();
+    CHECK(Connect(f.g, f.a, 0, inserted, "geometry", nullptr));
+    const uint32_t out = AddNode(f.g, "output", "out", 560, 0);
+    CHECK(Connect(f.g, inserted, 0, out, "geometry", nullptr));
+    const std::vector<WireLeg> legs{
+        {0, {f.c, "geometry"}, {{210, 70}, {460, 70}}},
+        {0, {f.b, "geometry"}, {{210, 20}, {460, 20}}},
+        {0, {inserted, "geometry"}, {{210, 1}, {460, 1}}},
+        {0, {out, "geometry"}, {{210, 2}, {460, 2}}},
+        {reroute, {}, {{210, 0}, {460, 0}}}
+    };
+    WireRef hit;
+    CHECK(WireUnderNode(f.g, legs, inserted, {220, 0, 420, 100}, &hit));
+    CHECK(hit.to == f.b && hit.input == "geometry" && hit.axis == -1);
+}
+
+TEST(insert_keeps_upstream_reroutes)
+{
+    Branch f;
+    const uint32_t r = f.Share();
+    const uint32_t tail = f.Extend(r, f.b, {440, -70});
+    CHECK(Disconnect(f.g, f.c, "geometry"));
+    const uint32_t inserted = AddNode(f.g, "set_position", "pos", 220, 0);
+    CHECK(InsertOnWire(f.g, inserted, {f.b, "geometry"}, nullptr));
+    const Link& input = f.g.Find(inserted)->In("geometry")->link;
+    CHECK(input.from == f.a && input.via == tail);
+    CHECK((ViaChain(f.g, input) == std::vector<uint32_t>{tail, r}));
+    CHECK(f.Wire(f.b).from == inserted && !f.Wire(f.b).via);
+}
+
+TEST(auto_offset_shifts_downstream)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t inserted = AddNode(g, "set_position", "pos", 230, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 450, 10);
+    const uint32_t out = AddNode(g, "output", "out", 680, 20);
+    CHECK(Connect(g, a, 0, inserted, "geometry", nullptr));
+    CHECK(Connect(g, inserted, 0, b, "geometry", nullptr));
+    CHECK(Connect(g, b, 0, out, "geometry", nullptr));
+    AutoOffset(g, inserted, false, kOffsetLayout);
+    CHECK(g.Find(a)->x == 0 && g.Find(inserted)->x == 230);
+    CHECK(g.Find(b)->x == 480 && g.Find(b)->y == 10);
+    CHECK(g.Find(out)->x == 710 && g.Find(out)->y == 20);
+}
+
+TEST(auto_offset_left_with_t)
+{
+    Graph g;
+    const uint32_t root = AddNode(g, "grid", "root", -230, 0);
+    const uint32_t a = AddNode(g, "set_scale", "a", 0, 0);
+    const uint32_t inserted = AddNode(g, "set_position", "pos", 230, 0);
+    const uint32_t b = AddNode(g, "output", "b", 450, 0);
+    CHECK(Connect(g, root, 0, a, "geometry", nullptr));
+    CHECK(Connect(g, a, 0, inserted, "geometry", nullptr));
+    CHECK(Connect(g, inserted, 0, b, "geometry", nullptr));
+    AutoOffset(g, inserted, true, kOffsetLayout);
+    CHECK(g.Find(root)->x == -260 && g.Find(a)->x == -30);
+    CHECK(g.Find(inserted)->x == 230 && g.Find(b)->x == 450);
+}
+
+TEST(auto_offset_no_shift_when_room)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t inserted = AddNode(g, "set_position", "pos", 240, 0);
+    const uint32_t b = AddNode(g, "output", "b", 480, 0);
+    CHECK(Connect(g, a, 0, inserted, "geometry", nullptr));
+    CHECK(Connect(g, inserted, 0, b, "geometry", nullptr));
+    const std::string before = Serialize(g);
+    AutoOffset(g, inserted, false, kOffsetLayout);
+    AutoOffset(g, inserted, true, kOffsetLayout);
+    CHECK(Serialize(g) == before);
+}
+
+TEST(insert_component_rechecks_field_at_target)
+{
+    Graph g;
+    const uint32_t source = AddNode(g, "index", "index", 0, 0);
+    const uint32_t math = AddNode(g, "math", "math", 220, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
+    CHECK(Connect(g, math, 0, grid, "count.x", nullptr));
+    // This existing wire through Math makes inserting it into the field wire invalid.
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 440, 120);
+    CHECK(Connect(g, source, 0, scale, "scale.x", nullptr));
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!InsertOnWire(g, math, {scale, "scale", 0}, &why));
+    CHECK(why.find("count.x cannot vary per element") != std::string::npos);
+    CHECK(Serialize(g) == before);
+}
+
+TEST(insert_rolls_back_when_second_connect_refuses)
+{
+    Graph g;
+    const uint32_t count = AddNode(g, "int_macro", "count", 0, 0);
+    const uint32_t index = AddNode(g, "index", "index", 0, 110);
+    const uint32_t math = AddNode(g, "math", "math", 220, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
+    CHECK(Connect(g, count, 0, grid, "count.x", nullptr));
+    CHECK(Connect(g, index, 0, math, "b", nullptr));
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 220, 40, count, 0, 0});
+    InputLink(g, grid, "count.x")->via = via;
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!InsertOnWire(g, math, {grid, "count", 0}, &why));
+    CHECK(why == "count.x cannot vary per element");
+    CHECK(Serialize(g) == before);
+}

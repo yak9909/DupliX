@@ -69,4 +69,17 @@ bool RemoveReroute(Graph& g, uint32_t reroute);
 bool MoveReroute(Graph& g, uint32_t reroute, double x, double y);
 bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& input, std::string* why);
 
+int MainInput(const Graph& g, const Node& n);
+int MainOutput(const Graph& g, const Node& n);
+bool CanInsertOnWire(const Graph& g, uint32_t node, bool newlyAdded);
+bool WireUnderNode(const Graph& g, const std::vector<WireLeg>& legs, uint32_t node, const Box& nodeBox, WireRef* hit);
+bool InsertOnWire(Graph& g, uint32_t node, const WireRef& wire, std::string* why);
+
+struct OffsetLayout {
+    std::function<Box(const Node&)> nodeBox;
+    double margin = 40;
+};
+
+void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLayout& at);
+
 }  // namespace dx5
