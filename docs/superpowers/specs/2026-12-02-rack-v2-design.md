@@ -176,7 +176,8 @@
   ```
 - **候補の 1 行は 1 エントリ（筆者の判断、12/03。文脈なしのレビューを受けて）:** 候補の数 n は Layers の行の数。そのため、どの行も 1 つのエントリにしてから Merge に入れる。
   - レイヤーの行は `layer(k)`。組み込みのグループで、中身は `points#pts(1) |> set_source(k)`（葉 1 つ。v5 20.6.2 節）。本体の正確な形は、計画で `test_choose.cpp` の ID と突き合わせて決める。
-  - `layer(k, count: c)` は c 行に広がる（k から順に。−1 は This Layer）。Layers の Merge の後に、`layer_set` で中が空のレイヤーの行を除く Delete を置く。行が 1 つも残らなければ `elm` は null（レイヤー自身を描く。v1 の Choose で候補がないときと同じ）。v5 20.6.2 節（12/03、2 回目のレビューを受けて）。
+  - `layer(k, count: c)` は c 行に広がる（k から順に。−1 は This Layer）。~~Layers の Merge の後に、`layer_set` で中が空のレイヤーの行を除く Delete を置く。行が 1 つも残らなければ `elm` は null（レイヤー自身を描く。v1 の Choose で候補がないときと同じ）。~~ v5 20.6.2 節（12/03、2 回目のレビューを受けて）。
+  - **空のレイヤーの行（12/03 夜、取りまとめ役の決定。上の Delete を取り消す）:** Merge の後の Delete は置かない。AE の Layer の欄が空の行は、今の Choose（ラック v1 の 4 節、`test_choose.cpp`）と同じ結果にする。持ち方は v5 20.6.2 節（筆者の判断）: `layer(k)` の行は空でも候補として残り This Layer を描く（In sequence の番号は行に付いたまま）、`count` 2 以上の行は空のレイヤーを飛ばして広がる、Random は空の行の重みを 0 にする（`weighted_random` の引数 `rows`）。
   - 左の鎖の行は `鎖 |> points(1)`（鎖全体を包む 1 エントリ）。`merge(a, b)` のままだと、a・b のいちばん外のエントリの数だけ候補が増えてしまう。
   - `pick` で選ぶと包んだエントリは外れ、ID は包む前と同じ（v5 20.6.2 節）。
 - **`pick` の Set（筆者の判断）:** `pick(value: Int の Field, selection: …, level: …)`。扱う階層（既定はいちばん外＝直前の配置が作った階層）のエントリの属性 `pick` を書く。Set なので Selection と `level:` はほかの Set と同じ。
@@ -194,6 +195,7 @@
 
 - **Layers（一番上、必ずある）:** 候補の一覧。行はレイヤー（This Layer・Layer 1〜8）か左の鎖。Order（In sequence: × 回数 / Random: Chance と Seed）で最初の選び方を決める。
   - 行が This Layer の 1 つだけのときは「This Layer」の 1 行（Order は出さない）。これが今の「`elm` が空」と同じ。
+  - **候補が 0 個（12/03 夜、取りまとめ役の決定。v5 20.6.2 節と同じ）:** ラックで行を全部消すと、Layers は This Layer の 1 行になる（`elm` は null）。描くときに候補が 0 個（`count` 2 以上の行の欄がすべて空など）なら、何も描かない（v5 の「n が 0 なら空」）。
   - Layers は消せない（右クリックの Remove も X も効かない）。何を並べているかがいつも分かるようにするため（利用者の懸念。調査役: C4D・Blender・Cavalry・Trapcode も候補の一覧は生成元が必ず持つ）。
   - 中身: 候補の Merge と、一番上の配置のすぐ後ろの `pick` の Set（Order の欄はこの `pick` の値。ラックでは Layers のユニットに畳み、別のユニットとして出さない）。
     - 候補の行は 1 行が 1 エントリ（レイヤーの行は `layer(k)`、左の鎖の行は `鎖 |> points(1)`）で、Merge はその行を並べたもの。候補の数 n ＝ 行の数（5.1 節。12/03）。
