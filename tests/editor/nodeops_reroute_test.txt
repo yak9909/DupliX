@@ -348,19 +348,6 @@ release ctrl
 wait 300
 expect-not-moved s
 
-# F attaches at the cursor during Grab. Right-click restores membership and position.
-point s title
-click
-mark
-key g
-point t title
-move 168 0
-key f
-expect-frame Frame s t
-rclick
-expect-frame Frame t
-expect-not-moved s
-
 # The cursor is just inside the right edge, with only a small overlap.
 point s title
 mark
@@ -372,6 +359,71 @@ expect-file build/test/editor/shots/b1d_attach_target.png
 up
 expect-frame Frame s t
 expect-saves 1
+
+# Right-click cancels F and restores membership and position.
+point s title
+click
+mark
+key g
+move -4 -10 3
+key f
+expect-frame Frame t
+rclick
+expect-frame Frame s t
+expect-not-moved s
+expect-saves 0
+
+# The pointer stays in the remaining Frame around t when F detaches s.
+point s title
+mark
+down
+move -4 -10 3
+key f
+expect-frame Frame t
+up
+expect-frame Frame t
+expect-saves 1
+
+# A new move attaches at the same Frame even after confirming with F off.
+point s title
+click
+key g
+move 4 10 3
+click
+expect-frame Frame s t
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-frame Frame t
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-frame Frame s t
+expect-not-moved s
+
+# A second F re-enables attachment for confirmation.
+point s title
+click
+mark
+key g
+move -4 -10 3
+key f
+expect-frame Frame t
+expect-attach-target none
+key f
+expect-frame Frame t
+expect-attach-target Frame
+click
+expect-frame Frame s t
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-frame Frame s t
+expect-not-moved s
 
 # Dragging out retains membership. F detaches immediately and Esc restores it.
 point s title

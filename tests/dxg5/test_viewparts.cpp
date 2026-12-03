@@ -454,6 +454,51 @@ TEST(attach_to_frame_membership)
     CHECK(g.Find(nested)->x == 40 && g.Find(nested)->y == 40);
 }
 
+TEST(attach_reroute_to_frame)
+{
+    Graph g = DefaultPreset().graph;
+    Link& wire = g.FindKey("s")->In("geometry")->link;
+    const uint32_t via = AddVia(g, wire);
+    const uint32_t parent = AddFrame(g, {"g"});
+    const uint32_t child = AddFrame(g, {"s"});
+    g.FindFrame(child)->parent = parent;
+
+    CHECK(FrameOfReroute(g, via) == 0);
+    CHECK(AttachToFrame(g, {via}, parent));
+    CHECK(FrameOfReroute(g, via) == parent);
+    CHECK(AttachToFrame(g, {via}, child));
+    CHECK(g.FindFrame(parent)->reroutes.empty());
+    CHECK(g.FindFrame(child)->reroutes == std::vector<uint32_t>{via});
+    CHECK(!AttachToFrame(g, {via}, child));
+    CHECK(!AttachToFrame(g, {via}, parent));
+    CHECK(FrameOfReroute(g, via) == child);
+    CHECK(wire.via == via);
+}
+
+TEST(detach_from_frames_to_root)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t scale = g.FindKey("s")->id;
+    Link& wire = g.Find(scale)->In("geometry")->link;
+    const uint32_t via = AddVia(g, wire);
+    const uint32_t parent = AddFrame(g, {"g"});
+    const uint32_t inner = AddFrame(g, {"s"});
+    const uint32_t child = AddFrame(g, {"out"});
+    g.FindFrame(inner)->parent = parent;
+    g.FindFrame(inner)->reroutes = {via};
+    g.FindFrame(child)->parent = inner;
+
+    CHECK(DetachFromFrames(g, {scale, via, child}));
+    CHECK(FrameOfNode(g, "s") == 0);
+    CHECK(FrameOfReroute(g, via) == 0);
+    CHECK(g.FindFrame(child) && g.FindFrame(child)->parent == 0);
+    CHECK(FrameOfNode(g, "out") == child);
+    CHECK(FrameOfNode(g, "g") == parent);
+    CHECK(!g.FindFrame(inner));
+    CHECK(wire.via == via && g.FindReroute(via));
+    CHECK(!DetachFromFrames(g, {scale, via, child}));
+}
+
 TEST(frame_to_attach_uses_draw_order_and_skips_selection)
 {
     Graph g;

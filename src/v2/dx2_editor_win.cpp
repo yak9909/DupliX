@@ -171,6 +171,7 @@ struct Win {
     std::string grabLabel;
     bool grabNewlyAdded = false;
     bool offsetUpstream = false;
+    bool attachOnConfirm = true;
     bool ignoreRightUp = false;
     std::vector<dx5::Pt> rightPath;
     std::string lastAddedKey;  // the test script's "last", even after undo
@@ -1243,6 +1244,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
 
 uint32_t FrameUnderMove(POINT p)
 {
+    if (!g_win.attachOnConfirm) return 0;
     const auto& g = G();
     if (g.frames.empty()) return 0;
     auto excluded = g_win.parts;
@@ -1714,6 +1716,7 @@ void ClearMove()
     g_win.frameDelta = {};
     g_win.moveBefore = {};
     g_win.offsetUpstream = false;
+    g_win.attachOnConfirm = true;
 }
 
 void SetMoveOrigins()
@@ -1799,18 +1802,18 @@ void FinishMove(POINT p, bool newlyAdded)
     InsertMovedNode(newlyAdded);
 }
 
-void ToggleMoveFrame()
+void ToggleFrameAttachment()
 {
-    // Members carried by a moving Frame stay with it.
-    auto roots = g_win.moveFrames;
-    for (const MoveOrigin& item : g_win.moveFrom) roots.push_back(item.id);
-    if (!dx5::DetachFromFrames(G(), roots)) {
-        const uint32_t frame = FrameUnderMove(g_win.now);
-        if (!frame || !dx5::AttachToFrame(G(), g_win.moveItems, frame)) return;
+    g_win.attachOnConfirm = !g_win.attachOnConfirm;
+    if (!g_win.attachOnConfirm) {
+        // Members carried by a moving Frame stay with it.
+        auto roots = g_win.moveFrames;
+        for (const MoveOrigin& item : g_win.moveFrom) roots.push_back(item.id);
+        if (dx5::DetachFromFrames(G(), roots)) {
+            g_win.start = g_win.now;
+            SetMoveOrigins();
+        }
     }
-    // Membership can change which items move with a Frame.
-    g_win.start = g_win.now;
-    SetMoveOrigins();
     Redraw();
 }
 
@@ -4004,6 +4007,9 @@ void TestStep(const std::string& line)
             return keys == members;
         });
         Check(found == (c == "expect-frame"), line);
+    } else if (c == "expect-attach-target") {
+        const dx5::Frame* frame = G().FindFrame(HighlightedFrame());
+        Check(Rest(line, 1) == (frame ? frame->name : "none"), line);
     } else if (c == "expect-frame-picked") {
         if (w.size() != 3 || (w[2] != "yes" && w[2] != "no"))
             return Check(false, "expected: expect-frame-picked NAME yes|no");
@@ -4811,7 +4817,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 if (g_win.drag == Drag::Grab) EndGrab(true);
                 else CancelDragMove();
             } else if (w == 'F' && !(l & (1L << 30)) && (g_win.drag == Drag::Grab || g_win.moved)) {
-                ToggleMoveFrame();
+                ToggleFrameAttachment();
             }
             return 0;
         }
