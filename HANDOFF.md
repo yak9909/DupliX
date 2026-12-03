@@ -38,7 +38,8 @@
 ## 読むもの
 
 - **設計書:**
-  - `docs/superpowers/specs/2026-12-02-rack-v2-design.md`（ラック v2）
+  - `docs/design/複製プラグイン設計案_v5.md`（設計書 v5。DupliX 2 の土台。コードのコメントの「design v5 N」はこの節番号）。G → G の案は同じフォルダーの `_v5_GG案.md` とそのレビュー
+  - `docs/superpowers/specs/2026-12-02-rack-v2-design.md`（ラック v2。v5 の上に足した決定）
   - `docs/superpowers/specs/2026-12-02-node-ops-design.md`（ノードの操作。計画 D の元）
 - **計画:** `docs/superpowers/plans/` の計画 B・C・D。
 - **台帳:**
