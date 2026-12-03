@@ -1617,9 +1617,10 @@ void PaintPanel(HDC dc, const RECT& client)
     }
     // the help below the list, wrapped to the panel and cut at its bottom (it was cut off at the side, v4 1.3)
     const int listBottom = g_win.macroRows.empty() ? kTabH + 34 : MacroRow((int)g_win.macroRows.size() - 1).bottom + 12;
-    RECT help = {c.right + 10, std::max(listBottom, (int)client.bottom - 200), client.right - 10, client.bottom - 8};
+    RECT help = {c.right + 10, std::max(listBottom, (int)client.bottom - 248), client.right - 10, client.bottom - 8};
     SetTextColor(dc, kDim);
     const wchar_t* hint =
+        L"Ctrl+drag a node: detach and move it. Esc or right-click: cancel.\n"
         L"Right-click: add a node, a value's or a node's menu.\n"
         L"Click a value to type a number; drag it to change it. Formulas go in an Expression node (Ctrl+Enter applies).\n"
         L"Tab: open a group or an Expression (Tab / Esc: back). Shift+click, Ctrl+G: group.\n"
@@ -1627,7 +1628,6 @@ void PaintPanel(HDC dc, const RECT& client)
         L"Wheel: zoom.  Middle-drag: pan.  Home: fit.\n"
         L"Drag a macro onto a value to link it; double-click it to rename.\n"
         L"Ctrl+J: frame the selection. Ctrl+drag a reroute: wire it.\n"
-        L"Ctrl+drag a node: detach and move it. Esc or right-click: cancel.\n"
         L"Delete: remove the selection. Ctrl+Z: undo.\n"
         L"Keys go on Macro / Int Macro in the Effect Controls.";
     DrawTextW(dc, hint, -1, &help, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX | DT_END_ELLIPSIS);
