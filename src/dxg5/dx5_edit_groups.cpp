@@ -267,25 +267,34 @@ bool UngroupNode(Graph& g, uint32_t node)
         g.nodes.push_back(c);
     }
     // a wire from a parameter is what fed the group node's input
-    auto outer = [&](const Link& l, InputSlot* into) {
+    auto outer = [&](Link l, Link& into, Value& value, int axis = -1) {
         const Node* p = body.Find(l.from);
         if (p && (p->type == "param" || p->type == "param_geo")) {
             const InputSlot* gs = G.In(p->text);
-            if (gs && gs->link.from) into->link = gs->link;
+            if (gs && gs->link.from) into = gs->link;
             else {
-                into->link = {};
-                if (gs) into->value = gs->value;
+                into = {};
+                if (gs && axis < 0) value = gs->value;
+                if (gs && axis >= 0) {
+                    Value vector = Value::V({});
+                    Convert(value, Type::Vector, &vector);
+                    (axis == 0 ? vector.v.x : axis == 1 ? vector.v.y : vector.v.z) = AsFloat(gs->value);
+                    value = vector;
+                }
             }
             return;
         }
         auto it = remap.find(l.from);
-        into->link = it == remap.end() ? Link{} : Link{it->second, l.output};
+        into = it == remap.end() ? Link{} : Link{it->second, l.output};
     };
     for (Node& c : g.nodes) {
         if (!std::any_of(remap.begin(), remap.end(), [&](const std::pair<const uint32_t, uint32_t>& kv) { return kv.second == c.id; }))
             continue;
-        for (InputSlot& s : c.inputs)
-            if (s.link.from) outer(Link(s.link), &s);
+        for (InputSlot& s : c.inputs) {
+            if (s.link.from) outer(s.link, s.link, s.value);
+            for (int axis = 0; axis < 3; ++axis)
+                if (s.part[axis].from) outer(s.part[axis], s.part[axis], s.value, axis);
+        }
         // a node inside an Each zone of the body stays in that zone (its new id)
         if (c.zone) {
             auto z = remap.find(c.zone);
@@ -304,7 +313,7 @@ bool UngroupNode(Graph& g, uint32_t node)
             continue;
         }
         const InputSlot& r = ret->inputs[x.output];
-        if (r.link.from) outer(r.link, s);
+        if (r.link.from) outer(r.link, s->link, s->value);
         else s->link = {}, s->value = r.value;
     }
     if (!Used(g, u.name))

@@ -238,6 +238,17 @@ key esc
 expect-reroutes 1
 expect-frame Frame ma mb
 point reroute 1
+hold ctrl
+down
+point s in scale
+expect-popout s scale yes
+up
+release ctrl
+expect-via s scale.x yes
+expect-via s scale.y yes
+expect-via s scale.z yes
+
+point reroute 1
 click
 key delete
 expect-reroutes 0

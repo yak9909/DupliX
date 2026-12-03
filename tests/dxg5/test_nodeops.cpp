@@ -95,7 +95,7 @@ TEST(cut_before_reroute_cuts_all)
 {
     Branch f;
     const uint32_t r = f.Share();
-    CHECK(CutWires(f.g, f.Legs(), {{260, 0}, {260, 60}, {440, 60}, {440, -40}}) == 2);
+    CHECK(CutWires(f.g, f.Legs(), {{260, 0}, {260, 60}}) == 2);
     CHECK(!f.Wire(f.b).from && !f.Wire(f.c).from && !f.g.FindReroute(r));
 }
 
@@ -204,7 +204,7 @@ TEST(add_reroute_inside_frame)
     child.parent = parent.id;
     parent.nodes = {"b"};
     child.nodes = {"c"};
-    f.g.frames = {child, parent};
+    f.g.frames = {parent, child};
     const auto ids = AddReroutes(f.g, f.Legs(), Stroke(380), [&](const Frame& frame) {
         return frame.id == child.id ? Box{350, 20, 410, 40} : Box{300, -100, 500, 150};
     });
@@ -261,6 +261,23 @@ TEST(connect_via_reroute)
     std::string why;
     CHECK(!ConnectVia(g, via, dst, "missing", &why));
     CHECK(!why.empty() && part.via == via);
+}
+
+TEST(connect_via_reroute_spreads_to_vector_rows)
+{
+    Graph g;
+    const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
+    const uint32_t dst = AddNode(g, "grid", "dst", 560, 0);
+    CHECK(Connect(g, src, 1, dst, "spacing.x", nullptr));
+    const uint32_t via = NewViewId(g);
+    g.reroutes.push_back({via, 380, 40, src, 1, 0});
+    InputLink(g, dst, "spacing.x")->via = via;
+
+    CHECK(ConnectVia(g, via, dst, "spacing", nullptr));
+    const InputSlot& spacing = *g.Find(dst)->In("spacing");
+    CHECK(!spacing.link.from);
+    for (const Link& part : spacing.part) CHECK(part.from == src && part.output == 1 && part.via == via);
+    CHECK(g.FindReroute(via));
 }
 
 TEST(connect_via_reroute_component)
@@ -359,20 +376,75 @@ TEST(insert_takes_target_zone)
     CHECK(f.g.Find(inserted)->zone == zone);
 }
 
-TEST(insert_refused_by_zone_rule)
+TEST(insert_on_each_inner_wire)
 {
     Graph g;
     const uint32_t each = AddNode(g, "each", "each", 0, 0);
     const uint32_t body = AddNode(g, "set_scale", "body", 440, 0);
     const uint32_t inserted = AddNode(g, "set_position", "pos", 220, 0);
-    // The lowered graph's inner wire exists before the editor checks its zone dependency.
     g.Find(body)->zone = each;
     g.Find(body)->In("geometry")->link = {each, 1};
-    const std::string before = Serialize(g);
+    g.Find(each)->In("body")->link = {body, 0};
+
+    CHECK(InsertOnWire(g, inserted, {body, "geometry"}, nullptr));
+    const Link& inner = g.Find(inserted)->In("geometry")->link;
+    CHECK(inner.from == each && inner.output == 1);
+    CHECK(g.Find(body)->In("geometry")->link.from == inserted);
+    CHECK(g.Find(each)->In("body")->link.from == body);
+}
+
+TEST(connect_each_body_checks_output_dependencies)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t each = AddNode(g, "each", "each", 220, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 440, 0);
+    const uint32_t pos = AddNode(g, "set_position", "pos", 660, 0);
+    const uint32_t outside = AddNode(g, "set_scale", "outside", 880, 0);
+    g.Find(scale)->zone = g.Find(pos)->zone = each;
+    CHECK(Connect(g, grid, 0, each, "geometry", nullptr));
+    CHECK(Connect(g, each, 1, scale, "geometry", nullptr));
+    CHECK(Connect(g, scale, 0, pos, "geometry", nullptr));
+    CHECK(Connect(g, pos, 0, each, "body", nullptr));
+
     std::string why;
-    CHECK(!InsertOnWire(g, inserted, {body, "geometry"}, &why));
+    CHECK(!Connect(g, pos, 0, each, "geometry", &why));
     CHECK(why == "that would make a loop");
-    CHECK(Serialize(g) == before);
+    CHECK(Connect(g, each, 1, outside, "geometry", nullptr));
+    why.clear();
+    CHECK(!Connect(g, outside, 0, each, "geometry", &why));
+    CHECK(why == "that would make a loop");
+    CHECK(g.Find(each)->In("geometry")->link.from == grid);
+
+    why.clear();
+    CHECK(!Connect(g, pos, 0, scale, "geometry", &why));
+    CHECK(why == "that would make a loop");
+    why.clear();
+    CHECK(!Connect(g, each, 0, scale, "geometry", &why));
+    CHECK(why == "that would make a loop");
+    CHECK(Connect(g, each, 0, outside, "geometry", nullptr));
+    why.clear();
+    CHECK(!Connect(g, outside, 0, each, "body", &why));
+    CHECK(why == "that would make a loop");
+}
+
+TEST(dissolve_middle_of_each_body)
+{
+    Graph g;
+    const uint32_t each = AddNode(g, "each", "each", 0, 0);
+    const uint32_t first = AddNode(g, "set_scale", "first", 220, 0);
+    const uint32_t middle = AddNode(g, "set_position", "middle", 440, 0);
+    const uint32_t last = AddNode(g, "set_scale", "last", 660, 0);
+    g.Find(first)->zone = g.Find(middle)->zone = g.Find(last)->zone = each;
+    g.Find(first)->In("geometry")->link = {each, 1};
+    g.Find(middle)->In("geometry")->link = {first, 0};
+    g.Find(last)->In("geometry")->link = {middle, 0};
+    g.Find(each)->In("body")->link = {last, 0};
+
+    CHECK(DeleteKeepingLinks(g, {middle}));
+    CHECK(!g.Find(middle));
+    CHECK(g.Find(last)->In("geometry")->link.from == first);
+    CHECK(g.Find(each)->In("body")->link.from == last);
 }
 
 TEST(wire_under_node_picks_nearest)
@@ -761,6 +833,23 @@ TEST(lazy_rule4_replaces)
     CHECK(!g.Find(vmath)->In("b")->link.from);
 }
 
+TEST(lazy_rule4_skips_existing_source)
+{
+    Graph g;
+    const uint32_t from = AddNode(g, "time", "from", 0, 0);
+    const uint32_t other = AddNode(g, "macro", "other", 0, 120);
+    const uint32_t combine = AddNode(g, "combine_xyz", "combine", 220, 0);
+    CHECK(Connect(g, from, 0, combine, "x", nullptr));
+    CHECK(Connect(g, other, 0, combine, "y", nullptr));
+    CHECK(Connect(g, from, 0, combine, "z", nullptr));
+
+    CHECK(LazyConnect(g, from, combine, nullptr));
+    CHECK(g.Find(combine)->In("y")->link.from == from);
+    const std::string before = Serialize(g);
+    CHECK(!LazyConnect(g, from, combine, nullptr));
+    CHECK(Serialize(g) == before);
+}
+
 TEST(lazy_none_fits)
 {
     Graph g;
@@ -772,6 +861,17 @@ TEST(lazy_none_fits)
     CHECK(!why.empty());
     CHECK(!CanConnect(g, geometry, 0, combine, "x"));
     CHECK(Serialize(g) == before);
+}
+
+TEST(can_connect_probes_vector_spread)
+{
+    Graph g;
+    const uint32_t visible = AddNode(g, "visible", "visible", 0, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 220, 0);
+    const auto before = Serialize(g);
+    CHECK(CanConnect(g, visible, 0, grid, "spacing"));
+    CHECK(Serialize(g) == before);
+    CHECK(ConnectSpread(g, visible, 0, grid, "spacing", nullptr));
 }
 
 TEST(lazy_scalar_into_vector_spreads)

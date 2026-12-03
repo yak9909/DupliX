@@ -116,6 +116,26 @@ TEST(ungroup_restores)
     if (!why.empty()) std::printf("  %s\n", why.c_str());
 }
 
+TEST(ungroup_remaps_vector_parts)
+{
+    Graph g;
+    const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 220, 0);
+    for (const char* part : {"spacing.x", "spacing.y", "spacing.z"})
+        CHECK(Connect(g, src, 1, grid, part, nullptr));
+    uint32_t group = 0;
+    CHECK(GroupSelection(g, {src, grid}, "", &group));
+    CHECK(UngroupNode(g, group));
+
+    const Node* restoredSource = g.FindKey("src");
+    const Node* restoredGrid = g.FindKey("grid");
+    CHECK(restoredSource && restoredSource->id != src && restoredGrid);
+    if (!restoredSource || !restoredGrid) return;
+    const InputSlot& spacing = *restoredGrid->In("spacing");
+    CHECK(!spacing.link.from);
+    for (const Link& part : spacing.part) CHECK(part.from == restoredSource->id && part.output == 1);
+}
+
 TEST(expression_to_group)
 {
     Graph g;

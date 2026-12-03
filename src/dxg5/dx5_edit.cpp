@@ -112,26 +112,30 @@ bool PropagatesField(const Node& n, const std::string& input, const std::set<std
     return IsMathFamily(t) || t == "affine" || t == "decompose" || t == "combine_xyz" || t == "separate_xyz";
 }
 
-bool Feeds(const Graph& g, uint32_t from, uint32_t to)
+bool Feeds(const Graph& g, uint32_t source, int output, uint32_t target, const std::string& input)
 {
-    // does `from` feed `to` already (walking up from `to`)?
-    std::vector<uint32_t> todo = {to};
-    std::set<uint32_t> seen;
+    // Walk upstream from the proposed source output to see which inputs it depends on.
+    using Output = std::pair<uint32_t, int>;
+    std::vector<Output> todo = {{source, output}};
+    std::set<Output> seen;
     while (!todo.empty()) {
-        const uint32_t n = todo.back();
+        const auto [id, socket] = todo.back();
         todo.pop_back();
-        if (n == from) return true;
-        if (!seen.insert(n).second) continue;
-        if (const Node* x = g.Find(n)) {
-            for (const InputSlot& s : x->inputs) {
-                if (s.link.from) todo.push_back(s.link.from);
-                for (const Link& part : s.part)
-                    if (part.from) todo.push_back(part.from);
-            }
-            if (x->type == "each")
-                for (const Node& z : g.nodes)
-                    if (z.zone == n) todo.push_back(z.id);
+        if (!seen.emplace(id, socket).second) continue;
+        const Node* node = g.Find(id);
+        if (!node) continue;
+        // Inner exposes the incoming geometry before the body runs.
+        const bool inner = node->type == "each" && socket == 1;
+        if (id == target && (!inner || input == "geometry")) return true;
+        for (const InputSlot& s : node->inputs) {
+            if (inner && s.name != "geometry") continue;
+            if (s.link.from) todo.emplace_back(s.link.from, s.link.output);
+            for (const Link& part : s.part)
+                if (part.from) todo.emplace_back(part.from, part.output);
         }
+        if (node->type == "each" && !inner)
+            for (const Node& z : g.nodes)
+                if (z.zone == id) todo.emplace_back(z.id, 0);
     }
     return false;
 }
@@ -554,7 +558,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         const Type ot = OutputType(g, *a, output);
         if (!(ot == Type::Float || ot == Type::Int || ot == Type::Bool || ot == Type::Any))
             return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
-        if (Feeds(g, to, from)) return no("that would make a loop");
+        if (Feeds(g, from, output, to, input)) return no("that would make a loop");
         const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, target.def, input);
         if (!refusal.empty()) return no(refusal);
         *link = {from, output, 0};
@@ -579,7 +583,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         const std::string r = LinkRefusal(g, to, input, ot);
         if (!r.empty()) return no(r);
     }
-    if (Feeds(g, to, from)) return no("that would make a loop");
+    if (Feeds(g, from, output, to, input)) return no("that would make a loop");
     if (ot != Type::Geometry) {
         const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, in, input);
         if (!refusal.empty()) return no(refusal);

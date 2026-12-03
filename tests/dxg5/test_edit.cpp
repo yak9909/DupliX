@@ -153,7 +153,7 @@ TEST(field_through_combine_refused)
     std::string why;
     CHECK(Connect(g, combine, 0, grid, "count", &why));
     CHECK(!Connect(g, index, 0, combine, "x", &why));
-    CHECK(why.find("g.count cannot vary per element") != std::string::npos);
+    CHECK(why == "g.count cannot vary per element (through " + g.Find(combine)->key + ")");
 }
 
 TEST(field_into_math_feeding_field_input_ok)
@@ -206,7 +206,7 @@ TEST(field_through_spread_refused)
     CHECK(Connect(g, math, 0, grid, "count", &why));
     const std::string before = Serialize(g);
     CHECK(!ConnectSpread(g, index, 0, math, "a", &why));
-    CHECK(why.find("g.count cannot vary per element") != std::string::npos);
+    CHECK(why == "g.count cannot vary per element (through " + g.Find(math)->key + ")");
     CHECK(Serialize(g) == before);
 }
 
@@ -332,6 +332,13 @@ TEST(expr_macro_keeps_shared_rule)
     CHECK(secondInput && secondInput->link.from && secondInput->link.from != firstMacro);
     if (!secondInput) return;
     const uint32_t secondMacro = secondInput->link.from;
+    const Node* expression = g.Find(first);
+    const Node* nearMacro = g.Find(secondMacro);
+    const Node* farMacro = g.Find(firstMacro);
+    CHECK(nearMacro && farMacro);
+    if (!nearMacro || !farMacro) return;
+    CHECK(std::hypot(nearMacro->x - expression->x, nearMacro->y - expression->y) <
+          std::hypot(farMacro->x - expression->x, farMacro->y - expression->y));
     const size_t before = g.nodes.size();
 
     CHECK(SetFormula(g, first, "5", &why));

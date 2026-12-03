@@ -863,9 +863,7 @@ void UpdateWireSnap(POINT p)
             if (!Shown(n, k)) continue;
             const bool parts = HasPartPorts(n, k);
             const bool xyz = XyzAdapter(n, k);
-            if (parts && via && scalar) {
-                for (int a = 0; a < VecDims(n, k); a++) consider(n, k, DistanceSquared(p, PartPort(n, k, a)), a, false);
-            } else if (parts && xyz && scalar) {
+            if (parts && xyz && scalar) {
                 int axis;
                 const double distance = SnapToAdapter(p, n, k, &axis);
                 consider(n, k, distance, axis, false);
@@ -873,7 +871,7 @@ void UpdateWireSnap(POINT p)
                 const int dims = VecDims(n, k);
                 for (int a = 0; a < dims; a++) consider(n, k, DistanceSquared(p, PartPort(n, k, a)), a, false);
             } else {
-                consider(n, k, DistanceSquared(p, InPort(n, k)), -1, !via && xyz && scalar);
+                consider(n, k, DistanceSquared(p, InPort(n, k)), -1, xyz && scalar);
             }
         }
     }
@@ -1671,6 +1669,7 @@ void Save(const char* what, uint64_t drag = 0, bool live = false)
 {
     Session* s = g_win.s;
     if (!s) return;
+    dx5::TidyViewParts(G());
     g_win.saves++;
     if (g_win.frames.empty()) return Commit(what, {}, drag, live);
     Frame& top = g_win.frames.back();
@@ -3295,7 +3294,10 @@ void DeletePickedKeepingLinks(bool copy)
 {
     auto ids = DeletablePickedNodes();
     ids.insert(ids.end(), g_win.parts.begin(), g_win.parts.end());
-    if (copy) g_win.clip = dx5::CopyNodes(G(), ids);
+    if (copy) {
+        std::string clip = dx5::CopyNodes(G(), ids);
+        if (!clip.empty()) g_win.clip = std::move(clip);
+    }
     const bool changed = dx5::DeleteKeepingLinks(G(), ids);
     g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
     if (changed) Save(copy ? "cut selection" : "delete keeping links");

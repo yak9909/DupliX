@@ -451,16 +451,21 @@ bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& inpu
         return false;
     }
 
-    // Connect may temporarily orphan the chosen reroute when it replaces its only wire.
+    // Connecting may temporarily orphan the chosen reroute when it replaces its only wire.
     auto reroutes = g.reroutes;
     auto frames = g.frames;
-    if (!Connect(g, from, output, to, input, why)) return false;
+    if (!ConnectSpread(g, from, output, to, input, why)) return false;
     Link* link = InputLink(g, to, input);
     if (!link) {
         if (why) *why = "no such input: " + input;
         return false;
     }
-    link->via = reroute;
+    if (link->from) {
+        link->via = reroute;
+    } else {
+        // A spread clears the whole link and fills the three components.
+        for (Link& part : g.Find(to)->In(input)->part) part.via = reroute;
+    }
     if (!g.FindReroute(reroute)) {
         g.reroutes = std::move(reroutes);
         g.frames = std::move(frames);
@@ -705,6 +710,7 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
                 if (!InputVisible(g, *target, k)) continue;
                 const InputSlot& input = target->inputs[k];
                 if (rule != Rule::Replace && (input.link.from || HasAdapter(input))) continue;
+                if (input.link.from == from && input.link.output == output) continue;
 
                 switch (rule) {
                 case Rule::SameName:
@@ -731,7 +737,7 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
 bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input)
 {
     Graph trial = g;
-    return Connect(trial, from, output, to, input, nullptr);
+    return ConnectSpread(trial, from, output, to, input, nullptr);
 }
 
 }  // namespace dx5

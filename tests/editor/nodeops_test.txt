@@ -90,6 +90,11 @@ expect-link return value from line_value
 expect-saves 1
 
 # The Expression interface is protected even when deleting with links kept.
+point line_value title
+click
+hold ctrl
+key c
+release ctrl
 point return title
 click
 mark
@@ -115,6 +120,19 @@ expect-no-frame Frame
 expect-reroutes 0
 expect-node m3
 expect-link s.scale m3 from m3
+expect-count 7
+
+# Cutting only Return preserves the last copied node.
+point 700 450
+hold ctrl
+key v
+release ctrl
+key esc
+expect-count 8
+hold ctrl
+key z
+release ctrl
+wait 300
 expect-count 7
 
 # A modified right-click with no drag does not open a menu.
