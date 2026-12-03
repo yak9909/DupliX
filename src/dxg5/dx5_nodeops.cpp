@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <string_view>
 #include <tuple>
 #include <unordered_map>
 #include <unordered_set>
@@ -102,15 +103,22 @@ int SocketPriority(Type type)
     }
 }
 
-bool WireTypeFits(const Graph& g, Type from, const Node& to, const WireRef& wire)
+bool WireTypesFit(Type from, Type declared, Type mathType, int axis)
 {
-    if (wire.axis >= 0)
+    if (axis >= 0)
         return from == Type::Float || from == Type::Int || from == Type::Bool || from == Type::Any;
-    const Type declared = DeclaredInputType(DefFor(g, to.type), wire.input);
     // Connect requires a geometry socket for geometry, and a Bool socket only accepts Bool or Any.
     if (from == Type::Geometry || declared == Type::Geometry) return from == declared;
     if (declared == Type::Bool && from != Type::Bool && from != Type::Any) return false;
-    return TypeFits(from, declared) && LinkRefusal(g, to.id, wire.input, from).empty();
+    return TypeFits(from, declared) && TypeFits(from, mathType);
+}
+
+bool WireTypeFits(const Graph& g, Type from, const Node& to, const WireRef& wire)
+{
+    const InputSlot* slot = to.In(wire.input);
+    if (!slot) return false;
+    const Type declared = DeclaredInputType(DefFor(g, to.type), wire.input);
+    return WireTypesFit(from, declared, MathInputType(g, to, static_cast<int>(slot - to.inputs.data())), wire.axis);
 }
 
 double DistanceToSegmentSquared(Pt p, Pt a, Pt b)
@@ -279,6 +287,15 @@ std::vector<WireLeg> BuildLegs(const Graph& g, const LegLayout& at)
 {
     std::vector<WireLeg> legs;
     for (const Reroute& r : g.reroutes) {
+        if (r.toNode) {
+            const Node* node = g.Find(r.toNode);
+            WireRef wire{r.toNode, r.toInput};
+            PartName(r.toInput, &wire.input, &wire.axis);
+            if (!node || !node->In(wire.input)) continue;
+            auto points = WireCurve({r.x, r.y}, at.inPort(wire), at.minDx);
+            legs.push_back({0, std::move(wire), std::move(points), r.id});
+            continue;
+        }
         const Reroute* previous = g.FindReroute(r.fromReroute);
         if (!previous && (r.fromReroute || !g.Find(r.fromNode))) continue;
         const Pt source = previous ? Pt{previous->x, previous->y} : at.outPort(r.fromNode, r.fromOutput);
@@ -321,10 +338,11 @@ std::vector<Crossing> PathCrossings(const std::vector<WireLeg>& legs, const std:
 int CutWires(Graph& g, const std::vector<WireLeg>& legs, const std::vector<Pt>& path)
 {
     std::vector<WireRef> cuts;
-    std::unordered_set<uint32_t> shared;
+    std::unordered_set<uint32_t> shared, openInputs;
     for (const Crossing& crossing : PathCrossings(legs, path)) {
         const WireLeg& leg = legs[crossing.leg];
         if (leg.endReroute) shared.insert(leg.endReroute);
+        else if (leg.openInput) openInputs.insert(leg.openInput);
         else cuts.push_back(leg.wire);
     }
     // Disconnect can prune reroutes, so collect every affected input while the chains are intact.
@@ -337,6 +355,18 @@ int CutWires(Graph& g, const std::vector<WireLeg>& legs, const std::vector<Pt>& 
         });
     }
     int count = 0;
+    for (Reroute& r : g.reroutes) {
+        if (openInputs.count(r.id)) {
+            r.toNode = 0;
+            ++count;
+        } else if (r.openEnd) {
+            const auto chain = ViaChain(g, {0, 0, r.id});
+            if (std::any_of(chain.begin(), chain.end(), [&](uint32_t id) { return shared.count(id) != 0; })) {
+                r.openEnd = false;
+                ++count;
+            }
+        }
+    }
     for (const WireRef& wire : cuts) {
         Link* link = FindWire(g, wire);
         if (!link || !link->from) continue;
@@ -437,6 +467,32 @@ bool MoveReroute(Graph& g, uint32_t reroute, double x, double y)
     return true;
 }
 
+uint32_t AddLooseReroute(Graph& g, Pt at, const Link& source, uint32_t to, const std::string& input)
+{
+    Reroute r;
+    if (to) {
+        const Link* target = InputLink(g, to, input);
+        if (!target || target->from) return 0;
+        r.toNode = to;
+        r.toInput = input;
+    } else {
+        uint32_t from = source.from;
+        int output = source.output;
+        if (source.via) RerouteRoot(g, source.via, &from, &output);
+        const Node* node = g.Find(from);
+        if (!node || output < 0 || output >= static_cast<int>(OutputsOf(g, *node).size())) return 0;
+        r.fromNode = source.via ? 0 : from;
+        r.fromOutput = output;
+        r.fromReroute = source.via;
+        r.openEnd = true;
+    }
+    r.id = NewViewId(g);
+    r.x = at.x;
+    r.y = at.y;
+    g.reroutes.push_back(std::move(r));
+    return g.reroutes.back().id;
+}
+
 bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& input, std::string* why)
 {
     uint32_t from;
@@ -461,6 +517,37 @@ bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& inpu
         g.reroutes = std::move(reroutes);
         g.frames = std::move(frames);
     }
+    for (uint32_t id : ViaChain(g, *link)) g.FindReroute(id)->openEnd = false;
+    TidyViewParts(g);
+    return true;
+}
+
+bool ConnectRerouteEnd(Graph& g, uint32_t reroute, const Link& source, std::string* why)
+{
+    const Reroute* end = g.FindReroute(reroute);
+    if (!end || !end->toNode) {
+        if (why) *why = "reroute has no destination";
+        return false;
+    }
+    const uint32_t to = end->toNode;
+    const std::string input = end->toInput;
+    auto reroutes = g.reroutes;
+    auto frames = g.frames;
+    uint32_t from = source.from;
+    int output = source.output;
+    if (source.via) RerouteRoot(g, source.via, &from, &output);
+    if (!Connect(g, from, output, to, input, why)) return false;
+    g.reroutes = std::move(reroutes);
+    g.frames = std::move(frames);
+    Reroute& joined = *g.FindReroute(reroute);
+    joined.toNode = 0;
+    joined.toInput.clear();
+    joined.fromNode = source.via ? 0 : from;
+    joined.fromOutput = output;
+    joined.fromReroute = source.via;
+    Link& link = *InputLink(g, to, input);
+    link.via = reroute;
+    for (uint32_t id : ViaChain(g, link)) g.FindReroute(id)->openEnd = false;
     TidyViewParts(g);
     return true;
 }
@@ -770,6 +857,93 @@ bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const st
 {
     Graph trial = g;
     return Connect(trial, from, output, to, input, nullptr);
+}
+
+std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression, bool nested)
+{
+    std::vector<const NodeDef*> direct;
+    std::vector<std::vector<const NodeDef*>> submenus;
+    for (const NodeDef& def : AllDefs()) {
+        if (def.category != category || def.name == "each" || def.name == "macro" || def.name == "int_macro") continue;
+        if (inExpression && def.category != "Math" && def.category != "Input" && def.menu != "Read" &&
+            def.name != "random" && def.name != "combine_xyz" && def.name != "separate_xyz") continue;
+        if (nested && def.name == "output") continue;
+        if (def.menu.empty()) {
+            direct.push_back(&def);
+        } else {
+            auto sub = std::find_if(submenus.begin(), submenus.end(),
+                                    [&](const auto& group) { return group.front()->menu == def.menu; });
+            if (sub == submenus.end()) submenus.push_back({&def});
+            else sub->push_back(&def);
+        }
+    }
+    for (const auto& group : submenus) direct.insert(direct.end(), group.begin(), group.end());
+    return direct;
+}
+
+std::string MacroOwnName(const Graph& g, bool isInt, int k)
+{
+    if (k < 0 || k >= (isInt ? kNumIntMacros : kNumMacros)) return "";
+    const std::string& name = (isInt ? g.intMacros : g.macros)[k].name;
+    return name == std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1) ? "" : name;
+}
+
+std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool fromIsOutput, int socket,
+                                            bool inExpression, bool nested, int axis)
+{
+    const Node* origin = g.Find(from);
+    if (!origin || socket < 0) return {};
+    const int count = static_cast<int>(fromIsOutput ? OutputsOf(g, *origin).size() : origin->inputs.size());
+    if (socket >= count) return {};
+    const Type originType = fromIsOutput ? OutputType(g, *origin, socket) :
+        DeclaredInputType(DefFor(g, origin->type), origin->inputs[socket].name);
+    const Type originMath = fromIsOutput ? Type::Any : MathInputType(g, *origin, socket);
+
+    std::vector<LinkSearchItem> items;
+    constexpr auto separator = " ▸ ";
+    // Build each menu node in a scratch graph so its sockets match a newly added node.
+    Graph scratch;
+    scratch.groups = g.groups;
+    auto add = [&](const NodeDef& def) {
+        if (def.name == "output" && g.OutputNode()) return;
+        scratch.nodes.clear();
+        const uint32_t id = AddNode(scratch, def.name, "", 0, 0);
+        const Node& node = *scratch.Find(id);
+        if (fromIsOutput) {
+            for (int i = 0; i < static_cast<int>(node.inputs.size()); ++i) {
+                if (!InputVisible(scratch, node, i)) continue;
+                const int k = def.Input(node.inputs[i].name);
+                const Type declared = k < 0 ? Type::Any : def.inputs[k].type;
+                if (WireTypesFit(originType, declared, MathInputType(scratch, node, i), -1)) {
+                    const std::string label = k < 0 ? SocketLabel(node.inputs[i].name) : InputLabel(def.inputs[k]);
+                    items.push_back({def.name, def.label + separator + label, i});
+                }
+            }
+        } else {
+            const auto outputs = OutputsOf(scratch, node);
+            for (int i = 0; i < static_cast<int>(outputs.size()); ++i)
+                if (WireTypesFit(OutputType(scratch, node, i), originType, originMath, axis))
+                    items.push_back({def.name, def.label + separator + SocketLabel(outputs[i].name), i});
+        }
+    };
+
+    for (const char* category : kNodeMenuCategories) {
+        const std::string_view cat(category);
+        if (!fromIsOutput && cat == "Input") {
+            for (const bool isInt : {false, true}) {
+                if (!WireTypesFit(isInt ? Type::Int : Type::Float, originType, originMath, axis)) continue;
+                for (int k = 0; k < (isInt ? kNumIntMacros : kNumMacros); ++k) {
+                    const std::string title = MacroTitle(isInt, k + 1, MacroOwnName(g, isInt, k));
+                    items.push_back({isInt ? "int_macro" : "macro", (isInt ? "Int Macro" : "Macro") + (separator + title), 0, k});
+                }
+            }
+        }
+        for (const NodeDef* def : NodeMenuDefs(category, inExpression, nested || inExpression)) add(*def);
+        if (cat == "Group" && !inExpression)
+            for (const UserGroup& group : g.groups) add(group.def);
+    }
+    items.push_back({"", "Reroute"});
+    return items;
 }
 
 }  // namespace dx5

@@ -740,8 +740,11 @@ std::string SerializeBody(const Graph& g, bool top)
     }
     for (const Reroute& r : g.reroutes) {
         s += "reroute " + std::to_string(r.id) + " " + Num(r.x) + " " + Num(r.y);
-        if (r.fromReroute) s += " reroute " + std::to_string(r.fromReroute) + "\n";
-        else s += " node " + std::to_string(r.fromNode) + " " + std::to_string(r.fromOutput) + "\n";
+        if (r.toNode) s += " input " + std::to_string(r.toNode) + " " + r.toInput;
+        else if (r.fromReroute) s += " reroute " + std::to_string(r.fromReroute);
+        else s += " node " + std::to_string(r.fromNode) + " " + std::to_string(r.fromOutput);
+        if (r.openEnd) s += " open";
+        s += "\n";
     }
     for (const Frame& f : g.frames) {
         const std::string id = std::to_string(f.id);
@@ -1059,9 +1062,17 @@ bool ParseBody(const std::string& text, Graph* gp)
         } else if (w == "reroute" && t.size() >= 6) {
             Reroute r;
             known = ParseInt(t[1], &r.id) && r.id && !g.FindReroute(r.id) && ParseNum(t[2], &r.x) && ParseNum(t[3], &r.y);
-            if (t[4] == "reroute") known = known && ParseInt(t[5], &r.fromReroute);
-            else known = known && t[4] == "node" && t.size() >= 7 && ParseInt(t[5], &r.fromNode) && ParseInt(t[6], &r.fromOutput);
-            if (known) g.reroutes.push_back(r);
+            if (t[4] == "input") {
+                known = known && t.size() >= 7 && ParseInt(t[5], &r.toNode) && r.toNode;
+                if (known) r.toInput = t[6];
+            } else if (t[4] == "reroute") {
+                known = known && ParseInt(t[5], &r.fromReroute);
+                r.openEnd = t.size() >= 7 && t[6] == "open";
+            } else {
+                known = known && t[4] == "node" && t.size() >= 7 && ParseInt(t[5], &r.fromNode) && ParseInt(t[6], &r.fromOutput);
+                r.openEnd = t.size() >= 8 && t[7] == "open";
+            }
+            if (known) g.reroutes.push_back(std::move(r));
         } else if (w == "frame" && t.size() >= 4) {
             Frame f;
             t = Split(line, 4, &rest, true);

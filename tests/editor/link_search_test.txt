@@ -1,0 +1,190 @@
+# Run with -Graph tests/editor/nodeops_reroute_graph.txt.
+size 1380 880
+wait 350
+
+# A new wire opens the searchable socket list on empty canvas.
+point mp out 0
+down
+point 1030 390
+up
+expect-menu-item Set Position ▸ Position yes
+expect-menu-item Set Position ▸ Geometry no
+shot nodes build/test/editor/shots/b1e_menu.png
+expect-file build/test/editor/shots/b1e_menu.png
+type set position
+expect-menu-item Math ▸ A no
+expect-menu-hot Set Position ▸ Position
+shot nodes build/test/editor/shots/b1e_filtered.png
+expect-file build/test/editor/shots/b1e_filtered.png
+key enter
+expect-title last Set Position
+expect-link last position from mp
+expect-link last position.x none
+expect-link last position.y none
+expect-link last position.z none
+key esc
+expect-no-node last
+
+point mp out 0
+down
+point 300 785
+up
+type set position
+menu-click Set Position ▸ Position
+move 30 -30 3
+mark
+click
+expect-title last Set Position
+expect-link last position from mp
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-no-node last
+
+# Lifting an existing connection from an input still disconnects.
+point s in geometry
+down
+point 300 785
+up
+expect-no-menu
+expect-link s geometry none
+hold ctrl
+key z
+release ctrl
+
+# Ctrl-drag from the reroute uses its root type and preserves its route.
+point reroute 1
+hold ctrl
+down
+point 300 785
+up
+release ctrl
+expect-menu-item Set Position ▸ Geometry yes
+type set position
+key enter
+expect-title last Set Position
+expect-link last geometry from g
+expect-via last geometry yes
+rdown
+rup
+expect-no-node last
+expect-no-menu
+
+# The normal Grab attaches the connected node to the frame under the pointer.
+point g out 0
+down
+point 300 785
+up
+type set position
+key enter
+point frame-title Parent
+hold alt
+click
+release alt
+expect-frame Parent mp set_position1
+expect-link last geometry from g
+hold ctrl
+key z
+release ctrl
+expect-no-node last
+
+# An unconnected input lists matching outputs and the named Macro rows.
+point mp in a
+down
+point 300 785
+up
+expect-menu-item Math ▸ Value yes
+expect-menu-item Macro ▸ M3 yes
+expect-menu-item Grid ▸ Geometry no
+type math
+key enter
+expect-title last Math
+expect-link mp a from last
+key esc
+expect-no-node last
+expect-link mp a none
+
+# A field is offered where the type fits; Connect refuses it without leaving a node behind.
+point 95 740
+hold ctrl
+key a
+release ctrl
+type index
+menu-click Index
+click
+expect-title last Index
+mark
+point index1 out 0
+down
+point 300 785
+up
+expect-menu-item Grid ▸ Count yes
+type grid
+key enter
+expect-status count cannot vary per element
+expect-count 9
+expect-saves 0
+
+# A reroute can be placed on a loose wire, then completed from its other end.
+point mp in a
+down
+point 300 785
+up
+type reroute
+key enter
+click
+expect-reroutes 3
+expect-link mp a none
+point index1 out 0
+down
+point reroute 3
+up
+expect-link mp a from index1
+expect-via mp a yes
+hold ctrl
+key z
+release ctrl
+expect-link mp a none
+expect-reroutes 3
+hold ctrl
+key z
+release ctrl
+expect-reroutes 2
+
+# An output-side Reroute remains on the graph and can be used as a source.
+point mp out 0
+down
+point 300 785
+up
+type reroute
+key enter
+click
+expect-reroutes 3
+point reroute 3
+hold ctrl
+down
+point 470 785
+up
+release ctrl
+type set position
+key enter
+expect-link last position from mp
+expect-via last position yes
+key esc
+expect-reroutes 3
+expect-no-node last
+
+# Dismissing the search leaves the graph alone.
+mark
+point mp out 0
+down
+point 300 710
+up
+expect-menu-item Set Position ▸ Position yes
+point 75 785
+click
+expect-no-menu
+expect-count 9
+expect-saves 0
+end

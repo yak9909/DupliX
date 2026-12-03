@@ -138,10 +138,11 @@ struct Win {
     // a wire being dragged: the input it snaps to; a wire lifted off an input (restored if the drag is cut short)
     struct WireSnap {
         uint32_t node = 0;
-        int input = -1, axis = -1;
+        int socket = -1, axis = -1;
         bool popout = false;
     } snap;
     bool lifted = false;
+    bool wireFromInput = false;
     uint32_t liftNode = 0;
     std::string liftInput;
     dx5::Link liftLink{};
@@ -170,6 +171,7 @@ struct Win {
     bool moved = false;
     std::string grabLabel;
     bool grabNewlyAdded = false;
+    bool grabRemoveOnCancel = false;
     bool offsetUpstream = false;
     bool attachOnConfirm = true;
     bool ignoreRightUp = false;
@@ -285,7 +287,7 @@ bool Shown(const dx5::Node& n, int k) { return dx5::InputVisible(G(), n, k); }
 bool IsPopout(const dx5::Node& n, int k)
 {
     const auto& snap = g_win.snap;
-    return g_win.view == View::Nodes && g_win.drag == Drag::Wire && snap.popout && snap.node == n.id && snap.input == k;
+    return g_win.view == View::Nodes && g_win.drag == Drag::Wire && snap.popout && snap.node == n.id && snap.socket == k;
 }
 bool VecRows(const dx5::Node& n, int k) { return dx5::ShowsRows(G(), n, k) || IsPopout(n, k); }
 int VecDims(const dx5::Node& n, int k)
@@ -633,13 +635,6 @@ std::string MacroValueText(bool isInt, int k)
 }
 
 // the name the user gave the macro ("" for none or the default "Macro 3" a new Macro node gets)
-std::string MacroOwnName(const dx5::Graph& g, bool isInt, int k)
-{
-    if (k < 0 || k >= (isInt ? dx5::kNumIntMacros : dx5::kNumMacros)) return "";
-    const std::string& name = (isInt ? g.intMacros : g.macros)[k].name;
-    return name == std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1) ? "" : name;
-}
-
 // a node's title: a macro's has its number first (I1 Count, M3 Copy Scale: the user, 11/30)
 std::string NodeTitle(const dx5::Graph& g, const dx5::Node& n)
 {
@@ -647,7 +642,7 @@ std::string NodeTitle(const dx5::Graph& g, const dx5::Node& n)
     std::string title = d ? d->label : n.type + " (unknown)";
     if (n.type == "macro" || n.type == "int_macro") {  // "M2 (Spacing)" (Rack design 6)
         const bool isInt = n.type == "int_macro";
-        title = dx5::MacroTitle(isInt, n.setting, MacroOwnName(g, isInt, n.setting - 1));
+        title = dx5::MacroTitle(isInt, n.setting, dx5::MacroOwnName(g, isInt, n.setting - 1));
     }
     if (n.type == "param" || n.type == "param_geo") title = "Input: " + n.text;
     if (n.type == "group_output") title = "Group Output";
@@ -755,6 +750,11 @@ std::vector<dx5::WireLeg> VisibleLegs(const dx5::Graph& g, const dx5::LegLayout&
 {
     auto legs = dx5::BuildLegs(g, layout);
     std::set<uint32_t> visibleReroutes;
+    for (const dx5::Reroute& r : g.reroutes) {
+        if (!r.openEnd) continue;
+        const auto chain = dx5::ViaChain(g, {0, 0, r.id});
+        visibleReroutes.insert(chain.begin(), chain.end());
+    }
     legs.erase(std::remove_if(legs.begin(), legs.end(), [&](const dx5::WireLeg& leg) {
         if (leg.endReroute) return false;
         const dx5::Node& n = *g.Find(leg.wire.to);
@@ -812,6 +812,24 @@ void UpdateWireSnap(POINT p)
     }
 
     Win::WireSnap next;
+    if (g_win.wireFromInput) {
+        const dx5::Node* target = G().Find(g_win.dragNode);
+        if (target && g_win.dragIndex < static_cast<int>(target->inputs.size())) {
+            const std::string input = SlotName(*target, g_win.dragIndex, g_win.dragAxis);
+            double best = kSnap * kSnap + 1;
+            for (const dx5::Node& n : G().nodes) {
+                for (int o = 0; o < NumOutputs(n); ++o) {
+                    const double distance = DistanceSquared(p, OutPort(n, o));
+                    if (distance > kSnap * kSnap || distance >= best ||
+                        !dx5::CanConnect(G(), n.id, o, target->id, input)) continue;
+                    best = distance;
+                    next = {n.id, o};
+                }
+            }
+        }
+        snap = next;
+        return;
+    }
     const bool via = g_win.wireReroute != 0;
     const bool scalar = dx5::IsScalarOutput(G(), g_win.dragNode, g_win.dragIndex);
     double best = kSnap * kSnap + 1;
@@ -1198,7 +1216,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         if (!ls.name.empty() && nm.right > nm.left) Text(dc, ls.name, nm, ls.value.empty() ? mc : kDim, DT_LEFT);
     }
     const auto& snap = g_win.snap;
-    const bool aimed = g_win.drag == Drag::Wire && snap.node == n.id && snap.input == i;
+    const bool aimed = g_win.drag == Drag::Wire && !g_win.wireFromInput && snap.node == n.id && snap.socket == i;
     if (adapter) {
         // the adapter: a block flush with the node's left edge over the component rows, a socket a row
         const int h = Z(kRowH);
@@ -1380,6 +1398,10 @@ void PaintNodes(HDC dc, const RECT& client)
         }
     }
     for (const dx5::WireLeg& leg : legs) {
+        if (leg.openInput) {
+            Wire(dc, leg.points.front(), leg.points.back(), layout.minDx, kLinkC, false);
+            continue;
+        }
         uint32_t from;
         int output;
         bool active = true;
@@ -1401,13 +1423,24 @@ void PaintNodes(HDC dc, const RECT& client)
         Wire(dc, leg.points.front(), leg.points.back(), layout.minDx, color,
              type != dx5::Type::Geometry && dx5::IsField(g, from, output));
     }
-    if (g_win.drag == Drag::Wire) {
+    if (g_win.drag == Drag::Wire && g_win.wireFromInput) {
+        const auto& snap = g_win.snap;
+        const dx5::Node* target = g.Find(g_win.dragNode);
+        const dx5::Node* from = g.Find(snap.node);
+        if (target && g_win.dragIndex < static_cast<int>(target->inputs.size())) {
+            const POINT start = from ? OutPort(*from, snap.socket) : g_win.now;
+            const POINT end = g_win.dragAxis >= 0 ? PartPort(*target, g_win.dragIndex, g_win.dragAxis)
+                                                : InPort(*target, g_win.dragIndex);
+            Wire(dc, ToGraph(start), ToGraph(end), layout.minDx,
+                 from ? TypeColor(OutType(g, from->id, snap.socket)) : kLinkC, false);
+        }
+    } else if (g_win.drag == Drag::Wire) {
         const dx5::Node* a = g.Find(g_win.dragNode);
         const auto& snap = g_win.snap;
         const dx5::Node* b = snap.node ? g.Find(snap.node) : nullptr;
         POINT end = g_win.now;
-        if (b && snap.input >= 0 && snap.input < (int)b->inputs.size()) {
-            end = snap.axis >= 0 ? PartPort(*b, snap.input, snap.axis) : InPort(*b, snap.input);
+        if (b && snap.socket >= 0 && snap.socket < (int)b->inputs.size()) {
+            end = snap.axis >= 0 ? PartPort(*b, snap.socket, snap.axis) : InPort(*b, snap.socket);
         }
         if (a) {
             const dx5::Reroute* r = g.FindReroute(g_win.wireReroute);
@@ -1643,7 +1676,7 @@ void PaintPanel(HDC dc, const RECT& client)
         L"Right-click: add a node, a value's or a node's menu.\n"
         L"Click a value to type a number; drag it to change it. Formulas go in an Expression node (Ctrl+Enter applies).\n"
         L"Tab: open a group or an Expression (Tab / Esc: back). Shift+click, Ctrl+G: group.\n"
-        L"Drag from an output to an input to wire; drag from a wired input to lift its wire.\n"
+        L"Drag a wire onto empty canvas to find a matching node. Drag from a wired input to lift its wire.\n"
         L"Wheel: zoom.  Middle-drag: pan.  Home: fit.\n"
         L"Drag a macro onto a value to link it; double-click it to rename.\n"
         L"Ctrl+J: frame the selection. Ctrl+drag a reroute: wire it.\n"
@@ -1752,12 +1785,13 @@ bool PrepareMove(const std::vector<uint32_t>& nodes, const std::vector<uint32_t>
     return !g_win.moveFrom.empty() || !g_win.moveFrames.empty();
 }
 
-bool StartGrab(const char* label, bool newlyAdded)
+bool StartGrab(const char* label, bool newlyAdded, dx5::Graph* beforeAdd = nullptr)
 {
     if (!g_win.s || g_win.view != View::Nodes || g_win.drag != Drag::None) return false;
     if (!PrepareMove(PickedNodes(), g_win.parts)) return false;
 
-    g_win.moveBefore = G();
+    g_win.moveBefore = beforeAdd ? std::move(*beforeAdd) : G();
+    g_win.grabRemoveOnCancel = beforeAdd != nullptr;
     g_win.start = g_win.now = CursorInEditor();
     g_win.moved = false;
     g_win.grabLabel = label;
@@ -1819,12 +1853,19 @@ void ToggleFrameAttachment()
 
 void EndGrab(bool cancel, POINT p = {})
 {
-    if (cancel) G() = std::move(g_win.moveBefore);
-    else FinishMove(p, g_win.grabNewlyAdded);
+    if (cancel) {
+        G() = std::move(g_win.moveBefore);
+        if (g_win.grabRemoveOnCancel) {
+            g_win.selected = 0;
+            g_win.parts.clear();
+        }
+    } else {
+        FinishMove(p, g_win.grabNewlyAdded);
+    }
     g_win.drag = Drag::None;
     ClearMove();
     if (GetCapture() == g_win.wnd) ReleaseCapture();
-    if (!cancel || g_win.grabNewlyAdded) Save(g_win.grabLabel.c_str());
+    if (!cancel || (g_win.grabNewlyAdded && !g_win.grabRemoveOnCancel)) Save(g_win.grabLabel.c_str());
     Redraw();
 }
 
@@ -2777,11 +2818,10 @@ void AddMenu(POINT client, bool fromShortcut = false)
     if (g_win.drag != Drag::None) return;
     if (g_win.edit) SetFocus(g_win.wnd);
     std::vector<MenuItem> items;
-    const char* order[] = {"Generate", "Set", "Geometry", "Input", "Math", "Utility", "Group", "Zone", "Output"};
     const auto& defs = dx5::AllDefs();
     // inside an Expression only formula nodes (design v5 8.3); inside a group no Output (its output is the group's)
     const bool inExpr = !g_win.frames.empty() && g_win.frames.back().expr;
-    for (const char* cat : order) {
+    for (const char* cat : dx5::kNodeMenuCategories) {
         MenuItem c;
         c.text = cat;
         if (std::string(cat) == "Input")  // Macro and Int Macro first, M1..M32 with their names (Rack design 6)
@@ -2790,19 +2830,16 @@ void AddMenu(POINT client, bool fromShortcut = false)
                 m.text = isInt ? "Int Macro" : "Macro";
                 for (int k = 0; k < (isInt ? dx5::kNumIntMacros : dx5::kNumMacros); k++) {
                     MenuItem it;
-                    it.text = dx5::MacroTitle(isInt, k + 1, MacroOwnName(G(), isInt, k));
+                    it.text = dx5::MacroTitle(isInt, k + 1, dx5::MacroOwnName(G(), isInt, k));
                     it.id = (isInt ? M_ADDIMACRO : M_ADDMACRO) + k;
                     m.sub.push_back(it);
                 }
                 c.sub.push_back(m);
             }
         std::vector<MenuItem> submenus;
-        for (size_t i = 0; i < defs.size(); i++) {
-            const dx5::NodeDef& d = defs[i];
-            if (d.category != cat || d.name == "each" || d.name == "macro" || d.name == "int_macro") continue;
-            if (inExpr && d.category != "Math" && d.category != "Input" && d.menu != "Read" &&
-                d.name != "random" && d.name != "combine_xyz" && d.name != "separate_xyz") continue;
-            if (!g_win.frames.empty() && d.name == "output") continue;
+        for (const dx5::NodeDef* def : dx5::NodeMenuDefs(cat, inExpr, !g_win.frames.empty())) {
+            const dx5::NodeDef& d = *def;
+            const int i = static_cast<int>(def - defs.data());
             MenuItem it;
             it.text = MenuLabel(d), it.id = M_ADD + (int)i, it.alias = d.name;
             it.enabled = !(d.name == "output" && G().OutputNode());
@@ -2838,6 +2875,114 @@ void AddMenu(POINT client, bool fromShortcut = false)
         AddAt(client, (size_t)(id - M_ADD));
     }
     Redraw();
+}
+
+
+void LinkSearchMenu(POINT client)
+{
+    const uint32_t origin = g_win.dragNode, via = g_win.wireReroute;
+    const int socket = g_win.dragIndex, axis = g_win.dragAxis;
+    const bool fromOutput = !g_win.wireFromInput;
+    const bool nested = !g_win.frames.empty();
+    const bool inExpr = nested && g_win.frames.back().expr;
+    const dx5::Node* dragged = G().Find(origin);
+    if (!dragged || (!fromOutput && socket >= static_cast<int>(dragged->inputs.size()))) return;
+    const std::string originKey = dragged->key;
+    const std::string inputName = fromOutput ? "" : SlotName(*dragged, socket, axis);
+    const auto choices = dx5::LinkSearchItems(G(), origin, fromOutput, socket, inExpr, nested, axis);
+    std::vector<MenuItem> items;
+    for (const dx5::LinkSearchItem& choice : choices) {
+        MenuItem item{choice.label, static_cast<int>(items.size()) + 1};
+        item.alias = choice.type;
+        items.push_back(std::move(item));
+    }
+    const int pick = PickMenu(client, std::move(items), true);
+    if (!pick || !g_win.s) return;
+    dragged = G().Find(origin);
+    if (!dragged || dragged->key != originKey) return Refused("no such node");
+
+    const dx5::LinkSearchItem& choice = choices[pick - 1];
+    const dx5::Pt at = ToGraph(CursorInEditor());
+    dx5::Graph before = G();
+    if (choice.type.empty()) {
+        if (inExpr) return Refused("Reroutes cannot go inside an Expression");
+        const uint32_t id = fromOutput ? dx5::AddLooseReroute(G(), at, {origin, socket, via}) :
+            dx5::AddLooseReroute(G(), at, {}, origin, inputName);
+        if (!id) return Refused("no such socket");
+        g_win.selected = 0;
+        g_win.multi.clear();
+        g_win.parts = {id};
+        g_win.status.clear();
+        if (!StartGrab("link search", true, &before)) G() = std::move(before);
+        return;
+    }
+
+    dx5::Graph& g = G();
+    const uint32_t added = choice.macro < 0 ? dx5::AddNodeAt(g, choice.type, at.x, at.y) :
+        dx5::PlaceMacroNode(g, choice.type == "int_macro", choice.macro, at.x, at.y);
+    if (!added) return Refused("cannot add " + choice.type);
+
+    const uint32_t to = fromOutput ? added : origin;
+    const int input = choice.socket;
+    const dx5::Node& n = *g.Find(added);
+    const std::string name = fromOutput ? n.inputs[input].name : inputName;
+    std::string why;
+    const bool wired = via ? dx5::ConnectVia(g, via, to, name, &why) :
+        dx5::Connect(g, fromOutput ? origin : added, fromOutput ? socket : choice.socket, to, name, &why);
+    if (!wired) {
+        g = std::move(before);
+        return Refused(why);
+    }
+
+    const int row = fromOutput ? InputRow(n, input) : choice.socket;
+    dx5::MoveNode(g, added, at.x - (fromOutput ? 0 : kNodeW), at.y - (kTitleH + row * kRowH + kRowH / 2));
+    g_win.lastAddedKey = n.key;
+    g_win.selected = added;
+    g_win.multi.clear();
+    g_win.parts.clear();
+    g_win.status.clear();
+    if (!StartGrab("link search", true, &before)) {
+        g = std::move(before);
+        g_win.selected = 0;
+    }
+}
+
+bool EmptyWireDrop(const HitInfo& hit, POINT p)
+{
+    if (hit.what != Hit::Canvas || Near(g_win.start, p, 3)) return false;
+    // An expanded vector adapter extends beyond its node's rectangle.
+    for (const dx5::Node& node : G().nodes) {
+        for (int k = 0; k < static_cast<int>(node.inputs.size()); ++k) {
+            if (!Shown(node, k) || !HasPartPorts(node, k)) continue;
+            const RECT block = AdapterBlock(node, k);
+            if (In(block, p)) return false;
+            if (VecDims(node, k) != 3 || p.x < block.left || p.x >= block.right || p.y >= block.top) continue;
+            const POINT tip = InPort(node, k);
+            if (p.y >= tip.y && (tip.x - p.x) * (block.top - tip.y) <= (tip.x - block.left) * (p.y - tip.y + 1))
+                return false;
+        }
+    }
+    return true;
+}
+
+void FinishInputWire(POINT p)
+{
+    const auto snap = g_win.snap;
+    g_win.snap = {};
+    const HitInfo hit = HitTest(p);
+    const uint32_t from = snap.node ? snap.node : hit.what == Hit::OutPort ? hit.node : 0;
+    if (from) {
+        const dx5::Node* target = G().Find(g_win.dragNode);
+        if (!target || g_win.dragIndex >= static_cast<int>(target->inputs.size())) return;
+        const std::string input = SlotName(*target, g_win.dragIndex, g_win.dragAxis);
+        std::string why;
+        if (!dx5::Connect(G(), from, snap.node ? snap.socket : hit.index, target->id, input, &why))
+            return Refused(why);
+        g_win.status.clear();
+        Save("wire");
+    } else if (EmptyWireDrop(hit, p)) {
+        LinkSearchMenu(p);
+    }
 }
 
 // ---- the rack view's operations (Rack design 2, 3, 4.5) ----
@@ -4287,6 +4432,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.dragNode = hi.node;
         g_win.dragIndex = hi.index;
         g_win.lifted = false;
+        g_win.wireFromInput = false;
         g_win.wireReroute = 0;
         g_win.snap = {};
         const bool shift = Held(VK_SHIFT);
@@ -4300,9 +4446,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (deselected) g_win.parts.erase(part);
             else g_win.parts.push_back(hi.node);
             if (hi.what == Hit::Reroute && Held(VK_CONTROL)) {
-                g_win.wireReroute = hi.node;
                 dx5::RerouteRoot(G(), hi.node, &g_win.dragNode, &g_win.dragIndex);
-                g_win.drag = Drag::Wire;
+                if (g_win.dragNode) {
+                    g_win.wireReroute = hi.node;
+                    g_win.drag = Drag::Wire;
+                }
             } else {
                 const bool canMove = deselected ? PrepareMove({}, {hi.node}) : PrepareMove(PickedNodes(), g_win.parts);
                 if (canMove) g_win.drag = Drag::Move;
@@ -4396,6 +4544,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 g_win.dragIndex = g_win.liftLink.output;
                 g_win.wireReroute = held.via;
                 if (!held.via) dx5::Disconnect(G(), hi.node, g_win.liftInput);
+                g_win.drag = Drag::Wire;
+            } else if (n) {
+                g_win.dragAxis = hi.axis;
+                g_win.wireFromInput = true;
                 g_win.drag = Drag::Wire;
             }
         } else if (hi.what == Hit::Macro) {
@@ -4535,13 +4687,15 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                         g_win.parts.push_back(reroute.id);
                 }
             }
+        } else if (d == Drag::Wire && g_win.wireFromInput) {
+            FinishInputWire(p);
         } else if (d == Drag::Wire) {
+            const HitInfo hi = HitTest(p);
             // where it was let go: the input it snaps to, else an input under the cursor (refused with why)
             uint32_t toNode = g_win.snap.node;
-            int toInput = g_win.snap.input, toAxis = g_win.snap.axis;
+            int toInput = g_win.snap.socket, toAxis = g_win.snap.axis;
             g_win.snap = {};
             if (!toNode) {
-                const HitInfo hi = HitTest(p);
                 const dx5::Node* target = G().Find(hi.node);
                 if (hi.what == Hit::InPort || (hi.what == Hit::Value && target)) {
                     toNode = hi.node, toInput = hi.index, toAxis = hi.axis;
@@ -4571,9 +4725,25 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                     Refused(why);
                 }
             }
+            if (!toNode && hi.what == Hit::Reroute && g_win.moved && g_win.wireReroute != hi.node) {
+                const dx5::Reroute* end = G().FindReroute(hi.node);
+                if (end && end->toNode) {
+                    const dx5::Link source{g_win.dragNode, g_win.dragIndex, g_win.wireReroute};
+                    wired = dx5::ConnectRerouteEnd(G(), hi.node, source, &why);
+                    if (wired) {
+                        if (g_win.lifted && g_win.wireReroute) dx5::Disconnect(G(), g_win.liftNode, g_win.liftInput);
+                        g_win.status.clear();
+                        Save("wire");
+                    } else {
+                        Refused(why);
+                    }
+                }
+            }
             if (!wired && g_win.lifted) {
                 if (g_win.wireReroute) dx5::Disconnect(G(), g_win.liftNode, g_win.liftInput);
                 Save("unwire");
+            } else if (!toNode && !g_win.lifted && EmptyWireDrop(hi, p)) {
+                LinkSearchMenu(p);
             }
             g_win.lifted = false;
         } else if (d == Drag::MacroLink) {

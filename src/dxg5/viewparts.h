@@ -55,6 +55,7 @@ struct WireLeg {
     uint32_t endReroute = 0;  // a shared leg ending at this reroute, or 0 when it ends at wire
     WireRef wire;
     std::vector<Pt> points;
+    uint32_t openInput = 0;  // the reroute at the unconnected end of an input
 };
 
 struct LegLayout {
@@ -72,6 +73,8 @@ std::vector<uint32_t> AddReroutes(Graph& g, const std::vector<WireLeg>& legs, co
                                   const std::function<Box(const Frame&)>& frameBox);
 bool RemoveReroute(Graph& g, uint32_t reroute);
 bool MoveReroute(Graph& g, uint32_t reroute, double x, double y);
+uint32_t AddLooseReroute(Graph& g, Pt at, const Link& source, uint32_t to = 0, const std::string& input = {});
+bool ConnectRerouteEnd(Graph& g, uint32_t reroute, const Link& source, std::string* why);
 bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& input, std::string* why);
 
 int MainInput(const Graph& g, const Node& n);
@@ -94,5 +97,19 @@ bool DetachKeepingLinks(Graph& g, const std::vector<uint32_t>& ids);
 uint32_t LazyNodeAt(const Graph& g, Pt p, const std::function<Box(const Node&)>& nodeBox);
 bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why);
 bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input);
+
+inline constexpr const char* kNodeMenuCategories[] = {
+    "Generate", "Set", "Geometry", "Input", "Math", "Utility", "Group", "Zone", "Output"
+};
+std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression, bool nested);
+std::string MacroOwnName(const Graph& g, bool isInt, int k);
+
+struct LinkSearchItem {
+    std::string type, label;
+    int socket = 0;
+    int macro = -1;  // index for Macro / Int Macro
+};
+std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool fromIsOutput, int socket,
+                                            bool inExpression = false, bool nested = false, int axis = -1);
 
 }  // namespace dx5

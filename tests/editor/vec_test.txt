@@ -37,6 +37,8 @@ point g2 in spacing.z
 expect-popout g2 spacing no
 point 900 800
 up
+expect-menu-levels 1
+key esc
 expect-adapter g2 spacing no
 
 # Lift the whole wire so the component rows are available again.
@@ -83,6 +85,7 @@ move 10 0 2
 zoom 3
 point g adapter-top spacing
 up
+expect-no-menu
 expect-part g spacing x m2
 expect-part g spacing y m2
 expect-part g spacing z none
@@ -120,6 +123,8 @@ point t in scale
 expect-popout t scale no
 point 900 800
 up
+expect-menu-levels 1
+key esc
 expect-adapter t scale no
 
 # A macro on Scale X exposes the two component sockets.

@@ -1,5 +1,7 @@
 #include "dxg5/viewparts.h"
 
+#include "dxg5/edit.h"
+
 #include <algorithm>
 #include <optional>
 #include <unordered_map>
@@ -101,6 +103,15 @@ bool TidyViewParts(Graph& g)
             checkLink(in.link);
             for (Link& part : in.part) checkLink(part);
         }
+    for (const Reroute& r : g.reroutes) {
+        if (r.openEnd) {
+            std::vector<uint32_t> chain;
+            if (TraceReroute(g, r.id, &chain).from) used.insert(chain.begin(), chain.end());
+        } else if (r.toNode) {
+            const Link* link = InputLink(g, r.toNode, r.toInput);
+            if (link && !link->from) used.insert(r.id);
+        }
+    }
     // Marking whole valid chains leaves broken chains and unused branches out in one pass.
     changed |= EraseIf(g.reroutes, [&](const Reroute& r) { return used.count(r.id) == 0; });
 
@@ -142,8 +153,10 @@ void CarryViewParts(const Graph& previous, Graph* out)
         const Node* current = old ? out->FindKey(old->key) : nullptr;
         return current ? current->id : 0;
     };
-    for (Reroute& r : out->reroutes)
+    for (Reroute& r : out->reroutes) {
         if (r.fromNode) r.fromNode = sourceInOut(r.fromNode);
+        if (r.toNode) r.toNode = sourceInOut(r.toNode);
+    }
 
     if (!out->reroutes.empty()) {
         auto carriedVia = [&](const Link& old, const Link& link) {

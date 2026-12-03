@@ -42,6 +42,9 @@ struct Reroute {
     uint32_t fromNode = 0;
     int fromOutput = 0;
     uint32_t fromReroute = 0;  // when set, takes precedence over fromNode/fromOutput
+    bool openEnd = false;     // created from an output and waiting for a destination
+    uint32_t toNode = 0;      // created from an input and waiting for a source
+    std::string toInput;
 };
 
 struct InputSlot {

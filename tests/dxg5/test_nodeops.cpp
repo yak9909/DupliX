@@ -59,6 +59,60 @@ struct Branch {
 
 }  // namespace
 
+TEST(link_search_types_and_socket_order)
+{
+    Graph g;
+    const uint32_t number = AddNode(g, "time", "time", 0, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t math = AddNode(g, "math", "math", 0, 0);
+    const auto has = [](const auto& rows, const std::string& label) {
+        for (const auto& row : rows)
+            if (row.label == label) return true;
+        return false;
+    };
+    const auto scalar = LinkSearchItems(g, number, true, 0);
+    CHECK(has(scalar, "Set Position ▸ Position"));
+    CHECK(!has(scalar, "Set Position ▸ Geometry"));
+    CHECK(!has(scalar, "Flatten ▸ Geometry"));
+    CHECK(!scalar.empty() && scalar.back().label == "Reroute");
+
+    const auto geometry = LinkSearchItems(g, grid, true, 0);
+    CHECK(has(geometry, "Grid ▸ Element"));
+    CHECK(has(geometry, "Set Position ▸ Geometry"));
+    CHECK(!has(geometry, "Set Position ▸ Position"));
+    CHECK(!geometry.empty() && geometry.front().label == "Points ▸ Element");
+
+    g.macros[2].name = "Spacing";
+    const auto reverse = LinkSearchItems(g, math, false, 0);
+    CHECK(has(reverse, "Math ▸ Value"));
+    CHECK(has(reverse, "Macro ▸ M3 (Spacing)"));
+    CHECK(!has(reverse, "Grid ▸ Geometry"));
+    const auto expression = LinkSearchItems(g, number, true, 0, true, true);
+    CHECK(has(expression, "Math ▸ A"));
+    CHECK(!has(expression, "Set Position ▸ Position"));
+}
+
+TEST(link_search_loose_reroutes_round_trip)
+{
+    Graph g;
+    const uint32_t source = AddNode(g, "grid", "source", 0, 0);
+    const uint32_t target = AddNode(g, "set_position", "target", 600, 0);
+    const uint32_t from = AddLooseReroute(g, {200, 50}, {source, 0});
+    const uint32_t to = AddLooseReroute(g, {400, 50}, {}, target, "geometry");
+    CHECK(from && to);
+    Graph loaded;
+    CHECK(Parse(Serialize(g), &loaded, nullptr));
+    CHECK(loaded.FindReroute(from) && loaded.FindReroute(to));
+    CHECK(!loaded.Find(target)->In("geometry")->link.from);
+
+    CHECK(ConnectRerouteEnd(loaded, to, {source, 0, from}, nullptr));
+    const Link& link = loaded.Find(target)->In("geometry")->link;
+    CHECK(link.from == source && link.via == to);
+    CHECK(ViaChain(loaded, link) == std::vector<uint32_t>({to, from}));
+    CHECK(Disconnect(loaded, target, "geometry"));
+    CHECK(loaded.reroutes.empty());
+}
+
 TEST(cut_direct_wire)
 {
     Branch f;

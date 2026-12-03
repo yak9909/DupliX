@@ -361,7 +361,8 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         r.id = remap(r.id);
         r.fromNode = remap(r.fromNode);
         r.fromReroute = remap(r.fromReroute);
-        g.reroutes.push_back(r);
+        r.toNode = remap(r.toNode);
+        g.reroutes.push_back(std::move(r));
     }
     return ids;
 }
