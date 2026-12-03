@@ -88,6 +88,7 @@ enum class View { Nodes, Rack, Code };
 constexpr int kApplyId = 9001;
 constexpr UINT_PTR kProblemTimer = 1;
 constexpr double kZoomMin = 0.3, kZoomMax = 3, kSnap = 24;
+constexpr double kInsertMargin = 40;
 
 struct MacroRowInfo {
     bool isInt;
@@ -166,7 +167,8 @@ struct Win {
     uint32_t wireReroute = 0;
     bool moved = false;
     std::string grabLabel;
-    bool grabKeepOnCancel = false;
+    bool grabNewlyAdded = false;
+    bool offsetUpstream = false;
     bool ignoreRightUp = false;
     std::vector<dx5::Pt> rightPath;
     std::string lastAddedKey;  // the test script's "last", even after undo
@@ -752,6 +754,32 @@ std::vector<dx5::WireLeg> VisibleLegs(const dx5::Graph& g, const dx5::LegLayout&
         return leg.endReroute && !visibleReroutes.count(leg.endReroute);
     }), legs.end());
     return legs;
+}
+
+uint32_t MovingInsertNode(bool newlyAdded)
+{
+    if (g_win.moveFrom.size() != 1 || !g_win.moveFrames.empty()) return 0;
+    const uint32_t id = g_win.moveFrom.front().id;
+    return dx5::CanInsertOnWire(G(), id, newlyAdded) ? id : 0;
+}
+
+uint32_t ActiveInsertNode()
+{
+    if (g_win.drag == Drag::Grab) return MovingInsertNode(g_win.grabNewlyAdded);
+    if (g_win.drag == Drag::Move && g_win.moved) return MovingInsertNode(false);
+    return 0;
+}
+
+bool FindInsertWire(const dx5::Graph& g, const std::vector<dx5::WireLeg>& legs, uint32_t node, dx5::WireRef* hit)
+{
+    return dx5::WireUnderNode(g, legs, node, FrameLay().nodeBox(*g.Find(node)), hit);
+}
+
+std::string NodeStatus()
+{
+    if (ActiveInsertNode())
+        return g_win.offsetUpstream ? "Auto-Offset: Upstream (T)" : "Auto-Offset: Downstream (T)";
+    return g_win.status;
 }
 
 double DistanceSquared(POINT a, POINT b)
@@ -1349,7 +1377,18 @@ void PaintNodes(HDC dc, const RECT& client)
         DeleteObject(zp);
     }
     const auto layout = Layout();
-    for (const dx5::WireLeg& leg : VisibleLegs(g, layout)) {
+    const auto legs = VisibleLegs(g, layout);
+    dx5::WireRef insertWire;
+    bool highlightInsert = false;
+    if (!Held(VK_MENU)) {
+        const uint32_t node = ActiveInsertNode();
+        if (node && FindInsertWire(g, legs, node, &insertWire)) {
+            // Validate the same edit as the drop, including Connect's loop and zone checks.
+            dx5::Graph trial = g;
+            highlightInsert = dx5::InsertOnWire(trial, node, insertWire, nullptr);
+        }
+    }
+    for (const dx5::WireLeg& leg : legs) {
         uint32_t from;
         int output;
         bool active = true;
@@ -1365,7 +1404,10 @@ void PaintNodes(HDC dc, const RECT& client)
             active = leg.wire.axis >= 0 || dx5::LinkActive(g, n, (int)(&in - n.inputs.data()));
         }
         const dx5::Type type = OutType(g, from, output);
-        Wire(dc, leg.points.front(), leg.points.back(), layout.minDx, active ? TypeColor(type) : RGB(200, 60, 60),
+        const bool highlight = highlightInsert && !leg.endReroute && leg.wire.to == insertWire.to &&
+                               leg.wire.input == insertWire.input && leg.wire.axis == insertWire.axis;
+        const COLORREF color = highlight ? RGB(245, 245, 245) : active ? TypeColor(type) : RGB(200, 60, 60);
+        Wire(dc, leg.points.front(), leg.points.back(), layout.minDx, color,
              type != dx5::Type::Geometry && dx5::IsField(g, from, output));
     }
     if (g_win.drag == Drag::Wire) {
@@ -1527,7 +1569,7 @@ void PaintNodes(HDC dc, const RECT& client)
     // the status line
     RECT st = {client.left + 8, client.bottom - kStatusH, client.right - kPanelW, client.bottom};
     FillRect(dc, {client.left, client.bottom - kStatusH, client.right - kPanelW, client.bottom}, kTabC);
-    Text(dc, g_win.status, st, kWarn, DT_LEFT);
+    Text(dc, NodeStatus(), st, kWarn, DT_LEFT);
 }
 
 // the macros panel (right; every view)
@@ -1674,6 +1716,7 @@ void ClearMove()
     g_win.moveFrames.clear();
     g_win.frameDelta = {};
     g_win.frameMoveBefore = {};
+    g_win.offsetUpstream = false;
 }
 
 bool PrepareMove(const std::vector<uint32_t>& nodes, const std::vector<uint32_t>& parts)
@@ -1701,7 +1744,7 @@ bool PrepareMove(const std::vector<uint32_t>& nodes, const std::vector<uint32_t>
     return !g_win.moveFrom.empty() || !g_win.moveFrames.empty();
 }
 
-bool StartGrab(const char* label, bool keepOnCancel)
+bool StartGrab(const char* label, bool newlyAdded)
 {
     if (!g_win.s || g_win.view != View::Nodes || g_win.drag != Drag::None) return false;
     if (!PrepareMove(PickedNodes(), g_win.parts)) return false;
@@ -1709,7 +1752,7 @@ bool StartGrab(const char* label, bool keepOnCancel)
     g_win.start = g_win.now = CursorInEditor();
     g_win.moved = false;
     g_win.grabLabel = label;
-    g_win.grabKeepOnCancel = keepOnCancel;
+    g_win.grabNewlyAdded = newlyAdded;
     g_win.drag = Drag::Grab;
     SetCapture(g_win.wnd);
     Redraw();
@@ -1730,16 +1773,30 @@ void MoveFromStart(POINT p)
     }
 }
 
+void InsertMovedNode(bool newlyAdded)
+{
+    if (Held(VK_MENU)) return;
+    const uint32_t node = MovingInsertNode(newlyAdded);
+    if (!node) return;
+    dx5::Graph& g = G();
+    dx5::WireRef wire;
+    if (FindInsertWire(g, VisibleLegs(g, Layout()), node, &wire) &&
+        dx5::InsertOnWire(g, node, wire, nullptr))
+        dx5::AutoOffset(g, node, g_win.offsetUpstream, {FrameLay().nodeBox, kInsertMargin});
+}
+
 void EndGrab(bool cancel)
 {
     if (cancel) {
         if (g_win.moveFrames.empty()) MoveFromStart(g_win.start);
         else G() = std::move(g_win.frameMoveBefore);
+    } else {
+        InsertMovedNode(g_win.grabNewlyAdded);
     }
     g_win.drag = Drag::None;
     ClearMove();
     if (GetCapture() == g_win.wnd) ReleaseCapture();
-    if (!cancel || g_win.grabKeepOnCancel) Save(g_win.grabLabel.c_str());
+    if (!cancel || g_win.grabNewlyAdded) Save(g_win.grabLabel.c_str());
     Redraw();
 }
 
@@ -3227,6 +3284,16 @@ void DeletePicked()
     Redraw();
 }
 
+void DeletePickedKeepingLinks(bool copy)
+{
+    const auto ids = PickedItems();
+    if (copy) g_win.clip = dx5::CopyNodes(G(), ids);
+    const bool changed = dx5::DeleteKeepingLinks(G(), ids);
+    g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
+    if (changed) Save(copy ? "cut selection" : "delete keeping links");
+    Redraw();
+}
+
 void PastePicked(const std::string& text, const char* label)
 {
     const auto [x, y] = ToGraph(CursorInEditor());
@@ -3982,8 +4049,9 @@ void TestStep(const std::string& line)
         Check(n && w.size() > 2 && n->text == w[2], line + " (it is " + (n ? n->text : "no node") + ")");
     } else if (c == "expect-status") {
         const std::string expected = Rest(line, 1);
-        const bool matches = expected.empty() ? g_win.status.empty() : g_win.status.find(expected) != std::string::npos;
-        Check(matches, line + " (it is " + g_win.status + ")");
+        const std::string status = NodeStatus();
+        const bool matches = expected.empty() ? status.empty() : status.find(expected) != std::string::npos;
+        Check(matches, line + " (it is " + status + ")");
     } else {
         Check(false, "unknown step: " + line);
     }
@@ -4337,6 +4405,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (d == Drag::Move) {
             if (g_win.moved) {
                 MoveFromStart(p);
+                InsertMovedNode(false);
                 Save(g_win.parts.empty() ? "move node" : "move selection");
             }
             ClearMove();
@@ -4605,15 +4674,29 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         // once moves (the user, 11/30: "a move sometimes misses"; Windows sends this in place of WM_LBUTTONDOWN)
         return Proc(h, WM_LBUTTONDOWN, w, l);
     }
+    case WM_SYSKEYDOWN:
+    case WM_SYSKEYUP:
+    case WM_KEYUP:
+        if (w == VK_MENU && (g_win.drag == Drag::Move || g_win.drag == Drag::Grab)) {
+            Redraw();
+            return 0;
+        }
+        break;
     case WM_KEYDOWN:
         if (!s) return 0;
+        if (w == 'T' && !(l & (1L << 30)) && ActiveInsertNode()) {
+            g_win.offsetUpstream = !g_win.offsetUpstream;
+            Redraw();
+            return 0;
+        }
         if (g_win.drag == Drag::Grab) {
             if (w == VK_ESCAPE) EndGrab(true);
             return 0;
         }
         if (g_win.drag == Drag::Move || IsRightDrag(g_win.drag)) return 0;
-        if ((w == VK_DELETE || (w == 'X' && !Held(VK_CONTROL))) && g_win.view == View::Nodes) {
-            DeletePicked();  // X or Delete (design: Blender's X)
+        if ((w == VK_DELETE || w == 'X') && g_win.view == View::Nodes) {
+            if (Held(VK_CONTROL)) DeletePickedKeepingLinks(w == 'X');
+            else DeletePicked();
         } else if (w == 'A' && (Held(VK_CONTROL) || Held(VK_SHIFT)) && g_win.view == View::Nodes) {
             POINT cp = CursorInEditor();
             if (!In(CanvasRect(), cp)) cp = {CanvasRect().left + 40, CanvasRect().top + 40};

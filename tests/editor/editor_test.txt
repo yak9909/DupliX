@@ -133,7 +133,10 @@ menu-click Math
 wait 200
 expect-no-menu
 expect-node math1
+# Keep A unwired for the value drag below.
+hold alt
 click
+release alt
 
 # the operators in columns, as Blender's
 point math1 op
