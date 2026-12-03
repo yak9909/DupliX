@@ -650,4 +650,83 @@ bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
     return changed;
 }
 
+uint32_t LazyNodeAt(const Graph& g, Pt p, const std::function<Box(const Node&)>& nodeBox)
+{
+    if (!nodeBox) return 0;
+
+    uint32_t inside = 0, nearest = 0;
+    size_t containing = 0;
+    double distance = std::numeric_limits<double>::infinity();
+    for (const Node& node : g.nodes) {
+        const Box box = nodeBox(node);
+        if (Contains(box, p)) {
+            inside = node.id;
+            ++containing;
+        }
+
+        const Pt tl{box.l, box.t}, tr{box.r, box.t}, br{box.r, box.b}, bl{box.l, box.b};
+        const Pt samples[] = {tl, tr, br, bl, Along(tl, tr, 0.5), Along(tr, br, 0.5),
+                              Along(br, bl, 0.5), Along(bl, tl, 0.5)};
+        for (Pt sample : samples) {
+            const Pt d = Difference(p, sample);
+            const double candidate = d.x * d.x + d.y * d.y;
+            if (!nearest || candidate < distance) {
+                distance = candidate;
+                nearest = node.id;
+            }
+        }
+    }
+    return containing == 1 ? inside : nearest;
+}
+
+bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
+{
+    auto refuse = [&](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    if (from == to) return refuse("cannot connect a node to itself");
+    const Node* source = g.Find(from);
+    const Node* target = g.Find(to);
+    if (!source || !target) return refuse("no such node");
+
+    enum class Rule { SameName, SameType, Fits, Replace };
+    const auto outputs = OutputsOf(g, *source);
+    const NodeDef* targetDef = DefFor(g, target->type);
+    for (Rule rule : {Rule::SameName, Rule::SameType, Rule::Fits, Rule::Replace}) {
+        for (int output = 0; output < (int)outputs.size(); ++output) {
+            const Type outType = OutputType(g, *source, output);
+            for (int k = 0; k < (int)target->inputs.size(); ++k) {
+                if (!InputVisible(g, *target, k)) continue;
+                const InputSlot& input = target->inputs[k];
+                if (rule != Rule::Replace && (input.link.from || HasAdapter(input))) continue;
+
+                switch (rule) {
+                case Rule::SameName:
+                    if (outputs[output].name != input.name) continue;
+                    break;
+                case Rule::SameType:
+                case Rule::Replace: {
+                    Type inType = MathInputType(g, *target, k);
+                    if (inType == Type::Any) inType = DeclaredInputType(targetDef, input.name);
+                    if (outType != inType) continue;
+                    break;
+                }
+                case Rule::Fits:
+                    if (!WireTypeFits(g, outType, *target, {to, input.name})) continue;
+                    break;
+                }
+                if (ConnectSpread(g, from, output, to, input.name, nullptr)) return true;
+            }
+        }
+    }
+    return refuse("no connectable sockets");
+}
+
+bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input)
+{
+    Graph trial = g;
+    return Connect(trial, from, output, to, input, nullptr);
+}
+
 }  // namespace dx5

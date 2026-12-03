@@ -84,4 +84,8 @@ void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLa
 
 bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids);
 
+uint32_t LazyNodeAt(const Graph& g, Pt p, const std::function<Box(const Node&)>& nodeBox);
+bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why);
+bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input);
+
 }  // namespace dx5

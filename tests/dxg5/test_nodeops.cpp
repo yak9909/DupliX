@@ -652,3 +652,146 @@ TEST(dissolve_vector_part_wire)
     CHECK(!count.link.from && !count.part[0].from);
     CHECK_NEAR(count.value.v.x, 9, 1e-9);
 }
+
+TEST(lazy_node_inside_one)
+{
+    Graph g;
+    const auto box = [](const Node& n) { return Box{n.x, n.y, n.x + 200, n.y + 200}; };
+    CHECK(LazyNodeAt(g, {199, 25}, box) == 0);
+
+    const uint32_t inside = AddNode(g, "grid", "inside", 0, 0);
+    AddNode(g, "grid", "nearby", 201, 25);
+    CHECK(LazyNodeAt(g, {199, 25}, box) == inside);
+}
+
+TEST(lazy_node_nearest_edge_point)
+{
+    Graph g;
+    const auto box = [](const Node& n) { return Box{n.x, n.y, n.x + 200, n.y + 200}; };
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t b = AddNode(g, "grid", "b", 90, -214);
+    // B's bottom edge is closer, but A's top midpoint is the closest sampled point.
+    CHECK(LazyNodeAt(g, {100, -10}, box) == a);
+    CHECK(LazyNodeAt(g, {89, -15}, box) == b);
+
+    g.Find(b)->y = -14;
+    CHECK(LazyNodeAt(g, {90, 86}, box) == b);
+}
+
+TEST(lazy_same_node_does_nothing)
+{
+    Graph g;
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 0, 0);
+    const auto before = Serialize(g);
+    CHECK(!LazyConnect(g, scale, scale, nullptr));
+    CHECK(!CanConnect(g, scale, 0, scale, "geometry"));
+    CHECK(Serialize(g) == before);
+}
+
+TEST(lazy_rule1_same_name)
+{
+    Graph g;
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 0, 0);
+    const uint32_t pos = AddNode(g, "set_position", "pos", 220, 0);
+    const auto before = Serialize(g);
+    CHECK(CanConnect(g, scale, 0, pos, "geometry"));
+    CHECK(Serialize(g) == before);
+    CHECK(LazyConnect(g, scale, pos, nullptr));
+    CHECK(g.Find(pos)->In("geometry")->link.from == scale);
+
+    const uint32_t decompose = AddNode(g, "decompose", "decompose", 0, 120);
+    CHECK(LazyConnect(g, decompose, scale, nullptr));
+    const Link& wire = g.Find(scale)->In("scale")->link;
+    // The named scale output takes precedence over the earlier Vector output.
+    CHECK(wire.from == decompose && wire.output == 2);
+}
+
+TEST(lazy_rule2_same_type)
+{
+    Graph g;
+    const uint32_t length = AddNode(g, "vmath_len", "length", 0, 0);
+    const uint32_t combine = AddNode(g, "combine_xyz", "combine", 220, 0);
+    const uint32_t existing = AddNode(g, "macro", "existing", 0, 120);
+    CHECK(OutputType(g, *g.Find(length), 0) == Type::Float);
+    CHECK(Connect(g, existing, 0, combine, "x", nullptr));
+
+    CHECK(LazyConnect(g, length, combine, nullptr));
+    CHECK(g.Find(combine)->In("x")->link.from == existing);
+    CHECK(g.Find(combine)->In("y")->link.from == length);
+    CHECK(!g.Find(combine)->In("z")->link.from);
+
+    const uint32_t vmath = AddNode(g, "vmath_scale", "vmath", 440, 0);
+    CHECK(LazyConnect(g, length, vmath, nullptr));
+    CHECK(g.Find(vmath)->In("b")->link.from == length);
+    CHECK(!g.Find(vmath)->In("a")->link.from && !HasAdapter(*g.Find(vmath)->In("a")));
+}
+
+TEST(lazy_rule3_fits)
+{
+    Graph g;
+    const uint32_t integer = AddNode(g, "int_macro", "integer", 0, 0);
+    const uint32_t combine = AddNode(g, "combine_xyz", "combine", 220, 0);
+    CHECK(LazyConnect(g, integer, combine, nullptr));
+    CHECK(g.Find(combine)->In("x")->link.from == integer);
+    CHECK(!g.Find(combine)->In("y")->link.from && !g.Find(combine)->In("z")->link.from);
+}
+
+TEST(lazy_rule4_replaces)
+{
+    Graph g;
+    const uint32_t existing = AddNode(g, "macro", "existing", 0, 0);
+    const uint32_t from = AddNode(g, "time", "from", 0, 120);
+    const uint32_t combine = AddNode(g, "combine_xyz", "combine", 220, 0);
+    for (const char* name : {"x", "y", "z"}) CHECK(Connect(g, existing, 0, combine, name, nullptr));
+
+    CHECK(LazyConnect(g, from, combine, nullptr));
+    CHECK(g.Find(combine)->In("x")->link.from == from);
+    CHECK(g.Find(combine)->In("y")->link.from == existing && g.Find(combine)->In("z")->link.from == existing);
+
+    const uint32_t vmath = AddNode(g, "vmath_len", "length", 440, 0);
+    const uint32_t other = AddNode(g, "position", "position", 220, 120);
+    CHECK(Connect(g, other, 0, vmath, "a", nullptr));
+    CHECK(!InputVisible(g, *g.Find(vmath), 1));
+    CHECK(LazyConnect(g, combine, vmath, nullptr));
+    CHECK(g.Find(vmath)->In("a")->link.from == combine);
+    CHECK(!g.Find(vmath)->In("b")->link.from);
+}
+
+TEST(lazy_none_fits)
+{
+    Graph g;
+    const uint32_t geometry = AddNode(g, "grid", "geometry", 0, 0);
+    const uint32_t combine = AddNode(g, "combine_xyz", "combine", 220, 0);
+    const auto before = Serialize(g);
+    std::string why;
+    CHECK(!LazyConnect(g, geometry, combine, &why));
+    CHECK(!why.empty());
+    CHECK(!CanConnect(g, geometry, 0, combine, "x"));
+    CHECK(Serialize(g) == before);
+}
+
+TEST(lazy_scalar_into_vector_spreads)
+{
+    Graph g;
+    const uint32_t field = AddNode(g, "opacity", "field", 0, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 220, 0);
+    const auto before = Serialize(g);
+    CHECK(!CanConnect(g, field, 0, grid, "count.x"));
+    CHECK(CanConnect(g, field, 0, grid, "spacing.x"));
+    CHECK(Serialize(g) == before);
+
+    CHECK(LazyConnect(g, field, grid, nullptr));
+    const InputSlot& spacing = *g.Find(grid)->In("spacing");
+    CHECK(!spacing.link.from);
+    for (const Link& part : spacing.part) CHECK(part.from == field && part.output == 0);
+    const InputSlot& count = *g.Find(grid)->In("count");
+    CHECK(!count.link.from && !HasAdapter(count));
+
+    const uint32_t scalar = AddNode(g, "macro", "scalar", 0, 120);
+    const uint32_t partial = AddNode(g, "grid", "partial", 220, 120);
+    CHECK(Connect(g, scalar, 0, partial, "count.y", nullptr));
+    CHECK(LazyConnect(g, scalar, partial, nullptr));
+    const InputSlot& partialCount = *g.Find(partial)->In("count");
+    CHECK(!partialCount.part[0].from && partialCount.part[1].from == scalar && !partialCount.part[2].from);
+    for (const Link& part : g.Find(partial)->In("spacing")->part) CHECK(part.from == scalar && part.output == 0);
+}
