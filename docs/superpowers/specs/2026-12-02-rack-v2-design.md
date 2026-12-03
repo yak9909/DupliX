@@ -49,6 +49,7 @@
 | 30 | 回転の値はクォータニオンで持つ（6.2 節）。Morph などの補間で必ず要るため | 利用者（12/02 夜） |
 | 31 | Generator 系のノードの Element（`elm`）のソケットを、Blender と同じく一番上に出す（6.3 節） | 利用者（12/03） |
 | 32 | 同じ名前の入力と出力（Set 系の Geometry など）は、Blender と同じく 1 つの行に左右のソケットで描く（6.3 節） | 利用者（12/03） |
+| 34 | G → G は深さの変え方で Generator（＋1）・Set（0）・Flatten（−1）の 3 つ。ある種類だけに特別な引数を足さない。配置の Rotation は配置の後ろの Set（Orbit）、Pick と Reassign は `pick` の Set、Each はゾーンをやめてグループ（v5 20.6 節、3・5 節。1 の 6・7 の作り方をこれで改めた） | 利用者（12/03） |
 | 33 | XYZ のアダプター: 斜めの上部の当たり判定をなくす。Vector のソケット本体に落とすとアダプターを出さず、そのまま 1 本の線でつなぐ（7.2 節） | 利用者（12/03） |
 
 ## 2. ラックの作り（コードの鎖から作る）
@@ -71,8 +72,9 @@
 
 | ユニット | 欄 | コード（例） |
 |---|---|---|
-| **Layers**（いつも一番上） | 候補の行（レイヤーか左の鎖）、Order（In sequence / Random）、行ごとの × 回数か Chance、Start at copy / Seed | `merge(layer(1), layer(2)) \|> …(pick: …)`（5.1 節） |
-| **Grid**・**Circle**・**Line** ほか配置 | 配置の引数、**Rotation X / Y / Z**（3 節） | `grid(count: …, spacing: …, rotation: …)` |
+| **Layers**（いつも一番上） | 候補の行（レイヤーか左の鎖）、Order（In sequence / Random）、行ごとの × 回数か Chance、Start at copy / Seed | `merge(layer(1), layer(2)) \|> grid(…) \|> pick(…)`（5.1 節。`pick` は Layers に畳む） |
+| **Grid**・**Circle**・**Line** ほか配置（深さ ＋1 のユニット。利用者のグループも） | 配置の引数、**Rotation X / Y / Z**（3 節。すぐ後ろの Orbit を畳んだもの） | `grid(count: …, spacing: …) \|> orbit(rotation: …)` |
+| **Orbit**（畳めないとき） | Rotation X / Y / Z、Selection | `orbit(rotation: …, selection: …)` |
 | **Rotate** | Rotation X / Y / Z、Local Space、Selection | `rotate(rotation: …, local: true, selection: …)` |
 | **Scale** | Scale X / Y / Z（%）、Local Space、Selection | `scale(…)` |
 | **Move** | Position X / Y / Z、Selection | `move(…)` |
@@ -92,12 +94,20 @@
 
 ## 3. 配置の Rotation（Turn の置き換え）
 
-- すべての配置（組み込みの Grid・Circle・Line・P2 の配置）に引数 `rotation: float3`（度、既定 (0, 0, 0)）を足す。
+> **2026-12-03 の書き直し（利用者の決定。v5 20.6.1 節の「G → G の 3 つの種類」）:** 配置の Rotation は配置の引数ではなく、配置の後ろに置く **Set**（組み込みのグループ **Orbit**、`orbit`）にした。Set の既定はいちばん外＝直前の配置が作った階層なので、どの配置（組み込みも利用者のグループも）の後ろでも同じに効く。下の取り消し線は 12/02 の形。
+
+- ~~すべての配置（組み込みの Grid・Circle・Line・P2 の配置）に引数 `rotation: float3`（度、既定 (0, 0, 0)）を足す。~~
 - **意味（利用者の決定）:** 配置が作ったコピーの**位置**を、配置の原点を中心に回す。コピーの向き（rotation の属性）は変えない。
-  - `circle |> grid` で Circle の Rotation を変えると、各リングがその場で回る（リングのコピーの向きは 0° のまま）。Grid の Rotation は格子全体の位置を回す。
+  - `circle |> orbit(…) |> grid` で円の後ろの Orbit を変えると、各リングがその場で回る（リングのコピーの向きは 0° のまま）。`grid |> orbit(…)` は格子全体の位置を回す。
 - 回転の順は `rot(x, y, z)` と同じ（AE の順、R ＝ Rz·Ry·Rx。v5 6.2 節）。
-- 中身（組み込みのグループの定義）: 点の位置を決めたあと、`set_position(g, rotate_vector(position, rotation))`。v1 の Turn の並び（Set Position と Set Rotation）はなくなる。
-- 保存済みの Turn（v1 の並び）は、読むときに配置の `rotation.z` に移す。v1 の Turn はコピーの向きも回していたので絵は変わる（DupliX 2 は未リリースなので変えてよい）。
+- **Orbit（筆者の判断）:** 組み込みのグループ `orbit(rotation: float3 = vec(0, 0, 0), selection: …)`。中身は `set_position(g, rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)`。Set なので Selection（4 節）も持つ。扱う階層はほかの Set と同じ（既定はいちばん外、`level:` で変える）。
+- **ラックでの見せ方（筆者の判断。1 節の 6「すべての配置に Rotation」の見た目を保つ）:**
+  - 配置（深さ ＋1 のユニット。組み込みも利用者のグループも）の行には、いつも **Rotation X / Y / Z** の欄を出す。
+  - その配置のすぐ後ろに Selection なしの Orbit があれば、その Orbit の値をこの欄に出し、Orbit は別のユニットとして出さない（1 つのユニットに畳む）。なければ欄は 0 で、0 でない値を打つとすぐ後ろに Orbit を足す。全部 0 に戻すと、その Orbit を消す。
+  - Selection のある Orbit や、配置のすぐ後ろでない Orbit は、ふつうのユニット「Orbit」として出す。
+  - コードでは `grid(…) |> orbit(rotation: vec(0, 0, 30))`。
+- ~~中身（組み込みのグループの定義）: 点の位置を決めたあと、`set_position(g, rotate_vector(position, rotation))`。~~ v1 の Turn の並び（Set Position と Set Rotation）はなくなる。
+- 保存済みの Turn（v1 の並び）は、読むときに配置のすぐ後ろの Orbit（`rotation.z`）に直す。v1 の Turn はコピーの向きも回していたので絵は変わる（DupliX 2 は未リリースなので変えてよい）。
 
 ## 4. Selection（`where` の改名と条件のリスト）
 
@@ -148,31 +158,35 @@
 
 ### 5.1 配置の Pick（Choose の廃止）
 
-- **Choose を廃止する（利用者の決定）。** 候補は Merge で 1 つの G に束ね、配置の入力 `elm` に渡す。配置は引数 `pick` を持つ。
+> **2026-12-03 の書き直し（利用者の決定。v5 20.6.1・20.6.2 節）:** Pick は配置の引数ではなく、配置の後ろに置く **`pick` の Set**（属性 `pick` を書く）にした。配置は受け取った G を丸ごと各コピーに入れ（共有）、`pick` が「中のどのエントリを使うか」を決める。実際に選ぶのは中を読むとき（v5 20.6.2 節）。選び直し（5.2 節の Reassign）も同じ `pick` の Set。どの配置（組み込みも利用者のグループも）の後ろでも同じに効く。下の取り消し線は 12/02 の形。
+
+- **Choose を廃止する（利用者の決定）。** 候補は Merge で 1 つの G に束ね、配置の入力 `elm` に渡す。~~配置は引数 `pick` を持つ。~~ 配置の後ろの `pick` の Set で、コピーごとに番号を決める。
   ```
-  merge(layer(1), layer(2)) |> grid(count: …, pick: sequence([0, 0, 1]))
-  merge(a, b) |> circle(count: 6, pick: index % 2)          // a、b は左の鎖
+  merge(layer(1), layer(2)) |> grid(count: …) |> pick(sequence([0, 0, 1]))
+  merge(a, b) |> circle(count: 6) |> pick(index % 2)          // a、b は左の鎖
   ```
-- `pick` がないとき（今のまま）: 受け取った G 全体を各コピーの中に入れる。`pick` があるとき: 受け取った G のいちばん外のエントリから、コピーごとに `pick` 番目を 1 つ選んで中に入れる。
+- **`pick` の Set（筆者の判断）:** `pick(value: Int の Field, selection: …, level: …)`。扱う階層（既定はいちばん外＝直前の配置が作った階層）のエントリの属性 `pick` を書く。Set なので Selection と `level:` はほかの Set と同じ。
+- `pick` がないとき（今のまま）: 受け取った G 全体を各コピーの中に入れる。`pick` があるとき: 受け取った G のいちばん外のエントリから、コピーごとに `pick` 番目を 1 つ選んで中に入れる（v5 20.6.2 節の解決）。
   - 範囲の外は個数で割った余り（負の数も床の割り算で折り返す。Blender と同じ）。
   - 選んだエントリの中身（`elm`）と変換・属性を、そのコピーの中に入れる。
 - **pick の作り方:** Sequence（v1 の Index Table: 回数の表を展開した番号の列、Start at copy）、Random（v1 の Weighted Random: Chance と Seed、rendezvous hashing。v1 4.4 節のまま）、Input（任意の Int の Field）。
   番号を作る値のノード（Index Table・Weighted Random）は v1 のまま使う。
 - **ID（v1 4.3 節のまま）:** コピーの ID は経路から作り、**どの候補が選ばれたかで変えない**。選んだ候補の中のエントリは、その候補の中の ID のまま、その下の経路になる。候補が葉（Layer）なら、階層を足さない（今の Choose と同じ。`elm` が空のときと同じ ID）。
 - **選ぶ時刻:** 1 フレームに 1 回（モーションブラーのサンプルの間は同じ選択。v1 4.3 節のまま）。
-- 保存済みの Choose は、読むときに「Merge ＋ 受け取る配置の `pick`」に置き換える。受け取るのが配置でない Choose（Merge・Output・Set 系に直接）は、`points(1, pick: …)` の 1 エントリの配置に置き換える。
+- 保存済みの Choose は、読むときに「Merge ＋ 受け取る配置 ＋ そのすぐ後ろの `pick` の Set」に置き換える。受け取るのが配置でない Choose（Merge・Output・Set 系に直接）は、`points(1) |> pick(…)`（1 エントリの配置と `pick`）に置き換える。
 
 ### 5.2 Layers と選び直し
 
 - **Layers（一番上、必ずある）:** 候補の一覧。行はレイヤー（This Layer・Layer 1〜8）か左の鎖。Order（In sequence: × 回数 / Random: Chance と Seed）で最初の選び方を決める。
   - 行が This Layer の 1 つだけのときは「This Layer」の 1 行（Order は出さない）。これが今の「`elm` が空」と同じ。
   - Layers は消せない（右クリックの Remove も X も効かない）。何を並べているかがいつも分かるようにするため（利用者の懸念。調査役: C4D・Blender・Cavalry・Trapcode も候補の一覧は生成元が必ず持つ）。
-  - 中身: 候補の Merge と、一番上の配置の `pick`。
+  - 中身: 候補の Merge と、一番上の配置のすぐ後ろの `pick` の Set（Order の欄はこの `pick` の値。ラックでは Layers のユニットに畳み、別のユニットとして出さない）。
 - **選び直し（途中や最後に置ける）:** その位置のすぐ上の配置のコピーごとに、**Layers の候補から番号を選び直す**。新しい候補は足さない（調査役: C4D の Effector の Modify Clone、Cavalry の Shape Id、Houdini の `variant` の書き換えと同じ形）。
   - 欄: Order（In sequence / Random）、候補の行（Layers の候補から選ぶ。× 回数 / Chance）、Start at copy / Seed、Selection（4 節。選ばれたコピーだけ選び直す）。
   - 意味はどこに置いても同じで、結果だけが置き場所で変わる。Grid と Circle の間なら「選び直した同じ格子を円に並べる」、最後なら「全部のコピーがばらばら」。
-  - 中身: 候補の番号はエントリの属性 `pick`（Int）として持つ。選び直しは、すぐ上の配置の階層のエントリの `pick` を書き換え、中身をその番号の候補に置き換える。
-    共有された部分木は、その階層まで展開する（v5 20.2.2 節）。候補がどれもレイヤー（葉）なら、Set Source と同じ計算で済む。
+  - 中身（2026-12-03 の書き直し）: 選び直しは **`pick` の Set** そのもの（5.1 節と同じノード）で、`level:` は候補を持つ階層（Layers を受け取った配置が作った階層）。ラックはこの `level:` を明示して作る。
+    - 例: `layers |> grid(…) |> pick(…) |> circle(…) |> pick(random(…), level: g_grid)` は、円に並べた後で、全部の格子のコピーを選び直す（最後に置いた形。共有された格子はその階層まで展開する。v5 20.2.2 節）。Grid と Circle の間に置くなら `level:` は既定（いちばん外＝格子）と同じ。
+    - 書き直すと、見えている中身はその番号の候補から作り直す。間で中身に書いた変更は消える（v5 20.6.2 節）。候補がどれもレイヤー（葉）なら、Set Source と同じ計算で済む。
   - 下流が勝つ（v5 20.3.2 節）。
 - **上書きの見せ方（筆者の判断。レビュー役の勧め）:** 下の選び直しが Selection なしでコピー全部を選び直すとき、Layers の Order の欄に「ⓘ Reassign below re-picks every copy」と出し、Order の欄だけを薄くする。候補の行は薄くしない（候補としては使われているため）。注記を押すとその行へ飛ぶ。
 - 利用者のグループや文字のユニットの中で Layers の候補を書き換える形は、ラックでは見せない（文字のユニット）。
@@ -339,7 +353,10 @@
   - Choose を使っていたグラフ（v1 の試験 `test_choose.cpp`）が、Merge ＋ `pick` に読み替えて同じ要素・同じ ID になる。
   - 選び直しを Grid と Circle の間と最後に置いたときの絵。
   - 候補を変えても ID が同じ。
-- **配置の Rotation:** 位置だけが回り、コピーの向きは 0° のまま。`circle |> grid` で Circle の Rotation が各リングをその場で回す。
+  - `pick` を書いた後で内側を指す Set を置き、その後で選び直すと、内側への変更が消える（v5 20.6.2 節）。`pick` の後の `flatten`・内側の採番・Output が、選んだ中身だけを見る。
+  - 利用者のグループの配置の後ろでも `pick`・Orbit が同じに効く。
+- **配置の Rotation:** 位置だけが回り、コピーの向きは 0° のまま。`circle |> orbit(…) |> grid` が各リングをその場で回す。ラックで配置の Rotation の欄を 0 でなくすると Orbit が足され、0 に戻すと消える。
+- **Each:** 保存済みの Each ゾーンを読むとグループになり、同じ要素・同じ ID。コードの `each { }` が往復で同じ文字。
 - **型:** int3・float3 の変換、Float3 / Int3 Macro が AE の Effect Controls に出て式に効く。
 - **エディター:** G・Shift+A・Ctrl+C / Ctrl+V・Shift+D・X の台本（`tests/editor/`）。アダプターの置き換わり（スカラーをつなぐと 3 つにつながる、全部外すと戻る）。
   見た目は `--editor-shot` の PNG を見て確かめる。
