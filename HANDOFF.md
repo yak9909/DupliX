@@ -1,22 +1,20 @@
-# 引き継ぎメモ（最新: 2026-12-03 17 時台）
+# 引き継ぎメモ（最新: 2026-12-03 23 時台）
 
 ## 再開の手順
 
 ### 今どこまで
 
-- ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れた（計画 D）。
-- **計画 D は完了（`e75f610..79ed856`）。** 10 タスク、不具合の直し 2 つ、全体レビューの最後の直し 8 項目（`073cdfe`、報告 `79ed856`）。再レビューは「8 項目すべて直っている、新しい重大な不具合なし」。
-  - 確かめた試験（`79ed856`）: ビルド 3 つ（消してから作り直し）、`dxg5_test` 4,279 件 失敗 0、エディターの台本 9 本 PASS（485 件）。
-  - エディターの台本は今後 9 本を流す。従来の 7 本に、`nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
-  - 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に、判断（`Ruling:` 16 件）と後回しにした指摘がある。統合の方法が決まるまで消さない。
-- 利用者の回答（12/03 17 時）: `feat/mvp` はこのまま残し、計画 B・C を続ける。
+- ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
+- エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
+- 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（subagent-driven-development。要件は `scripts/task-brief` で切り出し、Codex に `implementer-contract.md` と一緒に渡す。レビューは Opus。設計書の commit が間に入ったら、レビューの差分は `-- src tests` に絞って作る）。
 - **計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）を実行中。** 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md`、Codex への決まり `implementer-contract.md`（同じフォルダー）。利用者の要望で Task 1b〜1f を足した（順: 1 → 1b → 1f → 1c → 1d → 1e → 2 …）。Task 1・1b・1f・1c は完了（〜`7ceadf9`）。**Task 1d（Frame の色・範囲選択・Frame に入れる）は実装済み `2db375e`。** ただし `nodeops_test.txt` が 1 回だけ失敗した（Frame の削除が起きない。原因不明）ので、原因を突き止める直しを Codex `t20261203-225011-51` に依頼中（くり返して再現・根本の原因を直す・20 回連続 PASS・dev-log のトラブルの表に記録・task-1d-report.md に「直し」）。作業ツリーの `src/v2/dx2_editor_win.cpp` の変更はその作業中のもの。消さない。
   - **次の 1 手:** Codex の直しの結果（get_result）を確かめ、Task 1d をレビュー（Opus）に回す。撮影 `build/test/editor/shots/b1d_*.png` は見て問題なし（色なし Frame は背景より暗い、入る先の Frame が明るくなる）。そのあと 1e → 2 → 3a → 3 → 4 → 5 → 6 → 7 → 8 → 9。
   - 12/03 23:3x、Claude の 5 時間枠が 90% に達して止めた（リセット 12/04 01:40）。
 - **設計の変更（利用者の決定、12/03 夜）:** G → G は深さで 3 種類（Generator ＋1・Set 0・Flatten −1）。配置の Rotation は Set の `orbit`、Pick と Reassign は `pick` の Set、Each はゾーンをやめてグループ（表示名 Set Block）。v5 20.6 節とラック v2 の 3・5 節。文脈なしのレビューを 2 回通した（〜`b78f4e6`、`0b3d80d`）。計画 B の Task 7・8 と計画 C はこれに合わせて書き直し済み（`f072799`・`ac7fb09`・`0b3d80d`）。計画 C は 10 タスク（2 が Each のグループ化）。
   - **Merge のラック（利用者の判断をレビュー役に任せ、勧め B を採用。`47d039d`）:** Merge の後ろにユニットを置ける（v1 にあったものを v2 に戻す）。新しいユニット Set Layer（`set_source`、レイヤーを順番に・ランダムに割り当てる）。計画 C の Task 6〜8 に入っている。
   - 絵が変わる所（未リリースなので可）: 古い Turn は配置のすぐ後ろの Orbit に移る。count 2 以上の空のレイヤーの行だけの Layers は何も描かない。
-  - 利用者に伝えること: スカラーの線は Vector の欄に 1 本でつながるようになった（Task 1f）。その線も「線の上に置くと挟み込む」の対象（避けるときは Alt）。
+  - 利用者に伝えること: スカラーの線は Vector の欄に 1 本でつながるようになった（Task 1f）。その線も「線の上に置くと挟み込む」の対象（避けるときは Alt）。名前の判断: Each の表示名 Set Block、`pick` の Set の表示名 Set Pick（計画 C で使う。気に入らなければ変える）。
+- **触らないもの:** `spike/Macro3Probe/`（Task 1 の AE 実験。git の対象外のまま、commit しない）。
 
 ### 次の手（この順）
 
