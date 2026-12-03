@@ -54,6 +54,16 @@ key j
 release ctrl
 expect-status Frames cannot go inside an Expression
 expect-no-frame Frame
+mark
+point 160 260
+hold shift
+rdown
+move 50 80 5
+rup
+release shift
+expect-status Reroutes cannot go inside an Expression
+expect-reroutes 0
+expect-saves 0
 key esc
 expect-no-frame Frame
 expect-reroutes 0
@@ -65,4 +75,114 @@ rdown
 rup
 release alt
 expect-no-menu
+
+# Cross the Grid to Set Scale wire. Capture the stroke while the button is still held.
+expect-link s geometry from g
+mark
+point 530 120
+hold ctrl
+rdown
+drag 0 185 192
+shot nodes build/test/editor/shots/nodeops_knife.png
+expect-file build/test/editor/shots/nodeops_knife.png
+release ctrl
+rup
+expect-link s geometry none
+expect-saves 1
+
+# Move Output away from Grid's socket before wiring both targets from Grid.
+point out title
+down
+move 95 0 6
+up
+point g out 0
+down
+move 16 0 3
+point s in geometry
+up
+point g out 0
+down
+move 16 0 3
+point out in geometry
+up
+expect-link s geometry from g
+expect-link out geometry from g
+mark
+point 530 70
+hold shift
+rdown
+drag 0 250 224
+rup
+release shift
+expect-reroutes 1
+expect-via s geometry yes
+expect-via out geometry yes
+expect-saves 1
+
+# Free Set Scale's Scale input, then connect Math by dragging from node to node.
+point s in scale
+rclick
+menu-click Unwire
+expect-link s scale none
+point 350 545
+hold ctrl
+key a
+release ctrl
+type math
+menu-click Math
+click
+expect-node math1
+mark
+point math1 title
+hold alt
+rdown
+point s title
+rup
+release alt
+expect-link s scale.x from math1
+expect-link s scale.y from math1
+expect-link s scale.z from math1
+expect-saves 1
+
+# A stationary Ctrl+RMB does not open a menu or edit the graph.
+mark
+point 60 540
+hold ctrl
+rdown
+rup
+release ctrl
+expect-no-menu
+expect-saves 0
+expect-reroutes 1
+expect-link s scale.x from math1
+
+# Lazy Pick shows outputs first, then disables incompatible inputs for the chosen output.
+point 770 575
+hold ctrl
+key a
+release ctrl
+type separate xyz
+menu-click Separate XYZ
+click
+expect-title last Separate XYZ
+mark
+point last title
+hold shift
+hold alt
+rdown
+point s title
+rup
+release alt
+release shift
+expect-menu-item X yes
+menu-click X
+menu-click Geometry
+expect-saves 0
+expect-menu-item Scale yes
+menu-click Scale
+expect-no-menu
+expect-link s scale.x from last
+expect-link s scale.y from last
+expect-link s scale.z from last
+expect-saves 1
 end

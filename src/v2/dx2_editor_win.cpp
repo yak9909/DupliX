@@ -14,6 +14,8 @@
 //   click an Expression's text   edit its formula (lines x = ..., Ctrl+Enter applies; inputs and outputs follow it)
 //   click a math node's operator choose another (its unused inputs hide, their wires stay)
 //   right-click a node           Open, Copy for Myself, Ungroup, Make Group, Expand / Collapse a formula, Group
+//   Ctrl / Shift+right-drag      cut wires / add reroutes
+//   Alt / Shift+Alt+right-drag   lazy connect / pick sockets
 //   Tab / Esc                    open the selected group or Expression / back;  Shift+click, Ctrl+G: group them
 //   drag a macro (right) onto a value   link it;  double-click a macro: rename it
 //   Ctrl+Z / Ctrl+Shift+Z        AE's Undo / Redo
@@ -26,6 +28,7 @@
 #include <windowsx.h>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <charconv>
 #include <climits>
@@ -71,7 +74,11 @@ struct HitInfo {
     int axis = -1;  // a vector input's row (0 x, 1 y, 2 z: Rack design 6.6), -1 the input itself
 };
 
-enum class Drag { None, Move, Grab, Wire, Scrub, Pan, MacroLink, Box };
+enum class Drag { None, Move, Grab, Wire, Scrub, Pan, MacroLink, Box, Knife, RerouteLine, Lazy, LazyPick };
+constexpr size_t kRightPathPoints = 256;
+
+bool IsPathDrag(Drag drag) { return drag == Drag::Knife || drag == Drag::RerouteLine; }
+bool IsRightDrag(Drag drag) { return IsPathDrag(drag) || drag == Drag::Lazy || drag == Drag::LazyPick; }
 
 struct MoveOrigin {
     uint32_t id;
@@ -161,6 +168,7 @@ struct Win {
     std::string grabLabel;
     bool grabKeepOnCancel = false;
     bool ignoreRightUp = false;
+    std::vector<dx5::Pt> rightPath;
     std::string lastAddedKey;  // the test script's "last", even after undo
     // the edit box: what it edits
     uint32_t editNode = 0, editFrame = 0;
@@ -676,10 +684,15 @@ void FillRect(HDC dc, const RECT& r, COLORREF c)
     DeleteObject(b);
 }
 
-void Wire(HDC dc, dx5::Pt a, dx5::Pt b, double minDx, COLORREF c, bool dashed)
+HPEN WirePen(COLORREF c, bool dashed)
 {
     LOGBRUSH lb{BS_SOLID, c, 0};
-    HPEN pen = dashed ? ExtCreatePen(PS_GEOMETRIC | PS_DASH, 2, &lb, 0, nullptr) : CreatePen(PS_SOLID, 2, c);
+    return dashed ? ExtCreatePen(PS_GEOMETRIC | PS_DASH, 2, &lb, 0, nullptr) : CreatePen(PS_SOLID, 2, c);
+}
+
+void Wire(HDC dc, dx5::Pt a, dx5::Pt b, double minDx, COLORREF c, bool dashed)
+{
+    HPEN pen = WirePen(c, dashed);
     HGDIOBJ old = SelectObject(dc, pen);
     const auto controls = dx5::WireControls(a, b, minDx);
     POINT pts[4];
@@ -1270,6 +1283,33 @@ void PaintFrames(HDC dc, const RECT& canvas)
     DeleteDC(swatch);
 }
 
+void PaintRightDrag(HDC dc, const RECT& canvas)
+{
+    if (!IsRightDrag(g_win.drag) || !g_win.moved) return;
+    std::array<POINT, kRightPathPoints> points;
+    size_t count;
+    if (IsPathDrag(g_win.drag)) {
+        count = g_win.rightPath.size();
+        std::transform(g_win.rightPath.begin(), g_win.rightPath.end(), points.begin(), ToScreen);
+    } else {
+        const dx5::Node* node = G().Find(g_win.dragNode);
+        if (!node) return;
+        const RECT box = NodeRect(*node);
+        points[0] = {(box.left + box.right) / 2, (box.top + box.bottom) / 2};
+        points[1] = g_win.now;
+        count = 2;
+    }
+    const int saved = SaveDC(dc);
+    if (!saved) return;
+    IntersectClipRect(dc, canvas.left, canvas.top, canvas.right, canvas.bottom);
+    const bool knife = g_win.drag == Drag::Knife;
+    HPEN pen = WirePen(knife ? RGB(240, 70, 70) : kLinkC, knife);
+    SelectObject(dc, pen);
+    Polyline(dc, points.data(), (int)count);
+    RestoreDC(dc, saved);
+    DeleteObject(pen);
+}
+
 void PaintNodes(HDC dc, const RECT& client)
 {
     Session* s = g_win.s;
@@ -1438,6 +1478,7 @@ void PaintNodes(HDC dc, const RECT& client)
         dx5::RerouteRoot(g, r.id, &from, &output);
         Port(dc, ToScreen({r.x, r.y}), TypeColor(OutType(g, from, output)), true, RerouteR(), PartPicked(r.id));
     }
+    PaintRightDrag(dc, c);
     if (g_win.drag == Drag::Box && g_win.moved) {
         HPEN bp = CreatePen(PS_DOT, 1, RGB(170, 190, 230));
         HGDIOBJ op = SelectObject(dc, bp), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
@@ -2501,6 +2542,94 @@ int PickMenu(POINT client, std::vector<MenuItem> items, bool searchable, bool co
     return m.result;
 }
 
+void LazyPick(POINT p, uint32_t from, uint32_t to)
+{
+    const auto outputs = dx5::OutputsOf(G(), *G().Find(from));
+    const dx5::Node& target = *G().Find(to);
+    std::vector<std::string> inputs;
+    for (int i = 0; i < (int)target.inputs.size(); ++i)
+        if (Shown(target, i)) inputs.push_back(target.inputs[i].name);
+    if (outputs.empty() || inputs.empty()) return Refused("no connectable sockets");
+
+    int output = 0, input = 0;
+    // Both menus use the same compatibility results. CanConnect copies the graph.
+    std::vector<std::vector<MenuItem>> inputMenus(outputs.size());
+    std::vector<MenuItem> outputMenu;
+    if (outputs.size() > 1 || inputs.size() > 1) {
+        for (int o = 0; o < (int)outputs.size(); ++o) {
+            bool any = false;
+            for (int i = 0; i < (int)inputs.size(); ++i) {
+                const bool enabled = dx5::CanConnect(G(), from, o, to, inputs[i]);
+                inputMenus[o].push_back({dx5::SocketLabel(inputs[i]), i + 1, enabled});
+                any |= enabled;
+            }
+            outputMenu.push_back({dx5::SocketLabel(outputs[o].name), o + 1, any});
+        }
+    }
+    if (outputs.size() > 1) {
+        output = PickMenu(p, std::move(outputMenu), false) - 1;
+        if (output < 0 || !g_win.s) return;
+    }
+    if (inputs.size() > 1) {
+        input = PickMenu(p, std::move(inputMenus[output]), false) - 1;
+        if (input < 0 || !g_win.s) return;
+    }
+    std::string why;
+    if (!dx5::ConnectSpread(G(), from, output, to, inputs[input], &why)) return Refused(why);
+    g_win.status.clear();
+    Save("lazy connect");
+}
+
+void UpdateRightDrag(POINT p)
+{
+    if (p.x == g_win.now.x && p.y == g_win.now.y) return;
+    if (!g_win.moved) SetFocus(g_win.wnd);
+    g_win.moved = true;
+    g_win.now = p;
+    if (IsPathDrag(g_win.drag) && g_win.rightPath.size() < kRightPathPoints)
+        g_win.rightPath.push_back(ToGraph(p));
+}
+
+void FinishRightDrag(Drag drag, POINT p)
+{
+    if (!g_win.moved) return;
+    if (IsPathDrag(drag)) {
+        if (drag == Drag::RerouteLine && !g_win.frames.empty() && g_win.frames.back().expr)
+            return Refused("Reroutes cannot go inside an Expression");
+        const auto legs = VisibleLegs(G(), Layout());
+        const auto& path = g_win.rightPath;
+        if (drag == Drag::Knife) {
+            if (dx5::CutWires(G(), legs, path)) {
+                g_win.status.clear();
+                Save("cut wires");
+            }
+        } else {
+            const auto frameLayout = FrameLay();
+            const bool single = dx5::PathCrossings(legs, path).size() == 1;
+            const auto added = dx5::AddReroutes(G(), legs, path, [&](const dx5::Frame& f) {
+                return dx5::FrameBox(G(), f.id, frameLayout);
+            });
+            if (added.empty()) return;
+            g_win.status.clear();
+            Save("add reroutes");
+            if (single && G().FindReroute(added.front())) {
+                g_win.selected = 0;
+                g_win.multi.clear();
+                g_win.parts = {added.front()};
+            }
+        }
+        return;
+    }
+    const uint32_t from = g_win.dragNode;
+    const uint32_t to = dx5::LazyNodeAt(G(), ToGraph(p), FrameLay().nodeBox);
+    if (!from || !to || from == to) return;
+    if (drag == Drag::LazyPick) return LazyPick(p, from, to);
+    std::string why;
+    if (!dx5::LazyConnect(G(), from, to, &why)) return Refused(why);
+    g_win.status.clear();
+    Save("lazy connect");
+}
+
 enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES, M_LINK = 300, M_LINKI = 400,
               M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDIMACRO = 800 };
 
@@ -3297,7 +3426,7 @@ void FitAll()
 //   point KEY adapter-top INPUT | expect-popout KEY INPUT yes|no
 //   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
 //   expect-title KEY TEXT | expect-title-color KEY REFERENCE
-//   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value")
+//   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value", "none", or "from KEY")
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
 //   expect-macro-listed I|M N | expect-op KEY OP | expect-status TEXT (in the status line) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
@@ -3776,6 +3905,15 @@ void TestStep(const std::string& line)
         const dx5::InputSlot* in = in0 ? &row : nullptr;
         std::string t = "(no input)";
         if (in && c == "expect-const") t = axis >= 0 ? FloatText(row.value.f) : ConstText(*n, *in);
+        if (in && c == "expect-link" && w.size() == 4 && w[3] == "none") {
+            Check(!in->link.from, line);
+            return;
+        }
+        if (in && c == "expect-link" && w.size() == 5 && w[3] == "from") {
+            const dx5::Node* source = NodeByKey(w[4]);
+            Check(source && in->link.from == source->id, line);
+            return;
+        }
         if (in && c == "expect-link") {
             const LinkShow ls = LinkShown(G(), *in);
             t = ls.name + " | " + ls.value;
@@ -3913,7 +4051,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         break;
     case WM_LBUTTONDOWN: {
-        if (!s) return 0;
+        if (!s || IsRightDrag(g_win.drag)) return 0;
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         if (g_win.drag == Drag::Grab) {
             MoveFromStart(p);
@@ -4121,7 +4259,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MBUTTONDOWN:
-        if (g_win.drag == Drag::Grab) return 0;
+        if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag)) return 0;
         g_win.drag = Drag::Pan;
         g_win.start = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         g_win.startX = g_win.panX, g_win.startY = g_win.panY;
@@ -4130,6 +4268,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_MOUSEMOVE: {
         if (!s || g_win.drag == Drag::None) return 0;
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        if (IsRightDrag(g_win.drag)) {
+            UpdateRightDrag(p);
+            Redraw();
+            return 0;
+        }
         g_win.now = p;
         const int dx = p.x - g_win.start.x, dy = p.y - g_win.start.y;
         if (std::abs(dx) > 3 || std::abs(dy) > 3) g_win.moved = true;
@@ -4171,7 +4314,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_LBUTTONUP: {
-        if (!s || g_win.drag == Drag::Grab) return 0;
+        if (!s || g_win.drag == Drag::Grab || IsRightDrag(g_win.drag)) return 0;
         // the drag is taken and ended before ReleaseCapture: it sends WM_CAPTURECHANGED at once, which would read
         // a drag still going as one cut short and end it (11/28: no wire ever connected, a click opened no edit box)
         const Drag d = g_win.drag;
@@ -4310,13 +4453,14 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MBUTTONUP:
-        if (g_win.drag == Drag::Grab) return 0;
+        if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag)) return 0;
         g_win.drag = Drag::None;  // first (see WM_LBUTTONUP)
         ReleaseCapture();
         return 0;
     case WM_CAPTURECHANGED:
         if (g_win.drag != Drag::None && !l &&
-            (g_win.drag == Drag::Grab || Held(g_win.drag == Drag::Pan ? VK_MBUTTON : VK_LBUTTON))) {
+            (g_win.drag == Drag::Grab ||
+             Held(IsRightDrag(g_win.drag) ? VK_RBUTTON : g_win.drag == Drag::Pan ? VK_MBUTTON : VK_LBUTTON))) {
             // After Effects can release capture without handing it to another window. Keep the drag active.
             Log("editor: drag %d: the mouse was released by no one, held again", (int)g_win.drag);
             SetCapture(h);
@@ -4343,15 +4487,45 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (g_win.drag == Drag::Wire && g_win.lifted && s) G() = g_win.liftBefore;  // the lifted wire goes back
             g_win.lifted = false, g_win.macroDragK = -1;
             g_win.snap = {};
+            g_win.rightPath.clear();
             g_win.drag = Drag::None;
             Redraw();
         }
         return 0;
-    case WM_RBUTTONDOWN:
-        g_win.ignoreRightUp = g_win.drag == Drag::Grab || Held(VK_CONTROL) || Held(VK_SHIFT) || Held(VK_MENU);
-        if (g_win.drag == Drag::Grab) EndGrab(true);
+    case WM_RBUTTONDBLCLK:
+    case WM_RBUTTONDOWN: {
+        const bool ctrl = Held(VK_CONTROL), shift = Held(VK_SHIFT), alt = Held(VK_MENU);
+        g_win.ignoreRightUp = g_win.drag == Drag::Grab || ctrl || shift || alt;
+        if (g_win.drag == Drag::Grab) {
+            EndGrab(true);
+            return 0;
+        }
+        const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+        if (!g_win.ignoreRightUp || (ctrl && (shift || alt)) || !s || g_win.view != View::Nodes ||
+            g_win.drag != Drag::None || !In(CanvasRect(), p)) return 0;
+        g_win.drag = ctrl ? Drag::Knife : shift && alt ? Drag::LazyPick : shift ? Drag::RerouteLine : Drag::Lazy;
+        g_win.now = p;
+        g_win.moved = false;
+        if (IsPathDrag(g_win.drag))
+            g_win.rightPath = {ToGraph(p)};
+        else
+            g_win.dragNode = dx5::LazyNodeAt(G(), ToGraph(p), FrameLay().nodeBox);
+        SetCapture(h);
         return 0;
+    }
     case WM_RBUTTONUP: {
+        if (IsRightDrag(g_win.drag)) {
+            const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+            UpdateRightDrag(p);
+            const Drag drag = g_win.drag;
+            g_win.drag = Drag::None;
+            g_win.ignoreRightUp = false;
+            ReleaseCapture();
+            if (s) FinishRightDrag(drag, p);
+            g_win.rightPath.clear();
+            Redraw();
+            return 0;
+        }
         if (g_win.ignoreRightUp) {
             g_win.ignoreRightUp = false;
             return 0;
@@ -4388,7 +4562,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_LBUTTONDBLCLK: {
-        if (!s) return 0;
+        if (!s || IsRightDrag(g_win.drag)) return 0;
         if (g_win.drag == Drag::Grab) return Proc(h, WM_LBUTTONDOWN, w, l);
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         const HitInfo hi = HitTest(p);
@@ -4426,7 +4600,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (w == VK_ESCAPE) EndGrab(true);
             return 0;
         }
-        if (g_win.drag == Drag::Move) return 0;
+        if (g_win.drag == Drag::Move || IsRightDrag(g_win.drag)) return 0;
         if ((w == VK_DELETE || (w == 'X' && !Held(VK_CONTROL))) && g_win.view == View::Nodes) {
             DeletePicked();  // X or Delete (design: Blender's X)
         } else if (w == 'A' && (Held(VK_CONTROL) || Held(VK_SHIFT)) && g_win.view == View::Nodes) {
@@ -4583,9 +4757,10 @@ bool EditorShot(const std::wstring& path, int view)
 void GraphReloaded(HWND wnd)
 {
     if (wnd != g_win.wnd) return;
-    if (g_win.drag == Drag::Grab) {
+    if (g_win.drag == Drag::Grab || IsRightDrag(g_win.drag)) {
+        if (g_win.drag == Drag::Grab) ClearMove();
         g_win.drag = Drag::None;
-        ClearMove();
+        g_win.rightPath.clear();
         if (GetCapture() == wnd) ReleaseCapture();
     }
     // the graph changed outside (AE's undo): what was opened may be gone, so the view goes back to the graph
