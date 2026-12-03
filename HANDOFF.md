@@ -10,8 +10,9 @@
   - エディターの台本は今後 9 本を流す。従来の 7 本に、`nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
   - 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に、判断（`Ruling:` 16 件）と後回しにした指摘がある。統合の方法が決まるまで消さない。
 - 利用者の回答（12/03 17 時）: `feat/mvp` はこのまま残し、計画 B・C を続ける。
-- **計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）を実行中。** 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md`、Codex への決まり `implementer-contract.md`（同じフォルダー）。利用者の要望で Task 1b〜1f を足した（順: 1 → 1b → 1f → 1c → 1d → 1e → 2 …）。Task 1・1b・1f は完了（〜`cd01c25`）。**Task 1c（Ctrl+ドラッグで切り離す）を Codex `t20261203-193232-48` が作業中に使用量の上限で中断（再開 12/03 21:46、21:48 に再開の予約あり）。**
-  - 変更は作業ツリーにある（commit していない）。消さない。再開は `continue_task_id = t20261203-193232-48` で「最後の複数選択の判定を確かめ、ビルド 3 つ・dxg5_test・台本 9 本、全部 PASS なら commit、日本語の task-1c-report.md」。そのあとレビュー（Opus）。
+- **計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）を実行中。** 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md`、Codex への決まり `implementer-contract.md`（同じフォルダー）。利用者の要望で Task 1b〜1f を足した（順: 1 → 1b → 1f → 1c → 1d → 1e → 2 …）。Task 1・1b・1f・1c は完了（〜`7ceadf9`）。Task 1d（Frame の色・範囲選択・Frame に入れる）を Codex `t20261203-221945-50` に依頼中。次は 1e → 2 → 3a → 3 → 4 → 5 → 6 → 7 → 8 → 9。
+- **設計の変更（利用者の決定、12/03 夜）:** G → G は深さで 3 種類（Generator ＋1・Set 0・Flatten −1）。配置の Rotation は Set の `orbit`、Pick と Reassign は `pick` の Set、Each はゾーンをやめてグループ（表示名 Set Block）。v5 20.6 節とラック v2 の 3・5 節。文脈なしのレビューを 2 回通した（〜`b78f4e6`、`0b3d80d`）。計画 B の Task 7・8 と計画 C はこれに合わせて書き直し済み（`f072799`・`ac7fb09`・`0b3d80d`）。計画 C は 10 タスク（2 が Each のグループ化）。
+  - 絵が変わる所（未リリースなので可）: 古い Turn は配置のすぐ後ろの Orbit に移る。count 2 以上の空のレイヤーの行だけの Layers は何も描かない。
   - 利用者に伝えること: スカラーの線は Vector の欄に 1 本でつながるようになった（Task 1f）。その線も「線の上に置くと挟み込む」の対象（避けるときは Alt）。
 
 ### 次の手（この順）
