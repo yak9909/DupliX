@@ -113,6 +113,9 @@ expect-saves 0
 key esc
 expect-no-frame Frame
 expect-reroutes 0
+expect-node m3
+expect-link s.scale m3 from m3
+expect-count 7
 
 # A modified right-click with no drag does not open a menu.
 point 60 540

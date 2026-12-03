@@ -813,6 +813,28 @@ std::string SaltRandoms(const std::string& text, uint64_t seed)
     return out + text.substr(k);
 }
 
+uint32_t FindOrphanMacroNode(const Graph& g, const Node& expr, bool isInt, int k)
+{
+    std::set<uint32_t> connected;
+    for (const Node& n : g.nodes)
+        for (const InputSlot& in : n.inputs)
+            for (const Link& link : {in.link, in.part[0], in.part[1], in.part[2]})
+                if (link.from) connected.insert(link.from);
+
+    const char* type = isInt ? "int_macro" : "macro";
+    uint32_t nearest = 0;
+    double nearestDistance = 0;
+    for (const Node& n : g.nodes) {
+        if (n.type != type || n.setting != k + 1 || connected.count(n.id)) continue;
+        const double distance = std::hypot(n.x - expr.x, n.y - expr.y);
+        if (!nearest || distance < nearestDistance) {
+            nearest = n.id;
+            nearestDistance = distance;
+        }
+    }
+    return nearest;
+}
+
 }  // namespace
 
 bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::string* why)
@@ -886,7 +908,9 @@ bool WireExprMacros(Graph& g, uint32_t exprNode)
         int k = 0;
         n = g.Find(exprNode);
         if (!MacroName(name, &isInt, &k) || n->In(name)) continue;
-        const uint32_t m = PlaceMacroNode(g, isInt, k, n->x - 200, n->y + 50.0 * row++);
+        uint32_t m = FindOrphanMacroNode(g, *n, isInt, k);
+        if (!m) m = PlaceMacroNode(g, isInt, k, n->x - 200, n->y + 50.0 * row);
+        row++;
         Node* e = g.Find(exprNode);
         InputSlot x;
         x.name = name;

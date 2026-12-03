@@ -1,4 +1,5 @@
 // Task 8: the editor's operations, the presets and the test scripts.
+#include <algorithm>
 #include <set>
 #include <string>
 
@@ -294,6 +295,91 @@ TEST(paste_drops_outside_links)
     if (ids.size() != 1) return;
     CHECK(!g.Find(ids[0])->In("geometry")->link.from);
     CHECK(g.Find(position)->In("geometry")->link.from == grid);
+}
+
+TEST(expr_macro_reuses_orphan_node)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t expr = g.FindKey("s.scale")->id;
+    const Node macro = *g.FindKey("m3");
+    std::string why;
+
+    CHECK(g.Find(expr)->text == "m3 / 100");
+    CHECK(SetFormula(g, expr, "5", &why));
+    CHECK(!g.Find(expr)->In("m3"));
+    CHECK(SetFormula(g, expr, "m3 / 100", &why));
+
+    const auto count = std::count_if(g.nodes.begin(), g.nodes.end(), [](const Node& n) {
+        return n.type == "macro" && n.setting == 3;
+    });
+    CHECK(count == 1);
+    const InputSlot* input = g.Find(expr)->In("m3");
+    CHECK(input && input->link.from == macro.id);
+    const Node* reused = g.Find(macro.id);
+    CHECK(reused && reused->x == macro.x && reused->y == macro.y);
+}
+
+TEST(expr_macro_keeps_shared_rule)
+{
+    Graph g = DefaultPreset().graph;
+    const uint32_t first = g.FindKey("s.scale")->id;
+    const uint32_t firstMacro = g.FindKey("m3")->id;
+    // The second Expression's macro is closer to the first Expression.
+    const uint32_t second = AddNodeAt(g, "expr", 450, 290);
+    std::string why;
+    CHECK(SetFormula(g, second, "m3 / 100", &why));
+    const InputSlot* secondInput = g.Find(second)->In("m3");
+    CHECK(secondInput && secondInput->link.from && secondInput->link.from != firstMacro);
+    if (!secondInput) return;
+    const uint32_t secondMacro = secondInput->link.from;
+    const size_t before = g.nodes.size();
+
+    CHECK(SetFormula(g, first, "5", &why));
+    CHECK(SetFormula(g, first, "m3 / 100", &why));
+
+    CHECK(g.nodes.size() == before);
+    const InputSlot* firstInput = g.Find(first)->In("m3");
+    CHECK(firstInput && firstInput->link.from == firstMacro);
+    secondInput = g.Find(second)->In("m3");
+    CHECK(secondInput && secondInput->link.from == secondMacro);
+}
+
+TEST(expr_macro_new_when_none_free)
+{
+    Graph g;
+    const uint32_t macro = PlaceMacroNode(g, false, 2, 0, 0);
+    const uint32_t grid = AddNodeAt(g, "grid", 250, 0);
+    const uint32_t expr = AddNodeAt(g, "expr", 250, 100);
+    std::string why;
+    CHECK(Connect(g, macro, 0, grid, "spacing.x", &why));
+    const size_t before = g.nodes.size();
+
+    CHECK(SetFormula(g, expr, "m3 / 100", &why));
+
+    CHECK(g.nodes.size() == before + 1);
+    const InputSlot* input = g.Find(expr)->In("m3");
+    const Node* created = input ? g.Find(input->link.from) : nullptr;
+    CHECK(created && created->id != macro && created->type == "macro" && created->setting == 3);
+    CHECK(g.Find(grid)->In("spacing")->part[0].from == macro);
+}
+
+TEST(expr_macro_picks_nearest_orphan_in_graph_order)
+{
+    Graph g;
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    PlaceMacroNode(g, true, 2, 0, 50);
+    const uint32_t nearest = PlaceMacroNode(g, true, 2, 0, 10);
+    PlaceMacroNode(g, true, 2, 0, -10);
+    PlaceMacroNode(g, false, 2, 0, 0);
+    PlaceMacroNode(g, true, 1, 0, 0);
+    const size_t before = g.nodes.size();
+    std::string why;
+
+    CHECK(SetFormula(g, expr, "i3 + 1", &why));
+
+    CHECK(g.nodes.size() == before);
+    const InputSlot* input = g.Find(expr)->In("i3");
+    CHECK(input && input->link.from == nearest);
 }
 
 TEST(paste_expression_cuts_macro)

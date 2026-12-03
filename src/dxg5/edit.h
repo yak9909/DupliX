@@ -63,7 +63,8 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
 // random() without a salt gets one written into the text.
 bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::string* why);
 // An Expression's macros (m3, i2 in its formula) that have no input yet: an input each, wired to a Macro node of its
-// own placed at its left (Rack design 5). An input the user unwired is kept as it is. False when nothing changed.
+// own (Rack design 5). Reuses the nearest unconnected matching Macro node in place, or adds one at its left.
+// An input the user unwired is kept as it is. False when nothing changed.
 bool WireExprMacros(Graph& g, uint32_t exprNode);
 // WireExprMacros for every Expression of the graph and its groups' bodies (a graph read or lowered).
 void WireAllExprMacros(Graph& g);
