@@ -5,7 +5,7 @@
 ### 今どこまで
 
 - ブランチ `feat/mvp`（push 済み）。DupliX 2 のノードエディターに、Blender・Node Wrangler の操作を入れている（計画 D）。
-- **計画 D:** Task 1〜9 は完了（〜`e9f4a0d`）。最後の Task 10 を Codex `t20261203-123236-38` に依頼中（BASE `e9f4a0d`）。
+- **計画 D:** 10 タスクすべて完了（〜`43d0a3c`）。途中で入れた不具合の直し 2 つ（要素ごとの値の伝わり、Expression の Macro ノードの重複 `ee4fdac`）も完了。**全体レビュー中**（範囲 `e75f610..ee4fdac`）。
   - エディターの台本は、今後 9 本を流す。従来の 7 本に、`tests/editor/nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `tests/editor/nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
   - 進み具合・判断・後回しにした指摘は台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md` にある。再開はそこから。
 - **割り込みの不具合の直し（利用者の報告）は完了（`deb2634`・`efb2077`）。** Math → count.x のあとに index → Math.a をつなぐと通ってしまう件。Math の演算子の変更で同じことが起きる道も塞いだ。
@@ -14,7 +14,7 @@
 
 ### 次の手（この順）
 
-1. 計画 D の Task 10 の結果をレビューに回す（撮影の PNG は Opus が見る）。そのあと全体のレビュー（subagent-driven-development の `references/final-review.md`、台帳の後回しの指摘も見せる）。
+1. 全体レビューの指摘を、1 回の直し（Codex に全部まとめて）と 1 回の再レビューで片付ける（subagent-driven-development の `references/final-review.md`）。そのあと台帳の `Ruling:` を全部まとめて利用者に報告し、finishing-a-development-branch。
 2. そのあと計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）、計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の順に進める。
 
 ### 利用者に伝えること・試してもらうこと
