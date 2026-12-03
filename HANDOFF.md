@@ -10,7 +10,7 @@
   - エディターの台本は今後 9 本を流す。従来の 7 本に、`nodeops_reroute_test.txt`（`-Graph tests/editor/nodeops_reroute_graph.txt`）と `nodeops_each_test.txt`（`-Graph tests/editor/nodeops_each_graph.txt`）を加える。
   - 台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に、判断（`Ruling:` 16 件）と後回しにした指摘がある。統合の方法が決まるまで消さない。
 - 利用者の回答（12/03 17 時）: `feat/mvp` はこのまま残し、計画 B・C を続ける。
-- **計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）を実行中。** 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md`、Codex への決まり `implementer-contract.md`（同じフォルダー）。Task 1（AE のパラメータの調べ物）を Codex `t20261203-171020-43` に依頼中。
+- **計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）を実行中。** 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md`、Codex への決まり `implementer-contract.md`（同じフォルダー）。利用者の要望で Task 1b〜1f を足した（順: 1 → 1b → 1f → 1c → 1d → 1e → 2 …）。Task 1 は完了（〜`50da5b2`）。Task 1b（ソケットの行の並び）を Codex `t20261203-183137-46` に依頼中。
 
 ### 次の手（この順）
 
