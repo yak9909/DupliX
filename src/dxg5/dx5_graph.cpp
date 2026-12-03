@@ -182,8 +182,9 @@ bool ParseValue(const std::string& s, Value* v)
     if (s.size() >= 6 && s.compare(0, 5, "quat(") == 0 && s.back() == ')') {
         double components[4];
         if (!ParseNumbers(s.substr(5, s.size() - 6), components, 4)) return false;
-        Quat q{components[0], components[1], components[2], components[3]};
-        if (!NormalizeQuat(&q)) return false;
+        const Quat q{components[0], components[1], components[2], components[3]};
+        const double norm = std::hypot(std::hypot(q.w, q.x), std::hypot(q.y, q.z));
+        if (std::abs(norm - 1) > 1e-12) return false;
         *v = Value::R(q);
         return true;
     }

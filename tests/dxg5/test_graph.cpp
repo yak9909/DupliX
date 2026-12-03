@@ -203,28 +203,28 @@ TEST(serialized_quat_from_tiny_components_reads)
         const Value& rotation = turn->In("rotation")->value;
         CHECK(rotation.type == Type::Rotation && SameRotation(rotation.q, QuatXYZ(90, 0, 0), 1e-12));
     };
-    auto readRotation = [&](const std::string& saved) {
-        Graph back;
-        CHECK(Parse(saved, &back));
-        for (const auto& line : back.unknownLines) std::printf("unread saved line: %s\n", line.c_str());
-        CHECK(back.unknownLines.empty());
-        checkRotation(back);
-        return back;
-    };
-
     checkRotation(g);
     const std::string saved = Serialize(g);
     CHECK(saved.find("rotation const quat(") != std::string::npos);
-    CHECK(Serialize(readRotation(saved)) == saved);
+    Graph back;
+    CHECK(Parse(saved, &back));
+    CHECK(back.unknownLines.empty());
+    checkRotation(back);
+    CHECK(Serialize(back) == saved);
+}
 
-    // The current format must also read the non-unit value produced before normalization was fixed.
-    const std::string input = "DupliX graph " + std::to_string(kFormatVersion) +
-                              "\nnode 1 set_rotation 0 0 turn\nin 1 rotation const ";
-    readRotation(input + "quat(1,1,0,0)\n");
-    readRotation(input + "quat(1.7e308,1.7e308,0,0)\n");
-    Graph zero;
-    CHECK(Parse(input + "quat(0,0,0,0)\n", &zero));
-    CHECK(zero.unknownLines.size() == 1);
+TEST(invalid_saved_quat_is_ignored)
+{
+    const std::string header = "DupliX graph " + std::to_string(kFormatVersion) +
+                               "\nnode 1 set_rotation 0 0 turn\n";
+    for (const char* quat : {"quat(0,0,0,0)", "quat(1,1,0,0)", "quat(inf,0,0,0)"}) {
+        const std::string line = std::string("in 1 rotation const ") + quat;
+        Graph g;
+        CHECK(Parse(header + line + "\n", &g));
+        CHECK(g.unknownLines == std::vector<std::string>{line});
+        const Node* turn = g.FindKey("turn");
+        CHECK(turn && SameRotation(turn->In("rotation")->value.q, Quat{}, 1e-12));
+    }
 }
 
 TEST(quat_negative_same)
