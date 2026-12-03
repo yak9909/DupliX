@@ -2583,8 +2583,11 @@ void LazyPick(POINT p, uint32_t from, uint32_t to)
 void UpdateRightDrag(POINT p)
 {
     if (p.x == g_win.now.x && p.y == g_win.now.y) return;
-    if (!g_win.moved) SetFocus(g_win.wnd);
-    g_win.moved = true;
+    if (!g_win.moved) {
+        if (Near(g_win.start, p, 3)) return;
+        SetFocus(g_win.wnd);
+        g_win.moved = true;
+    }
     g_win.now = p;
     if (IsPathDrag(g_win.drag) && g_win.rightPath.size() < kRightPathPoints)
         g_win.rightPath.push_back(ToGraph(p));
@@ -3428,16 +3431,18 @@ void FitAll()
 //   expect-title KEY TEXT | expect-title-color KEY REFERENCE
 //   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value", "none", or "from KEY")
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
-//   expect-macro-listed I|M N | expect-op KEY OP | expect-status TEXT (in the status line) | expect-node KEY
+//   expect-macro-listed I|M N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
 //   "last" is the key of the last node added from the menu or dropped from the Macros panel.
 constexpr UINT_PTR kTestTimer = 3;
+constexpr UINT kTestDragDone = WM_APP + 1;
 struct TestRun {
     std::vector<std::string> lines;
     size_t next = 0;
     int checks = 0, failed = 0;
     bool closeAtEnd = false, ended = false, active = false;
     ULONGLONG waitUntil = 0;
+    bool waitingForDrag = false;
     POINT cursor{};
     bool down = false;
     std::map<std::string, std::pair<double, double>> marked;
@@ -3784,22 +3789,23 @@ void TestStep(const std::string& line)
             g_test.cursor = p;
         }
     } else if (c == "drag") {
-        // "drag dx dy ms": the mouse moved without a stop, as a hand does: a move posted every 8 ms from another
-        // thread for ms milliseconds (the steps above post theirs at once, and AE's main loop gets idle between)
+        // "drag dx dy ms": post moves from another thread, with a pause between them so AE's main loop can go idle.
+        // Sleep can overshoot, so a message queued after the last move tells the script when to resume.
         const POINT from = g_test.cursor;
         const long dx = (long)num(1), dy = (long)num(2);
         const int ms = std::max(8, (int)num(3)), steps = ms / 8;
         const HWND to = g_win.wnd;
         const WPARAM keys = MouseKeys();
+        g_test.waitingForDrag = true;
         std::thread([=] {
             for (int i = 1; i <= steps; i++) {
                 Sleep(8);
                 const POINT p = {from.x + dx * i / steps, from.y + dy * i / steps};
                 PostMessageW(to, WM_MOUSEMOVE, keys, Pt(p));
             }
+            PostMessageW(to, kTestDragDone, 0, 0);
         }).detach();
         g_test.cursor = {from.x + dx, from.y + dy};
-        g_test.waitUntil = GetTickCount64() + (ULONGLONG)ms + 50;
         Log("editor test: drag %ld %ld over %d ms (%d moves)", dx, dy, ms, steps);
     } else if (c == "key") {
         const int vk = w.size() > 1 ? KeyCode(w[1]) : 0;
@@ -3975,7 +3981,9 @@ void TestStep(const std::string& line)
         const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
         Check(n && w.size() > 2 && n->text == w[2], line + " (it is " + (n ? n->text : "no node") + ")");
     } else if (c == "expect-status") {
-        Check(g_win.status.find(Rest(line, 1)) != std::string::npos, line + " (it is " + g_win.status + ")");
+        const std::string expected = Rest(line, 1);
+        const bool matches = expected.empty() ? g_win.status.empty() : g_win.status.find(expected) != std::string::npos;
+        Check(matches, line + " (it is " + g_win.status + ")");
     } else {
         Check(false, "unknown step: " + line);
     }
@@ -3983,7 +3991,7 @@ void TestStep(const std::string& line)
 
 void TestTick()
 {
-    if (!g_test.active || g_test.ended) return;
+    if (!g_test.active || g_test.ended || g_test.waitingForDrag) return;
     if (GetTickCount64() < g_test.waitUntil) return;
     if (g_test.next >= g_test.lines.size()) return TestEnd();
     const std::string line = g_test.lines[g_test.next++];
@@ -3995,6 +4003,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     Session* s = g_win.s;
     switch (m) {
+    case kTestDragDone:
+        g_test.waitingForDrag = false;
+        return 0;
     case WM_PAINT: {
         PAINTSTRUCT ps;
         HDC dc = BeginPaint(h, &ps);
@@ -4504,7 +4515,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (!g_win.ignoreRightUp || (ctrl && (shift || alt)) || !s || g_win.view != View::Nodes ||
             g_win.drag != Drag::None || !In(CanvasRect(), p)) return 0;
         g_win.drag = ctrl ? Drag::Knife : shift && alt ? Drag::LazyPick : shift ? Drag::RerouteLine : Drag::Lazy;
-        g_win.now = p;
+        g_win.start = g_win.now = p;
         g_win.moved = false;
         if (IsPathDrag(g_win.drag))
             g_win.rightPath = {ToGraph(p)};

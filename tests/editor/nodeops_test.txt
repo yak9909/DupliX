@@ -64,6 +64,31 @@ release shift
 expect-status Reroutes cannot go inside an Expression
 expect-reroutes 0
 expect-saves 0
+
+# Cut the formula's wire to Return and reconnect it with Lazy Connect.
+# The cut also clears the earlier Reroute refusal in the status line.
+expect-link return value from line_value
+mark
+point 620 280
+hold ctrl
+rdown
+move 0 70 5
+rup
+release ctrl
+expect-link return value none
+expect-status
+expect-saves 1
+
+mark
+point line_value title
+hold alt
+rdown
+point return title
+rup
+release alt
+expect-link return value from line_value
+expect-saves 1
+
 key esc
 expect-no-frame Frame
 expect-reroutes 0
@@ -76,8 +101,46 @@ rup
 release alt
 expect-no-menu
 
-# Cross the Grid to Set Scale wire. Capture the stroke while the button is still held.
+# These two pixels straddle the midpoint of the Grid to Set Scale wire.
 expect-link s geometry from g
+mark
+point 530 252
+hold shift
+rdown
+move 2 0 1
+rup
+release shift
+expect-reroutes 0
+expect-no-menu
+expect-saves 0
+
+mark
+point 530 252
+hold ctrl
+rdown
+move 2 0 1
+rup
+release ctrl
+expect-link s geometry from g
+expect-no-menu
+expect-saves 0
+
+# A single crossing selects its Reroute, so Delete removes it without cutting the wire.
+point 520 252
+hold shift
+rdown
+move 22 0 6
+rup
+release shift
+expect-reroutes 1
+expect-via s geometry yes
+key delete
+expect-reroutes 0
+expect-node s.scale
+expect-link s geometry from g
+expect-via s geometry no
+
+# Cross the wire again and capture the stroke while the button is still held.
 mark
 point 530 120
 hold ctrl
@@ -132,6 +195,16 @@ type math
 menu-click Math
 click
 expect-node math1
+mark
+point g title
+hold alt
+rdown
+point math1 title
+rup
+release alt
+expect-status no connectable sockets
+expect-saves 0
+
 mark
 point math1 title
 hold alt
