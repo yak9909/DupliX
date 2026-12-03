@@ -82,4 +82,6 @@ struct OffsetLayout {
 
 void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLayout& at);
 
+bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids);
+
 }  // namespace dx5

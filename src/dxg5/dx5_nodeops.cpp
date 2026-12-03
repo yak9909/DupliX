@@ -177,6 +177,65 @@ Frame* InnermostFrame(const std::vector<FrameBounds>& boxes, Pt at)
     return inner ? inner->frame : nullptr;
 }
 
+std::vector<uint32_t> UpstreamFirst(const Graph& g, const std::unordered_set<uint32_t>& selected)
+{
+    NodeLinks upstream;
+    ForEachWire(g, [&](uint32_t to, const std::string&, int, const Link& link) {
+        if (selected.count(to) && selected.count(link.from)) upstream[to].push_back(link.from);
+    });
+
+    std::vector<uint32_t> order;
+    std::unordered_set<uint32_t> seen;
+    const auto visit = [&](const auto& self, uint32_t id) -> void {
+        if (!seen.insert(id).second) return;
+        const auto inputs = upstream.find(id);
+        if (inputs != upstream.end())
+            for (uint32_t from : inputs->second) self(self, from);
+        order.push_back(id);
+    };
+    for (const Node& node : g.nodes)
+        if (selected.count(node.id)) visit(visit, node.id);
+    return order;
+}
+
+bool DissolveNode(Graph& g, uint32_t id)
+{
+    const Node* node = g.Find(id);
+    if (!node) return false;
+
+    std::vector<Link> sources;
+    for (const InputSlot& input : node->inputs) {
+        if (node->type == "each" && input.name != "geometry") continue;
+        if (input.link.from) sources.push_back(input.link);
+        for (const Link& part : input.part)
+            if (part.from) sources.push_back(part);
+    }
+    std::vector<WireRef> targets;
+    ForEachWire(g, [&](uint32_t to, const std::string& input, int axis, const Link& link) {
+        if (link.from == id) targets.push_back({to, input, axis});
+    });
+
+    // RemoveNode also clears the old wires and the Each body before Connect checks the new wires.
+    RemoveNode(g, id, false);
+    for (const WireRef& wire : targets) {
+        const Node* target = g.Find(wire.to);
+        if (!target) continue;
+        for (const Link& source : sources) {
+            const Node* from = g.Find(source.from);
+            if (!from || source.output < 0 || source.output >= (int)OutputsOf(g, *from).size()) continue;
+            if (!WireTypeFits(g, OutputType(g, *from, source.output), *target, wire)) continue;
+            if (wire.axis < 0) {
+                ConnectSpread(g, source.from, source.output, wire.to, wire.input, nullptr);
+            } else {
+                Connect(g, source.from, source.output, wire.to, WireInputName(wire), nullptr);
+            }
+            // A refused connection leaves the input unwired.
+            break;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 std::array<Pt, 4> WireControls(Pt a, Pt b, double minDx)
@@ -555,6 +614,40 @@ void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLa
         for (Node& node : g.nodes)
             if (moved.count(node.id) && !protectedNodes.count(node.id)) node.x += shift;
     }
+}
+
+bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
+{
+    std::unordered_set<uint32_t> selectedNodes, seenFrames;
+    std::vector<uint32_t> pendingFrames;
+    for (uint32_t id : ids) {
+        if (g.Find(id)) selectedNodes.insert(id);
+        if (g.FindFrame(id)) pendingFrames.push_back(id);
+    }
+    // RemoveFrame changes the frame tree, so collect the descendant nodes first.
+    while (!pendingFrames.empty()) {
+        const uint32_t id = pendingFrames.back();
+        pendingFrames.pop_back();
+        if (!seenFrames.insert(id).second) continue;
+        const Frame* frame = g.FindFrame(id);
+        for (const std::string& key : frame->nodes)
+            if (const Node* node = g.FindKey(key)) selectedNodes.insert(node->id);
+        for (const Frame& child : g.frames)
+            if (child.parent == id) pendingFrames.push_back(child.id);
+    }
+    // RemoveNode handles the entire Each body in one step, even if some of it is selected.
+    for (const Node& node : g.nodes)
+        if (selectedNodes.count(node.zone)) selectedNodes.erase(node.id);
+
+    bool changed = false;
+    for (uint32_t id : ids) {
+        changed |= RemoveReroute(g, id);
+        changed |= RemoveFrame(g, id);
+    }
+    for (uint32_t id : UpstreamFirst(g, selectedNodes))
+        changed |= DissolveNode(g, id);
+    if (changed) TidyViewParts(g);
+    return changed;
 }
 
 }  // namespace dx5

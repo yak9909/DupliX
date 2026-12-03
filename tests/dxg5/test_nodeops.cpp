@@ -489,3 +489,150 @@ TEST(insert_rolls_back_when_second_connect_refuses)
     CHECK(why == "count.x cannot vary per element");
     CHECK(Serialize(g) == before);
 }
+
+TEST(dissolve_geometry_chain)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 220, 0);
+    const uint32_t out = AddNode(g, "output", "out", 440, 0);
+    CHECK(Connect(g, grid, 0, scale, "geometry", nullptr));
+    CHECK(Connect(g, scale, 0, out, "geometry", nullptr));
+
+    CHECK(DeleteKeepingLinks(g, {scale}));
+    CHECK(!g.Find(scale));
+    const Link& wire = g.Find(out)->In("geometry")->link;
+    CHECK(wire.from == grid && wire.output == 0 && wire.via == 0);
+    CHECK(!DeleteKeepingLinks(g, {scale}));
+}
+
+TEST(dissolve_value_node)
+{
+    Graph g;
+    const uint32_t m3 = AddNode(g, "macro", "m3", 0, 0);
+    g.Find(m3)->setting = 3;
+    const uint32_t other = AddNode(g, "macro", "other", 0, 100);
+    const uint32_t math = AddNode(g, "math", "math", 220, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 440, 0);
+    CHECK(Connect(g, m3, 0, math, "a", nullptr));
+    CHECK(Connect(g, other, 0, math, "b", nullptr));
+    CHECK(Connect(g, math, 0, scale, "scale", nullptr));
+
+    CHECK(DeleteKeepingLinks(g, {math}));
+    CHECK(!g.Find(math));
+    const InputSlot& input = *g.Find(scale)->In("scale");
+    CHECK(!input.link.from);
+    for (const Link& part : input.part) CHECK(part.from == m3 && part.output == 0);
+}
+
+TEST(dissolve_consecutive)
+{
+    Graph g;
+    const uint32_t a = AddNode(g, "grid", "a", 0, 0);
+    const uint32_t c = AddNode(g, "set_position", "c", 440, 0);
+    const uint32_t b = AddNode(g, "set_scale", "b", 220, 0);
+    const uint32_t d = AddNode(g, "output", "d", 660, 0);
+    CHECK(Connect(g, a, 0, b, "geometry", nullptr));
+    CHECK(Connect(g, b, 0, c, "geometry", nullptr));
+    CHECK(Connect(g, c, 0, d, "geometry", nullptr));
+
+    CHECK(DeleteKeepingLinks(g, {c, b, c}));
+    CHECK(!g.Find(b) && !g.Find(c));
+    CHECK(g.Find(d)->In("geometry")->link.from == a);
+}
+
+TEST(dissolve_no_fitting_input)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t capture = AddNode(g, "capture", "capture", 220, 0);
+    const uint32_t opacity = AddNode(g, "set_opacity", "opacity", 440, 0);
+    CHECK(SetConst(g, opacity, "opacity", 0.25));
+    CHECK(Connect(g, grid, 0, capture, "geometry", nullptr));
+    CHECK(Connect(g, capture, 0, opacity, "geometry", nullptr));
+    CHECK(Connect(g, capture, 1, opacity, "opacity", nullptr));
+
+    CHECK(DeleteKeepingLinks(g, {capture}));
+    CHECK(!g.Find(capture));
+    const Node& target = *g.Find(opacity);
+    CHECK(target.In("geometry")->link.from == grid);
+    CHECK(!target.In("opacity")->link.from);
+    CHECK_NEAR(target.In("opacity")->value.f, 0.25, 1e-9);
+}
+
+TEST(dissolve_each_zone)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t each = AddNode(g, "each", "each", 220, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 250, 100);
+    const uint32_t position = AddNode(g, "set_position", "position", 450, 100);
+    const uint32_t out = AddNode(g, "output", "out", 660, 0);
+    g.Find(scale)->zone = g.Find(position)->zone = each;
+    CHECK(Connect(g, grid, 0, each, "geometry", nullptr));
+    CHECK(Connect(g, each, 0, out, "geometry", nullptr));
+    // The lowered Each body feeds back into its owner.
+    g.Find(scale)->In("geometry")->link = {each, 1};
+    g.Find(position)->In("geometry")->link = {scale, 0};
+    g.Find(each)->In("body")->link = {position, 0};
+
+    CHECK(DeleteKeepingLinks(g, {each, position}));
+    CHECK(!g.Find(each) && !g.Find(scale) && !g.Find(position));
+    CHECK(g.Find(out)->In("geometry")->link.from == grid);
+}
+
+TEST(dissolve_reroute_keeps_wire)
+{
+    Branch f;
+    const uint32_t reroute = f.Share();
+
+    CHECK(DeleteKeepingLinks(f.g, {reroute}));
+    CHECK(!f.g.FindReroute(reroute));
+    CHECK(f.Wire(f.b).from == f.a && f.Wire(f.b).via == 0);
+    CHECK(f.Wire(f.c).from == f.a && f.Wire(f.c).via == 0);
+}
+
+TEST(dissolve_frame_and_contents)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
+    const uint32_t scale = AddNode(g, "set_scale", "scale", 220, 0);
+    const uint32_t out = AddNode(g, "output", "out", 440, 0);
+    CHECK(Connect(g, grid, 0, scale, "geometry", nullptr));
+    CHECK(Connect(g, scale, 0, out, "geometry", nullptr));
+    const uint32_t frame = NewViewId(g);
+    g.frames.push_back({frame, "Outer"});
+    const uint32_t child = NewViewId(g);
+    g.frames.push_back({child, "Inner", 0, frame, {"scale"}, {}});
+
+    CHECK(DeleteKeepingLinks(g, {frame}));
+    CHECK(!g.FindFrame(frame) && !g.FindFrame(child) && !g.Find(scale));
+    CHECK(g.Find(out)->In("geometry")->link.from == grid);
+}
+
+TEST(dissolve_vector_part_wire)
+{
+    Graph g;
+    const uint32_t source = AddNode(g, "math", "source", 0, 0);
+    const uint32_t math = AddNode(g, "math", "math", 220, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
+    CHECK(Connect(g, source, 0, math, "a", nullptr));
+    CHECK(Connect(g, math, 0, grid, "spacing.x", nullptr));
+    CHECK(Connect(g, source, 0, grid, "spacing.y", nullptr));
+
+    CHECK(DeleteKeepingLinks(g, {math}));
+    CHECK(!g.Find(math));
+    const InputSlot& spacing = *g.Find(grid)->In("spacing");
+    CHECK(!spacing.link.from && spacing.part[0].from == source && spacing.part[1].from == source);
+
+    const uint32_t index = AddNode(g, "index", "index", 0, 100);
+    const uint32_t reduce = AddNode(g, "reduce", "reduce", 220, 100);
+    CHECK(Connect(g, index, 0, reduce, "value", nullptr));
+    CHECK(SetConst(g, grid, "count.x", 9));
+    CHECK(Connect(g, reduce, 0, grid, "count.x", nullptr));
+
+    CHECK(DeleteKeepingLinks(g, {reduce}));
+    const InputSlot& count = *g.Find(grid)->In("count");
+    CHECK(!count.link.from && !count.part[0].from);
+    CHECK_NEAR(count.value.v.x, 9, 1e-9);
+}
