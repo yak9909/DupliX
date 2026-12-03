@@ -412,7 +412,20 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
         return c;
     }
     if (!s->link.from) return One(s->value);
-    return Field(s->link.from, s->link.output, ctx);
+    Column source = Field(s->link.from, s->link.output, ctx);
+    if (source.type != Type::Float && source.type != Type::Int) return source;
+
+    Type expected = MathInputType(g_, n, (int)(s - n.inputs.data()));
+    if (expected == Type::Any) {
+        const NodeDef* d = Def(n.type);
+        const int k = d ? d->Input(input) : -1;
+        if (k >= 0) expected = d->inputs[k].type;
+    }
+    if (expected != Type::Vector) return source;
+
+    Column vector = MakeColumn(Type::Vector, source.size(), Value::V({}));
+    for (size_t k = 0; k < source.size(); ++k) vector.Set(k, source.Get(k));
+    return vector;
 }
 
 Value Evaluator::Single(const Node& n, const std::string& input)
@@ -420,7 +433,7 @@ Value Evaluator::Single(const Node& n, const std::string& input)
     static const GeoPtr none = std::make_shared<Geometry>(MakePoints(0));
     const InputSlot* s = n.In(input);
     if (!s || (!s->link.from && !HasAdapter(*s))) return Input(n, input, none).Get(0);
-    const Column c = HasAdapter(*s) ? Input(n, input, none) : Field(s->link.from, s->link.output, none);
+    const Column c = Input(n, input, none);
     if (c.size() != 1) {
         Warn(n.key + "." + input + " cannot vary per element");
         const NodeDef* d = Def(n.type);

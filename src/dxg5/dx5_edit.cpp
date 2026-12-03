@@ -638,28 +638,12 @@ bool IsScalarOutput(const Graph& g, uint32_t node, int output)
     const Node* n = g.Find(node);
     if (!n || output < 0 || output >= (int)OutputsOf(g, *n).size()) return false;
     std::map<uint32_t, bool> checked;
-    return ScalarOutput(g, *n, output, checked);
+    return OutputType(g, *n, output) != Type::Bool && ScalarOutput(g, *n, output, checked);
 }
 
 bool ShowsRows(const Graph& g, const Node& n, int k)
 {
     return SupportsVectorRows(g, n, k) && !n.inputs[k].link.from;
-}
-
-bool ConnectSpread(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why)
-{
-    Node* b = g.Find(to);
-    InputSlot* slot = b ? b->In(input) : nullptr;
-    const InputDef* d = slot ? DefOf(g, to, input) : nullptr;
-    if (d && d->dims == 3 && !PartName(input, nullptr, nullptr) &&
-        SupportsVectorRows(g, *b, (int)(slot - b->inputs.data())) && IsScalarOutput(g, from, output)) {
-        // The same type, field and cycle checks apply to each part.
-        if (!Connect(g, from, output, to, input + ".x", why)) return false;
-        slot->part[1] = slot->part[2] = Link{from, output, 0};
-        TidyViewParts(g);
-        return true;
-    }
-    return Connect(g, from, output, to, input, why);
 }
 
 bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why)

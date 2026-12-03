@@ -196,7 +196,16 @@ TEST(expr_formula_adds_field_after_removing_wired_output_ok)
     CHECK(g.Find(grid)->In("count")->part[0].from == 0);
 }
 
-TEST(field_through_spread_refused)
+TEST(float_refused_by_rotation)
+{
+    Graph g;
+    const uint32_t from = AddNode(g, "macro", "from", 0, 0);
+    const uint32_t to = AddNode(g, "set_rotation", "to", 220, 0);
+    CHECK(!TypeFits(Type::Float, Type::Rotation));
+    CHECK(!Connect(g, from, 0, to, "rotation", nullptr));
+}
+
+TEST(field_through_whole_vector_refused)
 {
     Graph g = DefaultPreset().graph;
     const uint32_t grid = g.FindKey("g")->id;
@@ -205,7 +214,7 @@ TEST(field_through_spread_refused)
     std::string why;
     CHECK(Connect(g, math, 0, grid, "count", &why));
     const std::string before = Serialize(g);
-    CHECK(!ConnectSpread(g, index, 0, math, "a", &why));
+    CHECK(!Connect(g, index, 0, math, "a", &why));
     CHECK(why == "g.count cannot vary per element (through " + g.Find(math)->key + ")");
     CHECK(Serialize(g) == before);
 }

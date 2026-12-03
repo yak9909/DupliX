@@ -241,12 +241,14 @@ point reroute 1
 hold ctrl
 down
 point s in scale
-expect-popout s scale yes
+expect-popout s scale no
 up
 release ctrl
-expect-via s scale.x yes
-expect-via s scale.y yes
-expect-via s scale.z yes
+expect-adapter s scale no
+expect-via s scale yes
+expect-via s scale.x no
+expect-via s scale.y no
+expect-via s scale.z no
 
 point reroute 1
 click

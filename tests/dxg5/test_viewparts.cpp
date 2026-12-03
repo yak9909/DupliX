@@ -436,9 +436,9 @@ TEST(connect_replaces_via)
     InputSlot* count = g.FindKey("g")->In("count");
     const uint32_t x = AddVia(g, count->part[0]);
     const uint32_t y = AddVia(g, count->part[1]);
-    CHECK(ConnectSpread(g, g.FindKey("i1")->id, 0, g.FindKey("g")->id, "count", nullptr));
-    for (const Link& part : count->part)
-        CHECK(part.from == g.FindKey("i1")->id && part.via == 0);
+    CHECK(Connect(g, g.FindKey("i1")->id, 0, g.FindKey("g")->id, "count", nullptr));
+    CHECK(count->link.from == g.FindKey("i1")->id && count->link.via == 0);
+    CHECK(!HasAdapter(*count));
     CHECK(!g.FindReroute(x) && !g.FindReroute(y));
 }
 

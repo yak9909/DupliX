@@ -263,7 +263,7 @@ TEST(connect_via_reroute)
     CHECK(!why.empty() && part.via == via);
 }
 
-TEST(connect_via_reroute_spreads_to_vector_rows)
+TEST(connect_via_reroute_links_whole_vector)
 {
     Graph g;
     const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
@@ -275,8 +275,8 @@ TEST(connect_via_reroute_spreads_to_vector_rows)
 
     CHECK(ConnectVia(g, via, dst, "spacing", nullptr));
     const InputSlot& spacing = *g.Find(dst)->In("spacing");
-    CHECK(!spacing.link.from);
-    for (const Link& part : spacing.part) CHECK(part.from == src && part.output == 1 && part.via == via);
+    CHECK(spacing.link.from == src && spacing.link.output == 1 && spacing.link.via == via);
+    CHECK(!HasAdapter(spacing));
     CHECK(g.FindReroute(via));
 }
 
@@ -526,6 +526,20 @@ TEST(auto_offset_no_shift_when_room)
     CHECK(Serialize(g) == before);
 }
 
+TEST(insert_scalar_on_whole_vector_wire)
+{
+    Graph g;
+    const uint32_t source = AddNode(g, "int_macro", "source", 0, 0);
+    const uint32_t math = AddNode(g, "math", "math", 220, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
+    CHECK(Connect(g, source, 0, grid, "count", nullptr));
+    CHECK(InsertOnWire(g, math, {grid, "count"}, nullptr));
+    CHECK(g.Find(math)->In("a")->link.from == source);
+    const InputSlot& count = *g.Find(grid)->In("count");
+    CHECK(count.link.from == math && count.link.output == 0);
+    CHECK(!HasAdapter(count));
+}
+
 TEST(insert_component_rechecks_field_at_target)
 {
     Graph g;
@@ -593,8 +607,8 @@ TEST(dissolve_value_node)
     CHECK(DeleteKeepingLinks(g, {math}));
     CHECK(!g.Find(math));
     const InputSlot& input = *g.Find(scale)->In("scale");
-    CHECK(!input.link.from);
-    for (const Link& part : input.part) CHECK(part.from == m3 && part.output == 0);
+    CHECK(input.link.from == m3 && input.link.output == 0);
+    CHECK(!HasAdapter(input));
 }
 
 TEST(dissolve_consecutive)
@@ -863,18 +877,22 @@ TEST(lazy_none_fits)
     CHECK(Serialize(g) == before);
 }
 
-TEST(can_connect_probes_vector_spread)
+TEST(can_connect_probes_whole_vector)
 {
     Graph g;
-    const uint32_t visible = AddNode(g, "visible", "visible", 0, 0);
+    const uint32_t field = AddNode(g, "opacity", "field", 0, 0);
+    const uint32_t visible = AddNode(g, "visible", "visible", 0, 100);
     const uint32_t grid = AddNode(g, "grid", "grid", 220, 0);
     const auto before = Serialize(g);
-    CHECK(CanConnect(g, visible, 0, grid, "spacing"));
+    CHECK(CanConnect(g, field, 0, grid, "spacing"));
+    CHECK(!CanConnect(g, visible, 0, grid, "spacing"));
     CHECK(Serialize(g) == before);
-    CHECK(ConnectSpread(g, visible, 0, grid, "spacing", nullptr));
+    CHECK(Connect(g, field, 0, grid, "spacing", nullptr));
+    CHECK(g.Find(grid)->In("spacing")->link.from == field);
+    CHECK(!HasAdapter(*g.Find(grid)->In("spacing")));
 }
 
-TEST(lazy_scalar_into_vector_spreads)
+TEST(lazy_scalar_links_whole_vector)
 {
     Graph g;
     const uint32_t field = AddNode(g, "opacity", "field", 0, 0);
@@ -886,8 +904,8 @@ TEST(lazy_scalar_into_vector_spreads)
 
     CHECK(LazyConnect(g, field, grid, nullptr));
     const InputSlot& spacing = *g.Find(grid)->In("spacing");
-    CHECK(!spacing.link.from);
-    for (const Link& part : spacing.part) CHECK(part.from == field && part.output == 0);
+    CHECK(spacing.link.from == field && spacing.link.output == 0);
+    CHECK(!HasAdapter(spacing));
     const InputSlot& count = *g.Find(grid)->In("count");
     CHECK(!count.link.from && !HasAdapter(count));
 
@@ -897,5 +915,7 @@ TEST(lazy_scalar_into_vector_spreads)
     CHECK(LazyConnect(g, scalar, partial, nullptr));
     const InputSlot& partialCount = *g.Find(partial)->In("count");
     CHECK(!partialCount.part[0].from && partialCount.part[1].from == scalar && !partialCount.part[2].from);
-    for (const Link& part : g.Find(partial)->In("spacing")->part) CHECK(part.from == scalar && part.output == 0);
+    const InputSlot& partialSpacing = *g.Find(partial)->In("spacing");
+    CHECK(partialSpacing.link.from == scalar && partialSpacing.link.output == 0);
+    CHECK(!HasAdapter(partialSpacing));
 }

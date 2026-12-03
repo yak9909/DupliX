@@ -235,11 +235,11 @@ wait 200
 expect-node m3
 expect-title m3 M3 (Scale)
 
-# With Math already connected to Count X, Index cannot make it vary per copy.
+# With Math connected to the Count X socket, Index cannot make it vary per copy.
 point math1 out 0
 down
 move 10 0 2
-point g value count.x
+point g in count.x
 up
 wait 200
 expect-part g count x math1

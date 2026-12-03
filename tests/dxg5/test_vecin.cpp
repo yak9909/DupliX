@@ -37,6 +37,36 @@ const Node* Grid(const Graph& g)
 
 }  // namespace
 
+TEST(whole_scalar_vector_evaluates_all_components)
+{
+    Graph g;
+    CHECK(ReadV("g = grid(count: vec(1, 1, 1))\ns = set_position(g)\noutput(s)\n", &g));
+    const uint32_t position = g.FindKey("s")->id;
+    const uint32_t f = AddNode(g, "macro", "f", 0, 0);
+    const uint32_t i = AddNode(g, "int_macro", "i", 0, 0);
+    g.Find(f)->setting = 2;
+    g.Find(i)->setting = 1;
+    const InputSlot& input = *g.Find(position)->In("position");
+    for (const uint32_t from : {f, i}) {
+        CHECK(Connect(g, from, 0, position, "position", nullptr));
+        CHECK(input.link.from == from && input.link.output == 0 && !HasAdapter(input));
+        const auto result = Evaluate(g, CtxV());
+        CHECK(result.elements.size() == 1);
+        if (result.elements.size() != 1) continue;
+        for (int axis = 0; axis < 3; ++axis)
+            CHECK_NEAR(result.elements[0].pos[axis], from == f ? 40.0 : 3.0, 1e-9);
+    }
+
+    const uint32_t length = AddNode(g, "vmath", "length", 0, 0);
+    CHECK(SetMathOp(g, length, "len", nullptr));
+    CHECK(Connect(g, f, 0, length, "a", nullptr));
+    CHECK(Connect(g, length, 0, position, "position", nullptr));
+    const auto result = Evaluate(g, CtxV());
+    CHECK(result.elements.size() == 1);
+    if (result.elements.size() == 1)
+        CHECK_NEAR(result.elements[0].pos[0], 40.0 * std::sqrt(3.0), 1e-9);
+}
+
 TEST(vecin_components_from_code)
 {
     Graph g;
@@ -144,7 +174,7 @@ TEST(vecin_old_stored_graph)
     CHECK(out.find(" cx ") == std::string::npos);
 }
 
-TEST(spread_scalar_makes_adapter)
+TEST(scalar_links_whole_vector)
 {
     Graph g;
     const uint32_t m = AddNode(g, "math", "m", 0, 0);
@@ -152,37 +182,36 @@ TEST(spread_scalar_makes_adapter)
     const uint32_t grid = AddNode(g, "grid", "g", 200, 0);
     const uint32_t ix = AddNode(g, "index", "ix", 0, 0);
     std::string why;
-    CHECK(ConnectSpread(g, m, 0, grid, "spacing", &why));
+    CHECK(Connect(g, m, 0, grid, "spacing", &why));
     const InputSlot& s = *g.Find(grid)->In("spacing");
-    CHECK(!s.link.from && HasAdapter(s));
-    for (const Link& part : s.part) CHECK(part.from == m && part.output == 0);
+    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
 
-    CHECK(!ConnectSpread(g, ix, 0, grid, "count", &why));
+    CHECK(!Connect(g, ix, 0, grid, "count", &why));
     CHECK(!why.empty());
-    CHECK(!ConnectSpread(g, m, 1, grid, "spacing", &why));
+    CHECK(!Connect(g, m, 1, grid, "spacing", &why));
     CHECK(!why.empty());
-    for (const Link& part : s.part) CHECK(part.from == m && part.output == 0);
+    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
 }
 
-TEST(spread_vector_links_whole)
+TEST(vector_links_whole)
 {
     Graph g;
     const uint32_t v = AddNode(g, "combine_xyz", "v", 0, 0);
     const uint32_t grid = AddNode(g, "grid", "g", 200, 0);
     CHECK(LinkMacro(g, grid, "count.x", true, 0));
-    CHECK(ConnectSpread(g, v, 0, grid, "count", nullptr));
+    CHECK(Connect(g, v, 0, grid, "count", nullptr));
     const InputSlot& s = *g.Find(grid)->In("count");
     CHECK(s.link.from == v && s.link.output == 0 && !HasAdapter(s));
 
     const uint32_t math = AddNode(g, "math", "m", 0, 0);
     CHECK(SetMathOp(g, math, "add", nullptr));
     CHECK(Connect(g, v, 0, math, "a", nullptr));
-    CHECK(ConnectSpread(g, math, 0, grid, "spacing", nullptr));
+    CHECK(Connect(g, math, 0, grid, "spacing", nullptr));
     const InputSlot& spacing = *g.Find(grid)->In("spacing");
     CHECK(spacing.link.from == math && !HasAdapter(spacing));
 }
 
-TEST(spread_scalar_replaces_whole_vector)
+TEST(scalar_replaces_whole_vector)
 {
     Graph g;
     const uint32_t v = AddNode(g, "combine_xyz", "v", 0, 0);
@@ -192,18 +221,17 @@ TEST(spread_scalar_replaces_whole_vector)
     CHECK(Connect(g, v, 0, grid, "spacing", nullptr));
     const InputSlot& s = *g.Find(grid)->In("spacing");
     CHECK(s.link.from == v && !HasAdapter(s));
-    CHECK(ConnectSpread(g, m, 0, grid, "spacing", nullptr));
-    CHECK(!s.link.from && HasAdapter(s));
-    for (const Link& part : s.part) CHECK(part.from == m && part.output == 0);
+    CHECK(Connect(g, m, 0, grid, "spacing", nullptr));
+    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
 }
 
-TEST(spread_2d_links_whole)
+TEST(scalar_2d_links_whole)
 {
     Graph g;
     const uint32_t m = AddNode(g, "math", "m", 0, 0);
     CHECK(SetMathOp(g, m, "add", nullptr));
     const uint32_t t = AddNode(g, "transform", "t", 200, 0);
-    CHECK(ConnectSpread(g, m, 0, t, "scale", nullptr));
+    CHECK(Connect(g, m, 0, t, "scale", nullptr));
     const InputSlot& s = *g.Find(t)->In("scale");
     CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
 }
@@ -217,7 +245,8 @@ TEST(unlink_last_part_drops_adapter)
     CHECK(SetConst(g, grid, "spacing.x", 12));
     CHECK(SetConst(g, grid, "spacing.y", 34));
     CHECK(SetConst(g, grid, "spacing.z", 56));
-    CHECK(ConnectSpread(g, m, 0, grid, "spacing", nullptr));
+    for (const char* part : {"spacing.x", "spacing.y", "spacing.z"})
+        CHECK(Connect(g, m, 0, grid, part, nullptr));
     const InputSlot& s = *g.Find(grid)->In("spacing");
     CHECK(Disconnect(g, grid, "spacing.x"));
     CHECK(HasAdapter(s));
@@ -242,7 +271,8 @@ TEST(vmath_vector_inputs_show_rows)
     CHECK(!ShowsRows(g, *g.Find(v), 1));
     CHECK(!ShowsRows(g, *g.Find(m), 0));
 
-    CHECK(ConnectSpread(g, m, 0, v, "a", nullptr));
+    for (const char* part : {"a.x", "a.y", "a.z"})
+        CHECK(Connect(g, m, 0, v, part, nullptr));
     CHECK(Disconnect(g, v, "a.x"));
     CHECK(SetConst(g, v, "a.x", 9));
     const InputSlot& s = *g.Find(v)->In("a");

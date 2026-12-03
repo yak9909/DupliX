@@ -391,8 +391,6 @@ POINT InPort(const dx5::Node& n, int in) { return {ToScreen({n.x, n.y}).x, RowMi
 constexpr int kVecBoxL = 22, kVecBoxR = 6;
 // the adapter: a block out at the node's left edge, its sockets in the middle of it
 constexpr int kAdapterW = 20;
-// The upper end of the adapter is a separate landing point from its component sockets.
-constexpr int kAdapterTop = -2;
 RECT AdapterBlock(const dx5::Node& n, int in)
 {
     const int row = InputRow(n, in) + 1;
@@ -817,45 +815,6 @@ double DistanceSquared(POINT a, POINT b)
     return x * x + y * y;
 }
 
-// Distance to the adapter's triangular tip, including its sloped edge.
-double AdapterTopDistance(POINT p, POINT tip, const RECT& block)
-{
-    const double width = block.right - block.left, height = block.top - tip.y;
-    const double t = std::clamp(((tip.x - p.x) * width + (p.y - tip.y) * height) /
-                                (width * width + height * height), 0.0, 1.0);
-    if (p.x <= tip.x && p.y <= block.top && (tip.x - p.x) * height <= (p.y - tip.y) * width)
-        return 0;
-    const double x = p.x - (tip.x - t * width), y = p.y - (tip.y + t * height);
-    const POINT edge{std::clamp(p.x, block.left, block.right), block.top};
-    const POINT right{block.right, std::clamp(p.y, tip.y, block.top)};
-    return std::min({x * x + y * y, DistanceSquared(p, edge), DistanceSquared(p, right)});
-}
-
-double SnapToAdapter(POINT p, const dx5::Node& n, int k, int* axis)
-{
-    const POINT name = InPort(n, k);
-    const RECT block = AdapterBlock(n, k);
-    const double nameDistance = DistanceSquared(p, name);
-    const double topDistance = AdapterTopDistance(p, name, block);
-    *axis = -1;
-    if (nameDistance <= PortR() * PortR()) return nameDistance;
-    double nearest = nameDistance;
-    if (topDistance < nearest) {
-        nearest = topDistance;
-        *axis = kAdapterTop;
-    }
-    for (int a = 0; a < 3; a++) {
-        const double d = DistanceSquared(p, PartPort(n, k, a));
-        if (d < nearest) {
-            nearest = d;
-            *axis = a;
-        }
-    }
-    const POINT body{std::clamp(p.x, block.left, block.right), std::clamp(p.y, block.top, block.bottom)};
-    return std::min({nameDistance, topDistance, DistanceSquared(p, body)});
-}
-
-// A popout competes with other inputs using the distance to its full shape.
 void UpdateWireSnap(POINT p)
 {
     auto& snap = g_win.snap;
@@ -863,8 +822,7 @@ void UpdateWireSnap(POINT p)
         snap = {};
         return;
     }
-    // Opening or closing a popout moves later inputs. Keep the current layout during the search.
-    const bool hadPopout = snap.popout;
+
     Win::WireSnap next;
     const bool via = g_win.wireReroute != 0;
     const bool scalar = dx5::IsScalarOutput(G(), g_win.dragNode, g_win.dragIndex);
@@ -874,38 +832,26 @@ void UpdateWireSnap(POINT p)
         dx5::Graph probe = G();
         const std::string input = SlotName(n, k, axis);
         const bool fits = via ? dx5::ConnectVia(probe, g_win.wireReroute, n.id, input, nullptr)
-                              : dx5::ConnectSpread(probe, g_win.dragNode, g_win.dragIndex, n.id, input, nullptr);
+                              : dx5::Connect(probe, g_win.dragNode, g_win.dragIndex, n.id, input, nullptr);
         if (!fits) return;
         best = distance;
         next = {n.id, k, axis, popout};
     };
-    if (hadPopout && scalar) {
-        const dx5::Node* n = G().Find(snap.node);
-        if (n && XyzAdapter(*n, snap.input) && Shown(*n, snap.input)) {
-            int axis;
-            const double distance = SnapToAdapter(p, *n, snap.input, &axis);
-            consider(*n, snap.input, distance, axis, true);
-        }
-    }
+
     for (const dx5::Node& n : G().nodes) {
         for (int k = 0; k < (int)n.inputs.size(); k++) {
             if (!Shown(n, k)) continue;
             const bool parts = HasPartPorts(n, k);
             const bool xyz = XyzAdapter(n, k);
-            if (parts && xyz && scalar) {
-                int axis;
-                const double distance = SnapToAdapter(p, n, k, &axis);
-                consider(n, k, distance, axis, false);
-            } else if (parts && !xyz) {
-                const int dims = VecDims(n, k);
-                for (int a = 0; a < dims; a++) consider(n, k, DistanceSquared(p, PartPort(n, k, a)), a, false);
-            } else {
-                consider(n, k, DistanceSquared(p, InPort(n, k)), -1, xyz && scalar);
-            }
+            if (!parts || xyz) consider(n, k, DistanceSquared(p, InPort(n, k)), -1, false);
+            // Unwired XYZ rows can reveal sockets. A whole wire hides those rows.
+            const bool snapParts = xyz ? scalar && dx5::ShowsRows(G(), n, k) : parts;
+            if (!snapParts) continue;
+            for (int a = 0; a < VecDims(n, k); a++)
+                consider(n, k, DistanceSquared(p, PartPort(n, k, a)), a, xyz && !parts);
         }
     }
     snap = next;
-    if (snap.popout && !hadPopout) SnapToAdapter(p, *G().Find(snap.node), snap.input, &snap.axis);
 }
 
 RECT TabRect(View v)
@@ -1273,17 +1219,15 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         FillRect(dc, block, adapterColor);
         if (dims == 3) {
             // the top: a face sloping up to the name socket, lighter than the block so it reads as the block's lid
-            // (the user's sketch of 12/02, kept by the user only); a drop there wires all three parts
-            const bool hotTop = aimed && snap.axis == kAdapterTop;
             const POINT name = InPort(n, i);
-            HBRUSH brush = CreateSolidBrush(hotTop ? RGB(118, 118, 136) : RGB(72, 72, 82));
+            HBRUSH brush = CreateSolidBrush(RGB(72, 72, 82));
             HGDIOBJ oldBrush = SelectObject(dc, brush), oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
             const POINT face[] = {name, {block.right, block.top + 1}, {block.left, block.top + 1}};
             Polygon(dc, face, 3);
             SelectObject(dc, oldBrush), SelectObject(dc, oldPen);
             DeleteObject(brush);
             // its sloped edge
-            HPEN edge = CreatePen(PS_SOLID, 1, hotTop ? kText : RGB(104, 104, 116));
+            HPEN edge = CreatePen(PS_SOLID, 1, RGB(104, 104, 116));
             oldPen = SelectObject(dc, edge);
             MoveToEx(dc, block.left, block.top, nullptr), LineTo(dc, name.x, name.y);
             SelectObject(dc, oldPen);
@@ -1443,9 +1387,7 @@ void PaintNodes(HDC dc, const RECT& client)
         const dx5::Node* b = snap.node ? g.Find(snap.node) : nullptr;
         POINT end = g_win.now;
         if (b && snap.input >= 0 && snap.input < (int)b->inputs.size()) {
-            if (snap.axis == kAdapterTop) end = AdapterTop(*b, snap.input);
-            else if (snap.axis >= 0) end = PartPort(*b, snap.input, snap.axis);
-            else end = InPort(*b, snap.input);
+            end = snap.axis >= 0 ? PartPort(*b, snap.input, snap.axis) : InPort(*b, snap.input);
         }
         if (a) {
             const dx5::Reroute* r = g.FindReroute(g_win.wireReroute);
@@ -2666,7 +2608,7 @@ void LazyPick(POINT p, uint32_t from, uint32_t to)
         if (input < 0 || !g_win.s) return;
     }
     std::string why;
-    if (!dx5::ConnectSpread(G(), from, output, to, inputs[input], &why)) return Refused(why);
+    if (!dx5::Connect(G(), from, output, to, inputs[input], &why)) return Refused(why);
     g_win.status.clear();
     Save("lazy connect");
 }
@@ -4494,7 +4436,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (to && toInput >= 0 && toInput < (int)to->inputs.size() && (g_win.moved || !g_win.wireReroute || g_win.lifted)) {
                 const std::string name = SlotName(*to, toInput, toAxis);
                 wired = g_win.wireReroute ? dx5::ConnectVia(G(), g_win.wireReroute, toNode, name, &why)
-                                          : dx5::ConnectSpread(G(), g_win.dragNode, g_win.dragIndex, toNode, name, &why);
+                                          : dx5::Connect(G(), g_win.dragNode, g_win.dragIndex, toNode, name, &why);
                 if (wired && g_win.lifted && toNode == g_win.liftNode && name == g_win.liftInput) {
                     G() = g_win.liftBefore;  // put back where it was: nothing changed
                     g_win.lifted = false;

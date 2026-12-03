@@ -254,9 +254,9 @@ rdown
 point s title
 rup
 release alt
-expect-link s scale.x from math1
-expect-link s scale.y from math1
-expect-link s scale.z from math1
+expect-link s scale from math1
+expect-part s scale x none
+expect-adapter s scale no
 expect-saves 1
 
 # A stationary Ctrl+RMB does not open a menu or edit the graph.
@@ -269,7 +269,7 @@ release ctrl
 expect-no-menu
 expect-saves 0
 expect-reroutes 1
-expect-link s scale.x from math1
+expect-link s scale from math1
 
 # Lazy Pick shows outputs first, then disables incompatible inputs for the chosen output.
 point 770 575
@@ -296,9 +296,9 @@ expect-saves 0
 expect-menu-item Scale yes
 menu-click Scale
 expect-no-menu
-expect-link s scale.x from last
-expect-link s scale.y from last
-expect-link s scale.z from last
+expect-link s scale from last
+expect-part s scale x none
+expect-adapter s scale no
 expect-saves 1
 
 # Make room for Set Position and give Grid a direct wire to Output.
@@ -323,9 +323,13 @@ key a
 release shift
 type set position
 menu-click Set Position
+# Place it without inserting it onto the whole Scale wire behind it.
+hold alt
 click
+release alt
 expect-title last Set Position
 expect-link last geometry none
+expect-link s scale from separate_xyz1
 
 # G previews the wire before committing the move, insertion and downstream offset.
 point last title
@@ -418,7 +422,7 @@ expect-status
 click
 expect-moved s
 expect-link s geometry from g
-expect-link s scale.z from separate_xyz1
+expect-link s scale from separate_xyz1
 expect-link out geometry from g
 expect-not-moved out
 expect-saves 1

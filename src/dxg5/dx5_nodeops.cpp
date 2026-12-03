@@ -224,11 +224,7 @@ bool DissolveNode(Graph& g, uint32_t id)
             const Node* from = g.Find(source.from);
             if (!from || source.output < 0 || source.output >= (int)OutputsOf(g, *from).size()) continue;
             if (!WireTypeFits(g, OutputType(g, *from, source.output), *target, wire)) continue;
-            if (wire.axis < 0) {
-                ConnectSpread(g, source.from, source.output, wire.to, wire.input, nullptr);
-            } else {
-                Connect(g, source.from, source.output, wire.to, WireInputName(wire), nullptr);
-            }
+            Connect(g, source.from, source.output, wire.to, WireInputName(wire), nullptr);
             // A refused connection leaves the input unwired.
             break;
         }
@@ -454,18 +450,13 @@ bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& inpu
     // Connecting may temporarily orphan the chosen reroute when it replaces its only wire.
     auto reroutes = g.reroutes;
     auto frames = g.frames;
-    if (!ConnectSpread(g, from, output, to, input, why)) return false;
+    if (!Connect(g, from, output, to, input, why)) return false;
     Link* link = InputLink(g, to, input);
     if (!link) {
         if (why) *why = "no such input: " + input;
         return false;
     }
-    if (link->from) {
-        link->via = reroute;
-    } else {
-        // A spread clears the whole link and fills the three components.
-        for (Link& part : g.Find(to)->In(input)->part) part.via = reroute;
-    }
+    link->via = reroute;
     if (!g.FindReroute(reroute)) {
         g.reroutes = std::move(reroutes);
         g.frames = std::move(frames);
@@ -727,7 +718,7 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
                     if (!WireTypeFits(g, outType, *target, {to, input.name})) continue;
                     break;
                 }
-                if (ConnectSpread(g, from, output, to, input.name, nullptr)) return true;
+                if (Connect(g, from, output, to, input.name, nullptr)) return true;
             }
         }
     }
@@ -737,7 +728,7 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
 bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input)
 {
     Graph trial = g;
-    return ConnectSpread(trial, from, output, to, input, nullptr);
+    return Connect(trial, from, output, to, input, nullptr);
 }
 
 }  // namespace dx5
