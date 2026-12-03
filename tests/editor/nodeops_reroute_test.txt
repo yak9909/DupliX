@@ -1,0 +1,245 @@
+# Run with -Graph tests/editor/nodeops_reroute_graph.txt.
+size 1380 880
+wait 350
+expect-reroutes 2
+expect-via s geometry yes
+expect-via t geometry no
+
+point reroute 1
+click
+expect-reroute-pos 1 315 138
+mark
+down
+move 25 28 4
+up
+expect-reroute-pos 1 340 166
+expect-saves 1
+point reroute 1
+click
+mark
+key g
+move -17 36 4
+click
+expect-reroute-pos 1 323 202
+expect-saves 1
+point reroute 1
+hold ctrl
+down
+move 20 0 2
+point t in geometry
+up
+release ctrl
+expect-via t geometry yes
+
+# Lift the wire from t and drop its routed end on out.
+point t in geometry
+down
+move 20 0 2
+point out in geometry
+up
+expect-via t geometry no
+expect-via out geometry yes
+
+# A Shift-deselected node can be dragged alone, and G moves the remaining selection.
+point g title
+click
+point s title
+hold shift
+click
+mark
+down
+move 12 20 4
+up
+release shift
+expect-not-moved g
+expect-moved s
+mark
+key g
+move 10 0 3
+click
+expect-moved g
+expect-not-moved s
+
+# Shift adds the reroute to the node selection and toggles it back off.
+point g title
+click
+point reroute 1
+hold shift
+click
+release shift
+mark
+key g
+move 8 0 3
+click
+expect-moved g
+expect-reroute-pos 1 331 202
+point reroute 1
+hold shift
+click
+release shift
+mark
+key g
+move 15 0 3
+click
+expect-moved g
+expect-reroute-pos 1 331 202
+
+point g title
+click
+hold shift
+point s title
+click
+point reroute 1
+click
+release shift
+hold ctrl
+key j
+release ctrl
+expect-frame Frame g s
+hold ctrl
+key c
+release ctrl
+point 455 420
+hold shift
+key d
+release shift
+key esc
+expect-reroutes 3
+expect-via last geometry yes
+expect-frame-order Parent Overlay Frame Frame Child
+expect-via s geometry yes
+point 455 420
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-reroutes 2
+point 465 460
+hold ctrl
+key v
+release ctrl
+key esc
+expect-reroutes 3
+expect-via last geometry yes
+expect-frame-order Parent Overlay Frame Frame Child
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-reroutes 2
+
+# Undo clears selection. Pick the Frame and check that Shift toggles it off.
+point frame-title Frame
+click
+hold shift
+click
+release shift
+mark
+key g
+move 15 0 3
+click
+expect-not-moved g
+expect-not-moved s
+
+# Right-clicking an unselected node leaves the picked members in the Frame.
+point s title
+click
+point reroute 1
+hold shift
+click
+release shift
+point g title
+rclick
+expect-menu-item Remove from Frame yes
+menu-click Remove from Frame
+expect-frame Frame s
+
+# Rejoin, then remove the whole picked set, including the reroute.
+point g title
+click
+hold shift
+point s title
+click
+point reroute 1
+click
+release shift
+hold ctrl
+key j
+release ctrl
+expect-frame Frame g s
+point g title
+click
+hold shift
+point s title
+click
+point reroute 1
+click
+release shift
+point g title
+rclick
+expect-menu-item Remove from Frame yes
+menu-click Remove from Frame
+expect-no-frame Frame
+expect-reroutes 2
+point g title
+rclick
+expect-menu-item Remove from Frame no
+key esc
+
+point reroute 1
+click
+key x
+expect-reroutes 1
+expect-via s geometry no
+expect-via out geometry no
+
+# Child precedes Parent on disk. Its title also overlaps the later top-level Overlay.
+expect-frame-order Parent Overlay Child
+point frame-title Child
+click
+key delete
+expect-no-frame Child
+expect-frame Parent mp ma
+expect-frame Overlay mb
+
+# Copy a Frame containing two math nodes and their reroute, then paste inside Expression.
+point ma title
+click
+hold shift
+point mb title
+click
+point reroute 1
+click
+release shift
+hold ctrl
+key j
+release ctrl
+expect-frame Frame ma mb
+hold ctrl
+key c
+release ctrl
+point formula title
+click
+key tab
+wait 200
+point 500 610
+hold ctrl
+key v
+release ctrl
+expect-no-frame Frame
+expect-reroutes 0
+expect-node last
+expect-via last a no
+expect-status Frames and reroutes cannot go inside an Expression
+key esc
+expect-node last
+expect-via last a no
+key esc
+expect-reroutes 1
+expect-frame Frame ma mb
+point reroute 1
+click
+key delete
+expect-reroutes 0
+expect-via mb a no
+end

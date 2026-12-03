@@ -390,6 +390,21 @@ dx5::FrameLayout FrameLay()
     return {[](const dx5::Node& n) { return dx5::Box{n.x, n.y, n.x + kNodeW, n.y + WorldH(n)}; }};
 }
 
+// Keep siblings in stored order, with deeper frames above every shallower frame.
+std::vector<std::pair<int, const dx5::Frame*>> FramesInDrawOrder(const dx5::Graph& g)
+{
+    std::vector<std::pair<int, const dx5::Frame*>> order;
+    order.reserve(g.frames.size());
+    for (const dx5::Frame& f : g.frames) {
+        int depth = 0;
+        for (const dx5::Frame* parent = g.FindFrame(f.parent); parent; parent = g.FindFrame(parent->parent))
+            ++depth;
+        order.emplace_back(depth, &f);
+    }
+    std::stable_sort(order.begin(), order.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    return order;
+}
+
 RECT FrameRect(uint32_t id, const dx5::FrameLayout& layout)
 {
     const dx5::Box box = dx5::FrameBox(G(), id, layout);
@@ -538,8 +553,11 @@ HitInfo HitTest(POINT p)
         return {Hit::Title, n.id, 0};
     }
     const auto layout = FrameLay();
-    for (auto it = g.frames.rbegin(); it != g.frames.rend(); ++it)
-        if (In(FrameTitleRect(FrameRect(it->id, layout), layout), p)) return {Hit::FrameTitle, it->id};
+    const auto frames = FramesInDrawOrder(g);
+    for (auto it = frames.rbegin(); it != frames.rend(); ++it) {
+        const uint32_t id = it->second->id;
+        if (In(FrameTitleRect(FrameRect(id, layout), layout), p)) return {Hit::FrameTitle, id};
+    }
     return {Hit::Canvas, 0, 0};
 }
 
@@ -1232,7 +1250,8 @@ void PaintFrames(HDC dc, const RECT& canvas)
     HBITMAP pixel = CreateCompatibleBitmap(dc, 1, 1);
     HGDIOBJ old = SelectObject(swatch, pixel);
     SelectObject(dc, g_win.zBold);
-    for (const dx5::Frame& f : G().frames) {
+    for (const auto& entry : FramesInDrawOrder(G())) {
+        const dx5::Frame& f = *entry.second;
         const RECT r = FrameRect(f.id, layout);
         RECT visible;
         if (!IntersectRect(&visible, &r, &canvas)) continue;
@@ -1616,18 +1635,18 @@ void ClearMove()
     g_win.frameMoveBefore = {};
 }
 
-bool PrepareMove(const std::vector<uint32_t>& nodes)
+bool PrepareMove(const std::vector<uint32_t>& nodes, const std::vector<uint32_t>& parts)
 {
     ClearMove();
     const dx5::Graph& g = G();
     auto covered = [&](uint32_t frame) {
         while (const dx5::Frame* f = g.FindFrame(frame)) {
-            if (PartPicked(frame)) return true;
+            if (std::find(parts.begin(), parts.end(), frame) != parts.end()) return true;
             frame = f->parent;
         }
         return false;
     };
-    for (uint32_t id : g_win.parts) {
+    for (uint32_t id : parts) {
         if (const dx5::Frame* f = g.FindFrame(id)) {
             if (!covered(f->parent)) g_win.moveFrames.push_back(id);
         } else if (const dx5::Reroute* r = g.FindReroute(id)) {
@@ -1644,7 +1663,7 @@ bool PrepareMove(const std::vector<uint32_t>& nodes)
 bool StartGrab(const char* label, bool keepOnCancel)
 {
     if (!g_win.s || g_win.view != View::Nodes || g_win.drag != Drag::None) return false;
-    if (!PrepareMove(PickedNodes())) return false;
+    if (!PrepareMove(PickedNodes(), g_win.parts)) return false;
 
     g_win.start = g_win.now = CursorInEditor();
     g_win.moved = false;
@@ -3081,7 +3100,20 @@ void PastePicked(const std::string& text, const char* label)
     const auto [x, y] = ToGraph(CursorInEditor());
     std::string why;
     dx5::Graph& g = G();
-    auto ids = dx5::PasteNodes(g, text, x, y, &why);
+    std::string nodesOnly;
+    bool omittedParts = false;
+    if (!g_win.frames.empty() && g_win.frames.back().expr && !text.empty()) {
+        dx5::Graph clip;
+        if (!dx5::Parse(text, &clip, &why)) return Refused(why);
+        omittedParts = !clip.frames.empty() || !clip.reroutes.empty();
+        if (omittedParts) {
+            clip.frames.clear();
+            clip.reroutes.clear();
+            dx5::TidyViewParts(clip);
+            nodesOnly = dx5::Serialize(clip);
+        }
+    }
+    auto ids = dx5::PasteNodes(g, omittedParts ? nodesOnly : text, x, y, &why);
     if (ids.empty()) {
         if (!why.empty()) Refused(why);
         return;
@@ -3113,6 +3145,7 @@ void PastePicked(const std::string& text, const char* label)
     g_win.selected = nodes.empty() ? 0 : nodes.back();
     if (const dx5::Node* n = g.Find(g_win.selected)) g_win.lastAddedKey = n->key;
     g_win.multi = std::move(nodes);
+    if (omittedParts) Refused("Frames and reroutes cannot go inside an Expression");
     if (!StartGrab(label, true)) {
         Save(label);
         Redraw();
@@ -3172,12 +3205,22 @@ void NodeMenu(POINT client, uint32_t node)
     bool ok = false;
     const char* what = "";
     if (id == N_OPEN) return OpenNode(node);
-    if (id == N_GROUP) return GroupPicked();
-    if (id == N_DELETE) return DeletePicked();
     if (id == N_REMOVE_FROM_FRAME) {
-        if (const dx5::Node* target = G().Find(node); target && dx5::RemoveFromFrame(G(), {target->key}, {}))
+        const auto picked = PickedNodes();
+        const bool inSelection = std::find(picked.begin(), picked.end(), node) != picked.end();
+        const auto nodes = inSelection ? picked : std::vector<uint32_t>{node};
+        std::vector<std::string> keys;
+        for (uint32_t selected : nodes)
+            if (const dx5::Node* target = G().Find(selected)) keys.push_back(target->key);
+        if (dx5::RemoveFromFrame(G(), keys, inSelection ? g_win.parts : std::vector<uint32_t>{}))
             Save("remove from frame");
         return Redraw();
+    }
+    if (id == N_GROUP || id == N_DELETE) {
+        g_win.selected = node;
+        g_win.parts.clear();
+        if (id == N_GROUP) return GroupPicked();
+        return DeletePicked();
     }
     if (id == N_COPY) ok = dx5::CopyGroupForSelf(G(), node, &name), what = "copy group";
     else if (id == N_UNGROUP) ok = dx5::UngroupNode(G(), node), what = "ungroup";
@@ -3406,6 +3449,13 @@ void TestEnd()
     if (g_test.closeAtEnd) PostMessageW(g_win.wnd, WM_CLOSE, 0, 0);
 }
 
+const dx5::Reroute* TestReroute(double n)
+{
+    const auto& reroutes = G().reroutes;
+    if (n < 1 || n > reroutes.size() || std::floor(n) != n) return nullptr;
+    return &reroutes[(size_t)n - 1];
+}
+
 void TestStep(const std::string& line)
 {
     const std::vector<std::string> w = Words(line);
@@ -3556,11 +3606,9 @@ void TestStep(const std::string& line)
         g_test.cursor = {(r.left + r.right) / 2, (r.top + r.bottom) / 2};
         PostMouse(WM_MOUSEMOVE, g_test.cursor);
     } else if (c == "point" && w.size() >= 3 && w[1] == "reroute") {
-        const double index = num(2);
-        if (index < 1 || index > G().reroutes.size() || std::floor(index) != index)
-            return Check(false, "no such point: " + line);
-        const dx5::Reroute& r = G().reroutes[(size_t)index - 1];
-        g_test.cursor = ToScreen({r.x, r.y});
+        const dx5::Reroute* r = TestReroute(num(2));
+        if (!r) return Check(false, "no such point: " + line);
+        g_test.cursor = ToScreen({r->x, r->y});
         PostMouse(WM_MOUSEMOVE, g_test.cursor);
     } else if (c == "point") {
         POINT p{};
@@ -3679,6 +3727,13 @@ void TestStep(const std::string& line)
             return keys == members;
         });
         Check(found == (c == "expect-frame"), line);
+    } else if (c == "expect-frame-order") {
+        std::vector<std::string> names;
+        for (const auto& entry : FramesInDrawOrder(G())) names.push_back(entry.second->name);
+        Check(std::vector<std::string>(w.begin() + 1, w.end()) == names, line);
+    } else if (c == "expect-reroute-pos") {
+        const dx5::Reroute* r = w.size() == 4 ? TestReroute(num(1)) : nullptr;
+        Check(r && std::abs(r->x - num(2)) < 1e-8 && std::abs(r->y - num(3)) < 1e-8, line);
     } else if (c == "expect-reroutes") {
         const size_t count = G().reroutes.size();
         Check(w.size() == 2 && count == num(1), line + " (it is " + std::to_string(count) + ")");
@@ -3937,15 +3992,20 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 g_win.selected = 0, g_win.multi.clear();
                 g_win.parts.clear();
             }
-            if (!PartPicked(hi.node)) g_win.parts.push_back(hi.node);
+            const auto part = std::find(g_win.parts.begin(), g_win.parts.end(), hi.node);
+            const bool deselected = part != g_win.parts.end();
+            if (deselected) g_win.parts.erase(part);
+            else g_win.parts.push_back(hi.node);
             if (hi.what == Hit::Reroute && Held(VK_CONTROL)) {
                 g_win.wireReroute = hi.node;
                 dx5::RerouteRoot(G(), hi.node, &g_win.dragNode, &g_win.dragIndex);
                 g_win.drag = Drag::Wire;
-            } else if (PrepareMove(PickedNodes())) {
-                g_win.drag = Drag::Move;
+            } else {
+                const bool canMove = deselected ? PrepareMove({}, {hi.node}) : PrepareMove(PickedNodes(), g_win.parts);
+                if (canMove) g_win.drag = Drag::Move;
             }
         } else if (hi.what == Hit::Title) {
+            bool deselected = false;
             if (!shift && std::find(g_win.multi.begin(), g_win.multi.end(), hi.node) == g_win.multi.end())
                 g_win.parts.clear();
             if (shift) {
@@ -3953,14 +4013,17 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 if (g_win.selected && std::find(g_win.multi.begin(), g_win.multi.end(), g_win.selected) == g_win.multi.end())
                     g_win.multi.push_back(g_win.selected);
                 auto it = std::find(g_win.multi.begin(), g_win.multi.end(), hi.node);
-                if (it != g_win.multi.end()) g_win.multi.erase(it);
+                deselected = it != g_win.multi.end();
+                if (deselected) g_win.multi.erase(it);
                 else g_win.multi.push_back(hi.node);
             } else if (std::find(g_win.multi.begin(), g_win.multi.end(), hi.node) == g_win.multi.end()) {
                 g_win.multi.clear();
             }
-            g_win.selected = hi.node;
+            if (!deselected) g_win.selected = hi.node;
+            else if (g_win.selected == hi.node) g_win.selected = g_win.multi.empty() ? 0 : g_win.multi.back();
             g_win.drag = Drag::Move;
-            PrepareMove(PickedNodes());
+            if (deselected) PrepareMove({hi.node}, {});
+            else PrepareMove(PickedNodes(), g_win.parts);
         } else if (hi.what == Hit::GroupOpen) {
             g_win.selected = hi.node;
             OpenNode(hi.node);
@@ -4310,8 +4373,6 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (hi.what == Hit::Canvas) AddMenu(p);
         else if (hi.what == Hit::Value) ValueMenu(p, hi.node, hi.index, hi.axis);
         else if (hi.what == Hit::Title || hi.what == Hit::GroupOpen || hi.what == Hit::OpRow || hi.what == Hit::ExprText) {
-            g_win.selected = hi.node;
-            g_win.parts.clear();
             NodeMenu(p, hi.node);
         }
         else if (hi.what == Hit::InPort) {

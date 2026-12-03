@@ -1,0 +1,24 @@
+DupliX graph 5
+revision 1
+nextid 15
+node 1 grid 30 90 g
+node 2 set_scale 425 65 s
+in 2 geometry link 1 0 via 5
+node 3 set_scale 425 320 t
+node 4 output 680 65 out
+in 4 geometry link 2 0
+node 6 math 150 520 ma op=add
+node 7 math 245 520 mb op=add
+in 7 a link 6 0 via 10
+node 8 math 535 520 mp op=add
+node 9 expr 770 310 formula
+in 9 x const f:3
+text 9 x + 1
+reroute 5 315 138 node 1 0
+reroute 10 410 495 node 6 0
+frame 12 13 - Child
+fnode 12 ma
+frame 13 0 - Parent
+fnode 13 mp
+frame 14 0 - Overlay
+fnode 14 mb
