@@ -105,6 +105,11 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 - Set Rotation の Rotation の入力は float3（度）も受け付ける（01 の「型の変換」）。
 - Set Order は `q`・`s` を付け替える（下の「Order」）。
 
+### Merge
+
+- 入力の数を変えられる（`merge(a, b, c, …)`）。いちばん外の配列をつなぐ。ID は入力の番号 k ごと（02 の「経路の ID」）。
+- 入れ子 `merge(merge(a, b), c)` をまとめて読むことはしない（鎖を足すと前の鎖の ID が変わることがあるため）。**筆者の判断**
+
 ### Delete
 
 - `selection:` が真の要素を除く。後の `index` と `count` は詰まる。ID は変わらない。
