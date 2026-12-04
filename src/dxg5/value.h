@@ -73,7 +73,10 @@ struct Value {
     bool b() const { return i != 0; }
 };
 
+// Components of a value in an input row. For Rotation they are AE-order Euler angles in degrees.
+Vec3 XYZComponents(const Value& v);
 Value XYZComponent(const Value& v, int axis);
+void SetXYZComponent(Value& v, int axis, double component);
 Mat4 AsXform(const Value& v);
 
 // Structural inputs round halves away from zero (design v4 8.1).

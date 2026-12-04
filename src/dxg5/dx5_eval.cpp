@@ -390,16 +390,16 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
     }
     if (HasAdapter(*s)) {
         // the components one by one (Rack design 6.6): a wired one from its wire, the others from the value
-        Value base;
-        if (!Convert(s->value, Type::Vector, &base)) base = Value::V({});
+        const Vec3 base = XYZComponents(s->value);
+        const double defaults[] = {base.x, base.y, base.z};
         Column parts[3];
         size_t n0 = 1;
         for (int a = 0; a < 3; a++) {
-            const double v = a == 0 ? base.v.x : a == 1 ? base.v.y : base.v.z;
-            parts[a] = s->part[a].from ? Field(s->part[a].from, s->part[a].output, ctx) : One(Value::F(v));
+            parts[a] = s->part[a].from ? Field(s->part[a].from, s->part[a].output, ctx) : One(Value::F(defaults[a]));
             n0 = std::max(n0, parts[a].size());
         }
-        Column c = MakeColumn(s->value.type == Type::Int3 ? Type::Int3 : Type::Vector, n0, base);
+        const Type type = s->value.type == Type::Int3 || s->value.type == Type::Rotation ? s->value.type : Type::Vector;
+        Column c = MakeColumn(type, n0, s->value);
         for (size_t k = 0; k < n0; k++) {
             double x[3];
             for (int a = 0; a < 3; a++) x[a] = AsFloat(parts[a].Get(parts[a].size() == 1 ? 0 : k));
@@ -408,20 +408,21 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
         return c;
     }
     if (!s->link.from) return One(s->value);
-    Column source = Field(s->link.from, s->link.output, ctx);
-
-    Type expected = MathInputType(g_, n, (int)(s - n.inputs.data()));
+    const int inputIndex = (int)(s - n.inputs.data());
+    Type expected = MathInputType(g_, n, inputIndex);
     if (expected == Type::Any) {
         const NodeDef* d = Def(n.type);
         const int k = d ? d->Input(input) : -1;
         if (k >= 0) expected = d->inputs[k].type;
     }
+    if (expected == Type::Rotation && n.type == "set_rotation" && !LinkActive(g_, n, inputIndex)) return One(s->value);
+    Column source = Field(s->link.from, s->link.output, ctx);
     expected = InputValueType(n, expected, source.type);
-    if (!IsXYZ(expected) || expected == source.type || !TypeFits(source.type, expected)) return source;
+    if ((!IsXYZ(expected) && expected != Type::Rotation) || expected == source.type || !TypeFits(source.type, expected)) return source;
 
-    Column vector = MakeColumn(expected, source.size(), Value::V({}));
-    for (size_t k = 0; k < source.size(); ++k) vector.Set(k, source.Get(k));
-    return vector;
+    Column converted = MakeColumn(expected, source.size(), Value::V({}));
+    for (size_t k = 0; k < source.size(); ++k) converted.Set(k, source.Get(k));
+    return converted;
 }
 
 Value Evaluator::Single(const Node& n, const std::string& input)

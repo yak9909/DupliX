@@ -162,6 +162,7 @@ struct Win {
     uint32_t dragNode = 0;
     int dragIndex = 0, dragAxis = -1;
     double startX = 0, startY = 0, startValue = 0;
+    dx5::Quat startRotation;
     std::vector<uint32_t> moveItems;
     std::vector<MoveOrigin> moveFrom;
     std::vector<uint32_t> moveFrames;
@@ -359,9 +360,7 @@ std::string SlotName(const dx5::Node& n, int k, int axis)
 }
 double Component(const dx5::InputSlot& s, int axis)
 {
-    dx5::Value v;
-    if (!dx5::Convert(s.value, dx5::Type::Vector, &v)) return 0;
-    return axis == 0 ? v.v.x : axis == 1 ? v.v.y : v.v.z;
+    return dx5::AsFloat(dx5::XYZComponent(s.value, axis));
 }
 // ---- layout ----
 RECT CanvasRect()
@@ -1183,7 +1182,7 @@ int TextW(HDC dc, const std::string& s)
 std::string ComponentText(const dx5::InputSlot& in, int axis)
 {
     const dx5::Value v = dx5::XYZComponent(in.value, axis);
-    return v.type == dx5::Type::Int ? std::to_string(v.i) : FloatText(Component(in, axis));
+    return v.type == dx5::Type::Int ? std::to_string(v.i) : FloatText(v.f);
 }
 
 // A vector input as Blender draws it (Rack design 7.1, 7.2): its name's row, then a box a component with the
@@ -1195,7 +1194,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
     const RECT r = NodeRect(n);
     const int dims = VecDims(n, i);
     const dx5::InputDef* def = InDef(n, in.name);
-    const dx5::Type type = def && def->type == dx5::Type::Int3 ? dx5::Type::Int3 : dx5::Type::Vector;
+    const dx5::Type type = def && def->HasXYZComponents() ? def->type : dx5::Type::Vector;
     const int nameRow = InputRow(n, i);
     const RECT nr = {r.left + Z(10), RowTop(n, nameRow), r.right - Z(10), RowTop(n, nameRow + 1)};
     Text(dc, name, nr, kDim, DT_LEFT);
@@ -3329,7 +3328,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
     const dx5::InputSlot whole = n->inputs[index];
     const dx5::InputDef* d = InDef(*n, whole.name);
     if (d && d->type == dx5::Type::Geometry) return;
-    if (axis > 2 || (axis >= 0 && (!d || !dx5::IsXYZ(d->type)))) axis = -1;
+    if (axis > 2 || (axis >= 0 && (!d || !d->HasXYZComponents() || axis >= d->dims))) axis = -1;
     // the row as the operations name it ("count.x") and its own wire
     dx5::InputSlot slot = whole;
     if (axis >= 0) slot.name += std::string(".") + (char)('x' + axis), slot.link = whole.part[axis];
@@ -3387,10 +3386,9 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         else Refused("cannot expose this value");
     } else if (id == M_RESET) {
         if (d && axis >= 0) {
-            dx5::Value v;
-            if (!dx5::Convert(d->dflt, dx5::Type::Vector, &v)) v = dx5::Value::V({});
+            const double v = dx5::AsFloat(dx5::XYZComponent(d->dflt, axis));
             dx5::Disconnect(G(), node, slot.name);
-            if (dx5::SetConst(G(), node, slot.name, axis == 0 ? v.v.x : axis == 1 ? v.v.y : v.v.z)) Save("reset value");
+            if (dx5::SetConst(G(), node, slot.name, v)) Save("reset value");
         } else if (d) {
             dx5::Node* q = G().Find(node);
             dx5::InputSlot* qs = q ? q->In(slot.name) : nullptr;
@@ -3707,6 +3705,7 @@ void FitAll()
 //   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
 //   expect-title KEY TEXT | expect-title-color KEY REFERENCE
 //   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value", "none", or "from KEY")
+//   expect-value KEY INPUT.x|y|z NUMBER
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
 //   expect-macro-listed I|M N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
@@ -4211,12 +4210,20 @@ void TestStep(const std::string& line)
         const dx5::Node* n = w.size() == 3 ? NodeByKey(w[1]) : nullptr;
         const dx5::Node* reference = w.size() == 3 ? NodeByKey(w[2]) : nullptr;
         Check(n && reference && TitleColor(*n) == TitleColor(*reference), line);
-    } else if (c == "expect-const" || c == "expect-link") {
+    } else if (c == "expect-const" || c == "expect-link" || c == "expect-value") {
         const dx5::Node* n = w.size() > 2 ? NodeByKey(w[1]) : nullptr;
         std::string base = w.size() > 2 ? w[2] : "";
         int axis = -1;
         if (dx5::PartName(base, nullptr, &axis)) base = base.substr(0, base.size() - 2);  // a vector's row
         const dx5::InputSlot* in0 = n ? n->In(base) : nullptr;
+        if (c == "expect-value") {
+            if (w.size() != 4 || !in0 || axis < 0 ||
+                !VecRows(*n, (int)(in0 - n->inputs.data())) || axis >= VecDims(*n, (int)(in0 - n->inputs.data())))
+                return Check(false, line + " (no component row)");
+            const double actual = Component(*in0, axis);
+            Check(std::abs(actual - num(3)) < 1e-9, line + " (it is " + dx5::Num(actual) + ")");
+            return;
+        }
         dx5::InputSlot row;
         if (in0) row = *in0;
         if (in0 && axis >= 0) row.link = in0->part[axis], row.value = dx5::Value::F(Component(*in0, axis));
@@ -4427,6 +4434,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                     g_win.dragNode = n->id, g_win.dragIndex = sh->input, g_win.dragAxis = sh->axis, g_win.rackEditRect = sh->r;
                     g_win.drag = Drag::Scrub;
                     g_win.startValue = sh->axis >= 0 ? Component(n->inputs[sh->input], sh->axis) : dx5::AsFloat(n->inputs[sh->input].value);
+                    g_win.startRotation = n->inputs[sh->input].value.q;
                     static uint64_t rackDrags = 0;
                     g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++rackDrags + 0x8000;
                     g_win.liveWrites = 0;
@@ -4573,6 +4581,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_win.drag = Drag::Scrub;
             g_win.dragAxis = hi.axis;
             g_win.startValue = hi.axis >= 0 ? Component(n->inputs[hi.index], hi.axis) : dx5::AsFloat(n->inputs[hi.index].value);
+            g_win.startRotation = n->inputs[hi.index].value.q;
             static uint64_t drags = 0;
             g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++drags;  // a new drag
             g_win.liveWrites = 0;
@@ -4643,10 +4652,16 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 const int ax = g_win.dragAxis;
                 const std::string name = SlotName(*n, g_win.dragIndex, ax);
                 const double before = ax >= 0 ? Component(n->inputs[g_win.dragIndex], ax) : dx5::AsFloat(n->inputs[g_win.dragIndex].value);
-                dx5::SetConst(G(), n->id, name, g_win.startValue + dx * step);
+                dx5::Value& value = n->inputs[g_win.dragIndex].value;
+                const bool rotation = value.type == dx5::Type::Rotation;
+                const dx5::Quat beforeRotation = value.q;
+                // Reuse the start angles throughout the drag, even when the displayed Euler axes flip.
+                if (rotation) value.q = g_win.startRotation;
+                if (!dx5::SetConst(G(), n->id, name, g_win.startValue + dx * step) && rotation)
+                    value.q = beforeRotation;
                 const dx5::Node* after = G().Find(g_win.dragNode);
                 const double now = !after ? before : ax >= 0 ? Component(after->inputs[g_win.dragIndex], ax) : dx5::AsFloat(after->inputs[g_win.dragIndex].value);
-                if (after && now != before) {
+                if (after && (rotation ? !dx5::SameRotation(beforeRotation, value.q, 1e-12) : now != before)) {
                     Save("drag value", g_win.dragSerial, true);
                     g_win.liveWrites++;
                     WriteLiveNow();  // the idle hook does not come while the mouse goes on moving (12/01)

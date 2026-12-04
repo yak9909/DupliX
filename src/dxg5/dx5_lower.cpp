@@ -1,6 +1,7 @@
 // DupliX 2 (design v5, 4.2, 5.1, 8, 9, 11): code -> graph. A call is a node, an argument a wire; an expression
 // made of operators, math functions and input values (attributes, macros, time, variables) is one Expression node.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -1030,7 +1031,7 @@ private:
             }
             if (!in.context.empty()) sub.lambda.clear();
             // A nonconstant XYZ constructor can form an adapter on a three-component input.
-            if (IsXYZ(in.type) && in.dims == 3 && x.second->kind == Expr::Call &&
+            if (in.HasXYZComponents() && in.dims == 3 && x.second->kind == Expr::Call &&
                 (x.second->text == "vec" || (in.type == Type::Int3 && x.second->text == "int3")) &&
                 x.second->args.size() == 3 && x.second->named.empty()) {
                 // each component a number, a macro or a variable (Rack design 6.6); other formulas stay an Expression
@@ -1046,8 +1047,24 @@ private:
                 };
                 Value cv;
                 if (!EvalConst(*x.second, &cv) && simple(*x.second->args[0]) && simple(*x.second->args[1]) && simple(*x.second->args[2])) {
-                    for (int a = 0; a < 3; a++) parts.push_back({in.name + "." + char('x' + a), x.second->args[a].get()});
-                    continue;
+                    auto constantAngle = [&](int axis) {
+                        const Expr& c = *x.second->args[axis];
+                        Value value;
+                        if (EvalConst(c, &value)) return AsFloat(value);
+                        const Ref* r = Var(c.text);
+                        return r && r->constant ? AsFloat(r->value) : 0.0;
+                    };
+                    // Quaternion defaults use canonical Euler angles. Keep a whole float3 if
+                    // converting its constant axes to that form would change a wired rotation.
+                    bool fitsAdapter = true;
+                    if (in.type == Type::Rotation) {
+                        const double y = constantAngle(1), z = constantAngle(2);
+                        fitsAdapter = std::abs(y) <= 90 && (std::abs(y) < 90 - 1e-12 || z == 0);
+                    }
+                    if (fitsAdapter) {
+                        for (int a = 0; a < 3; a++) parts.push_back({in.name + "." + char('x' + a), x.second->args[a].get()});
+                        continue;
+                    }
                 }
             }
             Ref v;
@@ -1076,7 +1093,7 @@ private:
             int axis = -1;
             PartName(x.first, &base, &axis);
             const int k = d->Input(base);
-            if (k < 0 || !IsXYZ(d->inputs[k].type)) return Err(x.second->pos, e.text + "() has no input '" + x.first + "'");
+            if (k < 0 || !d->inputs[k].HasXYZComponents()) return Err(x.second->pos, e.text + "() has no input '" + x.first + "'");
             const InputDef& in = d->inputs[k];
             Env sub = env;
             Attrs ctxAttrs;
@@ -1096,11 +1113,8 @@ private:
             argField |= v.field;
             InputSlot* s = g_.Find(id)->In(base);
             if (v.constant) {
-                Value vec;
-                if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
                 const double c = AsFloat(v.value);
-                (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = in.structural ? (double)RoundHalfAway(c) : c;
-                Convert(vec, in.type, &s->value);
+                SetXYZComponent(s->value, axis, in.structural ? (double)RoundHalfAway(c) : c);
                 s->part[axis] = {};
             } else {
                 s->part[axis] = {v.node, v.output};

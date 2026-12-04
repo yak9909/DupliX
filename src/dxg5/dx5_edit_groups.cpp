@@ -276,10 +276,14 @@ bool UngroupNode(Graph& g, uint32_t node)
                 into = {};
                 if (gs && axis < 0) value = gs->value;
                 if (gs && axis >= 0) {
-                    Value vector = Value::V({});
-                    Convert(value, Type::Vector, &vector);
-                    (axis == 0 ? vector.v.x : axis == 1 ? vector.v.y : vector.v.z) = AsFloat(gs->value);
-                    value = vector;
+                    if (value.type == Type::Rotation) {
+                        SetXYZComponent(value, axis, AsFloat(gs->value));
+                    } else {
+                        Value vector = Value::V({});
+                        Convert(value, Type::Vector, &vector);
+                        (axis == 0 ? vector.v.x : axis == 1 ? vector.v.y : vector.v.z) = AsFloat(gs->value);
+                        value = vector;
+                    }
                 }
             }
             return;

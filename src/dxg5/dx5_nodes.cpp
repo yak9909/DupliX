@@ -13,6 +13,7 @@ InputDef In(const char* n, Type t, Value d, const char* ctx = "")
 {
     InputDef i;
     i.name = n, i.type = t, i.dflt = d, i.context = ctx;
+    if (t == Type::Rotation) i.dims = 0;
     return i;
 }
 InputDef Field(const char* n, Type t, Value d, const char* ctx = "geometry")
@@ -91,6 +92,7 @@ std::vector<NodeDef> Base()
     }
     d.push_back(Set("set_position", "Set Position", "position", Type::Vector, Value::V({0, 0, 0})));
     d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Quat{})));
+    d.back().inputs[1].dims = 3;
     d.push_back(Set("set_scale", "Set Scale", "scale", Type::Vector, Value::V({1, 1, 1})));
     d.push_back(Set("set_conv", "Set Conv", "conv", Type::Xform, Value::X(Mat4{})));
     d.push_back(Set("set_opacity", "Set Opacity", "opacity", Type::Float, Value::F(1)));

@@ -448,8 +448,11 @@ bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
     InputSlot* s = n->In(base);
     const InputDef* d = DefOf(g, id, base);
     if (!s || !d || axis >= d->dims) return false;
-    const Type type = n->type == "vmath" ? MathInputType(g, *n, (int)(s - n->inputs.data())) : d->type;
-    if (!IsXYZ(type)) return false;
+    if (n->type == "vmath") {
+        if (!IsXYZ(MathInputType(g, *n, (int)(s - n->inputs.data())))) return false;
+    } else if (!d->HasXYZComponents()) {
+        return false;
+    }
     *r = {s, axis, d};
     return true;
 }
@@ -509,13 +512,6 @@ std::string FieldConnectionRefusal(const Graph& g, uint32_t from, int output, co
     return PropagatesField(to, target.slot->name, names) ? DownstreamFieldRefusal(g, to) : "";
 }
 
-void SetComponent(InputSlot* s, int axis, double v)
-{
-    Value vec;
-    if (!Convert(s->value, Type::Vector, &vec)) vec = Value::V({});
-    (axis == 0 ? vec.v.x : axis == 1 ? vec.v.y : vec.v.z) = v;
-    Convert(vec, s->value.type == Type::Int3 ? Type::Int3 : Type::Vector, &s->value);
-}
 }  // namespace
 
 Link* InputLink(Graph& g, uint32_t to, const std::string& input)
@@ -580,7 +576,7 @@ bool SupportsVectorRows(const Graph& g, const Node& n, int k)
     if (IsMathFamily(n.type)) return false;
     const NodeDef* d = DefFor(g, n.type);
     const int in = d ? d->Input(n.inputs[k].name) : -1;
-    return in >= 0 && IsXYZ(d->inputs[in].type);
+    return in >= 0 && d->inputs[in].HasXYZComponents();
 }
 
 namespace {
@@ -684,7 +680,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {
         if (!std::isfinite(v)) return false;
         v = CleanFloat(v);
-        SetComponent(pr.slot, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
+        SetXYZComponent(pr.slot->value, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
         pr.slot->part[pr.axis] = {};
         return true;
     }
@@ -693,7 +689,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     if (!s || !std::isfinite(v)) return false;
     v = CleanFloat(v);  // the decimal the edit stands for (a drag of 0.1 steps, a typed 0.1 + 0.2)
     const InputDef* d = DefOf(g, id, input);
-    if ((d && d->type == Type::Xform) ||
+    if ((d && (d->type == Type::Xform || d->type == Type::Rotation)) ||
         MathInputType(g, *n, static_cast<int>(s - n->inputs.data())) == Type::Xform)
         return false;
     Value x = Value::F(v);
@@ -733,11 +729,11 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
     Value v;
     if (!EvalConst(*e, &v)) return no("a formula goes in an Expression node");
     if (part) {
-        if (IsXYZ(v.type) || v.type == Type::Xform) return no(input + " is one number");
+        if (IsXYZ(v.type) || v.type == Type::Xform || v.type == Type::Rotation) return no(input + " is one number");
         return SetConst(g, id, input, AsFloat(v)) || no("cannot set " + input);
     }
     const InputDef* def = DefOf(g, id, input);
-    if (IsXYZ(v.type) || v.type == Type::Xform) {
+    if (IsXYZ(v.type) || v.type == Type::Xform || (def && def->type == Type::Rotation && v.type == Type::Rotation)) {
         InputSlot* s = n->In(input);
         Value c;
         if (def && !Convert(v, InputValueType(*n, def->type, v.type), &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
@@ -1086,9 +1082,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
         const bool isInt = pr.def->structural || pr.def->type == Type::Int3;
         const int k = FreeMacro(g, isInt);
         if (k < 0) return false;
-        Value vec;
-        if (!Convert(pr.slot->value, Type::Vector, &vec)) vec = Value::V({});
-        const double v = pr.axis == 0 ? vec.v.x : pr.axis == 1 ? vec.v.y : vec.v.z;
+        const double v = AsFloat(XYZComponent(pr.slot->value, pr.axis));
         if (!LinkMacro(g, id, input, isInt, k)) return false;
         MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
         m.name = InputLabel(*pr.def) + " " + char('X' + pr.axis);

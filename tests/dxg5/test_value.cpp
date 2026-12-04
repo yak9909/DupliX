@@ -130,3 +130,32 @@ TEST(quat_rot_round_trip)
                               QuatXYZ(50, 90, -40), QuatXYZ(25, -60, 121)};
     for (const Quat& q : rotations) CHECK(SameRotation(ToQuat(ToRot(q)), q, 1e-12));
 }
+
+TEST(vector_converts_to_rotation)
+{
+    Value out;
+    CHECK(TypeFits(Type::Vector, Type::Rotation));
+    CHECK(Convert(Value::V({10, 20, 30}), Type::Rotation, &out));
+    CHECK(out.type == Type::Rotation);
+    const Rot actual = ToRot(out.q);
+    const Rot expected = RotXYZ(10, 20, 30);
+    for (int i = 0; i < 9; ++i) CHECK_NEAR(actual.m[i], expected.m[i], 1e-12);
+}
+
+TEST(rotation_euler_display)
+{
+    const Value rotation = Value::R(QuatXYZ(10, 20, 30));
+    CHECK_NEAR(AsFloat(XYZComponent(rotation, 0)), 10, 1e-9);
+    CHECK_NEAR(AsFloat(XYZComponent(rotation, 1)), 20, 1e-9);
+    CHECK_NEAR(AsFloat(XYZComponent(rotation, 2)), 30, 1e-9);
+
+    for (const double y : {-90.0, 90.0}) {
+        const Value locked = Value::R(QuatXYZ(10, y, 30));
+        const double x = AsFloat(XYZComponent(locked, 0));
+        const double displayedY = AsFloat(XYZComponent(locked, 1));
+        const double z = AsFloat(XYZComponent(locked, 2));
+        CHECK_NEAR(displayedY, y, 1e-9);
+        CHECK(z == 0);
+        CHECK(SameRotation(QuatXYZ(x, displayedY, z), locked.q, 1e-12));
+    }
+}

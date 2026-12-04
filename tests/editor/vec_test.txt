@@ -238,4 +238,38 @@ up
 expect-adapter t position no
 expect-adapter t rotation no
 expect-code-has rotation: m2
+
+# Set Rotation edits a quaternion through its degree fields.
+point 690 690
+hold shift
+key a
+release shift
+type set rotation
+menu-click Set Rotation
+hold alt
+click
+release alt
+expect-title last Set Rotation
+point last value rotation.z
+click
+edit 45
+expect-value last rotation.z 45
+expect-code-has rotation: quat(
+
+# Crossing gimbal lock during a drag keeps using the angles at its start.
+point last value rotation.y
+down
+move 110 0 11
+up
+expect-value last rotation.y 70
+expect-value last rotation.z -135
+
+point m2 out 0
+down
+move 10 0 2
+point last in rotation.z
+expect-popout last rotation yes
+up
+expect-adapter last rotation yes
+expect-part last rotation z m2
 end

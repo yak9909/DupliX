@@ -3,8 +3,10 @@
 #include <cmath>
 #include <string>
 
+#include "dxg5/edit.h"
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
+#include "dxg5/lang.h"
 #include "graph/eval.h"
 #include "test.h"
 
@@ -53,6 +55,83 @@ B SinGraph(int n)
 }
 
 }  // namespace
+
+TEST(vector_into_rotation)
+{
+    Graph g;
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph("r = set_rotation(points(1), vec(0, 0, 90))\noutput(r)\n", Graph(), &g, &errors, &notes));
+    const Node* rotation = g.FindKey("r");
+    if (!rotation) return;
+    const auto result = Evaluate(g, Ctx());
+    CHECK(result.elements.size() == 1);
+    const Rot expected = RotXYZ(0, 0, 90);
+    if (result.elements.size() == 1)
+        for (int i = 0; i < 9; ++i) CHECK_NEAR(result.elements[0].basis[i], expected.m[i], 1e-12);
+
+    const uint32_t target = rotation->id;
+    const uint32_t vector = AddNode(g, "combine_xyz", "angles", 0, 0);
+    CHECK(SetConst(g, vector, "z", 90));
+    CHECK(SetConst(g, target, "rotation.z", 0));
+    CHECK(Connect(g, vector, 0, target, "rotation", nullptr));
+    CHECK(g.Find(target)->In("rotation")->link.from == vector);
+    const auto linked = Evaluate(g, Ctx());
+    CHECK(linked.elements.size() == 1);
+    if (linked.elements.size() == 1)
+        for (int i = 0; i < 9; ++i) CHECK_NEAR(linked.elements[0].basis[i], expected.m[i], 1e-12);
+}
+
+TEST(float_not_into_rotation)
+{
+    CHECK(!TypeFits(Type::Float, Type::Rotation));
+    CHECK(!TypeFits(Type::Int, Type::Rotation));
+    B b;
+    const uint32_t f = b.Add("macro");
+    b.g.Find(f)->setting = 1;
+    const uint32_t r = b.Add("set_rotation");
+    CHECK(!Connect(b.g, f, 0, r, "rotation", nullptr));
+    b.Wire(f, r, "rotation");
+    CHECK(!LinkActive(b.g, *b.g.Find(r), 1));
+}
+
+TEST(rotation_parts_build_rot)
+{
+    B b;
+    const uint32_t p = b.Add("points"), r = b.Add("set_rotation"), o = b.Add("output");
+    const uint32_t f = b.Add("macro");
+    b.g.Find(f)->setting = 1;
+    b.Wire(p, r, "geometry");
+    b.Wire(r, o, "geometry");
+    CHECK(Connect(b.g, f, 0, r, "rotation.z", nullptr));
+    CHECK(HasAdapter(*b.g.Find(r)->In("rotation")));
+    EvalContext c = Ctx();
+    c.macro = [](int, double) { return 45.0; };
+    const auto result = Evaluate(b.g, c);
+    CHECK(result.elements.size() == 1);
+    const Rot expected = RotXYZ(0, 0, 45);
+    if (result.elements.size() == 1)
+        for (int i = 0; i < 9; ++i) CHECK_NEAR(result.elements[0].basis[i], expected.m[i], 1e-12);
+
+    CHECK(SetConst(b.g, r, "rotation.x", 10));
+    CHECK(SetConst(b.g, r, "rotation.y", 20));
+    const std::string saved = Serialize(b.g);
+    CHECK(saved.find("rotation const quat(") != std::string::npos);
+    CHECK(saved.find("rotation.z link ") != std::string::npos);
+    Graph loaded, fromCode;
+    std::vector<Diag> errors, notes;
+    CHECK(Parse(saved, &loaded));
+    CHECK(Serialize(loaded) == saved);
+    CHECK(CodeToGraph(GraphToCode(b.g), b.g, &fromCode, &errors, &notes));
+    const Node* fromCodeRotation = fromCode.FindKey(b.g.Find(r)->key);
+    CHECK(fromCodeRotation && HasAdapter(*fromCodeRotation->In("rotation")));
+    const Rot expectedWithDefaults = RotXYZ(10, 20, 45);
+    for (const Graph* g : {&b.g, &loaded, &fromCode}) {
+        const auto withDefaults = Evaluate(*g, c);
+        CHECK(withDefaults.elements.size() == 1);
+        if (withDefaults.elements.size() == 1)
+            for (int i = 0; i < 9; ++i) CHECK_NEAR(withDefaults.elements[0].basis[i], expectedWithDefaults.m[i], 1e-12);
+    }
+}
 
 TEST(field_sin_index)
 {

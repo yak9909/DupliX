@@ -223,8 +223,33 @@ int64_t AsInt(const Value& v)
 
 Value XYZComponent(const Value& v, int axis)
 {
-    const double x = axis == 0 ? v.v.x : axis == 1 ? v.v.y : v.v.z;
+    const Vec3 xyz = XYZComponents(v);
+    const double x = axis == 0 ? xyz.x : axis == 1 ? xyz.y : xyz.z;
     return v.type == Type::Int3 ? Value::I(RoundHalfAway(x)) : Value::F(x);
+}
+
+Vec3 XYZComponents(const Value& v)
+{
+    if (IsXYZ(v.type)) return v.v;
+    if (v.type == Type::Rotation) {
+        const Rot r = ToRot(v.q);
+        const double cy = std::hypot(r.m[0], r.m[1]);
+        const double y = std::atan2(r.m[2], cy) / kDeg;
+        // R = Rx * Ry * Rz. At gimbal lock, fold Z into X and display Z as zero.
+        if (cy <= 16 * std::numeric_limits<double>::epsilon())
+            return {std::atan2(r.m[7], r.m[4]) / kDeg, y, 0};
+        return {std::atan2(-r.m[5], r.m[8]) / kDeg, y, std::atan2(-r.m[1], r.m[0]) / kDeg};
+    }
+    Value vector;
+    return Convert(v, Type::Vector, &vector) ? vector.v : Vec3{};
+}
+
+void SetXYZComponent(Value& v, int axis, double component)
+{
+    Vec3 xyz = XYZComponents(v);
+    (axis == 0 ? xyz.x : axis == 1 ? xyz.y : xyz.z) = component;
+    const Type type = v.type == Type::Rotation || v.type == Type::Int3 ? v.type : Type::Vector;
+    Convert(Value::V(xyz), type, &v);
 }
 
 bool Convert(const Value& in, Type to, Value* out)
@@ -242,6 +267,10 @@ bool Convert(const Value& in, Type to, Value* out)
     case Type::Int:
         if (in.type != Type::Float && in.type != Type::Bool) return false;
         *out = Value::I(AsInt(in));
+        return true;
+    case Type::Rotation:
+        if (in.type != Type::Vector) return false;
+        *out = Value::R(QuatXYZ(in.v.x, in.v.y, in.v.z));
         return true;
     case Type::Int3:
         if (in.type == Type::Vector) {

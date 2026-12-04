@@ -352,7 +352,7 @@ private:
     {
         if (HasAdapter(s)) {  // the components' wires (Rack design 6.6)
             Value base = s.value;
-            if (!IsXYZ(base.type) && !Convert(base, Type::Vector, &base)) base = Value::V({});
+            if (!IsXYZ(base.type) && base.type != Type::Rotation && !Convert(base, Type::Vector, &base)) base = Value::V({});
             std::string t = base.type == Type::Int3 ? "int3(" : "vec(";
             for (int a = 0; a < 3; a++)
                 t += (a ? ", " : "") +

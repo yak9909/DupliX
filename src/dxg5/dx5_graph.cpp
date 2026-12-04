@@ -371,6 +371,7 @@ bool TypeFits(Type ot, Type it, bool mathOperand)
     if (it == ot) return true;
     if (it == Type::Geometry || ot == Type::Geometry) return false;
     if (it == Type::Any || ot == Type::Any) return true;
+    if (it == Type::Rotation) return ot == Type::Vector;
     if (it == Type::Bool)
         return mathOperand && (ot == Type::Float || ot == Type::Int);
     // Bool already broadcasts in value conversion. A float3 socket only accepts numeric broadcasts.
@@ -385,12 +386,13 @@ bool LinkActive(const Graph& g, const Node& n, int k)
     if (k < 0 || k >= (int)n.inputs.size()) return false;
     const InputSlot& s = n.inputs[k];
     if (!s.link.from) return true;
-    if (!IsMathFamily(n.type)) return true;
-    const MathOpDef* m = MathOpOf(n);
-    if (!m || k >= m->arity) return false;
+    const bool math = IsMathFamily(n.type);
+    if (!math && !(n.type == "set_rotation" && s.name == "rotation")) return true;
+    const MathOpDef* m = math ? MathOpOf(n) : nullptr;
+    if (math && (!m || k >= m->arity)) return false;
     const Node* f = g.Find(s.link.from);
     if (!f) return false;
-    return TypeFits(OutputType(g, *f, s.link.output), m->inTypes[k], true);
+    return TypeFits(OutputType(g, *f, s.link.output), math ? m->inTypes[k] : Type::Rotation, math);
 }
 
 bool NormalizeMath(Node& n)
