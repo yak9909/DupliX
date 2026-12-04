@@ -14,7 +14,8 @@
   - **Task 3a は完了（`ec694df..f60cd8f`）。** 12/04 の利用者の指示「マイグレーションを勝手に足さない。あるものは全部消す」（記憶 `no-migrations`、`implementer-contract.md`、計画 B・C に反映）で、古い保存の扱いは取りやめた。
   - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。
   - **12/05: Task M は完了（`f60cd8f..f11c416`、再レビュー Approved）。** 残りの Minor 3 つ（graph.h の版の履歴のコメント、sep_x/y/z の展開の試験、旧名の拒否の試験で文言を確かめる）は台帳の Task M の行。Task 3 が終わったら、その Codex の続き（`continue_task_id`）で頼む。「{no current context}」は dev-log の表に足した（`de1fa91`）。
-  - **Task 3 は実装済み `29c26a0`**（3 ビルド・核 4,916・台本 9 本 683 件 PASS）。**レビューは Needs fixes**（`task-3-review.md`: 線のある軸がある Rotation の入力で別の軸を打つと回転がずれる、ほか Minor 6）。**直しは Codex `t20261205-004909-63` が作業中**（全部直す。Task M の残りの Minor 3 つも別の commit で同じ依頼に入れた）。終わったら: 差分を確かめ → 範囲を絞って Opus で再レビュー → Task 4 → … → 9、続けて計画 C。
+  - **12/05: Task 3 は完了（`f11c416..5d834fc`、再レビュー Approved）。Task 1g（切り離して動かすのを Alt+ドラッグに。要件 `task-1g-brief.md`、冒頭の訂正を読む）を Codex `t20261205-015456-65` が実装中。** その後 Task 4（`task-4-brief.md` 済み）→ 5 → … → 9。
+  - （古い記録）**Task 3 は実装済み `29c26a0`**（3 ビルド・核 4,916・台本 9 本 683 件 PASS）。**レビューは Needs fixes**（`task-3-review.md`: 線のある軸がある Rotation の入力で別の軸を打つと回転がずれる、ほか Minor 6）。**直しは Codex `t20261205-004909-63` が作業中**（全部直す。Task M の残りの Minor 3 つも別の commit で同じ依頼に入れた）。終わったら: 差分を確かめ → 範囲を絞って Opus で再レビュー → Task 4 → … → 9、続けて計画 C。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
   - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`・`03-evaluation.md`・`04-nodes.md`・`05-code.md`・`06-save.md`・`07-ae.md`・`08-rack.md`・`09-node-editor.md`**（まだ照合していない）。覆った決定の候補は `questions.md` の「decisions.md に入れるもの」に貯めている。04 で見つけた食い違い（Morph の ID、Modulator の深さ、Flow など）は `questions.md` に足した。05 の未決にグループの版（実装は版を持たない）。06・07 は実装の形で書いたところがある（保存の文の名前、Canvas、マクロの名前。違いは `questions.md`）。
@@ -27,9 +28,11 @@
   - **12/05: 手順 4 は完了（`42b3468`）。** 12 件を本文の前後で確かめて直した（#5 の Rotate の表示名の重なりだけ `questions.md`）。結果は `contradictions.md` の末尾。
   - **12/05: 手順 5 は完了（`8cda8aa`）。** 74 件を仕分けて直した（結果は `review-step5.md` の末尾）。思想の言い直し・利用者の決定とぶつかるもの・式の定義（#12〜#19、#24）は `questions.md` の末尾の節に入れ、本文は変えていない。
   - **12/05: 手順 6（ネット調査）・手順 7 のまとめは完了。** 結果は `research-step6.md`、名前の衝突は `questions.md` へ。マスターの「キー」はキーフレームと書き分けた。
-  - **利用者の回答待ち:** `A:\MyProjects\After Effects\Plugin Project\DupliX\.superpowers\design-merge\ask-1.md`（24 問。「3B、7A、ほかは勧めのとおり」の形で答える）。回答が来たら手順 8（本文を直す → natural-japanese で添削 → 台帳の行と用語の出現の数を確かめる）。
-    - 問 20（Bool → int3）で A なら `TypeFits` を直す。Codex の Task 3 と同じ所なので、Task 3 の後に回す。
-    - 問 5・6 で A なら計画 C のまま。B なら計画 C の Task 1 と Task 6〜7 を直す。
+  - **12/05: ask-1 の回答を受けて設計書・decisions（D19〜D25）・計画 B・C に入れた**（〜`ca28945`）。回答の一覧は `.superpowers/design-merge/ask-1-answers.md`、レビュー役の勧めは `reviewer-ask1.md`、名前の調べは `research-names.md`。
+    - 利用者の回答待ち: 問 2（Orbit の名前。定番の名前が見つからず、調べ役の案は Rotate Around Pivot）。
+    - 問 22 の訂正: Claude が ask-1 に「Blender の Ctrl+X は写さない」と書いたのは古い Blender の話で誤り。Blender 5 の Ctrl+X は写してから消す（node-ops の表 6 行の利用者の指定どおり）。Ctrl+X・Ctrl+Delete は今のまま、Alt+ドラッグだけ変える（D20）。
+    - 実装に回すもの: 回転の演算のノードの表示名 Rotation Math（1g の後）。Orbit の名前は問 2 の答えの後。
+    - 次: 手順 8 の残り（natural-japanese で添削 → 台帳の行と用語の出現の数を確かめる）→ 手順 9（元の文書を消し、参照を直す）。
   - 残り（Claude が自分で）: #24 式の中の裸の名前付きの属性（`ix`）を読み取ったときのノード。実装を見て 05 に書く。
   - commit は `git commit -m … -- <パス>` で範囲を限る（Codex が同じ作業ツリーで `src`・`tests` を直しているため）。
   - 書き方の決まり（仕様の 3.2 節）: 本文は今の決まりだけ（取り消し線・経緯・日付を書かない）、1 つの決まりは 1 か所、筆者の判断に印、マイグレーションの記述は入れない。
