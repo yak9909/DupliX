@@ -221,7 +221,7 @@ TEST(merge_three_inputs)
 // A current two-input Merge stores the same elements and ids.
 TEST(merge_stored_two_inputs)
 {
-    const std::string v3 = "DupliX graph " + std::to_string(kFormatVersion) + "\n"
+    const std::string text = "DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "revision 1\n"
         "nextid 5\n"
         "node 1 points 0 0 p\n"
@@ -235,7 +235,7 @@ TEST(merge_stored_two_inputs)
         "in 4 geometry link 3 0\n";
     Graph g;
     std::string err;
-    CHECK(Parse(v3, &g, &err));
+    CHECK(Parse(text, &g, &err));
     const auto r = Evaluate(g, {});
     const auto s = Evaluate(ReadNest("p = points(2)\nq = points(3)\nm = merge(p, q)\noutput(m)\n"), {});
     CHECK(r.elements.size() == 5 && dxg::FormatElements(r) == dxg::FormatElements(s));

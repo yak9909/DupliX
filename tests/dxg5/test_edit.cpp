@@ -97,6 +97,42 @@ TEST(expand_collapse)
     CHECK(after.elements.size() == 3 && after.elements[2].pos[0] == before.elements[2].pos[0]);
 }
 
+TEST(expand_separate_xyz_outputs)
+{
+    for (int axis = 0; axis < 3; ++axis) {
+        const std::string outputName(1, "xyz"[axis]);
+        const std::string code = "g = points(3)\n"
+                                 "h = set_position(g, vec(index * 0.1, index * 0.2, index * 0.3))\n"
+                                 "k = set_opacity(h, sep_" + outputName + "(position))\noutput(k)\n";
+        Graph g;
+        CHECK(ApplyCode(g, code, nullptr, nullptr));
+        const Node* expr = g.FindKey("k.opacity");
+        CHECK(expr && expr->type == "expr");
+        if (!expr) continue;
+        const auto before = Evaluate(g, Ctx());
+        CHECK(ExpandExpression(g, expr->id));
+        const Node* target = g.FindKey("k");
+        CHECK(target != nullptr);
+        if (!target) continue;
+        const Link wire = target->In("opacity")->link;
+        const Node* separate = g.Find(wire.from);
+        CHECK(separate && separate->type == "separate_xyz");
+        const NodeDef* def = FindDef("separate_xyz");
+        CHECK(def && wire.output == def->Output(outputName));
+        const auto after = Evaluate(g, Ctx());
+        CHECK(before.warnings.empty() && after.warnings.empty());
+        CHECK(before.elements.size() == 3 && after.elements.size() == 3);
+        if (before.elements.size() != 3 || after.elements.size() != 3) continue;
+        CHECK_NEAR(before.elements.back().opacity, 0.2 * (axis + 1), 1e-9);
+        for (int i = 0; i < 3; ++i) {
+            CHECK(after.elements[i].id == before.elements[i].id);
+            CHECK_NEAR(after.elements[i].opacity, before.elements[i].opacity, 1e-9);
+            for (int component = 0; component < 3; ++component)
+                CHECK_NEAR(after.elements[i].pos[component], before.elements[i].pos[component], 1e-9);
+        }
+    }
+}
+
 TEST(connect_rejects)
 {
     Graph g;

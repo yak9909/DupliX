@@ -62,7 +62,7 @@ TEST(v2_roundtrip)
     CHECK(Parse(crlf, &k, &err) && Serialize(k) == a);
 }
 
-TEST(v3_round_trip)
+TEST(graph_level_and_space_round_trip)
 {
     Graph g;
     const uint32_t c = AddNode(g, "circle", "c", 0, 0);
@@ -97,7 +97,7 @@ TEST(v3_round_trip)
     }
 }
 
-TEST(v2_unknown_node_kept)
+TEST(graph_keeps_unknown_node)
 {
     const std::string text = "DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "revision 1\n"

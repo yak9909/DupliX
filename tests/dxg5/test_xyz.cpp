@@ -66,7 +66,7 @@ TEST(xyz_code_rejects_removed_names)
         Graph graph;
         std::vector<Diag> errors;
         CHECK(!CodeToGraph("p = points(1)\nx = " + call + "\noutput(p)\n", Graph{}, &graph, &errors, nullptr));
-        CHECK(!errors.empty());
+        CHECK(!errors.empty() && errors[0].msg.find(std::string("unknown function '") + name + "'") != std::string::npos);
         Graph raw;
         const uint32_t id = AddNode(raw, name, "literal_type", 0, 0);
         CHECK(raw.Find(id)->type == name);
