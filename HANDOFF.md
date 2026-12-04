@@ -12,11 +12,12 @@
   - **Task 1e（線を空いた所で離すと検索メニュー）は完了（`2b495de..605ad07`、レビュー済み）。** エディターの台本は `link_search_test.txt` を足して 10 本。
   - **Task 2（型 int3・float3）は完了（`605ad07..ec694df`、レビュー済み）。** 判断 2 つを台帳に Ruling として記録した（マクロを数学以外の Bool 入力につなげなくなったのを採る。int3 の演算は後回し）。
   - **Task 3a は完了（`ec694df..f60cd8f`）。** 12/04 の利用者の指示「マイグレーションを勝手に足さない。あるものは全部消す」（記憶 `no-migrations`、`implementer-contract.md`、計画 B・C に反映）で、古い保存の扱いは取りやめた。
-  - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。**再開したら、その直し（と Minor）を Codex に送る**（`continue_task_id: t20261204-085329-60`）→ 範囲を絞った再レビュー。
+  - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。
+  - **12/04 19 時: 直し（Important ＋ Minor ＋ src/v2 の古いパラメータの並びの互換コードの点検）を Codex `t20261204-190423-61` に送った（push しない指示）。** 終わったら get_result と差分を確かめ、`task-M-report.md` の「Fix round 1」を読み、範囲を絞った再レビュー（Opus）。
   - **次の 1 手（計画 B）:** Task M のレビュー → Task 3（`task-3-brief.md`）→ 4 → 5 → 6 → 7 → 8 → 9、続けて計画 C。エディターの台本は Task M で 9 本（old_graph を消した）。Codex の既定のモデルは今 gpt-6.1-sol / xhigh（新しい依頼で `model` を省いたとき）。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
-  - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`**（まだ照合していない）。
-  - **次の 1 手:** `03-evaluation.md` を書く（元: v5 §5・5.1・9・10・13・20.6.3。読み終えて書く直前で区切った）。続けて 04〜09・マスター・`decisions.md` → 4.2 節の 3（台帳で在るかの照合、エージェント 6〜8 回）。
+  - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`・`03-evaluation.md`**（まだ照合していない）。03 では v5 §13 の往復の試験は 05 に回した（05 を書くときに入れる）。
+  - **次の 1 手:** `04-nodes.md` を書く（元: v4 §2.5・4・5、v5 §4.4・6.1・6.2、rackv2 §3・4・5・6.2・6.3、計画 B Task 7・8、計画 C）。続けて 05〜09・マスター・`decisions.md` → 4.2 節の 3（台帳で在るかの照合、エージェント 6〜8 回）。
   - 書き方の決まり（仕様の 3.2 節）: 本文は今の決まりだけ（取り消し線・経緯・日付を書かない）、1 つの決まりは 1 か所、筆者の判断に印、マイグレーションの記述は入れない。
 - **設計の変更（利用者の決定、12/03 夜）:** G → G は深さで 3 種類（Generator ＋1・Set 0・Flatten −1）。配置の Rotation は Set の `orbit`、Pick と Reassign は `pick` の Set、Each はゾーンをやめてグループ（表示名 Set Block）。v5 20.6 節とラック v2 の 3・5 節。文脈なしのレビューを 2 回通した（〜`b78f4e6`、`0b3d80d`）。計画 B の Task 7・8 と計画 C はこれに合わせて書き直し済み（`f072799`・`ac7fb09`・`0b3d80d`）。計画 C は 10 タスク（2 が Each のグループ化）。
   - **Merge のラック（利用者の判断をレビュー役に任せ、勧め B を採用。`47d039d`）:** Merge の後ろにユニットを置ける（v1 にあったものを v2 に戻す）。新しいユニット Set Layer（`set_source`、レイヤーを順番に・ランダムに割り当てる）。計画 C の Task 6〜8 に入っている。
