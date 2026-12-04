@@ -80,7 +80,9 @@ TEST(copy_group_same_elements)
 TEST(group_selection_wires)
 {
     Graph g;
-    CHECK(ReadE("g = grid(cx: 3, cy: 2)\nh = set_position(g, position * 2)\noutput(h)\n", &g));
+    CHECK(ReadE("g = grid(count: vec(3, 2, 1))\n"
+        "h = set_position(g, position * 2)\n"
+        "output(h)\n", &g));
     const auto before = Evaluate(g, Ctx5());
     const Node* h = g.FindKey("h");
     CHECK(h != nullptr);
@@ -102,7 +104,9 @@ TEST(group_selection_wires)
 TEST(ungroup_restores)
 {
     Graph g;
-    CHECK(ReadE("g = grid(cx: 3, cy: 2)\nh = set_position(g, position * 2)\noutput(h)\n", &g));
+    CHECK(ReadE("g = grid(count: vec(3, 2, 1))\n"
+        "h = set_position(g, position * 2)\n"
+        "output(h)\n", &g));
     const Graph orig = g;
     std::vector<uint32_t> sel;
     for (const Node& n : g.nodes)

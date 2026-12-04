@@ -4,8 +4,6 @@
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "dxg5/lang.h"
-#include "graph/edit.h"
-#include "graph/graph.h"
 #include "test.h"
 
 using namespace dx5;
@@ -63,31 +61,6 @@ const char* kCodes[] = {
 TEST(print_parse_roundtrip)
 {
     for (const char* c : kCodes) RoundTrip(c);
-}
-
-TEST(print_v1_default_preset)
-{
-    Graph g;
-    std::string err;
-    dxg::Graph v1 = dxg::DefaultPreset().graph;
-    CHECK(Parse(dxg::Serialize(v1), &g, &err));
-    const std::string code = GraphToCode(g);
-    if (code.find("spacing: vec(m2 /*Spacing*/, m2 /*Spacing*/, 100))") == std::string::npos) std::printf("%s", code.c_str());
-    CHECK(code.find("grid1 = grid(count: int3(m1 /*Count*/, m1 /*Count*/, 1), spacing: vec(m2 /*Spacing*/, m2 /*Spacing*/, 100))") != std::string::npos);
-    // the Output's Copy Scale (removed 11/30) is a Set Scale before it
-    CHECK(code.find("copy_scale = set_scale(grid1, ") != std::string::npos && code.find("output(copy_scale)") != std::string::npos);
-    if (code.find("output(copy_scale)") == std::string::npos) std::printf("%s", code.c_str());
-    Graph h;
-    CHECK(Read(code, &h, g));
-    std::string why;
-    CHECK(SameGraph(g, h, &why));
-    if (!why.empty()) std::printf("  %s\n", why.c_str());
-    CHECK(h.FindKey("grid1") && h.FindKey("grid1")->legacyId == 1);
-    // v1 expressions print as formulas
-    Graph e;
-    CHECK(Parse("DupliX graph 1\nnextid 3\nnode 1 Grid 0 0\nparam 1 spacingX 10 m2 2\nnode 2 Output 0 0\nwire 1 2 0\n", &e, &err));
-    const std::string ec = GraphToCode(e);
-    CHECK(ec.find("spacing: vec(10 + 2 * m2, 100, 100)") != std::string::npos);
 }
 
 TEST(expression_vs_math)

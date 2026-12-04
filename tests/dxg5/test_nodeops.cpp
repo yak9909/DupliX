@@ -350,7 +350,7 @@ TEST(connect_via_reroute_component)
     CHECK(spacing.part[0].from == src && spacing.part[0].output == 2 && spacing.part[0].via == via);
     CHECK(spacing.part[1].from == src && spacing.part[1].output == 1 && !spacing.part[1].via);
 
-    CHECK(ConnectVia(g, via, dst, "sz", nullptr));  // legacy name for spacing.z
+    CHECK(ConnectVia(g, via, dst, "spacing.z", nullptr));
     CHECK(spacing.part[2].from == src && spacing.part[2].output == 2 && spacing.part[2].via == via);
 }
 

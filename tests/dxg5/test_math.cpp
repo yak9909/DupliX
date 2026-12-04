@@ -116,27 +116,16 @@ TEST(math_type_mismatch_wire_inactive)
     CHECK(LinkActive(g, *g.Find(r), 0));
 }
 
-TEST(math_legacy_types_read)
-{
-    const std::string text =
-        "DupliX graph 2\nrevision 1\nnextid 6\nnode 5 math_add 0 0 k\nin 5 a const f:2\nnode 4 math_sin 0 0 s\n";
-    Graph g;
-    CHECK(Parse(text, &g));
-    const Node* k = g.FindKey("k");
-    CHECK(k && k->type == "math" && k->text == "add" && k->In("a") && k->In("a")->value.f == 2);
-    const Node* s = g.FindKey("s");
-    CHECK(s && s->type == "math" && s->text == "sin");
-    const std::string out = Serialize(g);
-    CHECK(out.find("node 5 math 0 0 k op=add") != std::string::npos);
-    CHECK(out.find("text 5") == std::string::npos);
-    Graph back;
-    CHECK(Parse(out, &back) && back.FindKey("k")->text == "add");
-}
-
 TEST(math_disabled_wire_read_as_inactive)
 {
     // a saved wire on a hidden input stays (it is not dropped on reading)
-    const std::string text = "DupliX graph 2\nrevision 1\nnextid 4\nnode 1 index 0 0 i\nnode 2 math 0 0 m op=sin\nin 2 a link 1 0\nin 2 b link 1 0\n";
+    const std::string text = "DupliX graph 6\n"
+        "revision 1\n"
+        "nextid 4\n"
+        "node 1 index 0 0 i\n"
+        "node 2 math 0 0 m op=sin\n"
+        "in 2 a link 1 0\n"
+        "in 2 b link 1 0\n";
     Graph g;
     CHECK(Parse(text, &g));
     const Node* m = g.FindKey("m");

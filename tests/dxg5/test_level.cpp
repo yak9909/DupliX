@@ -13,7 +13,8 @@ using namespace dx5;
 namespace {
 
 // h: a circle of 6 (radius 20) in each point of a 2 x 1 grid (spacing 100)
-const char* kScene = "c = circle(count: 6, radius: 20)\nh = grid(cx: 2, cy: 1, sx: 100, elm: c)\n";
+const char* kScene = "c = circle(count: 6, radius: 20)\n"
+        "h = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n";
 
 Graph Scene(const std::string& rest)
 {
@@ -363,8 +364,11 @@ void CheckSources(const dxg::EvalResult& r, size_t n, int source)
 TEST(later_source_wins_outer)
 {
     // the circle's own source is set first; the grid's, set later, wins (v5 20.3.2)
-    CheckSources(EvalCode("c = circle(count: 3, radius: 10)\nc2 = set_source(c, 2)\n"
-                          "h = grid(cx: 2, cy: 1, sx: 100, elm: c2)\ns = set_source(h, 3)\noutput(s)\n"),
+    CheckSources(EvalCode("c = circle(count: 3, radius: 10)\n"
+        "c2 = set_source(c, 2)\n"
+        "h = grid(elm: c2, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
+        "s = set_source(h, 3)\n"
+        "output(s)\n"),
                  6, 3);
 }
 
@@ -430,12 +434,19 @@ TEST(level_leaves_big_tree_fast)
 TEST(level_after_merge_and_flatten)
 {
     // the placement that made each entry survives merge (per entry) and flatten (I2, v5 20.4.1)
-    auto r = EvalCode("c = circle(count: 3, radius: 10)\np = points(2)\nm = merge(c, p)\n"
-                      "h = grid(cx: 2, cy: 1, sx: 100, elm: m)\ns = set_opacity(h, 0.5, level: c)\noutput(s)\n");
+    auto r = EvalCode("c = circle(count: 3, radius: 10)\n"
+        "p = points(2)\n"
+        "m = merge(c, p)\n"
+        "h = grid(elm: m, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
+        "s = set_opacity(h, 0.5, level: c)\n"
+        "output(s)\n");
     CHECK(r.warnings.empty() && r.elements.size() == 10);
     for (size_t k = 0; k < r.elements.size(); ++k) CHECK_NEAR(r.elements[k].opacity, k % 5 < 3 ? 0.5 : 1.0, 1e-12);
-    r = EvalCode("c = circle(count: 3, radius: 10)\nh = grid(cx: 2, cy: 1, sx: 100, elm: c)\nf = flatten(h)\n"
-                 "s = set_opacity(f, 0.5, level: c)\noutput(s)\n");
+    r = EvalCode("c = circle(count: 3, radius: 10)\n"
+        "h = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
+        "f = flatten(h)\n"
+        "s = set_opacity(f, 0.5, level: c)\n"
+        "output(s)\n");
     CHECK(r.warnings.empty() && r.elements.size() == 6);
     for (const auto& e : r.elements) CHECK_NEAR(e.opacity, 0.5, 1e-12);
 }
@@ -445,8 +456,11 @@ TEST(levels_numbering_ragged_unique)
     // index and count of levels: K1..K2 count the same units; a path without K1 counts from the root (I5)
     for (const char* level : {", level: leaves", ""}) {
         Graph g;
-        const auto r = EvalCode(std::string("c = circle(count: 3, radius: 10)\ng = grid(cx: 2, cy: 1, elm: c)\np = points(2)\n"
-                                            "m = merge(g, p)\na = store(m, \"n\", index(levels: g..leaves)") + level +
+        const auto r = EvalCode(std::string("c = circle(count: 3, radius: 10)\n"
+        "g = grid(elm: c, count: vec(2, 1, 1))\n"
+        "p = points(2)\n"
+        "m = merge(g, p)\n"
+        "a = store(m, \"n\", index(levels: g..leaves)") + level +
                                     ")\ns = store(a, \"k\", count(levels: g..leaves)" + level + ")\noutput(s)\n",
                                 &g);
         CHECK(r.warnings.empty());
@@ -468,9 +482,13 @@ TEST(levels_numbering_ragged_unique)
 TEST(level_store_same_value_written)
 {
     // the leaves store ix (equal to the grid's); a later store on the grid does not reach them (M1)
-    const auto r = EvalCode("c = circle(count: 6, radius: 20)\nh = grid(cx: 2, cy: 1, sx: 100, elm: c)\n"
-                            "o = store(h, \"ix\", index)\na = store(o, \"ix\", attr(\"ix\"), level: leaves)\n"
-                            "b = store(a, \"ix\", 7)\nd = set_opacity(b, attr(\"ix\") * 0.1, level: leaves)\noutput(d)\n");
+    const auto r = EvalCode("c = circle(count: 6, radius: 20)\n"
+        "h = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
+        "o = store(h, \"ix\", index)\n"
+        "a = store(o, \"ix\", attr(\"ix\"), level: leaves)\n"
+        "b = store(a, \"ix\", 7)\n"
+        "d = set_opacity(b, attr(\"ix\") * 0.1, level: leaves)\n"
+        "output(d)\n");
     CHECK(r.elements.size() == 12);
     if (r.elements.size() == 12) CHECK_NEAR(r.elements[7].opacity, 0.1, 1e-12);
 }

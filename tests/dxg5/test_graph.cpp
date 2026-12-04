@@ -1,12 +1,10 @@
-// Task 2: the graph, its stored form (version 2) and the conversion of version 1 graphs.
+// The graph and its current stored form.
 #include <string>
 
 #include "dxg5/edit.h"
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "dxg5/lang.h"
-#include "graph/edit.h"
-#include "graph/graph.h"
 #include "test.h"
 
 using namespace dx5;
@@ -99,27 +97,17 @@ TEST(v3_round_trip)
     }
 }
 
-TEST(v2_reads_as_before)
-{
-    const std::string v2 =
-        "DupliX graph 2\nrevision 1\nnextid 5\nnode 1 grid 0 0 g\nin 1 cx const i:3\nin 1 cy const i:1\nin 1 sx const f:100\n"
-        "node 2 set_source 0 0 s\nin 2 geometry link 1 0\nin 2 source const i:2\nnode 3 output 0 0 out\nin 3 geometry link 2 0\n";
-    Graph g;
-    std::string err;
-    CHECK(Parse(v2, &g, &err));
-    for (const Node& n : g.nodes) CHECK(n.level.empty() && n.space == 0);
-    Graph again;
-    CHECK(Parse(Serialize(g), &again, &err));
-    const auto a = Evaluate(g, {}), b = Evaluate(again, {});
-    CHECK(a.elements.size() == 3);
-    CHECK(dxg::FormatElements(a) == dxg::FormatElements(b));
-    for (const auto& e : a.elements) CHECK(e.source == 2);
-}
-
 TEST(v2_unknown_node_kept)
 {
-    const std::string text = "DupliX graph 2\nrevision 1\nnextid 6\nnode 5 wobble 10 20 w1\nin 5 amount const f:0.5\n"
-                             "in 5 geo link 3 0\nnode 3 points 0 0 pts\nin 3 count const i:4\nlater 1 2\n";
+    const std::string text = "DupliX graph 6\n"
+        "revision 1\n"
+        "nextid 6\n"
+        "node 5 wobble 10 20 w1\n"
+        "in 5 amount const f:0.5\n"
+        "in 5 geo link 3 0\n"
+        "node 3 points 0 0 pts\n"
+        "in 3 count const i:4\n"
+        "later 1 2\n";
     Graph g;
     std::string err;
     CHECK(Parse(text, &g, &err));
@@ -133,59 +121,6 @@ TEST(v2_unknown_node_kept)
     Graph h;
     CHECK(!Parse("hello\n", &h, &err));
     CHECK(!Parse("", &h, &err));
-}
-
-TEST(v1_default_preset_converts)
-{
-    const std::string v1 = dxg::Serialize(dxg::DefaultPreset().graph);
-    Graph g;
-    std::string err;
-    CHECK(Parse(v1, &g, &err));
-    const Node* grid = g.FindKey("grid1");
-    CHECK(grid && grid->type == "grid" && grid->legacyId == 1);
-    const Node* out = g.FindKey("output2");
-    const Node* m1 = g.FindKey("m1");
-    CHECK(m1 && m1->type == "macro" && m1->setting == 1);
-    CHECK(grid->In("count")->part[0].from == m1->id && grid->In("count")->part[1].from == m1->id);
-    CHECK(grid->In("spacing")->part[0].from == g.FindKey("m2")->id);
-    // the Output's Copy Scale (removed 11/30) is a Set Scale before it: scale * (m3 / 100)
-    const Node* ss = g.FindKey("copy_scale");
-    const Node* mul = g.FindKey("copy_scale_times");
-    const Node* pc = g.FindKey("copy_scale_percent");
-    CHECK(ss && ss->type == "set_scale" && ss->In("geometry")->link.from == grid->id);
-    CHECK(out && out->type == "output" && ss && out->In("geometry")->link.from == ss->id && !out->In("copy_scale"));
-    CHECK(mul && mul->type == "vmath" && mul->text == "scale" && ss && ss->In("scale")->link.from == mul->id);
-    CHECK(mul && g.Find(mul->In("a")->link.from)->type == "scale");
-    CHECK(pc && pc->text == "div" && pc->In("a")->link.from == g.FindKey("m3")->id && mul && mul->In("b")->link.from == pc->id);
-    CHECK(grid->In("count")->value.v.z == 1);
-    CHECK(g.macros[0].name == "Count" && g.macros[0].sliderMax == 50);
-}
-
-TEST(v1_expression_link)
-{
-    const std::string v1 = "DupliX graph 1\nnextid 3\nnode 1 Grid 0 0\nparam 1 spacingX 10 m2 2\n"
-                           "param 1 spacingY 0 m2 -0.5 m3 1\nnode 2 Transform 0 0\nparam 2 posX 5\nparam 2 posY 0 m1 1\n"
-                           "param 2 pivot 1\nwire 1 2 0\n";
-    Graph g;
-    std::string err;
-    CHECK(Parse(v1, &g, &err));
-    const Node* grid = g.FindKey("grid1");
-    CHECK(grid != nullptr);
-    if (!grid) return;
-    const Node* e = g.Find(grid->In("spacing")->part[0].from);
-    CHECK(e && e->type == "expr" && e->text == "10 + 2*m2" && e->key == "grid1.spacing.x");
-    const Node* f = g.Find(grid->In("spacing")->part[1].from);
-    CHECK(f && f->text == "-0.5*m2 + m3");
-    const Node* tr = g.FindKey("transform2");
-    CHECK(tr && tr->In("geometry")->link.from == grid->id);
-    const Node* p = g.Find(tr->In("position")->link.from);
-    CHECK(p && p->text == "vec(5, m1, 0)");
-    CHECK(tr->In("pivot")->value.type == Type::Int && tr->In("pivot")->value.i == 1);
-    // constants only: a Vector constant
-    Graph h;
-    CHECK(Parse("DupliX graph 1\nnextid 2\nnode 1 Modify 0 0\nparam 1 posX 5\nparam 1 posZ -1\n", &h, &err));
-    const InputSlot* hp = h.FindKey("modify1")->In("position");
-    CHECK(hp->link.from == 0 && hp->value.v.x == 5 && hp->value.v.y == 0 && hp->value.v.z == -1);
 }
 
 TEST(serialized_quat_from_tiny_components_reads)
@@ -241,29 +176,4 @@ TEST(quat_negative_same)
     CHECK(SameGraph(a, b, nullptr));
     b.Find(s)->In("rotation")->value = Value::R(QuatXYZ(42, -17, 62));
     CHECK(!SameGraph(a, b, nullptr));
-}
-
-TEST(old_matrix_constant_reads)
-{
-    const std::string old =
-        "DupliX graph 5\nrevision 1\nnextid 4\nnode 1 points 0 0 p\n"
-        "node 2 set_rotation 0 0 turn\nin 2 geometry link 1 0\nin 2 rotation const r:0,-1,0,1,0,0,0,0,1\n"
-        "node 3 output 0 0 out\nin 3 geometry link 2 0\n";
-    Graph g;
-    CHECK(Parse(old, &g));
-    const Node* turn = g.FindKey("turn");
-    CHECK(turn != nullptr);
-    if (!turn) return;
-    const Value& v = turn->In("rotation")->value;
-    CHECK(v.type == Type::Rotation && SameRotation(v.q, QuatXYZ(0, 0, 90), 1e-12));
-
-    const std::string saved = Serialize(g);
-    CHECK(saved.rfind("DupliX graph 6\n", 0) == 0);
-    CHECK(saved.find("in 2 rotation const quat(") != std::string::npos);
-    Graph back;
-    CHECK(Parse(saved, &back) && SameGraph(g, back, nullptr));
-
-    const std::string code = GraphToCode(g);
-    CHECK(code.find("quat(") != std::string::npos);
-    CHECK(CodeToGraph(code, g, &back, nullptr, nullptr) && SameGraph(g, back, nullptr));
 }

@@ -8,7 +8,7 @@
 // The window itself is dx2_editor_win.cpp.
 //
 // Tests: DUPLIX2_TEST_SCRIPT=<file> opens the editor on an instance when its Random Seed changes and runs that
-// editor script (graph/edit.h RunScript) on the editor's graph, committed like any edit.
+// editor script (dxg5/edit.h RunScript) on the editor's graph, committed like any edit.
 #include "v2/dx2_editor.h"
 
 #include <algorithm>

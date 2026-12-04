@@ -205,10 +205,6 @@ Column Evaluator::ToParentSpace(const Node& n, const Geometry& ctx, const std::s
 
 uint64_t Evaluator::ElementId(const Node& n, size_t i, const std::string& inner) const
 {
-    if (n.legacyId) return dxg::MixId(n.legacyId, i);
-    // inside a group's definition: the group node's key, then the inner node's (a group from a version 1 graph
-    // keeps P1's ids for the points it makes)
-    if (outerLegacy_ && inner.empty() && n.key == "pts") return dxg::MixId(outerLegacy_, i);
     const std::string k = inner.empty() ? KeyPath(n) : KeyPath(n) + "/" + inner;
     return dxg::MixId(HashStr(k), i);
 }
@@ -237,7 +233,6 @@ void Evaluator::BindGroup(Evaluator* outer, const Node* node)
 {
     outer_ = outer, outerNode_ = node;
     idPrefix_ = outer->KeyPath(*node);
-    outerLegacy_ = node->legacyId;
 }
 
 GeoPtr Evaluator::InputGeo(const Node& n, const std::string& input)

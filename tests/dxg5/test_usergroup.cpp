@@ -33,8 +33,13 @@ EvalContext Ctx()
 }
 
 const char* kSpread =
-    "group spread(geometry: geometry, k = 2) {\n  h = set_position(geometry, position * k)\n  return h\n}\n"
-    "g = grid(cx: 3, cy: 1)\nh = spread(g, k: 3)\noutput(h)\n";
+    "group spread(geometry: geometry, k = 2) {\n"
+        "  h = set_position(geometry, position * k)\n"
+        "  return h\n"
+        "}\n"
+        "g = grid(count: vec(3, 1, 1))\n"
+        "h = spread(g, k: 3)\n"
+        "output(h)\n";
 
 }  // namespace
 
@@ -52,8 +57,13 @@ TEST(group_defined_in_code)
 TEST(group_two_outputs)
 {
     Graph g;
-    CHECK(ReadU("group lay(n: int = 3) {\n  g = grid(cx: n, cy: 1)\n  return (geometry: g, center: bounds(g, position).max)\n}\n"
-                "r = lay(n: 2)\nh = set_position(r.geometry, position + r.center)\noutput(h)\n",
+    CHECK(ReadU("group lay(n: int = 3) {\n"
+        "  g = grid(count: vec(n, 1, 1))\n"
+        "  return (geometry: g, center: bounds(g, position).max)\n"
+        "}\n"
+        "r = lay(n: 2)\n"
+        "h = set_position(r.geometry, position + r.center)\n"
+        "output(h)\n",
                 &g));
     CHECK(g.groups.size() == 1 && g.groups[0].def.outputs.size() == 2 && g.groups[0].def.outputs[1].name == "center");
     const auto e = Evaluate(g, Ctx());

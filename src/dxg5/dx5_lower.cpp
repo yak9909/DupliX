@@ -966,7 +966,7 @@ private:
         }
         std::vector<std::pair<std::string, const Expr*>> disabled;
         std::vector<std::pair<std::string, const Expr*>> scope;  // level: space: within: levels: (design v5 20.4)
-        std::vector<std::pair<std::string, const Expr*>> parts;  // a vector input's components ("count.x": Rack design 6.6)
+        std::vector<std::pair<std::string, const Expr*>> parts;  // a vector input's components
         for (const auto& a : e.named) {
             if (a.first == "|>") continue;
             if (a.first == "level" || a.first == "space" || a.first == "within" || a.first == "levels") {
@@ -990,10 +990,6 @@ private:
             if (a.first == "op" && d->setting == "op" && a.second->kind == Expr::Str) {
                 const std::string& o = a.second->text;
                 g_.Find(id)->setting = o == "min" ? 1 : o == "max" ? 2 : o == "mean" ? 3 : 0;
-                continue;
-            }
-            if (const std::string now = OldPartName(d->name, a.first); !now.empty()) {
-                parts.push_back({now, a.second.get()});  // a name before 12/01 (cx: 4 is count.x)
                 continue;
             }
             std::string name = a.first;
@@ -1669,7 +1665,7 @@ private:
     // ---- ids, positions ----
     void Finish()
     {
-        // nodes whose key (and type) were in `previous` keep their id, place, salt and legacy id
+        // nodes whose key (and type) were in `previous` keep their id, place and salt
         std::map<uint32_t, uint32_t> remap;
         uint32_t next = prev_.nextId;
         std::set<uint32_t> used;
@@ -1684,7 +1680,6 @@ private:
                 remap[n.id] = p->id;
                 n.x = p->x, n.y = p->y;
                 if (!n.salt) n.salt = p->salt;
-                n.legacyId = p->legacyId;
                 n.label = p->label;  // a Rack duplication's name (not in the code: kept by key, 12/01 review)
             } else {
                 remap[n.id] = next++;

@@ -2,21 +2,21 @@
 == seed 1 ==
 # comp B: a circle of 6, its Radius exposed (Macro 1: nothing is linked after "clear"), turned 45 degrees, 50%
 clear
-add Circle 40 60 as c
-add Modify 200 60 as m
-add Output 360 60 as o
+add circle 40 60 as c
+add modify 200 60 as m
+add output 360 60 as o
 wire c m
 wire m o
 set c count 6
 expose c radius
-set m rotZ 45
+set m rotation.z 45
 set m opacity -50
 == seed 2 ==
 # comp C: the default grid (Int Macro 1, Macro 2-3 in use) with a second layer in z; Spacing Z exposed lands on Macro 1, a row
 # AE hides until the graph uses it (the user's first Expose on a new instance)
-set 1 countZ 2
-set 1 spacingZ 80
-expose 1 spacingZ
+set 1 count.z 2
+set 1 spacing.z 80
+expose 1 spacing.z
 # design v5 P1.5e: the grid copied for yourself (a group in the graph data), Spacing Y from an Expression node, a math
 # node with an operator (saved with op=); the render must still match dxg5_test's evaluation of this script
 copygroup g
@@ -28,7 +28,7 @@ op m sin
 # comp D: a circle of 7 not wired. run_dx2_graph.ps1 then drives the editor's window with the mouse: drags from the
 # circle's output to the Output's input, clicks the circle's Count and types 9.
 # Leave room below the default Grid preset's M3 node.
-add Circle 20 360 as c
+add circle 20 360 as c
 set c count 7
 == seed 4 ==
 # comp E: what the Overview's Circle button does (the same function), not an editor script
@@ -37,7 +37,7 @@ uipreset Circle
 # comp F (design v5 P1.5f, the tree): a circle of 6 in each point of a 2 x 1 grid, each copy turned on its own (level: leaves)
 code
 c = circle(count: 6, radius: 30)
-h = c |> grid(cx: 2, cy: 1, sx: 160)
+h = c |> grid(count: vec(2, 1, 1), spacing: vec(160, 100, 100))
 r = set_rotation(h, rot(0, 0, 45), level: leaves)
 output(r)
 end

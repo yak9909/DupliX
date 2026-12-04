@@ -105,7 +105,8 @@ TEST(parse_lambda_member_call)
     CHECK(ParseProgram("g_b, b = capture(g, position)\n", &p, &d));
     CHECK(p.stmts.size() == 1 && p.stmts[0].names.size() == 2 && p.stmts[0].names[0] == "g_b" && p.stmts[0].names[1] == "b");
     // a call spanning lines
-    CHECK(ParseProgram("g = grid(cx: 3,\n   cy: 4)\noutput(g)\n", &p, &d) && p.stmts.size() == 2);
+    CHECK(ParseProgram("g = grid(count: vec(3, 4, 1))\n"
+        "output(g)\n", &p, &d) && p.stmts.size() == 2);
 }
 
 TEST(parse_group)

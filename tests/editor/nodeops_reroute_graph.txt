@@ -1,16 +1,32 @@
-DupliX graph 5
+DupliX graph 6
 revision 1
 nextid 15
 node 1 grid 30 90 g
+in 1 count const j:5,5,1
+in 1 spacing const v:100,100,100
+in 1 elm const f:0
 node 2 set_scale 425 65 s
 in 2 geometry link 1 0 via 5
+in 2 scale const v:1,1,1
+in 2 where const b:1
 node 3 set_scale 425 320 t
+in 3 geometry const f:0
+in 3 scale const v:1,1,1
+in 3 where const b:1
 node 4 output 680 65 out
 in 4 geometry link 2 0
 node 6 math 150 520 ma op=add
+in 6 a const f:0
+in 6 b const f:0
+in 6 c const f:0
 node 7 math 245 520 mb op=add
 in 7 a link 6 0 via 10
+in 7 b const f:0
+in 7 c const f:0
 node 8 math 535 520 mp op=add
+in 8 a const f:0
+in 8 b const f:0
+in 8 c const f:0
 node 9 expr 770 310 formula
 in 9 x const f:3
 text 9 x + 1
@@ -18,7 +34,7 @@ reroute 5 315 138 node 1 0
 reroute 10 410 495 node 6 0
 frame 12 13 - Child
 fnode 12 ma
-frame 13 0 366E8C Parent
+frame 13 0 366e8c Parent
 fnode 13 mp
 frame 14 0 - Overlay
 fnode 14 mb

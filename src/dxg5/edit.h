@@ -87,9 +87,6 @@ int FreeMacro(const Graph& g, bool isInt);
 uint32_t UsedMacros(const Graph& g);
 uint32_t UsedIntMacros(const Graph& g);
 uint32_t UsedLayers(const Graph& g);
-// Macro / Int Macro nodes with no macro (added by the editor before 11/30) take a free one and a name, as AddNodeAt
-// gives them now. True if any changed.
-bool NumberMacroNodes(Graph& g);
 // Bits of the macros that have a Macro / Int Macro node in this graph (wired or not): the panel lists them.
 uint32_t MacroNodeBits(const Graph& g, bool isInt);
 // Is this output a field (a value per element)?
@@ -158,7 +155,7 @@ int64_t IntMacroDefault(int k);
 //   link <n> <input> m<k>|i<k> | unlink <n> <input> | expose <n> <input>
 //   name m<k>|i<k> <name> | range m<k>|i<k> <lo> <hi> | value m<k>|i<k> <v>
 //   code ... end (the lines between applied as code)
-// <n> is an alias, a key or a node id; inputs may be P1's names (countX, rotZ, ...). '#' starts a comment.
+// <n> is an alias, a key or a node id; inputs use current socket names. '#' starts a comment.
 bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error);
 
 // ---- the rack view (design v5 14; dx5_rack.cpp) ----

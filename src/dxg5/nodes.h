@@ -31,9 +31,6 @@ std::string InputLabel(const InputDef& in);
 
 // "count.x" -> ("count", 0): a vector input's component (Rack design 6.6). False for a name without .x / .y / .z.
 bool PartName(const std::string& name, std::string* base, int* axis);
-// The names before 12/01 that are now a vector input's component, for a node type ("grid", "cx" -> "count.x";
-// "transform", "rotation_z" -> "rotation.z"); "" when it is not one. Code, scripts and stored graphs read them.
-std::string OldPartName(const std::string& type, const std::string& name);
 
 struct OutputDef {
     std::string name;
@@ -58,7 +55,7 @@ struct NodeDef {
 };
 
 // The table holds the five math families (math, vmath, compare, boolmath, rotate: design v5 6.2); FindDef also
-// answers a math operation's code name ("math_add", "vmath_dot", and the older "math_eq") with a def of that
+// answers a math operation's code name ("math_add", "vmath_dot", "math_eq" used by expression expansion) with a def of that
 // operation's inputs, so the reader can call it like any node.
 const NodeDef* FindDef(const std::string& name);
 const std::vector<NodeDef>& AllDefs();
@@ -77,9 +74,9 @@ struct MathOpDef {
 };
 bool IsMathFamily(const std::string& type);
 const MathOpDef* FindMathOp(const std::string& family, const std::string& op);
-// "math_add" -> math/add, "vmath_dot" -> vmath/dot; the older "math_<op>" of any family ("math_eq")
+// "math_add" -> math/add, "vmath_dot" -> vmath/dot; expression expansion also uses "math_<op>" across families
 const MathOpDef* FindMathOpByCodeName(const std::string& name);
-// The output selected by an old XYZ operation name: vector, x, y, z, or nullptr.
+// The output selected by an XYZ code operation: vector, x, y, z, or nullptr.
 const char* LegacyXYZOutput(const std::string& name);
 std::vector<const MathOpDef*> MathOps(const std::string& family);
 // the operator a new node of the family starts with

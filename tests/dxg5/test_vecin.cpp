@@ -98,16 +98,6 @@ TEST(vecin_code_round_trip)
     CHECK(GraphToCode(h) == code);
 }
 
-TEST(vecin_old_names_read)
-{
-    // the names before 12/01 (cx ... sz) are read as the components
-    Graph g;
-    CHECK(ReadV("g = grid(cx: 4, cy: i1, sx: 50)\noutput(g)\n", &g));
-    const Node* n = Grid(g);
-    CHECK(n && n->In("count") && n->In("count")->value.v.x == 4 && n->In("count")->part[1].from);
-    CHECK(n && n->In("spacing") && n->In("spacing")->value.v.x == 50 && n->In("spacing")->value.v.y == 100);
-}
-
 TEST(vecin_whole_wire_takes_off_components)
 {
     Graph g;
@@ -138,40 +128,6 @@ TEST(vecin_component_edits)
     std::string why;
     CHECK(!Connect(g, ix, 0, gid, "count.x", &why));
     CHECK(!why.empty());
-}
-
-TEST(vecin_old_stored_graph)
-{
-    // version 3: Grid's cx / cy / sx stored one by one; cx wired to Int Macro 1
-    const std::string v3 =
-        "DupliX graph 3\nrevision 1\nnextid 4\n"
-        "node 1 int_macro 0 0 i1 setting=1\n"
-        "node 2 grid 200 0 g\n"
-        "in 2 cx link 1 0\nin 2 cy const i:4\nin 2 cz const i:1\nin 2 sx const f:50\nin 2 sy const f:60\nin 2 sz const f:100\n"
-        "node 3 output 400 0 out\nin 3 geometry link 2 0\n";
-    Graph g;
-    std::string err;
-    CHECK(Parse(v3, &g, &err));
-    const Node* n = Grid(g);
-    CHECK(n && n->In("count") && n->In("count")->part[0].from == 1 && n->In("count")->value.v.y == 4);
-    CHECK(n && n->In("spacing") && n->In("spacing")->value.v.x == 50 && n->In("spacing")->value.v.y == 60);
-    CHECK(n && !n->In("cx"));
-    const dxg::EvalResult r = Evaluate(g, CtxV());
-    CHECK(r.elements.size() == 12);  // 3 x 4
-    // the same elements and ids as the same grid written the new way
-    Graph h;
-    CHECK(ReadV("g = grid(count: vec(3, 4, 1), spacing: vec(50, 60, 100))\noutput(g)\n", &h));
-    const dxg::EvalResult s = Evaluate(h, CtxV());
-    CHECK(s.elements.size() == r.elements.size());
-    for (size_t k = 0; k < r.elements.size() && k < s.elements.size(); k++) {
-        CHECK(r.elements[k].id == s.elements[k].id);
-        CHECK_NEAR(r.elements[k].pos[0], s.elements[k].pos[0], 1e-9);
-        CHECK_NEAR(r.elements[k].pos[1], s.elements[k].pos[1], 1e-9);
-    }
-    // written back: the new names
-    const std::string out = Serialize(g);
-    CHECK(out.find(" count.x link 1 0") != std::string::npos);
-    CHECK(out.find(" cx ") == std::string::npos);
 }
 
 TEST(scalar_links_whole_vector)

@@ -89,7 +89,11 @@ TEST(lower_expr_block_unknown_name_rejected)
 TEST(lower_expr_block_reads_variables_and_attrs)
 {
     Graph g;
-    CHECK(ReadC("a = m1 * 2\ng = grid(cx: 3, cy: 1)\nw = expr { value = a + ix }\nh = set_position(g, vec(w, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("a = m1 * 2\n"
+        "g = grid(count: vec(3, 1, 1))\n"
+        "w = expr { value = a + ix }\n"
+        "h = set_position(g, vec(w, 0, 0))\n"
+        "output(h)\n", &g));
     const Node* w = g.FindKey("w");
     CHECK(w && w->In("a") && w->In("a")->link.from != 0);
     CHECK(w && w->text.find("attr(\"ix\")") != std::string::npos);
@@ -100,7 +104,9 @@ TEST(lower_expr_block_reads_variables_and_attrs)
 TEST(lower_inline_named_attr_is_attr_call)
 {
     Graph g;
-    CHECK(ReadC("g = grid(cx: 3, cy: 1)\nh = set_position(g, vec(ix * 10, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("g = grid(count: vec(3, 1, 1))\n"
+        "h = set_position(g, vec(ix * 10, 0, 0))\n"
+        "output(h)\n", &g));
     const Node* e = g.FindKey("h.position");
     CHECK(e && e->type == "expr" && e->text.find("attr(\"ix\")") != std::string::npos);
     // written back bare (the attribute is known there)
@@ -220,7 +226,9 @@ TEST(round_trip_new_forms)
 {
     const char* codes[] = {
         "w = expr(k: 3) {\n  x = k * index\n  y = sin(time)\n}\ng = points(4)\nh = set_position(g, vec(w.x, w.y, 0))\noutput(h)\n",
-        "g = grid(cx: 3, cy: 1)\nh = set_position(g, vec(ix * 10, compare_lt(index, 1), 0))\noutput(h)\n",
+        "g = grid(count: vec(3, 1, 1))\n"
+        "h = set_position(g, vec(ix * 10, compare_lt(index, 1), 0))\n"
+        "output(h)\n",
         "g = points(3)\nh = set_position(g, vec(math_mul(index, 2), 0, 0))\noutput(h)\n",
     };
     for (const char* c : codes) {

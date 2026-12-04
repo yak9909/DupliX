@@ -58,7 +58,7 @@
   <ItemGroup>
     <ClCompile Include="*.cpp" />
     <ClCompile Include="..\..\src\dxg5\*.cpp" />
-    <ClCompile Include="..\..\src\graph\*.cpp" />
+    <ClCompile Include="..\..\src\graph\eval.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

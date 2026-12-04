@@ -2,7 +2,6 @@
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
 #include "dxg5/tree.h"
-#include "graph/edit.h"
 #include "test.h"
 
 #include <chrono>
@@ -21,7 +20,8 @@ Graph ReadNest(const std::string& code)
     return g;
 }
 
-const char* kNested = "c = circle(count: 3, radius: 10)\ng = grid(cx: 2, cy: 1, sx: 100, elm: c)\n";
+const char* kNested = "c = circle(count: 3, radius: 10)\n"
+        "g = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n";
 
 }  // namespace
 
@@ -180,22 +180,6 @@ TEST(nest_group_skips_invalid_child_references)
     CHECK(LeafCount(*out, 3) == 3);
 }
 
-TEST(legacy_ids_unchanged)
-{
-    const auto preset = dxg::DefaultPreset();
-    Graph g;
-    CHECK(Parse(dxg::Serialize(preset.graph), &g));
-    dxg::EvalContext old;
-    old.macro = [](int k, double) { return k == 0 ? 3.0 : 100.0; };
-    const auto expected = dxg::Evaluate(preset.graph, old);
-    EvalContext ctx;
-    ctx.macro = old.macro;
-    const auto actual = Evaluate(g, ctx);
-    CHECK(actual.elements.size() == 9 && expected.elements.size() == 9);
-    if (actual.elements.size() != expected.elements.size()) return;
-    for (size_t i = 0; i < actual.elements.size(); ++i) CHECK(actual.elements[i].id == expected.elements[i].id);
-}
-
 TEST(huge_nesting_cut)
 {
     const std::string nested = "a = grid(count: vec(1000, 1000, 1))\nb = grid(count: vec(1000, 1000, 1), elm: a)\n";
@@ -234,14 +218,21 @@ TEST(merge_three_inputs)
     if (s.elements.size() == 4) CHECK(s.elements[3].id == r.elements[6].id);
 }
 
-// a stored two-input Merge (version 3) reads the same elements and ids
+// A current two-input Merge stores the same elements and ids.
 TEST(merge_stored_two_inputs)
 {
-    const std::string v3 = "DupliX graph 3\nrevision 1\nnextid 5\n"
-                           "node 1 points 0 0 p\nin 1 count const i:2\n"
-                           "node 2 points 0 100 q\nin 2 count const i:3\n"
-                           "node 3 merge 200 0 m\nin 3 a link 1 0\nin 3 b link 2 0\n"
-                           "node 4 output 400 0 out\nin 4 geometry link 3 0\n";
+    const std::string v3 = "DupliX graph 6\n"
+        "revision 1\n"
+        "nextid 5\n"
+        "node 1 points 0 0 p\n"
+        "in 1 count const i:2\n"
+        "node 2 points 0 100 q\n"
+        "in 2 count const i:3\n"
+        "node 3 merge 200 0 m\n"
+        "in 3 a link 1 0\n"
+        "in 3 b link 2 0\n"
+        "node 4 output 400 0 out\n"
+        "in 4 geometry link 3 0\n";
     Graph g;
     std::string err;
     CHECK(Parse(v3, &g, &err));

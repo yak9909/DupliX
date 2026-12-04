@@ -3,9 +3,9 @@
 # preview follows), and one Ctrl+Z undoes the whole drag.
 wait 2500
 # a wired macro shows the value the render read (PreRender -> ReportMacroValues -> the editor's timer)
-expect-link g sx M2 Spacing | 100.0
-expect-link g cy I1 Count | 5
-point g value cx
+expect-link g spacing.x M2 Spacing | 100.0
+expect-link g count.y I1 Count | 5
+point g value count.x
 down
 move 4 0 1
 wait 800
@@ -15,10 +15,10 @@ move 4 0 1
 wait 800
 up
 wait 1000
-expect-const g cx 15
+expect-const g count.x 15
 hold ctrl
 key z
 release ctrl
 wait 2000
-expect-const g cx 3
+expect-const g count.x 3
 end

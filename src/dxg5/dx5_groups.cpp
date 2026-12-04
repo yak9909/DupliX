@@ -87,7 +87,7 @@ const std::map<std::string, std::string>& Sources()
     g = set_position(b, vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
     return g
 })"},
-        {"transform", R"(group transform(geometry: geometry, position: vector = vec(0, 0, 0), rotation: vector = vec(0, 0, 0), scale: vector = vec(100, 100, 100), pivot: int structural = 0) {
+        {"transform", R"(group transform(geometry: geometry, position: float3 = vec(0, 0, 0), rotation: float3 = vec(0, 0, 0), scale: float3 = vec(100, 100, 100), pivot: int structural = 0) {
     ep = (e) => e.position
     er = (e) => e.rotation
     es = (e) => e.scale
@@ -100,7 +100,7 @@ const std::map<std::string, std::string>& Sources()
     g = set_scale(b, es * s)
     return g
 })"},
-        {"modify", R"(group modify(geometry: geometry, position: vector = vec(0, 0, 0), rotation: vector = vec(0, 0, 0), scale = 0, opacity = 0) {
+        {"modify", R"(group modify(geometry: geometry, position: float3 = vec(0, 0, 0), rotation: float3 = vec(0, 0, 0), scale = 0, opacity = 0) {
     w = (e) => e.weight
     ep = (e) => e.position
     er = (e) => e.rotation
@@ -582,7 +582,7 @@ std::vector<NodeDef> GroupDefs()
     d.push_back(Group("modify", "Modify", "Set",
                       {G(), V("position", "geometry"), VD("rotation", {0, 0, 0}, -180, 180, "geometry"),
                        F("scale", 0, -100, 200, "geometry"), F("opacity", 0, -100, 100, "geometry")}));
-    // no Source: a Layer (count) and a Choose in the arrangement's elm (Rack design 4.2; version 1 graphs: FromV1)
+    // no Source: a Layer (count) and a Choose in the arrangement's elm (Rack design 4.2)
     return d;
 }
 

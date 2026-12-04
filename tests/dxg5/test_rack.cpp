@@ -64,7 +64,10 @@ TEST(rack_rows_default)
 TEST(rack_rows_branch_and_shared)
 {
     Graph g;
-    CHECK(Code(&g, "a = grid(cx: 2, cy: 2, sx: 10, sy: 10)\nb = circle(count: 3, radius: 20)\nm = merge(a, b)\noutput(m)\n"));
+    CHECK(Code(&g, "a = grid(count: vec(2, 2, 1), spacing: vec(10, 10, 100))\n"
+        "b = circle(count: 3, radius: 20)\n"
+        "m = merge(a, b)\n"
+        "output(m)\n"));
     const std::vector<RackRow> rows = RackRows(g);
     CHECK(rows.size() == 4);
     if (rows.size() == 4) {
@@ -75,7 +78,11 @@ TEST(rack_rows_branch_and_shared)
     }
     // one output read twice: from there up is one row that opens the node view
     Graph h;
-    CHECK(Code(&h, "h = grid(cx: 2, cy: 2, sx: 10, sy: 10)\na = set_opacity(h, 0.5)\nb = set_opacity(h, 1)\nm = merge(a, b)\noutput(m)\n"));
+    CHECK(Code(&h, "h = grid(count: vec(2, 2, 1), spacing: vec(10, 10, 100))\n"
+        "a = set_opacity(h, 0.5)\n"
+        "b = set_opacity(h, 1)\n"
+        "m = merge(a, b)\n"
+        "output(m)\n"));
     std::printf("  shared: %s\n", Rows(h).c_str());
     const std::vector<RackRow> hr = RackRows(h);
     CHECK(hr.size() == 6);
@@ -129,7 +136,9 @@ TEST(rack_insert_move_remove)
 TEST(rack_levels)
 {
     Graph g;
-    CHECK(Code(&g, "h = circle(count: 6, radius: 20) |> grid(cx: 2, cy: 2, sx: 100, sy: 100)\ns = set_opacity(h, 0.5)\noutput(s)\n"));
+    CHECK(Code(&g, "h = circle(count: 6, radius: 20) |> grid(count: vec(2, 2, 1), spacing: vec(100, 100, 100))\n"
+        "s = set_opacity(h, 0.5)\n"
+        "output(s)\n"));
     const Node* s = g.FindKey("s");
     CHECK(s && TakesLevel(g, *s));
     if (!s) return;

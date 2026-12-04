@@ -8,7 +8,7 @@
 
 using namespace dx5;
 
-TEST(value_rot_matches_v1)
+TEST(value_rot_matches_ae_order)
 {
     double v1[9];
     dxg::RotationXYZ(10, 20, 30, v1);
@@ -110,7 +110,6 @@ TEST(type_words_float3_int3)
 {
     CHECK(std::string(TypeWord(Type::Vector)) == "float3");
     CHECK(std::string(TypeWord(Type::Int3)) == "int3");
-    CHECK(WordType("vector") == Type::Vector);
     CHECK(WordType("float3") == Type::Vector);
     CHECK(WordType("int3") == Type::Int3);
 }

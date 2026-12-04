@@ -2,7 +2,7 @@
 # default 5 x 5 grid with Count X = 3 (dx2_live_script.txt). While the mouse goes on moving, the writes and the comp
 # viewer's renders must go on too, not wait for the mouse to stop (the user, 12/01).
 wait 2500
-point g value cx
+point g value count.x
 down
 log drag start
 drag 40 0 2000
@@ -10,11 +10,11 @@ log drag end
 wait 600
 up
 wait 1000
-expect-const g cx 43
+expect-const g count.x 43
 # the whole drag (some 25 writes while it moved) is one undo step
 hold ctrl
 key z
 release ctrl
 wait 2000
-expect-const g cx 3
+expect-const g count.x 3
 end

@@ -111,7 +111,8 @@ TEST(formula_named_attr_bare_is_input)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(ApplyCode(g, "g = grid(cx: 3, cy: 1)\noutput(g)\n", &errs, &notes));
+    CHECK(ApplyCode(g, "g = grid(count: vec(3, 1, 1))\n"
+        "output(g)\n", &errs, &notes));
     const uint32_t e = AddNode(g, "expr", "e", 0, 0);
     std::string why;
     CHECK(SetFormula(g, e, "ix * 2", &why));
@@ -122,7 +123,9 @@ TEST(formula_attr_reads_named_attribute)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(ApplyCode(g, "g = grid(cx: 3, cy: 1, sx: 1)\nh = set_position(g, vec(0, 5, 0))\noutput(h)\n", &errs, &notes));
+    CHECK(ApplyCode(g, "g = grid(count: vec(3, 1, 1), spacing: vec(1, 100, 100))\n"
+        "h = set_position(g, vec(0, 5, 0))\n"
+        "output(h)\n", &errs, &notes));
     Node* h = g.FindKey("h");
     CHECK(h != nullptr);
     if (!h) return;
@@ -245,24 +248,6 @@ TEST(formula_macro_is_a_socket)
     // time and index are no inputs
     CHECK(SetFormula(f.g, f.e, "time + index + i2", &why));
     CHECK(!f.g.Find(f.e)->In("time") && !f.g.Find(f.e)->In("index") && f.g.Find(f.e)->In("i2"));
-}
-
-TEST(formula_macro_socket_old_graph)
-{
-    // a graph stored before: the formula reads m1 with no input of that name
-    FGraph f;
-    f.g.Find(f.e)->text = "m1 * 2";
-    f.g.Find(f.vec)->In("x")->link = {f.e, 0};
-    Graph g;
-    std::string err;
-    CHECK(Parse(Serialize(f.g), &g, &err));
-    const Node* e = g.FindKey("e");
-    CHECK(e && e->text == "m1 * 2");  // not attr("m1")
-    const InputSlot* s = e ? e->In("m1") : nullptr;
-    CHECK(s && s->link.from && g.Find(s->link.from)->type == "macro");
-    const auto r = Evaluate(g, Ctx());
-    CHECK(r.elements.size() == 4 && r.elements[0].pos[0] == 14);
-    CHECK(UsedMacros(g) == 1u);
 }
 
 TEST(formula_macro_socket_code_round_trip)

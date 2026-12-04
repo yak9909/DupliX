@@ -751,7 +751,7 @@ std::vector<RackChain> RackChains(const Graph& g)
     for (RackChain& c : r) {
         bool shared = false;
         const std::vector<uint32_t> seg = Segment(g, c.last, 0, &shared);
-        // the name: on the first arrangement (RackSetChainName), else on any node of the chain (older graphs)
+        // A label stays on its current node when the chain is edited.
         std::string label;
         for (uint32_t id : seg)
             if (const Node* n = g.Find(id); n && !n->label.empty() && label.empty()) label = n->label;
@@ -1637,8 +1637,7 @@ bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const s
     const Node* n = g.Find(node);
     std::string base = input;
     int axis = -1;
-    const std::string now = OldPartName(n->type, input);
-    if (PartName(now.empty() ? input : now, &base, &axis) && !n->In(base)) base = input, axis = -1;
+    if (PartName(input, &base, &axis) && !n->In(base)) base = input, axis = -1;
     const InputSlot* s = n->In(base);
     const uint32_t ex = !s ? 0 : axis >= 0 ? s->part[axis].from : s->link.from;
     std::string err;

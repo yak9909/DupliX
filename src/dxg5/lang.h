@@ -10,8 +10,8 @@
 
 namespace dx5 {
 
-// Reads `code` into a new graph. Nodes whose key is the same as in `previous` keep its id, position, salt and
-// legacy id; the macros' settings and the revision come from `previous`. False with `errors` (line and column)
+// Reads `code` into a new graph. Nodes whose key is the same as in `previous` keep its id, position and salt;
+// the macros' settings and the revision come from `previous`. False with `errors` (line and column)
 // when the code cannot be read; `out` is then untouched. `notes` tell what the reader changed (renamed keys).
 bool CodeToGraph(const std::string& code, const Graph& previous, Graph* out, std::vector<Diag>* errors,
                  std::vector<Diag>* notes);

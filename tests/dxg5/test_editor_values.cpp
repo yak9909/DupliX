@@ -76,56 +76,6 @@ TEST(add_macro_node_takes_a_macro)
     CHECK(i && g.Find(i)->type == "int_macro" && g.Find(i)->setting >= 2);  // Int Macro 1 is the Count
 }
 
-// a graph an older editor stored: a dragged 0.09999999999999995, a Macro node with no macro
-TEST(older_graph_is_cleaned)
-{
-    Graph g = DefaultPreset().graph;
-    const uint32_t m = AddNode(g, "macro", "", 10, 10);  // as the editor before 11/30 added it: setting 0
-    CHECK(g.Find(m)->setting == 0);
-    SetConst(g, g.FindKey("g")->id, "spacing.z", 50.5);
-    std::string text = Serialize(g);
-    const size_t at = text.find(",50.5");
-    CHECK(at != std::string::npos);
-    if (at == std::string::npos) return;
-    text.replace(at, 5, ",0.09999999999999995");
-    Graph back;
-    CHECK(Parse(text, &back));
-    CHECK(back.FindKey("g")->In("spacing")->value.v.z == 0.1);
-    CHECK(GraphToCode(back).find("0000000") == std::string::npos);
-    CHECK(NumberMacroNodes(back));
-    const Node* n = nullptr;
-    for (const Node& x : back.nodes)
-        if (x.type == "macro" && x.key.rfind("macro", 0) != 0 && !(UsedMacros(DefaultPreset().graph) >> (x.setting - 1) & 1)) n = &x;
-    CHECK(n && n->setting >= 1 && MacroLabel(back, false, n->setting - 1) == "Macro " + std::to_string(n->setting));
-    CHECK(!NumberMacroNodes(back));  // once
-}
-
-// the Output's Copy Scale (removed 11/30) of a stored graph: the copies come out as large as before
-TEST(copy_scale_migrates)
-{
-    const std::string old =
-        "DupliX graph 2\nrevision 3\nnextid 4\nnode 1 points 0 0 p\nin 1 count const i:3\nnode 2 set_scale 200 0 s\n"
-        "in 2 geometry link 1 0\nin 2 scale const v:0.8,0.8,0.8\nnode 3 output 400 0 out\nin 3 geometry link 2 0\n"
-        "in 3 copy_scale const f:50\n";
-    Graph g;
-    CHECK(Parse(old, &g));
-    CHECK(!g.OutputNode()->In("copy_scale"));
-    const auto r = Evaluate(g, EvalContext{});
-    CHECK(r.elements.size() == 3 && r.copyScale == 1);
-    if (r.elements.size() == 3) CHECK_NEAR(r.elements[1].scale[0], 0.4, 1e-12);  // 0.8 x 50%
-    // 100% and unwired: nothing added
-    std::string same = old;
-    same.replace(same.find("f:50"), 4, "f:100");
-    Graph h;
-    CHECK(Parse(same, &h) && h.nodes.size() == 3);
-    // the new default: Macro 3 (a percent) into a Set Scale
-    Graph d = DefaultPreset().graph;
-    CHECK(MacroLabel(d, false, 2) == "Scale");
-    const std::string code = GraphToCode(d);
-    CHECK(code.find("set_scale(g, scale: m3") != std::string::npos);
-    if (code.find("set_scale(g, scale: m3") == std::string::npos) std::printf("%s", code.c_str());
-}
-
 TEST(math_ops_have_columns)
 {
     for (const char* fam : {"math", "vmath", "compare", "boolmath", "rotate"})

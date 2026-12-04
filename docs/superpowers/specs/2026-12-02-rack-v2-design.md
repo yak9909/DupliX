@@ -391,7 +391,7 @@
 - **型:** int3・float3 の変換、Float3 / Int3 Macro が AE の Effect Controls に出て式に効く。
 - **エディター:** G・Shift+A・Ctrl+C / Ctrl+V・Shift+D・X の台本（`tests/editor/`）。アダプター（7.2 節の 12/03 の直し: スカラーを名前のソケットに落とすと 1 本の線でつながりアダプターは出ない。X / Y / Z の行に寄せるとアダプターが出て、その 1 つにつながる。要素の線を全部外すと戻る）。
   見た目は `--editor-shot` の PNG を見て確かめる。
-- **AE の回帰:** `run_dx2_graph.ps1`（8・16・32 bpc）・`run_dx2_live.ps1`・`run_dx2_p1_fixture.ps1`・`run_dx2_fast_match.ps1`。
+- **AE の回帰:** `run_dx2_graph.ps1`（8・16・32 bpc）・`run_dx2_live.ps1`・`run_dx2_fast_match.ps1`。
 
 ## 11. 実装の順番（勧め）
 

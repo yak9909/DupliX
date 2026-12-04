@@ -77,8 +77,9 @@ function Send-Mouse {
         }
         return [IntPtr]::Zero
     }
-    Msg $DOWN 200 468 $MK_L                          # the circle's Count
-    Msg $UP 200 468 0
+    # RowsFor puts Element before Count: output row 0, Element row 1, Count row 2.
+    Msg $DOWN 200 488 $MK_L                          # the circle's Count
+    Msg $UP 200 488 0
     $e = Wait-EditBox
     Write-Host ("mouse: editor {0}, edit box {1}" -f $w.Hwnd, [long]$e)
     if ($e -ne [IntPtr]::Zero) {
@@ -86,8 +87,8 @@ function Send-Mouse {
         [AeText]::SetText($e, "m1 * 2")
         $null = [AeBg]::PostMessage($e, 0x100, [IntPtr]0x0D, [IntPtr]0)  # WM_KEYDOWN Enter
         Start-Sleep -Milliseconds 500
-        Msg $DOWN 200 468 $MK_L
-        Msg $UP 200 468 0
+        Msg $DOWN 200 488 $MK_L
+        Msg $UP 200 488 0
         $e = Wait-EditBox
     }
     if ($e -ne [IntPtr]::Zero) {

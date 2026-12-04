@@ -47,7 +47,8 @@ std::map<uint64_t, int> Ids(const Graph& g)
 
 TEST(pipe_keys)
 {
-    const Graph g = MustRead("g = circle(count: 3) |> grid(cx: 2, cy: 1)\noutput(g)\n");
+    const Graph g = MustRead("g = circle(count: 3) |> grid(count: vec(2, 1, 1))\n"
+        "output(g)\n");
     CHECK(Has(g, "g_circle", "circle") && Has(g, "g_grid", "grid"));
     CHECK(!g.FindKey("g"));
     const Node* grid = g.FindKey("g_grid");
@@ -58,8 +59,10 @@ TEST(pipe_keys)
 
 TEST(nested_same_keys)
 {
-    const Graph pipe = MustRead("g = circle(count: 3) |> grid(cx: 2)\noutput(g)\n");
-    const Graph nested = MustRead("g = grid(elm: circle(count: 3), cx: 2)\noutput(g)\n");
+    const Graph pipe = MustRead("g = circle(count: 3) |> grid(count: vec(2, 5, 1))\n"
+        "output(g)\n");
+    const Graph nested = MustRead("g = grid(elm: circle(count: 3), count: vec(2, 5, 1))\n"
+        "output(g)\n");
     std::string why;
     CHECK(SameGraph(pipe, nested, &why));
     if (!why.empty()) std::printf("  %s\n", why.c_str());
@@ -67,9 +70,11 @@ TEST(nested_same_keys)
 
 TEST(chain_edit_keeps_keys)
 {
-    const Graph one = MustRead("g = grid(cx: 2)\noutput(g)\n");
+    const Graph one = MustRead("g = grid(count: vec(2, 5, 1))\n"
+        "output(g)\n");
     CHECK(Has(one, "g", "grid"));
-    const Graph two = MustRead("g = grid(cx: 2) |> repeat(count: 3)\noutput(g)\n", one);
+    const Graph two = MustRead("g = grid(count: vec(2, 5, 1)) |> repeat(count: 3)\n"
+        "output(g)\n", one);
     CHECK(Has(two, "g", "grid") && Has(two, "g_repeat", "repeat"));
 
     const Graph chain = MustRead("g = circle() |> grid()\noutput(g)\n");
@@ -91,19 +96,24 @@ TEST(same_kind_twice)
 
 TEST(explicit_key)
 {
-    const Graph g = MustRead("g = grid#keep(cx: 2) |> repeat()\noutput(g)\n");
+    const Graph g = MustRead("g = grid#keep(count: vec(2, 5, 1)) |> repeat()\n"
+        "output(g)\n");
     CHECK(Has(g, "keep", "grid") && Has(g, "g_repeat", "repeat"));
 }
 
 TEST(pipe_positional_skips_geometry)
 {
-    const Graph g = MustRead("g = grid(cx: 2)\ns = g |> set_source(3)\noutput(s)\n");
+    const Graph g = MustRead("g = grid(count: vec(2, 5, 1))\n"
+        "s = g |> set_source(3)\n"
+        "output(s)\n");
     for (const auto& e : Evaluate(g, {}).elements) CHECK(e.source == 3);
 }
 
 TEST(pipe_continues_on_next_line)
 {
-    const Graph g = MustRead("g = circle(count: 3)\n  |> grid(cx: 2)\noutput(g)\n");
+    const Graph g = MustRead("g = circle(count: 3)\n"
+        "  |> grid(count: vec(2, 5, 1))\n"
+        "output(g)\n");
     CHECK(Has(g, "g_circle", "circle") && Has(g, "g_grid", "grid"));
 }
 
@@ -184,7 +194,8 @@ bool HasLine(const std::string& code, const std::string& line)
 
 TEST(print_chain)
 {
-    const Graph g = MustRead("g = circle(count: 3) |> grid(cx: 2)\noutput(g)\n");
+    const Graph g = MustRead("g = circle(count: 3) |> grid(count: vec(2, 5, 1))\n"
+        "output(g)\n");
     const std::string code = PrintBack(g);
     CHECK(HasLine(code, "g = circle(count: 3) |> grid(count: int3(2, 5, 1))"));
     if (!HasLine(code, "g = circle(count: 3) |> grid(count: int3(2, 5, 1))")) std::printf("%s", code.c_str());
@@ -204,8 +215,10 @@ TEST(print_one_stage_chain)
 
 TEST(print_mixed_keys)
 {
-    const Graph one = MustRead("g = grid(cx: 2)\noutput(g)\n");
-    const Graph two = MustRead("g = grid(cx: 2) |> repeat(count: 3)\noutput(g)\n", one);
+    const Graph one = MustRead("g = grid(count: vec(2, 5, 1))\n"
+        "output(g)\n");
+    const Graph two = MustRead("g = grid(count: vec(2, 5, 1)) |> repeat(count: 3)\n"
+        "output(g)\n", one);
     const std::string code = PrintBack(two);
     CHECK(HasLine(code, "g = grid#g(count: int3(2, 5, 1)) |> repeat(count: 3)"));
     Graph fresh;
@@ -242,8 +255,12 @@ TEST(print_existing_graphs_unchanged)
 {
     // graphs written in the one-node-per-statement form print as they were written (no |>, no #)
     for (const char* c : {"g = points(5)\ng = set_position(g, position + vec(0, 1, 0))\noutput(g)\n",
-                          "c = circle(count: 3, radius: 10)\ng = grid(cx: 2, cy: 1, sx: 100, elm: c)\noutput(g)\n",
-                          "a = grid(cx: 2)\nb = set_source(a, 3)\noutput(b)\n"}) {
+                          "c = circle(count: 3, radius: 10)\n"
+        "g = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
+        "output(g)\n",
+                          "a = grid(count: vec(2, 5, 1))\n"
+        "b = set_source(a, 3)\n"
+        "output(b)\n"}) {
         const Graph g = MustRead(c);
         const std::string code = GraphToCode(g);
         CHECK(code.find("|>") == std::string::npos && code.find('#') == std::string::npos);
@@ -256,8 +273,9 @@ TEST(print_existing_graphs_unchanged)
 TEST(flatten_levels_partial)
 {
     // flatten(h, levels: K1..K2) collapses those levels only, and reads back from its code (I3)
-    const Graph g = MustRead("h = circle(count: 3) |> grid(cx: 2, cy: 1) |> repeat(count: 2)\n"
-                             "f = flatten(h, levels: h_grid..h_circle)\noutput(f)\n");
+    const Graph g = MustRead("h = circle(count: 3) |> grid(count: vec(2, 1, 1)) |> repeat(count: 2)\n"
+        "f = flatten(h, levels: h_grid..h_circle)\n"
+        "output(f)\n");
     dxg::EvalResult res;
     const EvalContext ctx;
     Evaluator ev(g, ctx, res);
@@ -266,7 +284,8 @@ TEST(flatten_levels_partial)
     CHECK(res.warnings.empty());
     const std::string code = PrintBack(g);
     CHECK(code.find("levels: h_grid..h_circle") != std::string::npos);
-    const Graph whole = MustRead("h = circle(count: 3) |> grid(cx: 2, cy: 1) |> repeat(count: 2)\noutput(h)\n");
+    const Graph whole = MustRead("h = circle(count: 3) |> grid(count: vec(2, 1, 1)) |> repeat(count: 2)\n"
+        "output(h)\n");
     CHECK(dxg::FormatElements(Evaluate(g, {})) == dxg::FormatElements(Evaluate(whole, {})));
 }
 
@@ -274,7 +293,7 @@ TEST(print_chain_with_one_more_statement)
 {
     // the chain's output feeds one more geometry statement: the chain is still one |> line (I4)
     for (const char* tail : {"r = set_rotation(h, rot(0, 0, 9), level: h_circle)\noutput(r)\n", "f = flatten(h)\noutput(f)\n"}) {
-        const Graph g = MustRead(std::string("h = circle(count: 3) |> grid(cx: 2)\n") + tail);
+        const Graph g = MustRead(std::string("h = circle(count: 3) |> grid(count: vec(2, 5, 1))\n") + tail);
         const std::string code = PrintBack(g);
         CHECK(HasLine(code, "h = circle(count: 3) |> grid(count: int3(2, 5, 1))"));
         if (!HasLine(code, "h = circle(count: 3) |> grid(count: int3(2, 5, 1))")) std::printf("%s", code.c_str());

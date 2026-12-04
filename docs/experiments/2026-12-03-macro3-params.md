@@ -30,7 +30,7 @@ Task 6 では、Int3 の各成分を I1–I32 と同じ `Builder::Slider` で登
 - Int3 の表示範囲の更新には、I1–I32 と同じ `PF_Param_SLIDER` 用の処理を使う。`u.sd.slider_min` と `u.sd.slider_max` を設定し、成分のインデックスで `PF_UpdateParamUI` を呼ぶ。 [既存の範囲更新](../../src/v2/dx2_aegp.cpp#L340-L353)
 - インデックスと Disk ID が同じだと説明する `src/v2/dx2_params.h:4` と、登録順を説明する `src/v2/dx2.cpp:25` のコメントを、上の対応表に合わせて更新する。
 - `src/v2/dx2.cpp:150` の `Builder::Graph` で、`d.u.arb_d.id = (A_short)at;` を `d.u.arb_d.id = (A_short)DiskId(at);` に変える。Graph のインデックスは 152 へ移るが、Disk ID と `u.arb_d.id` はともに 68 を使う。試験用プラグインの登録ログにも `index=152 disk=68 arb_d.id=68` が出た。
-- 保存済みの Graph データを読み戻せることは、Task 6 の実装後に `tests/ae/run_dx2_p1_fixture.ps1` で確認する。この試験は P1 の保存済み AEP を開き、レンダー時の出力を保存済みのダンプと照合する。 [P1 フィクスチャ試験](../../tests/ae/run_dx2_p1_fixture.ps1)
+- 保存済みの Graph データを読み戻せることは、Task 6 の実装後に、その場で現行形式の試験用 AEP を作って保存し、開き直して確認する。P1 の保存を開く試験は Task M で削除した。
 
 式では、3 成分を表示名か match name で参照する。同じレイヤーの 3 次元プロパティに式を書く例を示す。
 

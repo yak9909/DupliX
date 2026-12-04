@@ -155,18 +155,6 @@ TEST(ids_from_key)
     CHECK(ra.elements[1].id == dxg::MixId(HashStr("same"), 1));
 }
 
-TEST(legacy_ids)
-{
-    B b;
-    const uint32_t p = b.Add("points");
-    b.g.Find(p)->legacyId = 3;
-    b.Set(p, "count", Value::I(2));
-    const uint32_t o = b.Add("output");
-    b.Wire(p, o, "geometry");
-    const auto r = Evaluate(b.g, Ctx());
-    CHECK(r.elements.size() == 2 && r.elements[1].id == dxg::MixId(3, 1));
-}
-
 TEST(accumulate_and_at)
 {
     B b;

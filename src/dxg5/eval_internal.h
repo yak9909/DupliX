@@ -87,7 +87,6 @@ private:
     Evaluator* outer_ = nullptr;   // a group's definition: the evaluator of the graph the group node is in
     const Node* outerNode_ = nullptr;
     std::string idPrefix_;         // the group node's key path
-    uint32_t outerLegacy_ = 0;
     uint64_t exec_ = 0;            // the last execution number given (NextExec)
     bool usedElm_ = false;
 };

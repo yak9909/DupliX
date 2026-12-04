@@ -175,58 +175,6 @@ TEST(choose_once_a_frame)
     std::printf("  %s / %s\n", at0.c_str(), Sources(g, later).c_str());
 }
 
-TEST(choose_from_v1_source)
-{
-    // a version 1 Source after a Grid: a Layer (first, count) and a Choose in the grid's elm. Sequential keeps its
-    // order (copy i takes set layer i mod their number), also with an empty field
-    const std::string v1 = "DupliX graph 1\nnextid 4\nnode 1 Grid 0 0\nparam 1 countX 5\nparam 1 countY 1\n"
-                           "node 2 Source 0 0\nparam 2 first 2\nparam 2 count 3\nnode 3 Output 0 0\nwire 1 2 0\nwire 2 3 0\n";
-    Graph g;
-    std::string err;
-    CHECK(Parse(v1, &g, &err));
-    for (const Node& n : g.nodes) CHECK(n.type != "source_layers");
-    CHECK(Sources(g, Ctx8()) == "2 3 4 2 3");
-    EvalContext hole = Ctx8();
-    hole.layersSet = 0b1010;  // Layer 2 and Layer 4 set
-    CHECK(Sources(g, hole) == "2 4 2 4 2");
-    CHECK(UsedLayers(g) == 0b1110u);
-    // Random: each copy one of the set layers (the order may differ from version 1's)
-    Graph r;
-    CHECK(Parse("DupliX graph 1\nnextid 4\nnode 1 Grid 0 0\nparam 1 countX 20\nparam 1 countY 1\nnode 2 Source 0 0\n"
-                "param 2 first 1\nparam 2 count 2\nparam 2 assign 1\nnode 3 Output 0 0\nwire 1 2 0\nwire 2 3 0\n",
-                &r, &err));
-    const std::string s = Sources(r, Ctx8());
-    CHECK(s.find('1') != std::string::npos && s.find('2') != std::string::npos && s.find('3') == std::string::npos);
-    // a Layer in code: the layers it may read
-    Graph l;
-    CHECK(Code(&l, "s = layer(2, count: 2)\ng = grid(elm: s)\noutput(g)\n"));
-    CHECK(UsedLayers(l) == 0b0110u);
-    // Source is gone from the nodes
-    CHECK(!FindDef("source_layers"));
-}
-
-TEST(choose_from_saved_source_group)
-{
-    // a graph saved while the Source group was there (version 2..4): read as a Layer and a Choose too
-    const std::string v2 =
-        "DupliX graph 2\nrevision 1\nnextid 5\nnode 1 grid 0 0 g\nin 1 cx const i:5\nin 1 cy const i:1\n"
-        "node 2 source_layers 0 0 s\nin 2 geometry link 1 0\nin 2 first const i:2\nin 2 layers const i:3\n"
-        "node 3 output 0 0 out\nin 3 geometry link 2 0\n";
-    Graph g;
-    std::string err;
-    CHECK(Parse(v2, &g, &err));
-    for (const Node& n : g.nodes) CHECK(n.type != "source_layers");
-    CHECK(Sources(g, Ctx8()) == "2 3 4 2 3");
-    // the same after a Merge (not after an arrangement): left out, this layer
-    const std::string m =
-        "DupliX graph 2\nrevision 1\nnextid 6\nnode 1 grid 0 0 g\nin 1 cx const i:2\nin 1 cy const i:1\n"
-        "node 4 merge 0 0 m\nin 4 a link 1 0\nnode 2 source_layers 0 0 s\nin 2 geometry link 4 0\nin 2 first const i:2\n"
-        "node 3 output 0 0 out\nin 3 geometry link 2 0\n";
-    Graph h;
-    CHECK(Parse(m, &h, &err));
-    CHECK(Sources(h, Ctx8()) == "0 0");
-}
-
 TEST(choose_inputs_shown_and_added)
 {
     // the node view shows the wired inputs and one more (as Merge's), index always

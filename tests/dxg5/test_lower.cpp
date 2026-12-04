@@ -182,19 +182,3 @@ TEST(each_if_once)
     std::string e;
     CHECK(!Build("g = points(1)\nif true { }\n", &g, &e));
 }
-
-TEST(expression_from_v1)
-{
-    Graph g;
-    std::string err;
-    CHECK(Parse("DupliX graph 1\nnextid 3\nnode 1 Grid 0 0\nparam 1 countX 2\nparam 1 countY 1\nparam 1 spacingX 10 m2 2\n"
-                "node 2 Output 0 0\nwire 1 2 0\n",
-                &g, &err));
-    // the group is evaluated from Task 7 on; here only the Expression node: 10 + 2 * m2 = 14
-    const Node* e = g.FindKey("grid1.spacing.x");
-    CHECK(e && e->type == "expr");
-    Graph h;
-    CHECK(Build("g = points(2)\ng = set_position(g, vec(10 + 2 * m2, 0, 0))\noutput(g)\n", &h));
-    const auto r = Evaluate(h, Ctx());
-    CHECK(r.elements.size() == 2 && r.elements[1].pos[0] == 14);
-}

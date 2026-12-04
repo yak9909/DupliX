@@ -93,8 +93,13 @@ TEST(close_expression_after_edit)
 TEST(set_group_body)
 {
     Graph g;
-    CHECK(ReadI("group spread(geometry: geometry, k = 2) {\n  h = set_position(geometry, position * k)\n  return h\n}\n"
-                "g = grid(cx: 3, cy: 1)\nh = spread(g, k: 3)\noutput(h)\n",
+    CHECK(ReadI("group spread(geometry: geometry, k = 2) {\n"
+        "  h = set_position(geometry, position * k)\n"
+        "  return h\n"
+        "}\n"
+        "g = grid(count: vec(3, 1, 1))\n"
+        "h = spread(g, k: 3)\n"
+        "output(h)\n",
                 &g));
     const UserGroup* u = FindUserGroup(g, "spread");
     CHECK(u != nullptr);

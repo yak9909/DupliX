@@ -1,4 +1,4 @@
-// DupliX 2 (design v5, 6.2): the basic nodes. Changing a name breaks saved graphs and code: add new ones instead.
+// DupliX 2 (design v5, 6.2): the current basic nodes.
 #include "dxg5/nodes.h"
 
 #include <cctype>
@@ -108,7 +108,7 @@ std::vector<NodeDef> Base()
                     {Out("geometry", Type::Geometry), Out("value", Type::Any, true)}));
     d.push_back(Def("delete", "Delete", "Geometry", {Geo(), Field("where", Type::Bool, Value::B(false))},
                     {Out("geometry", Type::Geometry)}));
-    // no Copy Scale: a Set Scale before the Output does it (the user, 11/30; older graphs: MigrateCopyScale)
+    // no Copy Scale: a Set Scale before the Output does it (the user, 11/30)
     d.push_back(Def("output", "Output", "Output", {Geo()}, {}));
     // a zone: `inner` starts the chain inside it, `body` is where that chain ends (design v5 9)
     d.push_back(Def("each", "Each", "Zone", {Geo(), Geo("body")}, {Out("geometry", Type::Geometry), Out("inner", Type::Geometry)}));
@@ -305,7 +305,7 @@ const std::vector<MathOpDef>& Ops()
     return ops;
 }
 
-// one def per operation, under its code name and (for the older code) math_<op>
+// One definition per operation, under its code name.
 const std::vector<NodeDef>& OpDefs()
 {
     static const std::vector<NodeDef> defs = [] {
@@ -342,7 +342,7 @@ const MathOpDef* FindMathOpByCodeName(const std::string& name)
     if (!IsMathFamily(fam)) return nullptr;
     if (const MathOpDef* m = FindMathOp(fam, op)) return m;
     if (fam != "math") return nullptr;
-    for (const MathOpDef& m : Ops())  // the older math_<op> of the other families
+    for (const MathOpDef& m : Ops())  // expression expansion names operations as math_<op> across families
         if (m.op == op && m.family != "xform") return &m;
     return nullptr;
 }
@@ -409,21 +409,6 @@ bool PartName(const std::string& name, std::string* base, int* axis)
     if (base) *base = name.substr(0, n - 2);
     if (axis) *axis = name[n - 1] - 'x';
     return true;
-}
-
-std::string OldPartName(const std::string& type, const std::string& name)
-{
-    static const struct {
-        const char *type, *old, *now;
-    } map[] = {
-        {"grid", "cx", "count.x"},           {"grid", "cy", "count.y"},           {"grid", "cz", "count.z"},
-        {"grid", "sx", "spacing.x"},         {"grid", "sy", "spacing.y"},         {"grid", "sz", "spacing.z"},
-        {"transform", "rotation_x", "rotation.x"}, {"transform", "rotation_y", "rotation.y"}, {"transform", "rotation_z", "rotation.z"},
-        {"modify", "rotation_x", "rotation.x"},    {"modify", "rotation_y", "rotation.y"},    {"modify", "rotation_z", "rotation.z"},
-    };
-    for (const auto& m : map)
-        if (type == m.type && name == m.old) return m.now;
-    return "";
 }
 
 int NodeDef::Input(const std::string& n) const

@@ -59,9 +59,17 @@ TEST(final_c1_multiline_formula_saved)
 TEST(final_c2_nested_group_edit_kept)
 {
     Graph g;
-    CHECK(ReadF("group inner(geometry: geometry) {\n  h = set_position(geometry, position * 2)\n  return h\n}\n"
-                "group outer(geometry: geometry) {\n  h = inner(geometry)\n  return h\n}\n"
-                "g = grid(cx: 3, cy: 1)\nh = outer(g)\noutput(h)\n",
+    CHECK(ReadF("group inner(geometry: geometry) {\n"
+        "  h = set_position(geometry, position * 2)\n"
+        "  return h\n"
+        "}\n"
+        "group outer(geometry: geometry) {\n"
+        "  h = inner(geometry)\n"
+        "  return h\n"
+        "}\n"
+        "g = grid(count: vec(3, 1, 1))\n"
+        "h = outer(g)\n"
+        "output(h)\n",
                 &g));
     // open outer, then inner inside it; edit inner (position * 3) and write back outward as the editor does
     Graph outerBody = *FindUserGroup(g, "outer")->body;
@@ -88,25 +96,6 @@ TEST(final_c2_nested_group_edit_kept)
 }
 
 // I1: a P1.5 formula reading a named attribute bare keeps reading it when its text is applied again
-TEST(final_i1_p15_formula_migrates)
-{
-    const std::string text =
-        "DupliX graph 2\nrevision 1\nnextid 5\nnode 1 grid 0 0 g\nin 1 cx const i:3\nin 1 cy const i:1\nin 1 sx const f:100\n"
-        "node 2 set_position 0 0 h\nin 2 geometry link 1 0\nin 2 position link 3 0\nnode 3 expr 0 0 h.position\ntext 3 vec(ix * 10, 0, 0)\n"
-        "node 4 output 0 0 out\nin 4 geometry link 2 0\n";
-    Graph g;
-    CHECK(Parse(text, &g));
-    const auto before = Evaluate(g, CtxF());
-    const Node* e = g.FindKey("h.position");
-    CHECK(e != nullptr);
-    if (!e) return;
-    std::string why;
-    CHECK(SetFormula(g, e->id, g.FindKey("h.position")->text, &why));
-    const auto after = Evaluate(g, CtxF());
-    CHECK(before.elements.size() == 3 && after.elements.size() == 3 && after.elements[2].pos[0] == 20 && before.elements[2].pos[0] == 20);
-}
-
-// I2: a group cannot be named like a math function or a formula's own name
 TEST(final_i2_group_names)
 {
     for (const char* n : {"sin", "vec", "attr", "random", "index", "expr", "position"}) {

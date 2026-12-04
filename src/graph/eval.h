@@ -1,14 +1,9 @@
-// DupliX 2 (design v4, section 2): evaluating a graph. The result depends only on the graph, the time, the seed,
-// the macro values and which layers are set (never on an earlier frame), so frames can be computed in any order
-// and at the same time on several threads.
+// Shared renderer elements and helpers for the current graph core.
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <string>
 #include <vector>
-
-#include "graph/graph.h"
 
 namespace dxg {
 
@@ -29,16 +24,6 @@ struct Element {
     int s = 0;             // the step (the place in the list)
 };
 
-struct EvalContext {
-    double time = 0;   // seconds (layer time)
-    int seed = 0;      // the effect's Random Seed
-    // a numeric macro's value (k = 0..31) at time t. Called with other times than `time` later (design v4 5: the
-    // elements' birth times), so it is a function, not a table.
-    std::function<double(int k, double t)> macro;
-    uint32_t layersSet = 0;      // bit k: Layer k+1 has a layer chosen
-    size_t maxElements = 100000; // the most elements a graph may make (the rest are cut, with a warning)
-};
-
 struct EvalResult {
     std::vector<Element> elements;
     double copyScale = 1;               // the Output's Copy Scale (1 = 100%)
@@ -46,18 +31,9 @@ struct EvalResult {
     bool hasOutput = false;
 };
 
-EvalResult Evaluate(const Graph& g, const EvalContext& ctx);
-
-// The elements as text (one line each), the same in the effect's dump (DUPLIX2_DUMP) and in graph_test's eval,
+// The elements as text (one line each), the same in the effect's dump (DUPLIX2_DUMP) and in dxg5_test's eval,
 // so a test compares the two line by line.
 std::string FormatElements(const EvalResult& r);
-
-// The value of one input at the context's time (base + sum of depth x macro).
-double InputValue(const Input& in, const EvalContext& ctx, double t);
-
-// Structural inputs (counts, choices) are rounded to the nearest integer (halves away from zero) and clamped:
-// a keyed macro driving Count changes the count only when its value passes n + 0.5.
-int RoundCount(double v, int lo, int hi);
 
 // hash(ID, seed) helpers (design v4 2.4).
 uint64_t MixId(uint64_t a, uint64_t b);

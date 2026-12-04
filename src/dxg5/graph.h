@@ -1,6 +1,6 @@
 // DupliX 2 (design v5, 2 and 7): the graph. Nodes joined by wires; a wire feeds one input from one output, whether
 // it carries a geometry or a value. The stored form uses one statement per line;
-// version 1 (P1's graphs) is read and converted.
+// only kFormatVersion is accepted.
 #pragma once
 
 #include <cstdint>
@@ -66,7 +66,6 @@ struct Node {
     int setting = 0;          // Macro / Int Macro: 1..32; Reduce: the operation
     uint64_t salt = 0;        // Random's salt (0: from the key)
     uint32_t zone = 0;        // the Each zone it is inside (0: none)
-    uint32_t legacyId = 0;    // from a version 1 graph: its element ids are P1's (design v5 11)
     // the level an operation works on (design v5 20.4.1): "" = the outermost (follows upstream), "leaves", or the key
     // path of the placement that made the level
     std::string level;
@@ -132,7 +131,7 @@ std::string UniqueKey(const Graph& g, const std::string& want);
 // <type><n> (the smallest n from 1 that is free). Returns its id.
 // A math operation's code name ("math_add", "vmath_dot") is made a node of its family with the operator as text.
 uint32_t AddNode(Graph& g, const std::string& type, const std::string& key, double x, double y);
-// "math_add" (P1.5's stored type, or a code name) -> type "math", text "add". True if the node is a math node.
+// A code operation such as "math_add" becomes type "math", text "add".
 bool NormalizeMath(Node& n);
 // The node's outputs: an Expression node's come from its formula (design v5 8.3; `value` when it does not read),
 // the others' from the node table.
@@ -153,7 +152,7 @@ bool InputVisible(const Graph& g, const Node& n, int k);
 bool LinkActive(const Graph& g, const Node& n, int k);
 
 std::string Serialize(const Graph& g);
-// Reads the line format and converts version 1 (design v5 7). False only when the text is not a DupliX graph.
+// Reads only kFormatVersion. Failure leaves out untouched.
 bool Parse(const std::string& text, Graph* out, std::string* error = nullptr);
 
 // "Macro 7" / "Int Macro 2" or the name the editor gave it.

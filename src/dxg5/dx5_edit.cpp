@@ -140,17 +140,6 @@ bool Feeds(const Graph& g, uint32_t source, int output, uint32_t target, const s
     return false;
 }
 
-std::string V1Input(const Node& n, const std::string& key)
-{
-    static const std::map<std::string, std::string> m = {
-        {"countX", "cx"},       {"countY", "cy"},          {"countZ", "cz"},          {"spacingX", "sx"},
-        {"spacingY", "sy"},     {"spacingZ", "sz"},        {"startAngle", "start_angle"}, {"rotX", "rotation_x"},
-        {"rotY", "rotation_y"}, {"rotZ", "rotation_z"},    {"copyScale", "copy_scale"}};
-    if (n.type == "layer" && key == "first") return "layer";  // a version 1 Source's first layer (add Source: a Layer)
-    auto it = m.find(key);
-    return it == m.end() ? key : it->second;
-}
-
 bool IsFieldValue(const Graph& g, const Node& n, int output)
 {
     const std::string& t = n.type;
@@ -313,7 +302,6 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         ids.push_back(id);
         n.id = id;
         n.key = key;
-        n.legacyId = 0;
         g.nodes.push_back(std::move(n));
     }
     auto allocViewId = [&](uint32_t oldId) {
@@ -447,7 +435,7 @@ bool MoveNode(Graph& g, uint32_t id, double x, double y)
 }
 
 namespace {
-// A vector input's component named by `input` ("count.x", or a name before 12/01 such as "cx": Rack design 6.6).
+// A vector input's component named by `input` ("count.x": Rack design 6.6).
 struct PartRef {
     InputSlot* slot = nullptr;
     int axis = -1;
@@ -459,8 +447,7 @@ bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
     if (!n) return false;
     std::string base;
     int axis = -1;
-    const std::string now = OldPartName(n->type, input);
-    if (!PartName(now.empty() ? input : now, &base, &axis)) return false;
+    if (!PartName(input, &base, &axis)) return false;
     InputSlot* s = n->In(base);
     const InputDef* d = DefOf(g, id, base);
     if (!s || !d || axis >= d->dims) return false;
@@ -934,8 +921,7 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component: an Expression into it (Rack design 6.6)
         const Node* n = g.Find(id);
-        const std::string now = OldPartName(n->type, input).empty() ? input : OldPartName(n->type, input);
-        const uint32_t ex = AddNode(g, "expr", UniqueKey(g, n->key + "." + now), n->x - 220, n->y);
+        const uint32_t ex = AddNode(g, "expr", UniqueKey(g, n->key + "." + input), n->x - 220, n->y);
         g.Find(ex)->text = "0";
         ResolvePart(g, id, input, &pr);
         pr.slot->part[pr.axis] = {ex, 0};
@@ -1042,25 +1028,6 @@ uint32_t UsedIntMacros(const Graph& g)
     for (const UserGroup& u : g.groups)
         if (u.body) m |= UsedIntMacros(*u.body);
     return m;
-}
-
-bool NumberMacroNodes(Graph& g)
-{
-    bool changed = false;
-    for (size_t i = 0; i < g.nodes.size(); i++) {
-        Node& n = g.nodes[i];
-        if ((n.type != "macro" && n.type != "int_macro") || (n.setting >= 1 && n.setting <= 32)) continue;
-        const bool isInt = n.type == "int_macro";
-        const int k = FreeMacro(g, isInt);
-        if (k < 0) continue;
-        MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
-        m.name = std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1);
-        g.nodes[i].setting = k + 1;
-        const std::string key = std::string(isInt ? "i" : "m") + std::to_string(k + 1);
-        if (!g.FindKey(key)) g.nodes[i].key = key;
-        changed = true;
-    }
-    return changed;
 }
 
 uint32_t MacroNodeBits(const Graph& g, bool isInt)
@@ -1559,7 +1526,6 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             for (size_t i = from; i < t.size(); i++) s += (i > from ? " " : "") + t[i];
             return s;
         };
-        auto input = [&](uint32_t id, const std::string& k) { return V1Input(*g.Find(id), k); };
         const std::string& c = t[0];
         uint32_t a = 0, b = 0;
         double x = 0, y = 0;
@@ -1585,9 +1551,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
                 }
             if (!found) return fail("no such preset");
         } else if (c == "add" && t.size() >= 4) {
-            std::string type;
-            for (char ch : t[1]) type += (ch >= 'A' && ch <= 'Z') ? (char)(ch - 'A' + 'a') : ch;
-            if (type == "source") type = "layer";  // the Source group is gone (Rack design 4.2)
+            const std::string& type = t[1];
             if (!Num(t[2], &x) || !Num(t[3], &y)) return fail("bad add");
             const uint32_t id = AddNodeAt(g, type, x, y);
             if (!id) return fail("cannot add");
@@ -1603,7 +1567,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             if (!node(t[1], &a)) return fail("bad unwire");
             Disconnect(g, a, "geometry");
         } else if (c == "set" && t.size() >= 4) {
-            if (!node(t[1], &a) || !Num(t[3], &x) || !SetConst(g, a, input(a, t[2]), x)) return fail("bad set");
+            if (!node(t[1], &a) || !Num(t[3], &x) || !SetConst(g, a, t[2], x)) return fail("bad set");
         } else if (c == "op" && t.size() >= 3) {
             if (!node(t[1], &a) || !SetMathOp(g, a, t[2], &why)) return fail("bad op: " + why);
         } else if (c == "formula" && t.size() >= 3) {
@@ -1614,7 +1578,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             }
             if (!node(t[1], &a) || !SetFormula(g, a, out, &why)) return fail("bad formula: " + why);
         } else if (c == "connectexpr" && t.size() >= 3) {
-            if (!node(t[1], &a) || !ConnectExpression(g, a, input(a, t[2]))) return fail("bad connectexpr");
+            if (!node(t[1], &a) || !ConnectExpression(g, a, t[2])) return fail("bad connectexpr");
         } else if (c == "copygroup" && t.size() >= 2) {
             if (!node(t[1], &a) || !CopyGroupForSelf(g, a, &why)) return fail("bad copygroup");
         } else if (c == "group" && t.size() >= 3) {
@@ -1627,14 +1591,14 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
         } else if (c == "ungroup" && t.size() >= 2) {
             if (!node(t[1], &a) || !UngroupNode(g, a)) return fail("bad ungroup");
         } else if (c == "expr" && t.size() >= 4) {
-            if (!node(t[1], &a) || !SetConstText(g, a, input(a, t[2]), tail(3), &why)) return fail("bad expr: " + why);
+            if (!node(t[1], &a) || !SetConstText(g, a, t[2], tail(3), &why)) return fail("bad expr: " + why);
         } else if (c == "link" && t.size() >= 4) {
-            if (!node(t[1], &a) || !MacroName(t[3], &isInt, &k) || !LinkMacro(g, a, input(a, t[2]), isInt, k)) return fail("bad link");
+            if (!node(t[1], &a) || !MacroName(t[3], &isInt, &k) || !LinkMacro(g, a, t[2], isInt, k)) return fail("bad link");
         } else if (c == "unlink" && t.size() >= 3) {
-            if (!node(t[1], &a) || !Disconnect(g, a, input(a, t[2]))) return fail("bad unlink");
+            if (!node(t[1], &a) || !Disconnect(g, a, t[2])) return fail("bad unlink");
         } else if (c == "expose" && t.size() >= 3) {
             MacroWrite w;
-            if (!node(t[1], &a) || !Expose(g, a, input(a, t[2]), &w)) return fail("cannot expose");
+            if (!node(t[1], &a) || !Expose(g, a, t[2], &w)) return fail("cannot expose");
             if (writes) writes->push_back(w);
         } else if (c == "name" && t.size() >= 2) {
             if (!MacroName(t[1], &isInt, &k) || !RenameMacro(g, isInt, k, tail(2))) return fail("bad name");

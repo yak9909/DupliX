@@ -5087,11 +5087,6 @@ HWND CreateEditorWindow(Session* s, HWND owner)
     g_win.wnd = wnd;
     if (wnd) ShowWindow(wnd, SW_SHOWNORMAL);
     if (wnd) SetTimer(wnd, kProblemTimer, 500, nullptr);
-    // Macro nodes an older editor added with no macro get one now (one undo step)
-    if (wnd && dx5::NumberMacroNodes(s->graph)) {
-        Log("editor: Macro nodes with no macro numbered");
-        Commit("number Macro nodes");
-    }
     return wnd;
 }
 

@@ -44,17 +44,6 @@ TEST(viewparts_roundtrip_v5)
     CHECK(Serialize(back) == text);
 }
 
-TEST(viewparts_old_version_reads_without_parts)
-{
-    const std::string current = Serialize(DefaultPreset().graph);
-    std::string old = current;
-    old.replace(0, old.find('\n'), "DupliX graph 4");
-    Graph back;
-    CHECK(Parse(old, &back));
-    CHECK(back.frames.empty() && back.reroutes.empty());
-    CHECK(Serialize(back) == current);
-}
-
 TEST(viewparts_frame_name_with_spaces_escaped)
 {
     Graph g = DefaultPreset().graph;
@@ -143,25 +132,33 @@ TEST(tidy_drops_missing_members)
 TEST(tidy_frame_drops_empty_self_parent)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 5\nframe 5 5 - X\n", &g));
+    CHECK(Parse("DupliX graph 6\n"
+        "frame 5 5 - X\n", &g));
     CHECK(g.frames.empty());
 }
 
 TEST(tidy_frame_drops_empty_mutual_parents)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 5\nframe 5 6 - X\nframe 6 5 - Y\n", &g));
+    CHECK(Parse("DupliX graph 6\n"
+        "frame 5 6 - X\n"
+        "frame 6 5 - Y\n", &g));
     CHECK(g.frames.empty());
 }
 
 TEST(tidy_frame_breaks_cycle_and_keeps_members)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 5\n"
-                "node 1 grid 0 0 a\nnode 2 grid 0 0 b\nnode 3 grid 0 0 c\n"
-                "frame 4 5 - Tail\nfnode 4 a\n"
-                "frame 5 6 - X\nfnode 5 b\n"
-                "frame 6 5 - Y\nfnode 6 c\n", &g));
+    CHECK(Parse("DupliX graph 6\n"
+        "node 1 grid 0 0 a\n"
+        "node 2 grid 0 0 b\n"
+        "node 3 grid 0 0 c\n"
+        "frame 4 5 - Tail\n"
+        "fnode 4 a\n"
+        "frame 5 6 - X\n"
+        "fnode 5 b\n"
+        "frame 6 5 - Y\n"
+        "fnode 6 c\n", &g));
     CHECK(g.frames.size() == 3);
     CHECK(FrameOfNode(g, "a") == 4 && FrameOfNode(g, "b") == 5 && FrameOfNode(g, "c") == 6);
     const Frame* tail = g.FindFrame(4);
@@ -174,9 +171,13 @@ TEST(tidy_frame_breaks_cycle_and_keeps_members)
 TEST(viewparts_in_group_body_saved)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 4\n"
-                "group layout 0\ngout geometry geometry 0\n"
-                "node 1 grid 0 0 g\nnode 2 group_output 0 0 out\nin 2 geometry link 1 0\nend\n", &g));
+    CHECK(Parse("DupliX graph 6\n"
+        "group layout 0\n"
+        "gout geometry geometry 0\n"
+        "node 1 grid 0 0 g\n"
+        "node 2 group_output 0 0 out\n"
+        "in 2 geometry link 1 0\n"
+        "end\n", &g));
     CHECK(g.groups.size() == 1 && g.groups[0].body);
     if (g.groups.empty() || !g.groups[0].body) return;
     auto body = std::make_shared<Graph>(*g.groups[0].body);
@@ -204,9 +205,12 @@ TEST(viewparts_in_group_body_saved)
 TEST(viewparts_component_chain_reads_before_nodes)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 5\n"
-                "reroute 7 30 40 reroute 6\nreroute 6 10 20 node 1 1\n"
-                "node 1 separate_xyz 0 0 source\nnode 2 grid 0 0 g\nin 2 count.x link 1 1 via 7\n", &g));
+    CHECK(Parse("DupliX graph 6\n"
+        "reroute 7 30 40 reroute 6\n"
+        "reroute 6 10 20 node 1 1\n"
+        "node 1 separate_xyz 0 0 source\n"
+        "node 2 grid 0 0 g\n"
+        "in 2 count.x link 1 1 via 7\n", &g));
     const Node* grid = g.Find(2);
     CHECK(grid && grid->In("count"));
     if (!grid || !grid->In("count")) return;
@@ -228,10 +232,14 @@ TEST(viewparts_component_chain_reads_before_nodes)
 TEST(tidy_drops_broken_and_cyclic_reroutes)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 5\n"
-                "node 1 grid 0 0 g\nnode 2 output 0 0 out\nin 2 geometry link 1 0 via 3\n"
-                "reroute 3 0 0 reroute 4\nreroute 4 0 0 reroute 3\n"
-                "reroute 5 0 0 node 99 0\nreroute 6 0 0 reroute 99\n", &g));
+    CHECK(Parse("DupliX graph 6\n"
+        "node 1 grid 0 0 g\n"
+        "node 2 output 0 0 out\n"
+        "in 2 geometry link 1 0 via 3\n"
+        "reroute 3 0 0 reroute 4\n"
+        "reroute 4 0 0 reroute 3\n"
+        "reroute 5 0 0 node 99 0\n"
+        "reroute 6 0 0 reroute 99\n", &g));
     const Node* out = g.Find(2);
     CHECK(out && out->In("geometry") && out->In("geometry")->link.from == 1 && out->In("geometry")->link.via == 0);
     CHECK(g.reroutes.empty());

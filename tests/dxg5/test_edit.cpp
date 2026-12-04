@@ -477,8 +477,8 @@ TEST(script_code_block)
     CHECK(r.elements.size() == 6);
     // the P1 commands still work (v1 names of the inputs; nodes by alias, key or id)
     Graph h;
-    CHECK(RunScript(h, "clear\nadd Circle 40 60 as c\nadd Modify 200 60 as m\nadd Output 360 60 as o\nwire c m\nwire m o\n"
-                       "set c count 6\nexpose c radius\nset m rotZ 45\nset m opacity -50\n",
+    CHECK(RunScript(h, "clear\nadd circle 40 60 as c\nadd modify 200 60 as m\nadd output 360 60 as o\nwire c m\nwire m o\n"
+                       "set c count 6\nexpose c radius\nset m rotation.z 45\nset m opacity -50\n",
                     &w, &err));
     if (!err.empty()) std::printf("  %s\n", err.c_str());
     r = Evaluate(h, Ctx(w));
@@ -486,7 +486,7 @@ TEST(script_code_block)
     if (r.elements.size() == 6) CHECK_NEAR(r.elements[0].opacity, 0.5, 1e-12);
     Graph d = DefaultPreset().graph;
     w.clear();
-    CHECK(RunScript(d, "set 1 countZ 2\nset 1 spacingZ 80\nexpose 1 spacingZ\n", &w, &err));
+    CHECK(RunScript(d, "set 1 count.z 2\nset 1 spacing.z 80\nexpose 1 spacing.z\n", &w, &err));
     if (!err.empty()) std::printf("  %s\n", err.c_str());
     CHECK(w.size() == 1 && !w[0].isInt && w[0].k == 0 && w[0].value == 80);
     CHECK(Evaluate(d, Ctx(w)).elements.size() == 50);

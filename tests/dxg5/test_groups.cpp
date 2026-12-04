@@ -1,5 +1,4 @@
 // Task 7: the built-in groups: their code definitions and the C++ that stands in for them give the same elements;
-// version 1 graphs make P1's elements.
 #include <cmath>
 #include <string>
 
@@ -7,9 +6,7 @@
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "dxg5/lang.h"
-#include "graph/edit.h"
 #include "graph/eval.h"
-#include "graph/graph.h"
 #include "test.h"
 
 using namespace dx5;
@@ -72,8 +69,10 @@ void Same(const std::string& code, uint32_t layers = 0, int seed = 0)
 TEST(group_matches_native)
 {
     Same("g = grid()\noutput(g)\n");
-    Same("g = grid(cx: 4, cy: 3, cz: 2, sx: 30, sy: 45.5, sz: 7)\noutput(g)\n");
-    Same("g = grid(cx: i1, cy: 1, sx: m2)\noutput(g)\n");
+    Same("g = grid(count: vec(4, 3, 2), spacing: vec(30, 45.5, 7))\n"
+        "output(g)\n");
+    Same("g = grid(count: vec(i1, 1, 1), spacing: vec(m2, 100, 100))\n"
+        "output(g)\n");
     Same("c = circle()\noutput(c)\n");
     Same("c = circle(count: 7, radius: 90, start_angle: 30, sweep: 180, align: 1)\noutput(c)\n");
     Same("c = circle(count: 1, sweep: -400, align: 1)\noutput(c)\n");
@@ -90,9 +89,15 @@ TEST(group_matches_native)
     Same("l = line()\noutput(l)\n");
     Same("l = line(count: 5, length: 300, angle: 33)\noutput(l)\n");
     Same("l = line(count: 1)\noutput(l)\n");
-    Same("g = grid(cx: 3, cy: 2)\nt = transform(g, position: vec(10, -20, 5), rotation_x: 10, rotation_y: 20, rotation_z: 30, scale: 150)\noutput(t)\n");
-    Same("g = grid(cx: 3, cy: 2)\nt = transform(g, position: vec(1, 2, 3), rotation_z: 45, scale: 50, pivot: 1)\noutput(t)\n");
-    Same("c = circle(count: 5, align: 1)\nm = modify(c, position: vec(0, 5, 0), rotation_z: 20, scale: -50, opacity: -30)\noutput(m)\n");
+    Same("g = grid(count: vec(3, 2, 1))\n"
+        "t = transform(g, position: vec(10, -20, 5), scale: 150, rotation: vec(10, 20, 30))\n"
+        "output(t)\n");
+    Same("g = grid(count: vec(3, 2, 1))\n"
+        "t = transform(g, position: vec(1, 2, 3), scale: 50, pivot: 1, rotation: vec(0, 0, 45))\n"
+        "output(t)\n");
+    Same("c = circle(count: 5, align: 1)\n"
+        "m = modify(c, position: vec(0, 5, 0), scale: -50, opacity: -30, rotation: vec(0, 0, 20))\n"
+        "output(m)\n");
     Same("c = circle(count: 5)\nc = set_weight(c, index / 4)\nm = modify(c, position: vec(10, 0, 0), scale: 100, opacity: 50)\noutput(m)\n");
     // (Source is gone: Layer + Choose, tests/dxg5/test_choose.cpp)
 }
@@ -136,23 +141,11 @@ TEST(transform_scale_xy)
     }
 }
 
-TEST(transform_scale_old_float)
-{
-    for (const char* data : {"DupliX graph 4\nrevision 1\nnextid 2\nnode 1 transform 0 0 t\nin 1 scale const f:50\n",
-                             "DupliX graph 1\nnextid 2\nnode 1 Transform 0 0\nparam 1 scale 50\n"}) {
-        Graph g;
-        CHECK(Parse(data, &g));
-        const Node* t = g.Find(1);
-        const InputSlot* scale = t ? t->In("scale") : nullptr;
-        CHECK(scale && scale->value.type == Type::Vector &&
-              scale->value.v.x == 50 && scale->value.v.y == 50 && scale->value.v.z == 100);
-    }
-}
-
 TEST(transform_group_matches_native)
 {
-    Same("g = grid(cx: 3, cy: 2, cz: 2)\nt = transform(g, position: vec(10, -20, 5), rotation_x: 10, rotation_y: 20, "
-         "rotation_z: 30, scale: vec(200, 50, 25))\noutput(t)\n");
+    Same("g = grid(count: vec(3, 2, 2))\n"
+        "t = transform(g, position: vec(10, -20, 5), scale: vec(200, 50, 25), rotation: vec(10, 20, 30))\n"
+        "output(t)\n");
     Same("g = points(1)\nt = transform(g, scale: m2)\noutput(t)\n");
 }
 
@@ -185,71 +178,15 @@ TEST(group_field_input)
     }
     // the attributes the groups keep can be read after them
     Graph h;
-    CHECK(Read("g = grid(cx: 3, cy: 2)\ng = set_position(g, vec(ix * 10, iy * 100, u))\noutput(g)\n", &h));
+    CHECK(Read("g = grid(count: vec(3, 2, 1))\n"
+        "g = set_position(g, vec(ix * 10, iy * 100, u))\n"
+        "output(g)\n", &h));
     const auto s = Evaluate(h, Ctx(false));
     CHECK(s.elements.size() == 6);
     if (s.elements.size() == 6) {
         CHECK_NEAR(s.elements[5].pos[0], 20, 0);
         CHECK_NEAR(s.elements[5].pos[1], 100, 0);
         CHECK_NEAR(s.elements[5].pos[2], 1, 0);
-    }
-}
-
-TEST(v1_graphs_same_elements)
-{
-    struct LegacyCase {
-        dxg::Graph graph;
-        double transformSizeXY = 1;
-    };
-    std::vector<LegacyCase> graphs;
-    graphs.push_back({dxg::DefaultPreset().graph});
-    graphs.push_back({dxg::CirclePreset().graph});
-    {
-        dxg::Graph g;
-        const uint32_t c = dxg::AddNode(g, dxg::NodeType::Circle, 0, 0);
-        const uint32_t t = dxg::AddNode(g, dxg::NodeType::Transform, 0, 0);
-        const uint32_t m = dxg::AddNode(g, dxg::NodeType::Modify, 0, 0);
-        const uint32_t o = dxg::AddNode(g, dxg::NodeType::Output, 0, 0);
-        dxg::Connect(g, c, t, 0), dxg::Connect(g, t, m, 0), dxg::Connect(g, m, o, 0);
-        dxg::SetValue(g, c, "count", 9), dxg::SetValue(g, c, "align", 1);
-        dxg::SetValue(g, t, "posX", 30), dxg::SetValue(g, t, "rotZ", 25), dxg::SetValue(g, t, "scale", 80);
-        dxg::LinkMacro(g, t, "posY", 1, 0.5);
-        dxg::SetValue(g, m, "rotX", 15), dxg::SetValue(g, m, "opacity", -40);
-        dxg::SetValue(g, o, "copyScale", 50);
-        graphs.push_back({g, 0.8});  // Transform now scales copy size as well as the layout.
-    }
-    {
-        dxg::Graph g;
-        const uint32_t l = dxg::AddNode(g, dxg::NodeType::Line, 0, 0);
-        const uint32_t s = dxg::AddNode(g, dxg::NodeType::Source, 0, 0);
-        const uint32_t o = dxg::AddNode(g, dxg::NodeType::Output, 0, 0);
-        dxg::Connect(g, l, s, 0), dxg::Connect(g, s, o, 0);
-        // Sequential: the same order (a Source is a Layer and a Choose now; Random's order may differ, Rack design 4.2)
-        dxg::SetValue(g, s, "first", 2), dxg::SetValue(g, s, "count", 4), dxg::SetValue(g, s, "assign", 0);
-        graphs.push_back({g});
-    }
-    // the copies as drawn: the Copy Scale (v1's, removed from v5 on 11/30) folded into each element's scale
-    auto drawn = [](dxg::EvalResult r, double transformSizeXY = 1) {
-        for (dxg::Element& e : r.elements) {
-            e.scale[0] *= transformSizeXY * r.copyScale;
-            e.scale[1] *= transformSizeXY * r.copyScale;
-            e.scale[2] *= r.copyScale;
-        }
-        r.copyScale = 1;
-        return dxg::FormatElements(r);
-    };
-    for (const auto& [v1, transformSizeXY] : graphs) {
-        dxg::EvalContext c1;
-        c1.macro = [](int k, double) { return k == 0 ? 4.0 : k == 1 ? 120.0 : k == 2 ? 100.0 : 0.0; };
-        c1.layersSet = 0x5E;
-        c1.seed = 3;
-        const std::string want = drawn(dxg::Evaluate(v1, c1), transformSizeXY);
-        Graph g;
-        std::string err;
-        CHECK(Parse(dxg::Serialize(v1), &g, &err));
-        const std::string got = drawn(Evaluate(g, Ctx(false, 0x5E, 3)));
-        if (got != want) std::printf("--- want:\n%s--- got:\n%s", want.substr(0, 600).c_str(), got.substr(0, 600).c_str());
-        CHECK(got == want);
     }
 }
 
@@ -282,23 +219,4 @@ TEST(grid_count_int3_rounds)
         const auto result = Evaluate(g, context);
         CHECK(result.warnings.empty() && result.elements.size() == 27);
     }
-}
-
-TEST(old_vector_word_reads)
-{
-    Graph g;
-    CHECK(Parse("DupliX graph 4\nrevision 1\nnextid 3\n"
-                "node 1 grid 0 0 a\nin 1 count const v:2.6,2.4,1\n"
-                "node 2 output 0 0 out\nin 2 geometry link 1 0\n"
-                "group old_vector 0\ngparam value vector 0 0 v:2.6,2.4,1\n"
-                "gout value vector 0\nnextid 1\nend\n", &g));
-    const UserGroup* old = FindUserGroup(g, "old_vector");
-    CHECK(old && old->def.outputs[0].type == Type::Vector);
-    CHECK(old && old->def.inputs[0].type == Type::Vector && old->def.inputs[0].dflt.v.x == 2.6);
-    const Node* a = g.Find(1);
-    const InputSlot* count = a ? a->In("count") : nullptr;
-    CHECK(count && count->value.type == Type::Int3 && count->value.v.x == 3 &&
-          count->value.v.y == 2 && count->value.v.z == 1);
-    const auto result = Evaluate(g, Ctx(false));
-    CHECK(result.warnings.empty() && result.elements.size() == 6);
 }
