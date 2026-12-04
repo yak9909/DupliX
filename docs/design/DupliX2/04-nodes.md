@@ -44,11 +44,11 @@ group grid(count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 10
 
 | グループ | 入力 | 中身 |
 |---|---|---|
-| Transform | Position・Rotation・Scale（X / Y の 2D の欄）・**Pivot**（Center / Origin） | 全体を動かす・回す・広げる。Pivot の Center は並び全体の外接箱の中心（Bounds） |
+| Transform | Position・Rotation・Scale（X / Y の 2D の欄）・**Pivot**（Center / Origin） | 全体を動かす・回す・広げる（Scale は並びの広がりだけを変え、コピーの大きさは変えない）。Pivot の Center は並び全体の外接箱の中心（Bounds） |
 | Modify | Position・Rotation・Scale・Opacity | 各属性に、要素の `weight` を掛けた量を効かせる |
 | Rotate | Rotation（float3。X / Y / Z の 3 つの欄を 1 つにまとめたのは**筆者の判断**）、Local Space（既定オフ） | オフ: 親の座標で回す（`rot(…) * rotation`）。オン: コピー自身の軸で回す（`rotation * rot(…)`） |
 | Scale | Scale（float3、百分率、既定 100）、Local Space（既定オフ） | 位置は変えない。オン: コピー自身の軸で掛ける。オフ: 親の軸で拡大する（`conv` に親の軸の拡大を掛ける）。違いが出るのは、大きさが軸ごとに違い、かつコピーが回っているときだけ |
-| Move | Position（float3） | `world.position + position` |
+| Move | Position（float3） | `world.position + position`（画面の座標。**筆者の判断**） |
 | Fade | Opacity（百分率、既定 100） | `opacity * (opacity / 100)` |
 | Orbit | Rotation（float3、度） | 下の「Orbit」 |
 
@@ -91,8 +91,8 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 | 配置 | Repeat（`repeat(count, step: Xform, offset:)`）、Along（パスに沿って配る）。どれも入力 `elm` を持つ（02 の「操作の一覧」） |
 | 変換 | Set Conv、Affine、Xform Math、Decompose（02 の「変換の持ち方」） |
 | 値 | 入力のノード、演算のノード（下）、Combine XYZ・Separate XYZ、At、Nearest、Accumulate、Switch（`cond ? a : b`）、Capture（03） |
-| 集計（並び全体から単一の値） | Bounds（`bounds(g, position)` → `.min`・`.max`・`.center`）、Reduce（`sum`・`min`・`max`・`mean`） |
-| レイヤーの情報 | Layer Set（`layer_set(k)`。Layer k に AE のレイヤーが入っているか。単一の Bool） |
+| 集計（並び全体から単一の値。**筆者の判断**） | Bounds（`bounds(g, position)` → `.min`・`.max`・`.center`）、Reduce（`sum`・`min`・`max`・`mean`） |
+| レイヤーの情報（**筆者の判断**） | Layer Set（`layer_set(k)`。Layer k に AE のレイヤーが入っているか。単一の Bool） |
 | ゾーン | Iterate（03） |
 | 出口 | Output（Blend・Canvas。07） |
 
@@ -108,7 +108,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 
 ### Merge
 
-- 入力の数を変えられる（`merge(a, b, c, …)`）。いちばん外の配列をつなぐ。ID は入力の番号 k ごと（02 の「経路の ID」）。
+- 入力の数を変えられる（`merge(a, b, c, …)`。**筆者の判断**）。いちばん外の配列をつなぐ。ID は入力の番号 k ごと（02 の「経路の ID」）。
 - 入れ子 `merge(merge(a, b), c)` をまとめて読むことはしない（鎖を足すと前の鎖の ID が変わることがあるため）。**筆者の判断**
 
 ### Delete
