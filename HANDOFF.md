@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-04 10 時台。Claude の 5 時間枠で区切り、リセット 13:10）
+# 引き継ぎメモ（最新: 2026-12-04 夜。Claude の 5 時間枠 90% で区切り、リセット 12/05 0:00）
 
 ## 再開の手順
 
@@ -13,7 +13,8 @@
   - **Task 2（型 int3・float3）は完了（`605ad07..ec694df`、レビュー済み）。** 判断 2 つを台帳に Ruling として記録した（マクロを数学以外の Bool 入力につなげなくなったのを採る。int3 の演算は後回し）。
   - **Task 3a は完了（`ec694df..f60cd8f`）。** 12/04 の利用者の指示「マイグレーションを勝手に足さない。あるものは全部消す」（記憶 `no-migrations`、`implementer-contract.md`、計画 B・C に反映）で、古い保存の扱いは取りやめた。
   - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。
-  - **12/04 19 時: 直し（Important ＋ Minor ＋ src/v2 の古いパラメータの並びの互換コードの点検）を Codex `t20261204-190423-61` に送った（push しない指示）。** 終わったら get_result と差分を確かめ、`task-M-report.md` の「Fix round 1」を読み、範囲を絞った再レビュー（Opus）。
+  - **直し（Codex `t20261204-190423-61`）は完了 `f11c416`**（push 済み。中身は `src`・`tests` だけ、設計書の commit とは混ざっていない）。報告: 古い XYZ の名前の受け付けを削除、旧名の拒否の試験 32 件、3 ビルド成功・核 4,840・台本 9 本 675 件・fast_match RGB 0・graph 8 bpc PASS。src/v2 に古いパラメータの並びの互換コードはなかった。懸念: fast_match の初回が AE の「{no current context}」で止まり、再実行 2 回は PASS（dev-log の調べ残しと同じ症状。ログは `build/task_m_fix1_fast_first*.log`）。Claude は報告書「Fix round 1」と差分の大きさを確かめた。差分は `.superpowers/sdd/2026-12-02-types-b/task-M-fix1.diff`（402 行）。
+  - **次の 1 手（計画 B）:** `task-M-fix1.diff` を Opus に渡して範囲を絞った再レビュー（観点: 前回の Important・Minor が直ったか、式の展開 `dx5_edit.cpp` の vec・sep_x/y/z が今の名前だけで動くか）。通ったら台帳 `progress.md` の Task M を完了にし、Task 3。「{no current context}」は dev-log のトラブルの表に 1 回分を足す。
   - **次の 1 手（計画 B）:** Task M のレビュー → Task 3（`task-3-brief.md`）→ 4 → 5 → 6 → 7 → 8 → 9、続けて計画 C。エディターの台本は Task M で 9 本（old_graph を消した）。Codex の既定のモデルは今 gpt-6.1-sol / xhigh（新しい依頼で `model` を省いたとき）。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
   - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`・`03-evaluation.md`・`04-nodes.md`・`05-code.md`・`06-save.md`・`07-ae.md`・`08-rack.md`・`09-node-editor.md`**（まだ照合していない）。覆った決定の候補は `questions.md` の「decisions.md に入れるもの」に貯めている。04 で見つけた食い違い（Morph の ID、Modulator の深さ、Flow など）は `questions.md` に足した。05 の未決にグループの版（実装は版を持たない）。06・07 は実装の形で書いたところがある（保存の文の名前、Canvas、マクロの名前。違いは `questions.md`）。
