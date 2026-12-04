@@ -3,7 +3,7 @@
 ## 目的
 
 - 初心者が一目で分かる、シンプルな見せ方。難しい機能は見せない。ノードと 1 対 1 でなくてよい。
-- 初心者は「Set Rotation の rotation はどう設定するのか」「`m3/100` とは何か」「`where` とは何か」が分からない。
+- 初心者は「Set Rotation の rotation はどう設定するのか」「`m3/100` とは何か」が分からない。
 - 見せ方の決まり（隠した設定の印を付けない、上の行で選択肢が変わるドロップダウンを使わない、AI っぽい言い方を出さない）はマスターの思想 13。
 
 ## 作り（コードの鎖から作る）
@@ -82,7 +82,7 @@
 
 ### 見せ方
 
-- Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・Reassign・Set Layer）には、いつも Selection の行を出す。Layers に畳んだ `pick` は Selection を持たない（02）。
+- Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・Reassign・Set Layer）には、いつも Selection の行を出す。Layers に畳んだ `pick` は Selection を持たない（下の「Layers」）。
 - 閉じた状態は 1 行の要約、▸ で条件のリスト。
 
 ```

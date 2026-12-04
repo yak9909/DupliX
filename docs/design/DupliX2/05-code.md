@@ -7,12 +7,12 @@
 ```
 // 格子の各点に、親の列ごとに向きの違う小さな円
 h = circle(count: 6, radius: 20) |> grid(count: int3(i1, i1, 1), spacing: vec(m2, m2, 0))   // i1 /*Count*/, m2 /*Spacing*/
-h = set_rotation(h, rot(0, 0, parent.ix * 15), level: leaves)
-h = h |> each {
+r = set_rotation(h, rot(0, 0, parent.ix * 15), level: leaves)
+b = r |> each {
     if t < 0.5 { scale *= 0.5 }
     position += vec(0, sin(time * 2 + parent.index * 0.4) * 10, 0)
 }
-output(h)
+output(b)
 ```
 
 | 書き方 | ノード |

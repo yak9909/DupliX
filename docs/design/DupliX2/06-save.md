@@ -22,7 +22,7 @@
 | `revision <n>` | 書き込むたびに増やす番号。エディターが AE 側の取り消しを見つけるのに使う（07） |
 | `nextid <n>` | 次に使うノードの id |
 | `macro <k> <min> <max> [名前]`・`imacro …` | マクロの欄の範囲と名前（07 の「マクロ」）。既定のままのものは書かない |
-| `node <id> <種類> <x> <y> <key> [設定…]` | ノード。設定は `salt=`（Random の塩、16 進）・`setting=`・`level=`（明示したときだけ。02 の「`level:`」の参照の文字列）・`space=world`・`op=`（演算のノードの演算子） |
+| `node <id> <種類> <x> <y> <key> [設定…]` | ノード。設定は `salt=`（Random の塩、16 進）・`setting=`・`level=`（明示したときだけ。02 の「`level:` で階層を指す」の参照の文字列）・`space=world`・`op=`（演算のノードの演算子） |
 | `in <node> <入力> const <値>` | 線のない入力の値 |
 | `in <node> <入力> link <元の node> <出口> [via <reroute>]` | 線。`via` は最後に通る Reroute |
 | `in <node> <入力>.x link …` | float3 の入力の要素につないだ線（アダプター。09） |
@@ -41,7 +41,3 @@
 ## 大きさ
 
 - ノード数百でも数十 KB の見込み。取り消しのたびに丸ごと写されるので、大きくなりすぎないよう測る。
-
-## 未決
-
-- `group_body` は Set Block をグループにするとき（計画 C Task 2）に足す。

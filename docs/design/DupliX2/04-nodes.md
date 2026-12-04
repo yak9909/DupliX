@@ -149,12 +149,12 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 - 候補は Merge で 1 つの G に束ね、配置の入力 `elm` に渡す。配置の後ろの `pick` の Set で、コピーごとに番号を決める。
 
 ```
-merge(layer(1), layer(2)) |> grid(count: …) |> pick(sequence([0, 0, 1]), level: g_grid)
+merge(layer(1), layer(2)) |> grid(count: …) |> pick(index_table("0 0 1"), level: g_grid)
 merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, level: g_circle)
 ```
 
 - **候補の 1 行は 1 エントリ。** 候補の数 n は行の数。**筆者の判断**
-  - レイヤーの行は `layer(k)`。組み込みのグループで、中身は `points#pts(1) |> set_source(k)`（葉 1 つ）。
+  - レイヤーの行は `layer(k)`（k は Layer の番号 1〜8）。組み込みのグループで、中身は `points#pts(1) |> set_source(k − 1)`（葉 1 つ。`source` は 0 始まり。01）。
   - `layer(k, count: c)` は c 行に広がる（k から順に。−1 は This Layer）。
   - 左の鎖の行は `鎖 |> points(1)`（鎖全体を包む 1 エントリ）。`merge(a, b)` のままだと、a・b のいちばん外のエントリの数だけ候補が増える。
   - `pick` で選ぶと包んだエントリは外れ、ID は包む前と同じ。
