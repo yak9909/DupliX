@@ -950,7 +950,6 @@ private:
         const uint32_t id = NewNode(d->name, UniqueKey(g_, want));
         const std::string nkey = g_.Find(id)->key;
         if (nkey != want && (!e.key.empty() || keys_.count(&e))) Note(e.pos, "names overlapped; the key was changed: " + want + " -> " + nkey);
-        const char* legacyXYZ = LegacyXYZOutput(e.text);
         // the arguments to inputs
         std::vector<std::pair<int, const Expr*>> args;
         size_t pos = 0;
@@ -992,15 +991,7 @@ private:
                 g_.Find(id)->setting = o == "min" ? 1 : o == "max" ? 2 : o == "mean" ? 3 : 0;
                 continue;
             }
-            std::string name = a.first;
-            if (legacyXYZ) {
-                if (d->name == "combine_xyz" && name.size() == 1 && name[0] >= 'a' && name[0] <= 'c')
-                    name[0] += 'x' - 'a';
-                else if (d->name == "separate_xyz" && name == "a")
-                    name = "vector";
-                else if (name == "_a" || name == "_b" || name == "_c")
-                    continue;  // disabled inputs did not contribute to the old result
-            }
+            const std::string& name = a.first;
             const int k = d->Input(name);
             if (k < 0) return Err(a.second->pos, e.text + "() has no input '" + a.first + "'");
             for (const auto& x : args)
@@ -1167,7 +1158,6 @@ private:
         r->field = !d->outputs.empty() && d->outputs[0].field;
         if (d->name == "affine" || d->name == "decompose" || d->name == "combine_xyz" || d->name == "separate_xyz")
             r->field = argField;
-        if (legacyXYZ) r->output = d->Output(legacyXYZ);
         if (d->name == "count" && g_.Find(id)->setting != 0) r->field = true;  // count(within: parent) etc. (20.4.4)
         if (d->name == "capture") r->type = Type::Geometry, r->field = false;
         captureType_[id] = outType;

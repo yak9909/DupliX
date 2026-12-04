@@ -1,5 +1,5 @@
 // DupliX 2 (design v4, 7): the graph data as an Arbitrary Data parameter. The handle holds the graph's stored form
-// (UTF-8 text, src/graph/graph.cpp) as it is, so flattening is a copy and the saved project is the same on every
+// (UTF-8 text, src/dxg5/dx5_graph.cpp) as it is, so flattening is a copy and the saved project is the same on every
 // platform. The renders parse it through a cache keyed by the text (many threads, one parse per distinct graph).
 #include "v2/dx2.h"
 

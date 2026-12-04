@@ -119,7 +119,7 @@ TEST(math_type_mismatch_wire_inactive)
 TEST(math_disabled_wire_read_as_inactive)
 {
     // a saved wire on a hidden input stays (it is not dropped on reading)
-    const std::string text = "DupliX graph 6\n"
+    const std::string text = "DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "revision 1\n"
         "nextid 4\n"
         "node 1 index 0 0 i\n"

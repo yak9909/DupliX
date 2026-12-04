@@ -132,7 +132,7 @@ TEST(tidy_drops_missing_members)
 TEST(tidy_frame_drops_empty_self_parent)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 6\n"
+    CHECK(Parse("DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "frame 5 5 - X\n", &g));
     CHECK(g.frames.empty());
 }
@@ -140,7 +140,7 @@ TEST(tidy_frame_drops_empty_self_parent)
 TEST(tidy_frame_drops_empty_mutual_parents)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 6\n"
+    CHECK(Parse("DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "frame 5 6 - X\n"
         "frame 6 5 - Y\n", &g));
     CHECK(g.frames.empty());
@@ -149,7 +149,7 @@ TEST(tidy_frame_drops_empty_mutual_parents)
 TEST(tidy_frame_breaks_cycle_and_keeps_members)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 6\n"
+    CHECK(Parse("DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "node 1 grid 0 0 a\n"
         "node 2 grid 0 0 b\n"
         "node 3 grid 0 0 c\n"
@@ -171,7 +171,7 @@ TEST(tidy_frame_breaks_cycle_and_keeps_members)
 TEST(viewparts_in_group_body_saved)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 6\n"
+    CHECK(Parse("DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "group layout 0\n"
         "gout geometry geometry 0\n"
         "node 1 grid 0 0 g\n"
@@ -205,7 +205,7 @@ TEST(viewparts_in_group_body_saved)
 TEST(viewparts_component_chain_reads_before_nodes)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 6\n"
+    CHECK(Parse("DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "reroute 7 30 40 reroute 6\n"
         "reroute 6 10 20 node 1 1\n"
         "node 1 separate_xyz 0 0 source\n"
@@ -232,7 +232,7 @@ TEST(viewparts_component_chain_reads_before_nodes)
 TEST(tidy_drops_broken_and_cyclic_reroutes)
 {
     Graph g;
-    CHECK(Parse("DupliX graph 6\n"
+    CHECK(Parse("DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "node 1 grid 0 0 g\n"
         "node 2 output 0 0 out\n"
         "in 2 geometry link 1 0 via 3\n"

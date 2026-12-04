@@ -347,17 +347,6 @@ const MathOpDef* FindMathOpByCodeName(const std::string& name)
     return nullptr;
 }
 
-const char* LegacyXYZOutput(const std::string& name)
-{
-    const size_t start = name.rfind("vmath_", 0) == 0 ? 6 : name.rfind("math_", 0) == 0 ? 5 : 0;
-    if (!start) return nullptr;
-    if (name.compare(start, std::string::npos, "vec") == 0) return "vector";
-    if (name.compare(start, std::string::npos, "sep_x") == 0) return "x";
-    if (name.compare(start, std::string::npos, "sep_y") == 0) return "y";
-    if (name.compare(start, std::string::npos, "sep_z") == 0) return "z";
-    return nullptr;
-}
-
 std::vector<const MathOpDef*> MathOps(const std::string& family)
 {
     std::vector<const MathOpDef*> r;
@@ -438,7 +427,6 @@ const NodeDef* FindDef(const std::string& name)
 {
     for (const NodeDef& d : AllDefs())
         if (d.name == name) return &d;
-    if (const char* out = LegacyXYZOutput(name)) return FindDef(*out == 'v' ? "combine_xyz" : "separate_xyz");
     if (const MathOpDef* m = FindMathOpByCodeName(name)) {
         const std::string code = m->CodeName();
         for (const NodeDef& d : OpDefs())

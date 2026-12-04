@@ -8,7 +8,7 @@
 //      Macro 1 50 -> 150 over 0..2 s and renders b_0, b_1, b_2, then undoes three times (the editor reloads).
 //      The step "close" removes B's effect (the editor closes).
 // The effect dumps the elements of every PreRender (DUPLIX2_DUMP); check_dx2_graph.py compares them with
-// graph_test.exe eval and reads the pixels.
+// dxg5_test.exe eval and reads the pixels.
 function dx2(id) { return "DupliX2-" + ("000" + id).slice(-4); }  // a parameter by its index (= Disk ID)
 (function () {
     var outDir = $.getenv("DUPLIX_TEST_DIR");

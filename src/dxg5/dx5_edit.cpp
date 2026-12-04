@@ -56,10 +56,7 @@ const InputDef* DefOf(const Graph& g, uint32_t id, const std::string& input)
 
 std::string Label(const std::string& input)
 {
-    static const std::map<std::string, std::string> l = {
-        {"cx", "Count X"},           {"cy", "Count Y"},           {"cz", "Count Z"},           {"sx", "Spacing X"},
-        {"sy", "Spacing Y"},         {"sz", "Spacing Z"},         {"rotation_x", "Rotation X"}, {"rotation_y", "Rotation Y"},
-        {"rotation_z", "Rotation Z"}, {"copy_scale", "Copy Scale"}, {"start_angle", "Start Angle"}};
+    static const std::map<std::string, std::string> l = {{"start_angle", "Start Angle"}};
     auto it = l.find(input);
     if (it != l.end()) return it->second;
     std::string s;
@@ -1213,9 +1210,10 @@ bool ExpandExpression(Graph& g, uint32_t exprNode)
         else if (x.kind == Expr::Cond) op = "switch";
         else if (x.kind == Expr::Call && IsMathFunction(x.text)) op = x.text;
         else return false;
-        const char* legacyXYZ = LegacyXYZOutput("math_" + op);
-        const bool combine = legacyXYZ && *legacyXYZ == 'v';
-        const std::string type = legacyXYZ ? (combine ? "combine_xyz" : "separate_xyz") : "math_" + op;
+        const char* xyzOutput = op == "vec" ? "vector" :
+                                op == "sep_x" ? "x" : op == "sep_y" ? "y" : op == "sep_z" ? "z" : nullptr;
+        const bool combine = xyzOutput && *xyzOutput == 'v';
+        const std::string type = xyzOutput ? (combine ? "combine_xyz" : "separate_xyz") : "math_" + op;
         const NodeDef* d = FindDef(type);
         if (!d || x.args.size() > d->inputs.size()) return false;
         const uint32_t id = node(type);
@@ -1224,7 +1222,7 @@ bool ExpandExpression(Graph& g, uint32_t exprNode)
             if (!build(*x.args[k], depth + 1, &a)) return false;
             setIn(id, d->inputs[k].name.c_str(), a);
         }
-        out->link = {id, legacyXYZ ? d->Output(legacyXYZ) : 0};
+        out->link = {id, xyzOutput ? d->Output(xyzOutput) : 0};
         return true;
     };
     R root;

@@ -43,7 +43,7 @@ TEST(separate_xyz_evaluates)
 TEST(xyz_code_round_trip)
 {
     Graph g;
-    CHECK(CodeToGraph("g = points(4)\nh = set_position(g, vmath_vec(1, 2, vmath_sep_z(position)))\n"
+    CHECK(CodeToGraph("g = points(4)\nh = set_position(g, combine_xyz(1, 2, separate_xyz(position).z))\n"
                       "s = separate_xyz(position)\nw = (e) => s.y + 1\n"
                       "k = set_position(h, combine_xyz(x: w, y: s.x, z: s.z))\noutput(k)\n",
                       Graph(), &g, nullptr, nullptr));
@@ -51,8 +51,24 @@ TEST(xyz_code_round_trip)
     CHECK(code.find("combine_xyz(x:") != std::string::npos);
     CHECK(code.find("s = separate_xyz(position)") != std::string::npos);
     CHECK(code.find("s.y") != std::string::npos);
-    CHECK(code.find("vmath_") == std::string::npos);
     Graph back;
     CHECK(CodeToGraph(code, g, &back, nullptr, nullptr));
     CHECK(GraphToCode(back) == code);
+}
+
+TEST(xyz_code_rejects_removed_names)
+{
+    for (const char* name : {"vmath_vec", "vmath_sep_x", "vmath_sep_y", "vmath_sep_z",
+                             "math_vec", "math_sep_x", "math_sep_y", "math_sep_z"}) {
+        CHECK(FindDef(name) == nullptr);
+        const bool combine = std::string(name).find("_vec") != std::string::npos;
+        const std::string call = std::string(name) + (combine ? "(1, 2, 3)" : "(vec(1, 2, 3))");
+        Graph graph;
+        std::vector<Diag> errors;
+        CHECK(!CodeToGraph("p = points(1)\nx = " + call + "\noutput(p)\n", Graph{}, &graph, &errors, nullptr));
+        CHECK(!errors.empty());
+        Graph raw;
+        const uint32_t id = AddNode(raw, name, "literal_type", 0, 0);
+        CHECK(raw.Find(id)->type == name);
+    }
 }

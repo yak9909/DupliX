@@ -221,7 +221,7 @@ up
 expect-adapter t position no
 expect-code-has position: m2
 
-# The legacy Transform's Euler vector socket takes over from the Position popout.
+# The Transform's Euler vector socket takes over from the Position popout.
 point t in position
 down
 point 900 800

@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-GRAPH_TEST = ROOT / "build" / "dxg5" / "dxg5_test.exe"
+DXG5_TEST = ROOT / "build" / "dxg5" / "dxg5_test.exe"
 SCRIPT = Path(__file__).resolve().parent / "dx2_graph_script.txt"
 
 
@@ -36,9 +36,9 @@ def graph_of(script: str, tmp: Path) -> Path:
     s = tmp / "script.txt"
     s.write_text(script, encoding="utf-8")
     g = tmp / f"graph_{abs(hash(script))}.txt"
-    r = subprocess.run([str(GRAPH_TEST), "script", str(s), str(g)], capture_output=True, text=True)
+    r = subprocess.run([str(DXG5_TEST), "script", str(s), str(g)], capture_output=True, text=True)
     if r.returncode:
-        raise RuntimeError(f"graph_test script: {r.stderr}")
+        raise RuntimeError(f"dxg5_test script: {r.stderr}")
     return g
 
 
@@ -54,10 +54,10 @@ def script_for(seed: int) -> str:
 
 
 def expected(graph: Path, t: float, macros: dict) -> list:
-    args = [str(GRAPH_TEST), "eval", str(graph), f"{t}"] + [f"{k}={v}" for k, v in macros.items()]
+    args = [str(DXG5_TEST), "eval", str(graph), f"{t}"] + [f"{k}={v}" for k, v in macros.items()]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
-        raise RuntimeError(f"graph_test eval: {r.stderr}")
+        raise RuntimeError(f"dxg5_test eval: {r.stderr}")
     return r.stdout.splitlines()
 
 

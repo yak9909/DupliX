@@ -76,8 +76,6 @@ bool IsMathFamily(const std::string& type);
 const MathOpDef* FindMathOp(const std::string& family, const std::string& op);
 // "math_add" -> math/add, "vmath_dot" -> vmath/dot; expression expansion also uses "math_<op>" across families
 const MathOpDef* FindMathOpByCodeName(const std::string& name);
-// The output selected by an XYZ code operation: vector, x, y, z, or nullptr.
-const char* LegacyXYZOutput(const std::string& name);
 std::vector<const MathOpDef*> MathOps(const std::string& family);
 // the operator a new node of the family starts with
 std::string DefaultMathOp(const std::string& family);

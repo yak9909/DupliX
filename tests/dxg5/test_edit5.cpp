@@ -157,7 +157,7 @@ TEST(expression_to_group)
 TEST(collapse_multi_output)
 {
     Graph g;
-    CHECK(ReadE("g = points(3)\nh = set_position(g, vmath_vec(math_mul(index, 2), math_add(index, 1), 0))\noutput(h)\n", &g));
+    CHECK(ReadE("g = points(3)\nh = set_position(g, combine_xyz(math_mul(index, 2), math_add(index, 1), 0))\noutput(h)\n", &g));
     const auto before = Evaluate(g, Ctx5());
     std::vector<uint32_t> sel;
     for (const Node& n : g.nodes)

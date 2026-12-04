@@ -99,7 +99,7 @@ TEST(v3_round_trip)
 
 TEST(v2_unknown_node_kept)
 {
-    const std::string text = "DupliX graph 6\n"
+    const std::string text = "DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "revision 1\n"
         "nextid 6\n"
         "node 5 wobble 10 20 w1\n"

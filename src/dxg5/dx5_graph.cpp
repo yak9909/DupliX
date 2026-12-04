@@ -280,7 +280,6 @@ uint32_t AddNode(Graph& g, const std::string& type, const std::string& key, doub
         n.key = UniqueKey(g, key);
     }
     n.x = x, n.y = y;
-    if (const char* out = LegacyXYZOutput(n.type)) n.type = *out == 'v' ? "combine_xyz" : "separate_xyz";
     NormalizeMath(n);
     if (IsMathFamily(n.type) && n.text.empty()) n.text = DefaultMathOp(n.type);
     FillInputs(n, g);
@@ -493,7 +492,7 @@ std::string SerializeBody(const Graph& g, bool top)
             s += std::string(" salt=") + b;
         }
         if (n.setting) s += " setting=" + std::to_string(n.setting);
-        // version 3 (design v5 20.4): the level an operation works on, and Set's space
+        // The level an operation works on, and Set's space (design v5 20.4)
         if (!n.level.empty()) s += " level=" + n.level;
         if (n.space == 1) s += " space=world";
         const bool math = IsMathFamily(n.type);
@@ -505,13 +504,13 @@ std::string SerializeBody(const Graph& g, bool top)
             } else {
                 const std::string v = ValueText(in.value);
                 if (!v.empty()) s += "in " + std::to_string(n.id) + " " + in.name + " const " + v + "\n";
-                for (int a = 0; a < 3; a++)  // a vector input's wired components (version 4)
+                for (int a = 0; a < 3; a++)  // a vector input's wired components
                     if (in.part[a].from)
                         s += "in " + std::to_string(n.id) + " " + in.name + "." + char('x' + a) + LinkText(in.part[a]);
             }
         }
         if (!n.text.empty() && !math) s += "text " + std::to_string(n.id) + " " + EscapeLine(n.text) + "\n";
-        if (!n.label.empty()) s += "label " + std::to_string(n.id) + " " + EscapeLine(n.label) + "\n";  // version 4
+        if (!n.label.empty()) s += "label " + std::to_string(n.id) + " " + EscapeLine(n.label) + "\n";
     }
     for (const Reroute& r : g.reroutes) {
         s += "reroute " + std::to_string(r.id) + " " + Num(r.x) + " " + Num(r.y);
@@ -712,7 +711,7 @@ bool ParseBody(const std::string& text, Graph* gp)
             if (f && w == "fnode") f->nodes.push_back(t[2]);
             else if (f && ParseInt(t[2], &reroute)) f->reroutes.push_back(reroute);
             else known = false;
-        } else if (w == "label" && t.size() >= 2) {  // a Rack duplication's name (version 4)
+        } else if (w == "label" && t.size() >= 2) {  // a Rack duplication's name
             t = Split(line, 2, &rest);
             uint32_t id = 0;
             Node* n = ParseInt(t[1], &id) ? g.Find(id) : nullptr;

@@ -221,7 +221,7 @@ TEST(merge_three_inputs)
 // A current two-input Merge stores the same elements and ids.
 TEST(merge_stored_two_inputs)
 {
-    const std::string v3 = "DupliX graph 6\n"
+    const std::string v3 = "DupliX graph " + std::to_string(kFormatVersion) + "\n"
         "revision 1\n"
         "nextid 5\n"
         "node 1 points 0 0 p\n"

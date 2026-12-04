@@ -1,7 +1,7 @@
 # DupliX 2 (design v4 P1): a graph driven by keyed macros, and an editor script written through the idle hook
 # (tests/ae/dx2_graph.jsx). AE runs hidden and stays open; the steps are sent as scripts to the running instance,
 # so AE's main loop (and its idle hook) runs between them. Then check_dx2_graph.py compares the effect's dump with
-# graph_test.exe eval and reads the pixels.
+# dxg5_test.exe eval and reads the pixels.
 #   pwsh tests/ae/run_dx2_graph.ps1 [-WaitSec 5] [-Bpc 8|16|32]
 param([int]$WaitSec = 5, [ValidateSet(8, 16, 32)][int]$Bpc = 8)
 $ErrorActionPreference = "Stop"
