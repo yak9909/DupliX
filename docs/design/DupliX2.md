@@ -20,7 +20,7 @@ DupliX 2 は、After Effects のレイヤーを複製して並べるエフェク
 8. ID は key と経路から作る。書き直し・並べ替え・flatten で、乱数と ID は変わらない。
 9. 場面ごとに専用の欄やノードを足さない。違いは並び順と構造で表す。
 10. 配置などの組み込みはグループにする。開けば中が見え、コピーして自分のものを作れる。
-11. AE に出すのはマクロだけ。キーとエクスプレッションはマクロに打つ。一度出した Disk ID は変えない。
+11. AE に出すのはマクロだけ。キーフレームとエクスプレッションはマクロに打つ。一度出した Disk ID は変えない。
 12. ノードの見た目・名前・操作は Blender に寄せる。
 13. ラックは初心者向け。隠した設定の印を付けない。上の行で選択肢が変わるドロップダウンを使わない。AI っぽい言い方を画面に出さない。
 14. 打ち間違いを黙って 0 にしない。
@@ -31,7 +31,7 @@ DupliX 2 は、After Effects のレイヤーを複製して並べるエフェク
 
 ```
 AE の Effect Controls（マクロ・Layer 1〜8・Random Seed）
-        │ キー・エクスプレッション
+        │ キーフレーム・エクスプレッション
         ▼
 グラフ（Arbitrary Data 1 つ） ◀── エディター（ラック / ノード / コード）
         │ PreRender で評価（G の木 → 平らにした葉の並び）
@@ -51,7 +51,7 @@ AE の Effect Controls（マクロ・Layer 1〜8・Random Seed）
 | `DupliX2/06-save.md` | 保存の形（版、文） |
 | `DupliX2/07-ae.md` | AE との境目（Effect Controls と Disk ID、マクロ、書き込みと取り消し、描き方、Canvas、Layer 1〜8） |
 | `DupliX2/08-rack.md` | ラック表示（作り、左の鎖の一覧と Merge、ユニット、Selection、Layers、Reassign） |
-| `DupliX2/09-node-editor.md` | ノードエディターの見た目と操作（ノードの見え方、アダプター、キー、Frame と Reroute、線の操作）、プレビューの exe |
+| `DupliX2/09-node-editor.md` | ノードエディターの見た目と操作（ノードの見え方、アダプター、キーとマウス、Frame と Reroute、線の操作）、プレビューの exe |
 | `DupliX2/decisions.md` | 覆した決定の記録 |
 
 - 未決の事項・やらないこと・作る人に任せることは、それぞれの分割設計書の末尾に置く。

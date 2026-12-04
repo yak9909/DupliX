@@ -173,7 +173,7 @@ layers |> grid(…) |> pick(…, level: g_grid) |> circle(…) |> pick(random(�
 
 ## Set Layer（Merge のラック）
 
-- 合流したコピーに、候補のレイヤーを順に・乱数で割り当てる。中身は 04 の「Set Layer」。
+- 合流したコピーに、候補のレイヤーを順に・乱数で割り当てる。新しいノードではなく、決まった形のノードの並び（04 の「Set Layer」）をラックが 1 つのユニットに畳んで見せる。
 - 鎖のラックには出さない（鎖では Layers と Reassign が同じ役をするため）。**筆者の判断**
 - Selection なしで全部のコピーに書くとき、各鎖の Layers の Order の欄に「ⓘ Set Layer in Merge sets every copy」と出す（Reassign の注記と同じ見せ方）。鎖の一覧の「used in」の印は変えない。
 
