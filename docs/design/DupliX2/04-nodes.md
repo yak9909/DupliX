@@ -24,7 +24,7 @@
 | Point | **Count**（全部を原点に置く） | |
 | Spiral・Rose・Torus | 各配置の数と大きさ。まだ作らない | `t`・`u`・`v` など |
 
-- Grid は 1 階層（`ix`・`iy`・`iz` を残す）。2 階層の格子は利用者が `linear |> linear` のように書く。
+- Grid は 1 階層（`ix`・`iy`・`iz` を残す）。2 階層の格子は利用者が `linear |> linear` のように書く。**筆者の判断**
 - コピーの向きは配置が付けない（既定 0°）。Circle の Align は既定でオフ。
 - Circle の Sweep: 360° 以上は閉じた円で、最後のコピーを最初のコピーに重ねない（間隔 ＝ Sweep ÷ Count）。円弧は両端を含む（間隔 ＝ Sweep ÷ (Count − 1)）。
 - 例（Grid の中身）:
