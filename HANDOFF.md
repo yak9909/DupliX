@@ -12,7 +12,7 @@
   - **Task 1e（線を空いた所で離すと検索メニュー）は完了（`2b495de..605ad07`、レビュー済み）。** エディターの台本は `link_search_test.txt` を足して 10 本。
   - **Task 2（型 int3・float3）は完了（`605ad07..ec694df`、レビュー済み）。** 判断 2 つを台帳に Ruling として記録した（マクロを数学以外の Bool 入力につなげなくなったのを採る。int3 の演算は後回し）。
   - **Task 3a は完了（`ec694df..f60cd8f`）。** 12/04 の利用者の指示「マイグレーションを勝手に足さない。あるものは全部消す」（記憶 `no-migrations`、`implementer-contract.md`、計画 B・C に反映）で、古い保存の扱いは取りやめた。
-  - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**Opus のレビューを出したが、12/04 10 時台に Claude の 5 時間枠 92% で区切ったので結果を受け取っていない。** 再開したら差分 `.superpowers/sdd/2026-12-02-types-b/review-M-f60cd8f..0ebbdb3.diff` でレビューを出し直す（頼み方は台帳の Task M の行と `task-M-brief.md`）。
+  - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。**再開したら、その直し（と Minor）を Codex に送る**（`continue_task_id: t20261204-085329-60`）→ 範囲を絞った再レビュー。
   - **次の 1 手（計画 B）:** Task M のレビュー → Task 3（`task-3-brief.md`）→ 4 → 5 → 6 → 7 → 8 → 9、続けて計画 C。エディターの台本は Task M で 9 本（old_graph を消した）。Codex の既定のモデルは今 gpt-6.1-sol / xhigh（新しい依頼で `model` を省いたとき）。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
   - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`**（まだ照合していない）。
