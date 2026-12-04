@@ -269,7 +269,7 @@ private:
         return s + "\n";
     }
 
-    bool IsMacro(const Node& n) const { return n.type == "macro" || n.type == "int_macro"; }
+    bool IsMacro(const Node& n) const { return MacroKindOfNode(n.type); }
     bool IsParam(const Node& n) const { return n.type == "param" || n.type == "param_geo" || n.type == "group_output"; }
     bool groupBody_ = false;
 
@@ -367,7 +367,8 @@ private:
     {
         const Node* n = g_.Find(o.first);
         if (!n) return "0";
-        if (IsMacro(*n)) return std::string(n->type == "macro" ? "m" : "i") + std::to_string(n->setting);
+        MacroKind kind;
+        if (MacroKindOfNode(n->type, &kind)) return MacroCodeName(kind, n->setting - 1);
         auto nm = name_.find(o);
         if (nm != name_.end()) return nm->second;
         if (Inlined(*n)) return InlineText(*n, o.second, ctx, lambda);
@@ -378,11 +379,11 @@ private:
     std::string MacroNote(const Link& l)
     {
         const Node* n = l.from ? g_.Find(l.from) : nullptr;
-        if (!n || !IsMacro(*n)) return "";
-        const bool isInt = n->type == "int_macro";
+        MacroKind kind;
+        if (!n || !MacroKindOfNode(n->type, &kind)) return "";
         const int k = n->setting - 1;
-        if (k < 0 || k >= 32) return "";
-        const MacroSetting& m = isInt ? g_.intMacros[k] : g_.macros[k];
+        if (k < 0 || k >= MacroDefFor(kind).count) return "";
+        const MacroSetting& m = MacroSettings(g_, kind)[k];
         return m.name.empty() ? "" : " /*" + m.name + "*/";
     }
 
@@ -951,7 +952,8 @@ Graph Normalized(const Graph& in)
             const InputSlot& in = n.inputs[k];
             const Node* src = in.link.from ? g.Find(in.link.from) : nullptr;
             std::string name;
-            if (src && (src->type == "macro" || src->type == "int_macro")) name = std::string(src->type == "macro" ? "m" : "i") + std::to_string(src->setting);
+            MacroKind kind;
+            if (src && MacroKindOfNode(src->type, &kind)) name = MacroCodeName(kind, src->setting - 1);
             else if (src && IsReaderType(src->type) && in.link.output == 0) name = src->type;
             if (name.empty()) {
                 k++;
@@ -966,7 +968,7 @@ Graph Normalized(const Graph& in)
         again = false;
         for (size_t k = 0; k < g.nodes.size(); k++) {
             const Node& n = g.nodes[k];
-            if ((n.type == "macro" || n.type == "int_macro" || IsReaderType(n.type)) && !uses(n.id)) {
+            if ((MacroKindOfNode(n.type) || IsReaderType(n.type)) && !uses(n.id)) {
                 g.nodes.erase(g.nodes.begin() + (long)k);
                 again = true;
                 break;

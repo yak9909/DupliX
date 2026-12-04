@@ -112,6 +112,21 @@ void SetEntryTransform(Geometry& g, size_t k, const Trsl& trsl)
 
 }  // namespace
 
+Value ReadMacro(const EvalContext& ctx, MacroKind kind, int k)
+{
+    const bool valid = k >= 0 && k < MacroDefFor(kind).count;
+    switch (kind) {
+    case MacroKind::Float: return Value::F(valid && ctx.macro ? ctx.macro(k, ctx.time) : 0);
+    case MacroKind::Int: return Value::I(valid && ctx.intMacro ? ctx.intMacro(k, ctx.time) : 0);
+    case MacroKind::Float3: return Value::V(valid && ctx.macro3 ? ctx.macro3(k, ctx.time) : Vec3{});
+    case MacroKind::Int3: {
+        const Vec3 v = valid && ctx.intMacro3 ? ctx.intMacro3(k, ctx.time) : Vec3{};
+        return Value::I3(RoundHalfAway(v.x), RoundHalfAway(v.y), RoundHalfAway(v.z));
+    }
+    }
+    return Value::F(0);
+}
+
 void Evaluator::Warn(const std::string& w)
 {
     if (std::find(res_.warnings.begin(), res_.warnings.end(), w) == res_.warnings.end()) res_.warnings.push_back(w);
@@ -779,12 +794,8 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
     }
     if (t == "time") return One(Value::F(ctx_.time));
     if (t == "seed") return One(Value::I(ctx_.seed));
-    if (t == "macro" || t == "int_macro") {
-        const int k = n.setting - 1;
-        if (k < 0 || k >= 32) return One(t == "macro" ? Value::F(0) : Value::I(0));
-        if (t == "macro") return One(Value::F(ctx_.macro ? ctx_.macro(k, ctx_.time) : 0));
-        return One(Value::I(ctx_.intMacro ? ctx_.intMacro(k, ctx_.time) : 0));
-    }
+    MacroKind kind;
+    if (MacroKindOfNode(t, &kind)) return One(ReadMacro(ctx_, kind, n.setting > 0 ? n.setting - 1 : -1));
     if (t == "world_position") return WorldColumn(*ctx, 0);
     if (t == "world_rotation") return WorldColumn(*ctx, 1);
     if (t == "world_scale") return WorldColumn(*ctx, 2);

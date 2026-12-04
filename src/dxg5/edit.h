@@ -19,6 +19,8 @@ struct MacroWrite {
     bool isInt = false;
     int k = -1;  // 0..31
     double value = 0;
+    MacroKind kind = ScalarMacroKind(isInt);
+    Vec3 value3;
 };
 
 uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y);
@@ -40,6 +42,7 @@ bool ChooseRemoveInput(Graph& g, uint32_t choose, const std::string& input);
 // A new Macro (or Int Macro) node for macro k+1 at (x, y), also when one exists (Rack design 6: Input > Macro > M3,
 // a macro dragged from the Macros panel onto the canvas). Its key is m3, else m3_2, ... 0 for k out of range.
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y);
+uint32_t PlaceMacroNodeK(Graph& g, MacroKind kind, int k, double x, double y);
 bool MoveNode(Graph& g, uint32_t id, double x, double y);
 // The whole or component link at this input, including when it is unwired. Null if the input is missing.
 Link* InputLink(Graph& g, uint32_t to, const std::string& input);
@@ -79,17 +82,20 @@ bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why);
 std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, Type from);
 // Wires Macro k+1 (or Int Macro k+1) into the input (one Macro node per macro, shared).
 bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int k);
-// "Expose" (design v4 3): a free macro (an Int Macro for an Int input) takes the input's value now (returned in
+bool LinkMacroK(Graph& g, uint32_t id, const std::string& input, MacroKind kind, int k);
+// "Expose" (design v4 3): a free macro of the input's kind takes the input's value now (returned in
 // `write`), the input's name and its slider range, and is wired in. False for a choice, a wired input, or no free
 // macro.
 bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write);
 bool RenameMacro(Graph& g, bool isInt, int k, const std::string& name);
+bool RenameMacroK(Graph& g, MacroKind kind, int k, const std::string& name);
 bool SetMacroRange(Graph& g, bool isInt, int k, double lo, double hi);
 // The lowest macro no node reads and that has no name, or -1.
 int FreeMacro(const Graph& g, bool isInt);
 // Bits of the macros / layers the graph reads.
 uint32_t UsedMacros(const Graph& g);
 uint32_t UsedIntMacros(const Graph& g);
+uint32_t UsedMacrosK(const Graph& g, MacroKind kind);
 uint32_t UsedLayers(const Graph& g);
 // Bits of the macros that have a Macro / Int Macro node in this graph (wired or not): the panel lists them.
 uint32_t MacroNodeBits(const Graph& g, bool isInt);
@@ -151,6 +157,8 @@ const std::vector<PresetInfo>& Presets();
 // The effect's defaults: Macro 1..32 (5, 100, 100, then 0: Macro 1-3 keep P1's defaults) and Int Macro 1..32 (5, 0...).
 double MacroDefault(int k);
 int64_t IntMacroDefault(int k);
+Vec3 Float3MacroDefault(int k);
+Vec3 Int3MacroDefault(int k);
 
 // ---- scripts (tests, and the editor's test hook) ----
 // One command per line:

@@ -48,19 +48,6 @@ Type ReaderType(const std::string& s, bool* field)
     return Type::Int;  // index, id, count, seed
 }
 
-bool MacroName(const std::string& s, bool* isInt, int* k)
-{
-    if (s.size() < 2 || (s[0] != 'm' && s[0] != 'i') || s[1] == '0') return false;
-    int v = 0;
-    for (size_t j = 1; j < s.size(); j++) {
-        if (s[j] < '0' || s[j] > '9' || v > 100) return false;
-        v = v * 10 + (s[j] - '0');
-    }
-    if (v < 1 || v > 32) return false;
-    *isInt = s[0] == 'i', *k = v - 1;
-    return true;
-}
-
 Value Dummy(Type t)
 {
     switch (t) {
@@ -347,17 +334,13 @@ private:
         return it == geoAttrs_.end() ? Attrs{} : it->second;
     }
 
-    uint32_t MacroNode(bool isInt, int k)
+    uint32_t MacroNode(MacroKind kind, int k)
     {
-        const std::string key = std::string(isInt ? "i" : "m") + std::to_string(k + 1);
+        const std::string key = MacroCodeName(kind, k);
+        const char* type = MacroDefFor(kind).nodeType;
         if (const Node* n = g_.FindKey(key))
-            if (n->type == (isInt ? "int_macro" : "macro")) return n->id;
-        Zone* z = zone_;
-        zone_ = nullptr;  // shared by the whole graph, never inside a zone
-        const uint32_t id = AddNode(g_, isInt ? "int_macro" : "macro", key, 0, 0);
-        zone_ = z;
-        g_.Find(id)->setting = k + 1;
-        return id;
+            if (n->type == type && n->setting == k + 1) return n->id;
+        return PlaceMacroNodeK(g_, kind, k, 0, 0);  // shared by the whole graph, never inside a zone
     }
 
     // ---- names ----
@@ -381,9 +364,8 @@ private:
             return true;
         }
         if (s == "true" || s == "false") return *t = Type::Bool, *field = false, true;
-        bool isInt = false;
-        int k = 0;
-        if (MacroName(s, &isInt, &k)) return *t = isInt ? Type::Int : Type::Float, *field = false, true;
+        MacroKind kind;
+        if (MacroName(s, &kind)) return *t = MacroDefFor(kind).type, *field = false, true;
         if (IsReader(s)) {
             *t = ReaderType(s, field);
             if (!env.lambda.empty() && *field)
@@ -498,9 +480,7 @@ private:
             if (input) f.inputs[e.text] = *Var(e.text);
             if (e.text != "true" && e.text != "false") f.names = true;
             f.field |= field;
-            bool isInt = false;
-            int mk = 0;
-            if (!input && !IsReader(e.text) && !MacroName(e.text, &isInt, &mk) && e.text != "true" && e.text != "false") {
+            if (!input && !IsReader(e.text) && !MacroName(e.text) && e.text != "true" && e.text != "false") {
                 *out = AttrCall(e.text, e.pos);
                 return true;
             }
@@ -682,9 +662,7 @@ private:
                 const std::string s = x.text;
                 if (ins.count(s) || earlier.count(s)) return true;
                 if (IsFormulaBuiltinName(s)) {
-                    bool isInt = false;
-                    int mk = 0;
-                    field |= !(s == "true" || s == "false" || s == "count" || s == "time" || s == "seed" || MacroName(s, &isInt, &mk));
+                    field |= !(s == "true" || s == "false" || s == "count" || s == "time" || s == "seed" || MacroName(s));
                     return true;
                 }
                 if (const Ref* v = Var(s)) {
@@ -753,9 +731,7 @@ private:
         n->text = text;
         const FormulaSockets fs = ReadFormula(text);
         for (const std::string& name : fs.inputs) {
-            bool isInt = false;
-            int mk = 0;
-            if (MacroName(name, &isInt, &mk) && !ins.count(name)) continue;  // wired to its Macro node at the end
+            if (MacroName(name) && !ins.count(name)) continue;  // wired to its Macro node at the end
             InputSlot s;
             s.name = name;
             s.value = Value::F(0);
@@ -795,10 +771,10 @@ private:
             const std::string& s = e.text;
             if (const Ref* v = Var(s)) return *r = *v, true;
             if (s == "true" || s == "false") return r->constant = true, r->value = Value::B(s == "true"), r->type = Type::Bool, true;
-            bool isInt = false;
+            MacroKind kind;
             int k = 0;
-            if (MacroName(s, &isInt, &k)) {
-                r->node = MacroNode(isInt, k), r->output = 0, r->type = isInt ? Type::Int : Type::Float, r->field = false;
+            if (MacroName(s, &kind, &k)) {
+                r->node = MacroNode(kind, k), r->output = 0, r->type = MacroDefFor(kind).type, r->field = false;
                 return true;
             }
             if (IsReader(s)) {
@@ -877,9 +853,7 @@ private:
         if (rw->kind == Expr::Name && f.inputs.empty()) {
             // (e) => e.position is the Position node; (e) => e.ix reads the attribute
             if (IsReader(rw->text)) return ReaderNode(rw->text, key, r);
-            bool isInt = false;
-            int mk = 0;
-            if (!MacroName(rw->text, &isInt, &mk) && rw->text != "true" && rw->text != "false") {
+            if (!MacroName(rw->text) && rw->text != "true" && rw->text != "false") {
                 r->node = NewNode("attr", key);
                 g_.Find(r->node)->text = rw->text;
                 r->type = t, r->field = true, r->fromFormula = true;
@@ -1035,12 +1009,11 @@ private:
                 x.second->args.size() == 3 && x.second->named.empty()) {
                 // each component a number, a macro or a variable (Rack design 6.6); other formulas stay an Expression
                 auto simple = [&](const Expr& c) {
-                    bool isInt = false;
-                    int mk = 0;
                     if (c.kind == Expr::Num) return true;
                     if (c.kind == Expr::Unary && c.args.size() == 1 && c.args[0]->kind == Expr::Num) return true;
                     if (c.kind != Expr::Name) return false;
-                    if (MacroName(c.text, &isInt, &mk)) return true;
+                    MacroKind kind;
+                    if (MacroName(c.text, &kind)) return !IsMacro3(kind);
                     const Ref* r = Var(c.text);
                     return r && !r->geo();
                 };
@@ -1709,6 +1682,8 @@ private:
         g_.revision = prev_.revision;
         for (int k = 0; k < kNumMacros; k++) g_.macros[k] = prev_.macros[k];
         for (int k = 0; k < kNumIntMacros; k++) g_.intMacros[k] = prev_.intMacros[k];
+        for (int k = 0; k < kNumFloat3Macros; k++) g_.float3Macros[k] = prev_.float3Macros[k];
+        for (int k = 0; k < kNumInt3Macros; k++) g_.int3Macros[k] = prev_.int3Macros[k];
         // new nodes: columns by depth (sources on the left)
         std::map<uint32_t, int> depth;
         std::function<int(uint32_t)> D = [&](uint32_t id) -> int {

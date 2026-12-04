@@ -5,6 +5,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
+#include <string_view>
 
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
@@ -14,6 +15,20 @@
 namespace dx5 {
 
 namespace {
+
+constexpr MacroDef kMacroDefs[] = {
+    {MacroKind::Float, Type::Float, kNumMacros, "macro", "m", "M", "Macro", "macro"},
+    {MacroKind::Int, Type::Int, kNumIntMacros, "int_macro", "i", "I", "Int Macro", "imacro"},
+    {MacroKind::Float3, Type::Vector, kNumFloat3Macros, "f3_macro", "f3m", "F3M", "Float3 Macro", "f3macro"},
+    {MacroKind::Int3, Type::Int3, kNumInt3Macros, "i3_macro", "i3m", "I3M", "Int3 Macro", "i3macro"},
+};
+
+const MacroDef* MacroDefBySettingWord(const std::string& word)
+{
+    for (const MacroDef& def : kMacroDefs)
+        if (word == def.settingWord) return &def;
+    return nullptr;
+}
 
 bool ParseNum(const std::string& s, double* v)
 {
@@ -412,17 +427,75 @@ bool NormalizeMath(Node& n)
     return true;
 }
 
+const MacroDef& MacroDefFor(MacroKind kind)
+{
+    return kMacroDefs[static_cast<int>(kind)];
+}
+
+bool MacroKindOfNode(const std::string& nodeType, MacroKind* kind)
+{
+    for (const MacroDef& def : kMacroDefs) {
+        if (nodeType != def.nodeType) continue;
+        if (kind) *kind = def.kind;
+        return true;
+    }
+    return false;
+}
+
+std::string MacroCodeName(MacroKind kind, int k)
+{
+    return MacroDefFor(kind).codePrefix + std::to_string(k + 1);
+}
+
+bool MacroName(const std::string& name, MacroKind* kind, int* k)
+{
+    for (const MacroDef& def : kMacroDefs) {
+        const size_t p = std::string_view(def.codePrefix).size();
+        if (name.size() <= p || name.compare(0, p, def.codePrefix) != 0 || name[p] < '1' || name[p] > '9') continue;
+        const char* end = name.data() + name.size();
+        int number = 0;
+        const auto found = std::from_chars(name.data() + p, end, number);
+        if (found.ec != std::errc() || found.ptr != end || number > def.count) continue;
+        if (kind) *kind = def.kind;
+        if (k) *k = number - 1;
+        return true;
+    }
+    return false;
+}
+
+const MacroSetting* MacroSettings(const Graph& g, MacroKind kind)
+{
+    switch (kind) {
+    case MacroKind::Int: return g.intMacros;
+    case MacroKind::Float3: return g.float3Macros;
+    case MacroKind::Int3: return g.int3Macros;
+    case MacroKind::Float: return g.macros;
+    }
+    return nullptr;
+}
+
+MacroSetting* MacroSettings(Graph& g, MacroKind kind)
+{
+    return const_cast<MacroSetting*>(MacroSettings(static_cast<const Graph&>(g), kind));
+}
+
 std::string MacroLabel(const Graph& g, bool isInt, int k)
 {
-    const int n = isInt ? kNumIntMacros : kNumMacros;
-    if (k < 0 || k >= n) return "";
-    const MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
-    return m.name.empty() ? std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1) : m.name;
+    const MacroKind kind = ScalarMacroKind(isInt);
+    const MacroDef& def = MacroDefFor(kind);
+    if (k < 0 || k >= def.count) return "";
+    const MacroSetting& m = MacroSettings(g, kind)[k];
+    return m.name.empty() ? std::string(def.label) + " " + std::to_string(k + 1) : m.name;
 }
 
 std::string MacroTitle(bool isInt, int k, const std::string& name)
 {
-    const std::string tag = (isInt ? "I" : "M") + std::to_string(k);
+    return MacroTitle(ScalarMacroKind(isInt), k, name);
+}
+
+std::string MacroTitle(MacroKind kind, int k, const std::string& name)
+{
+    const std::string tag = MacroDefFor(kind).titlePrefix + std::to_string(k);
     return name.empty() ? tag : tag + " (" + name + ")";
 }
 
@@ -482,12 +555,12 @@ std::string SerializeBody(const Graph& g, bool top)
             if (u.body) s += SerializeBody(*u.body, false);
             s += "end\n";
         }
-    for (int pass = 0; pass < 2; pass++) {
-        const MacroSetting* ms = pass ? g.intMacros : g.macros;
-        for (int k = 0; k < 32; k++) {
+    for (const MacroDef& def : kMacroDefs) {
+        const MacroSetting* ms = MacroSettings(g, def.kind);
+        for (int k = 0; k < def.count; k++) {
             const MacroSetting& m = ms[k];
             if (m.name.empty() && m.sliderMin == 0 && m.sliderMax == 100) continue;
-            s += std::string(pass ? "imacro " : "macro ") + std::to_string(k + 1) + " " + Num(m.sliderMin) + " " + Num(m.sliderMax);
+            s += std::string(def.settingWord) + " " + std::to_string(k + 1) + " " + Num(m.sliderMin) + " " + Num(m.sliderMax);
             if (!m.name.empty()) s += " " + m.name;
             s += "\n";
         }
@@ -637,12 +710,12 @@ bool ParseBody(const std::string& text, Graph* gp)
             known = ParseInt(t[1], &g.revision);
         } else if (w == "nextid" && t.size() >= 2) {
             known = ParseInt(t[1], &g.nextId);
-        } else if ((w == "macro" || w == "imacro") && t.size() >= 4) {
+        } else if (const MacroDef* def = MacroDefBySettingWord(w); def && t.size() >= 4) {
             t = Split(line, 4, &rest);
             int k = 0;
             double lo = 0, hi = 0;
-            if (ParseInt(t[1], &k) && k >= 1 && k <= 32 && ParseNum(t[2], &lo) && ParseNum(t[3], &hi))
-                (w == "macro" ? g.macros : g.intMacros)[k - 1] = {rest, lo, hi};
+            if (ParseInt(t[1], &k) && k >= 1 && k <= def->count && ParseNum(t[2], &lo) && ParseNum(t[3], &hi))
+                MacroSettings(g, def->kind)[k - 1] = {rest, lo, hi};
             else known = false;
         } else if (w == "node" && t.size() >= 6) {
             Node n;

@@ -67,6 +67,57 @@ TEST(expose_int_for_count)
     CHECK(UsedMacros(g) == 3u && UsedIntMacros(g) == 1u);
 }
 
+TEST(expose_vector_takes_f3m)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    MacroWrite w;
+    CHECK(Expose(g, grid, "spacing", &w));
+    const Node* macro = g.Find(g.Find(grid)->In("spacing")->link.from);
+    CHECK(macro && macro->type == "f3_macro" && macro->setting == 1);
+    CHECK(w.kind == MacroKind::Float3 && w.k == 0);
+    CHECK(w.value3.x == 100 && w.value3.y == 100 && w.value3.z == 100);
+    CHECK(g.float3Macros[0].name == "Spacing" && UsedMacrosK(g, MacroKind::Float3) == 1u);
+
+    CHECK(Expose(g, grid, "count", &w));
+    macro = g.Find(g.Find(grid)->In("count")->link.from);
+    CHECK(macro && macro->type == "i3_macro" && macro->setting == 1);
+    CHECK(w.kind == MacroKind::Int3 && w.k == 0 && UsedMacrosK(g, MacroKind::Int3) == 1u);
+    CHECK(!LinkMacroK(g, grid, "spacing.x", MacroKind::Float3, 0));
+}
+
+TEST(expr_reads_f3m1)
+{
+    Graph g;
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    CHECK(SetFormula(g, expr, "f3m1.x * 2", nullptr));
+    const InputSlot* input = g.Find(expr)->In("f3m1");
+    const Node* macro = input ? g.Find(input->link.from) : nullptr;
+    CHECK(macro && macro->type == "f3_macro" && macro->setting == 1);
+    CHECK(UsedMacrosK(g, MacroKind::Float3) == 1u);
+}
+
+TEST(script_rejects_macro3_writes)
+{
+    Graph g;
+    CHECK(AddNode(g, "grid", "g", 0, 0) != 0);
+    g.macros[0] = {"Float", -20, 30};
+    g.intMacros[0] = {"Int", 1, 12};
+    const std::string before = Serialize(g);
+    std::vector<MacroWrite> writes{{false, 0, 18}, {true, 0, 7}};
+    for (const char* script : {"expose g spacing", "expose g count", "value f3m1 10", "value i3m1 10"}) {
+        std::string error;
+        CHECK(!RunScript(g, script, &writes, &error));
+        CHECK(error.find("Float3 or Int3") != std::string::npos);
+        CHECK(Serialize(g) == before);
+        CHECK(writes.size() == 2);
+        if (writes.size() == 2) {
+            CHECK(!writes[0].isInt && writes[0].k == 0 && writes[0].value == 18);
+            CHECK(writes[1].isInt && writes[1].k == 0 && writes[1].value == 7);
+        }
+    }
+}
+
 TEST(expand_collapse)
 {
     Graph g;

@@ -33,19 +33,6 @@ bool IsReaderName(const std::string& t)
     return false;
 }
 
-bool MacroName(const std::string& s, bool* isInt, int* k)
-{
-    if (s.size() < 2 || (s[0] != 'm' && s[0] != 'i') || s[1] == '0') return false;
-    int v = 0;
-    for (size_t j = 1; j < s.size(); j++) {
-        if (s[j] < '0' || s[j] > '9' || v > 100) return false;
-        v = v * 10 + (s[j] - '0');
-    }
-    if (v < 1 || v > 32) return false;
-    *isInt = s[0] == 'i', *k = v - 1;
-    return true;
-}
-
 const InputDef* DefOf(const Graph& g, uint32_t id, const std::string& input)
 {
     const Node* n = g.Find(id);
@@ -72,14 +59,33 @@ std::string Label(const std::string& input)
     return s;
 }
 
-uint32_t MacroNode(Graph& g, bool isInt, int k, double nearX, double nearY)
+uint32_t MacroNode(Graph& g, MacroKind kind, int k, double nearX, double nearY)
 {
-    const std::string key = std::string(isInt ? "i" : "m") + std::to_string(k + 1);
+    const std::string key = MacroCodeName(kind, k);
+    const char* type = MacroDefFor(kind).nodeType;
     if (const Node* n = g.FindKey(key))
-        if (n->type == (isInt ? "int_macro" : "macro")) return n->id;
-    const uint32_t id = AddNode(g, isInt ? "int_macro" : "macro", key, nearX - 160, nearY);
-    g.Find(id)->setting = k + 1;
-    return id;
+        if (n->type == type && n->setting == k + 1) return n->id;
+    return PlaceMacroNodeK(g, kind, k, nearX - 160, nearY);
+}
+
+uint32_t MacroNodeBitsK(const Graph& g, MacroKind kind)
+{
+    const MacroDef& def = MacroDefFor(kind);
+    uint32_t mask = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == def.nodeType && n.setting >= 1 && n.setting <= def.count) mask |= 1u << (n.setting - 1);
+    return mask;
+}
+
+int FreeMacroK(const Graph& g, MacroKind kind)
+{
+    const uint32_t used = UsedMacrosK(g, kind) | MacroNodeBitsK(g, kind);
+    const MacroSetting* settings = MacroSettings(g, kind);
+    for (int k = 0; k < MacroDefFor(kind).count; k++) {
+        if ((used >> k & 1) || !settings[k].name.empty() || g.FindKey(MacroCodeName(kind, k))) continue;
+        return k;
+    }
+    return -1;
 }
 
 std::set<std::string> NamesIn(const std::string& text)
@@ -141,7 +147,7 @@ bool IsFieldValue(const Graph& g, const Node& n, int output)
 {
     const std::string& t = n.type;
     if (t == "count") return n.setting != 0;  // count(within: parent) etc. differ per element (design v5 20.4.4)
-    if (t == "time" || t == "seed" || t == "macro" || t == "int_macro" || t == "bounds" || t == "reduce" || t == "layer_set")
+    if (t == "time" || t == "seed" || MacroKindOfNode(t) || t == "bounds" || t == "reduce" || t == "layer_set")
         return false;
     if (IsReaderName(t) || t == "attr" || t == "random" || t == "at" || t == "accumulate" || t == "rank") return true;
     if (t == "capture") return output == 1;
@@ -155,10 +161,8 @@ bool IsFieldValue(const Graph& g, const Node& n, int output)
             if (part.from && IsField(g, part.from, part.output)) return true;
     }
     for (const std::string& name : names) {
-        bool isInt = false;
-        int k = 0;
         if (n.In(name) || name == "true" || name == "false" || name == "count" ||
-            name == "time" || name == "seed" || MacroName(name, &isInt, &k)) continue;
+            name == "time" || name == "seed" || MacroName(name)) continue;
         return true;  // an attribute, index, id, parent.*
     }
     return false;
@@ -176,18 +180,15 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y)
 {
     if (!DefFor(g, type)) return 0;
     if (type == "output" && g.OutputNode()) return 0;
-    if (type == "macro" || type == "int_macro") {
+    MacroKind kind;
+    if (MacroKindOfNode(type, &kind)) {
         // a new Macro node takes a free macro and names it, so the macros panel lists it (the user, 11/30: an added
         // Macro had no number and no name, and was nowhere in the list)
-        const bool isInt = type == "int_macro";
-        const int k = FreeMacro(g, isInt);
+        const int k = FreeMacroK(g, kind);
         if (k < 0) return 0;
-        MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
-        m.name = std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1);
-        const uint32_t id = MacroNode(g, isInt, k, x + 160, y);
-        Node* n = g.Find(id);
-        n->x = x, n->y = y;
-        return id;
+        MacroSetting& m = MacroSettings(g, kind)[k];
+        m.name = std::string(MacroDefFor(kind).label) + " " + std::to_string(k + 1);
+        return PlaceMacroNodeK(g, kind, k, x, y);
     }
     const uint32_t id = AddNode(g, type, "", x, y);
     if (type == "random") g.Find(id)->salt = (HashStr(g.Find(id)->key) ^ (uint64_t)g.revision * 0x9E3779B97F4A7C15ull) & 0xffffffull;
@@ -397,11 +398,14 @@ bool ChooseRemoveInput(Graph& g, uint32_t choose, const std::string& input)
 
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y)
 {
-    if (k < 0 || k >= (isInt ? kNumIntMacros : kNumMacros)) return 0;
-    const std::string base = std::string(isInt ? "i" : "m") + std::to_string(k + 1);
-    std::string key = base;
-    for (int n = 2; g.FindKey(key); n++) key = base + "_" + std::to_string(n);
-    const uint32_t id = AddNode(g, isInt ? "int_macro" : "macro", key, x, y);
+    return PlaceMacroNodeK(g, ScalarMacroKind(isInt), k, x, y);
+}
+
+uint32_t PlaceMacroNodeK(Graph& g, MacroKind kind, int k, double x, double y)
+{
+    const MacroDef& def = MacroDefFor(kind);
+    if (k < 0 || k >= def.count) return 0;
+    const uint32_t id = AddNode(g, def.nodeType, MacroCodeName(kind, k), x, y);
     g.Find(id)->setting = k + 1;
     return id;
 }
@@ -807,7 +811,7 @@ std::string SaltRandoms(const std::string& text, uint64_t seed)
     return out + text.substr(k);
 }
 
-uint32_t FindOrphanMacroNode(const Graph& g, const Node& expr, bool isInt, int k)
+uint32_t FindOrphanMacroNode(const Graph& g, const Node& expr, MacroKind kind, int k)
 {
     std::set<uint32_t> connected;
     for (const Node& n : g.nodes)
@@ -815,7 +819,7 @@ uint32_t FindOrphanMacroNode(const Graph& g, const Node& expr, bool isInt, int k
             for (const Link& link : {in.link, in.part[0], in.part[1], in.part[2]})
                 if (link.from) connected.insert(link.from);
 
-    const char* type = isInt ? "int_macro" : "macro";
+    const char* type = MacroDefFor(kind).nodeType;
     uint32_t nearest = 0;
     double nearestDistance = 0;
     for (const Node& n : g.nodes) {
@@ -847,11 +851,9 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
     proposed.type = n->type;
     proposed.text = SaltRandoms(text, HashStr(n->key) ^ (uint64_t)g.revision * 0x9E3779B97F4A7C15ull ^ (uint64_t)text.size());
     // inputs: kept by name (their wire and value), new ones unwired, the others go
-    bool isInt = false;
-    int mk = 0;
     for (const std::string& name : s.inputs) {
         if (const InputSlot* have = n->In(name)) proposed.inputs.push_back(*have);
-        else if (!MacroName(name, &isInt, &mk)) {  // a new macro's input comes wired (WireExprMacros, below)
+        else if (!MacroName(name)) {  // a new macro's input comes wired (WireExprMacros, below)
             InputSlot x;
             x.name = name;
             x.value = Value::F(0);
@@ -898,17 +900,18 @@ bool WireExprMacros(Graph& g, uint32_t exprNode)
     bool changed = false;
     int row = 0;
     for (const std::string& name : fs.inputs) {
-        bool isInt = false;
+        MacroKind kind;
         int k = 0;
         n = g.Find(exprNode);
-        if (!MacroName(name, &isInt, &k) || n->In(name)) continue;
-        uint32_t m = FindOrphanMacroNode(g, *n, isInt, k);
-        if (!m) m = PlaceMacroNode(g, isInt, k, n->x - 200, n->y + 50.0 * row);
+        if (!MacroName(name, &kind, &k) || n->In(name)) continue;
+        uint32_t m = FindOrphanMacroNode(g, *n, kind, k);
+        if (!m) m = PlaceMacroNodeK(g, kind, k, n->x - 200, n->y + 50.0 * row);
         row++;
         Node* e = g.Find(exprNode);
         InputSlot x;
         x.name = name;
         x.value = Value::F(0);
+        if (IsMacro3(kind)) Convert(Value::F(0), MacroDefFor(kind).type, &x.value);
         x.link = {m, 0};
         // in the formula's order (the inputs are its unknown names in order: design v5 8.3)
         std::vector<InputSlot> ins;
@@ -983,10 +986,17 @@ std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, T
 
 bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int k)
 {
+    return LinkMacroK(g, id, input, ScalarMacroKind(isInt), k);
+}
+
+bool LinkMacroK(Graph& g, uint32_t id, const std::string& input, MacroKind kind, int k)
+{
+    const MacroDef& def = MacroDefFor(kind);
+    if (k < 0 || k >= def.count) return false;
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {
-        if (k < 0 || k >= 32) return false;
+        if (IsMacro3(kind)) return false;
         const Node* n = g.Find(id);
-        const uint32_t m = MacroNode(g, isInt, k, n->x, n->y);
+        const uint32_t m = MacroNode(g, kind, k, n->x, n->y);
         ResolvePart(g, id, input, &pr);  // MacroNode may have moved the nodes
         pr.slot->part[pr.axis] = {m, 0};
         pr.slot->link = {};
@@ -994,12 +1004,11 @@ bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int 
         return true;
     }
     Node* n = g.Find(id);
-    if (!n || !n->In(input) || k < 0 || k >= 32) return false;
+    if (!n || !n->In(input)) return false;
     const InputDef* d = DefOf(g, id, input);
     if (d && (!d->choices.empty() || d->type == Type::Geometry)) return false;
-    if (!LinkRefusal(g, id, input, isInt ? Type::Int : Type::Float).empty()) return false;
-    const double x = n->x, y = n->y;
-    const uint32_t m = MacroNode(g, isInt, k, x, y);
+    if (!LinkRefusal(g, id, input, def.type).empty()) return false;
+    const uint32_t m = MacroNode(g, kind, k, n->x, n->y);
     InputSlot* s = g.Find(id)->In(input);
     s->link = {m, 0};
     for (Link& p : s->part) p = {};  // a whole wire takes the rows' off (as Connect does: 12/01 review)
@@ -1009,54 +1018,40 @@ bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int 
 
 uint32_t UsedMacros(const Graph& g)
 {
-    uint32_t m = 0;
-    for (const Node& n : g.nodes) {
-        if (n.type == "expr")
-            for (const std::string& s : NamesIn(n.text)) {
-                bool isInt = false;
-                int k = 0;
-                if (MacroName(s, &isInt, &k) && !isInt && !n.In(s)) m |= 1u << k;
-            }
-        for (const InputSlot& s : n.inputs)
-            for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {  // with a vector's components
-                const Node* f = l.from ? g.Find(l.from) : nullptr;
-                if (f && f->type == "macro" && f->setting >= 1 && f->setting <= 32) m |= 1u << (f->setting - 1);
-            }
-    }
-    // the user's groups read them too (their rows must show in the Effect Controls)
-    for (const UserGroup& u : g.groups)
-        if (u.body) m |= UsedMacros(*u.body);
-    return m;
+    return UsedMacrosK(g, MacroKind::Float);
 }
 
 uint32_t UsedIntMacros(const Graph& g)
 {
+    return UsedMacrosK(g, MacroKind::Int);
+}
+
+uint32_t UsedMacrosK(const Graph& g, MacroKind kind)
+{
+    const MacroDef& def = MacroDefFor(kind);
     uint32_t m = 0;
     for (const Node& n : g.nodes) {
         if (n.type == "expr")
             for (const std::string& s : NamesIn(n.text)) {
-                bool isInt = false;
+                MacroKind readKind;
                 int k = 0;
-                if (MacroName(s, &isInt, &k) && isInt && !n.In(s)) m |= 1u << k;
+                if (MacroName(s, &readKind, &k) && readKind == kind && !n.In(s)) m |= 1u << k;
             }
         for (const InputSlot& s : n.inputs)
             for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {
                 const Node* f = l.from ? g.Find(l.from) : nullptr;
-                if (f && f->type == "int_macro" && f->setting >= 1 && f->setting <= 32) m |= 1u << (f->setting - 1);
+                if (f && f->type == def.nodeType && f->setting >= 1 && f->setting <= def.count) m |= 1u << (f->setting - 1);
             }
     }
     // the user's groups read them too (their rows must show in the Effect Controls)
     for (const UserGroup& u : g.groups)
-        if (u.body) m |= UsedIntMacros(*u.body);
+        if (u.body) m |= UsedMacrosK(*u.body, kind);
     return m;
 }
 
 uint32_t MacroNodeBits(const Graph& g, bool isInt)
 {
-    uint32_t m = 0;
-    for (const Node& n : g.nodes)
-        if (n.type == (isInt ? "int_macro" : "macro") && n.setting >= 1 && n.setting <= 32) m |= 1u << (n.setting - 1);
-    return m;
+    return MacroNodeBitsK(g, ScalarMacroKind(isInt));
 }
 
 uint32_t UsedLayers(const Graph& g)
@@ -1092,15 +1087,7 @@ uint32_t UsedLayers(const Graph& g)
 
 int FreeMacro(const Graph& g, bool isInt)
 {
-    const uint32_t used = isInt ? UsedIntMacros(g) : UsedMacros(g);
-    const MacroSetting* ms = isInt ? g.intMacros : g.macros;
-    for (int k = 0; k < 32; k++) {
-        if (used >> k & 1 || !ms[k].name.empty()) continue;
-        // a Macro node with no wire still holds the number
-        if (g.FindKey(std::string(isInt ? "i" : "m") + std::to_string(k + 1))) continue;
-        return k;
-    }
-    return -1;
+    return FreeMacroK(g, ScalarMacroKind(isInt));
 }
 
 bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
@@ -1112,7 +1099,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
         if (k < 0) return false;
         const double v = AsFloat(XYZComponent(pr.slot->value, pr.axis));
         if (!LinkMacro(g, id, input, isInt, k)) return false;
-        MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
+        MacroSetting& m = MacroSettings(g, ScalarMacroKind(isInt))[k];
         m.name = InputLabel(*pr.def) + " " + char('X' + pr.axis);
         m.sliderMin = std::min(pr.def->softMin, v), m.sliderMax = std::max(pr.def->softMax, v);
         if (write) *write = {isInt, k, v};
@@ -1121,15 +1108,29 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
     Node* n = g.Find(id);
     InputSlot* s = n ? n->In(input) : nullptr;
     const InputDef* d = DefOf(g, id, input);
-    if (!s || !d || s->link.from || !d->choices.empty() || d->type == Type::Geometry || IsXYZ(d->type) ||
+    if (!s || !d || s->link.from || !d->choices.empty() || d->type == Type::Geometry ||
         d->type == Type::Bool || d->type == Type::Rotation || d->type == Type::Xform)
         return false;
+    if (IsXYZ(d->type)) {
+        if (std::any_of(std::begin(s->part), std::end(s->part), [](const Link& link) { return link.from != 0; })) return false;
+        const MacroKind kind = d->type == Type::Int3 ? MacroKind::Int3 : MacroKind::Float3;
+        const int k = FreeMacroK(g, kind);
+        Value value;
+        if (k < 0 || !Convert(s->value, d->type, &value) || !LinkMacroK(g, id, input, kind, k)) return false;
+        const Vec3 v = value.v;
+        MacroSetting& m = MacroSettings(g, kind)[k];
+        m.name = Label(input);
+        m.sliderMin = std::min({d->softMin, v.x, v.y, v.z});
+        m.sliderMax = std::max({d->softMax, v.x, v.y, v.z});
+        if (write) *write = {kind == MacroKind::Int3, k, 0, kind, v};
+        return true;
+    }
     const bool isInt = d->type == Type::Int || d->structural;
     const int k = FreeMacro(g, isInt);
     if (k < 0) return false;
     const double v = AsFloat(s->value);
     if (!LinkMacro(g, id, input, isInt, k)) return false;
-    MacroSetting& m = isInt ? g.intMacros[k] : g.macros[k];
+    MacroSetting& m = MacroSettings(g, ScalarMacroKind(isInt))[k];
     m.name = Label(input);
     m.sliderMin = std::min(d->softMin, v), m.sliderMax = std::max(d->softMax, v);
     if (write) *write = {isInt, k, v};
@@ -1138,15 +1139,21 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
 
 bool RenameMacro(Graph& g, bool isInt, int k, const std::string& name)
 {
-    if (k < 0 || k >= 32) return false;
-    (isInt ? g.intMacros : g.macros)[k].name = name;
+    return RenameMacroK(g, ScalarMacroKind(isInt), k, name);
+}
+
+bool RenameMacroK(Graph& g, MacroKind kind, int k, const std::string& name)
+{
+    if (k < 0 || k >= MacroDefFor(kind).count) return false;
+    MacroSettings(g, kind)[k].name = name;
     return true;
 }
 
 bool SetMacroRange(Graph& g, bool isInt, int k, double lo, double hi)
 {
-    if (k < 0 || k >= 32 || !(lo < hi)) return false;
-    MacroSetting& m = (isInt ? g.intMacros : g.macros)[k];
+    const MacroKind kind = ScalarMacroKind(isInt);
+    if (k < 0 || k >= MacroDefFor(kind).count || !(lo < hi)) return false;
+    MacroSetting& m = MacroSettings(g, kind)[k];
     m.sliderMin = lo, m.sliderMax = hi;
     return true;
 }
@@ -1187,10 +1194,10 @@ bool ExpandExpression(Graph& g, uint32_t exprNode)
                 else out->constant = true, out->v = s->value;
                 return true;
             }
-            bool isInt = false;
+            MacroKind kind;
             int k = 0;
-            if (MacroName(x.text, &isInt, &k)) {
-                out->link = {MacroNode(g, isInt, k, ex.x - 180.0 * (depth + 1), ex.y), 0};
+            if (MacroName(x.text, &kind, &k)) {
+                out->link = {MacroNode(g, kind, k, ex.x - 180.0 * (depth + 1), ex.y), 0};
                 return true;
             }
             const uint32_t id = node(IsReaderName(x.text) ? x.text : "attr");
@@ -1374,7 +1381,8 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
         }
         const Node* f = g.Find(s.link.from);
         if (!f) return "0";
-        if (f->type == "macro" || f->type == "int_macro") return std::string(f->type == "macro" ? "m" : "i") + std::to_string(f->setting);
+        MacroKind kind;
+        if (MacroKindOfNode(f->type, &kind)) return MacroCodeName(kind, f->setting - 1);
         if (S.count(f->id)) return text(*f, s.link.output);
         for (const auto& kv : inputs)
             if (kv.second.from == s.link.from && kv.second.output == s.link.output) return kv.first;
@@ -1442,6 +1450,8 @@ double MacroDefault(int k)
     }
 }
 int64_t IntMacroDefault(int k) { return k == 0 ? 5 : 0; }
+Vec3 Float3MacroDefault(int) { return {}; }
+Vec3 Int3MacroDefault(int) { return {}; }
 
 static Preset FromCode(const char* code)
 {
@@ -1549,7 +1559,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
         const std::string& c = t[0];
         uint32_t a = 0, b = 0;
         double x = 0, y = 0;
-        bool isInt = false;
+        MacroKind kind;
         int k = 0;
         std::string why;
         if (c == "code") {
@@ -1613,21 +1623,29 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
         } else if (c == "expr" && t.size() >= 4) {
             if (!node(t[1], &a) || !SetConstText(g, a, t[2], tail(3), &why)) return fail("bad expr: " + why);
         } else if (c == "link" && t.size() >= 4) {
-            if (!node(t[1], &a) || !MacroName(t[3], &isInt, &k) || !LinkMacro(g, a, t[2], isInt, k)) return fail("bad link");
+            if (!node(t[1], &a) || !MacroName(t[3], &kind, &k) || IsMacro3(kind) || !LinkMacroK(g, a, t[2], kind, k))
+                return fail("bad link");
         } else if (c == "unlink" && t.size() >= 3) {
             if (!node(t[1], &a) || !Disconnect(g, a, t[2])) return fail("bad unlink");
         } else if (c == "expose" && t.size() >= 3) {
+            if (!node(t[1], &a)) return fail("cannot expose");
+            // Task 6: allow triple writes once the script's AE writer supports them.
+            if (const InputDef* d = DefOf(g, a, t[2]); d && IsXYZ(d->type))
+                return fail("Float3 or Int3 Macro writes are not supported by this script");
             MacroWrite w;
-            if (!node(t[1], &a) || !Expose(g, a, t[2], &w)) return fail("cannot expose");
+            if (!Expose(g, a, t[2], &w)) return fail("cannot expose");
             if (writes) writes->push_back(w);
         } else if (c == "name" && t.size() >= 2) {
-            if (!MacroName(t[1], &isInt, &k) || !RenameMacro(g, isInt, k, tail(2))) return fail("bad name");
+            if (!MacroName(t[1], &kind, &k) || IsMacro3(kind) || !RenameMacroK(g, kind, k, tail(2))) return fail("bad name");
         } else if (c == "range" && t.size() >= 4) {
-            if (!MacroName(t[1], &isInt, &k) || !Num(t[2], &x) || !Num(t[3], &y) || !SetMacroRange(g, isInt, k, x, y))
+            if (!MacroName(t[1], &kind, &k) || IsMacro3(kind) || !Num(t[2], &x) || !Num(t[3], &y) ||
+                !SetMacroRange(g, kind == MacroKind::Int, k, x, y))
                 return fail("bad range");
         } else if (c == "value" && t.size() >= 3) {
-            if (!MacroName(t[1], &isInt, &k) || !Num(t[2], &x)) return fail("bad value");
-            if (writes) writes->push_back({isInt, k, x});
+            if (!MacroName(t[1], &kind, &k)) return fail("bad value");
+            if (IsMacro3(kind)) return fail("Float3 or Int3 Macro writes are not supported by this script");
+            if (!Num(t[2], &x)) return fail("bad value");
+            if (writes) writes->push_back({kind == MacroKind::Int, k, x});
         } else {
             return fail("unknown command");
         }

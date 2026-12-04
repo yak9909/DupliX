@@ -56,6 +56,35 @@ B SinGraph(int n)
 
 }  // namespace
 
+TEST(float3_macro_drives_spacing)
+{
+    B b;
+    const uint32_t grid = b.Add("grid"), out = b.Add("output");
+    b.Set(grid, "count", Value::I3(2, 2, 1));
+    CHECK(LinkMacroK(b.g, grid, "spacing", MacroKind::Float3, 0));
+    b.Wire(grid, out, "geometry");
+    EvalContext ctx;
+    ctx.macro3 = [](int, double) { return Vec3{50, 60, 70}; };
+    const auto r = Evaluate(b.g, ctx);
+    CHECK(r.elements.size() == 4 && r.warnings.empty());
+    if (r.elements.size() == 4) {
+        CHECK_NEAR(r.elements.back().pos[0] - r.elements.front().pos[0], 50, 1e-9);
+        CHECK_NEAR(r.elements.back().pos[1] - r.elements.front().pos[1], 60, 1e-9);
+    }
+}
+
+TEST(int3_macro_drives_count)
+{
+    B b;
+    const uint32_t grid = b.Add("grid"), out = b.Add("output");
+    CHECK(LinkMacroK(b.g, grid, "count", MacroKind::Int3, 0));
+    b.Wire(grid, out, "geometry");
+    EvalContext ctx;
+    ctx.intMacro3 = [](int, double) { return Vec3{2, 3, 1}; };
+    const auto r = Evaluate(b.g, ctx);
+    CHECK(r.elements.size() == 6 && r.warnings.empty());
+}
+
 TEST(vector_into_rotation)
 {
     Graph g;

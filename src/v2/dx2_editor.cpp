@@ -88,6 +88,13 @@ void DisposeEffect(AEGP_EffectRefH eff)
 // One undo step: the graph data and the macros that go with it.
 void DoWrite(const Write& w)
 {
+    // Task 6: add a separate writer for three-component macros before accepting these transactions.
+    for (const dx5::MacroWrite& m : w.macros) {
+        if (dx5::IsMacro3(m.kind)) {
+            Log("write refused: Float3 or Int3 Macro write in a scalar transaction");
+            return;
+        }
+    }
     const auto t0 = std::chrono::steady_clock::now();
     Suite<AEGP_UtilitySuite6> util(g_pica, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6);
     Suite<AEGP_StreamSuite6> ss(g_pica, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);

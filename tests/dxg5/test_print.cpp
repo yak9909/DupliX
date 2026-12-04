@@ -1,6 +1,7 @@
 // Task 6: graph -> code, and the round trips (design v5 8.2, 13).
 #include <string>
 
+#include "dxg5/edit.h"
 #include "dxg5/eval.h"
 #include "dxg5/graph.h"
 #include "dxg5/lang.h"
@@ -57,6 +58,30 @@ const char* kCodes[] = {
 };
 
 }  // namespace
+
+TEST(macro3_code_round_trip)
+{
+    Graph g, read, saved;
+    const bool readCode = Read("g = grid(count: i3m8, spacing: f3m1)\noutput(g)\n", &g);
+    CHECK(readCode);
+    if (!readCode) return;
+    CHECK(RenameMacroK(g, MacroKind::Float3, 0, "Offset"));
+    CHECK(RenameMacroK(g, MacroKind::Int3, 7, "Count"));
+    g.float3Macros[0].sliderMin = -100;
+    g.int3Macros[7].sliderMax = 50;
+    CHECK(MacroTitle(MacroKind::Float3, 1, g.float3Macros[0].name) == "F3M1 (Offset)");
+    CHECK(MacroTitle(MacroKind::Int3, 1, g.int3Macros[7].name) == "I3M1 (Count)");
+
+    const std::string printed = GraphToCode(g);
+    CHECK(printed.find("spacing: f3m1") != std::string::npos);
+    CHECK(printed.find("count: i3m8") != std::string::npos);
+    CHECK(Read(printed, &read, g) && GraphToCode(read) == printed);
+
+    CHECK(Parse(Serialize(g), &saved));
+    CHECK(saved.float3Macros[0].name == "Offset" && saved.float3Macros[0].sliderMin == -100);
+    CHECK(saved.int3Macros[7].name == "Count" && saved.int3Macros[7].sliderMax == 50);
+    CHECK(GraphToCode(saved) == printed);
+}
 
 TEST(print_parse_roundtrip)
 {

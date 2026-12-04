@@ -36,19 +36,6 @@ std::shared_ptr<const Lines> Parsed(const std::string& text, std::string* err)
 
 Column One(const Value& v) { return MakeColumn(v.type, 1, v); }
 
-bool MacroName(const std::string& s, bool* isInt, int* k)
-{
-    if (s.size() < 2 || (s[0] != 'm' && s[0] != 'i')) return false;
-    int v = 0;
-    for (size_t j = 1; j < s.size(); j++) {
-        if (s[j] < '0' || s[j] > '9' || v > 100) return false;
-        v = v * 10 + (s[j] - '0');
-    }
-    if (v < 1 || v > 32 || (s[1] == '0')) return false;
-    *isInt = s[0] == 'i', *k = v - 1;
-    return true;
-}
-
 struct ExprEval {
     Evaluator& ev;
     const Node& n;
@@ -103,13 +90,9 @@ struct ExprEval {
         if (s == "count") return One(Value::I((int64_t)cnt));
         if (s == "time") return One(Value::F(ev.Ctx().time));
         if (s == "seed") return One(Value::I(ev.Ctx().seed));
-        bool isInt = false;
+        MacroKind kind;
         int k = 0;
-        if (MacroName(s, &isInt, &k)) {
-            const EvalContext& c = ev.Ctx();
-            if (isInt) return One(Value::I(c.intMacro ? c.intMacro(k, c.time) : 0));
-            return One(Value::F(c.macro ? c.macro(k, c.time) : 0));
-        }
+        if (MacroName(s, &kind, &k)) return One(ReadMacro(ev.Ctx(), kind, k));
         auto a = ctx->attrs.find(s);
         if (a != ctx->attrs.end() && a->second.size() == cnt) return a->second;
         if (s.rfind("parent.", 0) == 0 || s.rfind("world.", 0) == 0) return NamedColumn(ev, n, *ctx, s);

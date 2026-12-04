@@ -17,7 +17,31 @@ namespace dx5 {
 constexpr int kFormatVersion = 6;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
+constexpr int kNumFloat3Macros = 8;
+constexpr int kNumInt3Macros = 8;
 constexpr int kNumLayers = 8;
+
+enum class MacroKind { Float, Int, Float3, Int3 };
+
+constexpr MacroKind ScalarMacroKind(bool isInt) { return isInt ? MacroKind::Int : MacroKind::Float; }
+constexpr bool IsMacro3(MacroKind kind) { return kind == MacroKind::Float3 || kind == MacroKind::Int3; }
+
+struct MacroDef {
+    MacroKind kind;
+    Type type;
+    int count;
+    const char* nodeType;
+    const char* codePrefix;
+    const char* titlePrefix;
+    const char* label;
+    const char* settingWord;
+};
+
+const MacroDef& MacroDefFor(MacroKind kind);
+bool MacroKindOfNode(const std::string& nodeType, MacroKind* kind = nullptr);
+// Code names and API indices are zero-based in k (e.g. k = 0 is f3m1).
+std::string MacroCodeName(MacroKind kind, int k);
+bool MacroName(const std::string& name, MacroKind* kind = nullptr, int* k = nullptr);
 
 struct Link {
     uint32_t from = 0;  // 0: no wire
@@ -61,7 +85,7 @@ struct Node {
     double x = 0, y = 0;      // the node view's position
     std::vector<InputSlot> inputs;
     std::string text;         // Expression's formula, Store / Attr's attribute name
-    int setting = 0;          // Macro / Int Macro: 1..32; Reduce: the operation
+    int setting = 0;          // Macros: one-based number; Reduce: the operation
     uint64_t salt = 0;        // Random's salt (0: from the key)
     uint32_t zone = 0;        // the Each zone it is inside (0: none)
     // the level an operation works on (design v5 20.4.1): "" = the outermost (follows upstream), "leaves", or the key
@@ -99,6 +123,8 @@ struct Graph {
     std::vector<UserGroup> groups;
     MacroSetting macros[kNumMacros];
     MacroSetting intMacros[kNumIntMacros];
+    MacroSetting float3Macros[kNumFloat3Macros];
+    MacroSetting int3Macros[kNumInt3Macros];
     std::vector<std::string> unknownLines;
     std::vector<Frame> frames;
     std::vector<Reroute> reroutes;
@@ -153,9 +179,12 @@ std::string Serialize(const Graph& g);
 // Reads only kFormatVersion. Failure leaves out untouched.
 bool Parse(const std::string& text, Graph* out, std::string* error = nullptr);
 
+const MacroSetting* MacroSettings(const Graph& g, MacroKind kind);
+MacroSetting* MacroSettings(Graph& g, MacroKind kind);
 // "Macro 7" / "Int Macro 2" or the name the editor gave it.
 std::string MacroLabel(const Graph& g, bool isInt, int k);
 // A macro node's title (Rack design 6): "M2 (Spacing)", "I2 (Rows)", "M2" without a name. k counts from 1.
 std::string MacroTitle(bool isInt, int k, const std::string& name);
+std::string MacroTitle(MacroKind kind, int k, const std::string& name);
 
 }  // namespace dx5

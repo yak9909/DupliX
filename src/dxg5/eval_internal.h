@@ -14,6 +14,7 @@
 namespace dx5 {
 
 class Evaluator;
+Value ReadMacro(const EvalContext& ctx, MacroKind kind, int k);
 // A name read from the element: own / outer attributes, parent.<name>, world.* (design v5 20.4.2); 0 with a warning.
 Column NamedColumn(Evaluator& ev, const Node& n, const Geometry& ctx, const std::string& name);
 

@@ -500,7 +500,7 @@ bool CloseExpression(Graph& g, uint32_t exprNode, const Graph& inside, std::stri
     std::vector<uint32_t> S;
     const Node* ret0 = nullptr;
     for (const Node& n : in.nodes) {
-        if (n.type == "param" || n.type == "group_output" || n.type == "macro" || n.type == "int_macro") {
+        if (n.type == "param" || n.type == "group_output" || MacroKindOfNode(n.type)) {
             if (n.type == "group_output") ret0 = &n;
             continue;  // a macro is written by its name (m2)
         }
@@ -534,9 +534,10 @@ bool CloseExpression(Graph& g, uint32_t exprNode, const Graph& inside, std::stri
     for (const InputSlot& s : ret->inputs) {
         std::string f;
         const Node* src = s.link.from ? in.Find(s.link.from) : nullptr;
+        MacroKind kind;
         if (src && src->id == X && s.link.output < (int)xl.size()) f = Renamed(*xl[s.link.output].expr, to);
         else if (src && src->type == "param") f = src->text;
-        else if (src && (src->type == "macro" || src->type == "int_macro")) f = std::string(src->type == "macro" ? "m" : "i") + std::to_string(src->setting);
+        else if (src && MacroKindOfNode(src->type, &kind)) f = MacroCodeName(kind, src->setting - 1);
         else f = ConstFormula(s.value);
         outs.push_back({s.name, f});
     }

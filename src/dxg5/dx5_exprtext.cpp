@@ -167,24 +167,13 @@ namespace {
 bool IdentStart(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
 bool IdentChar(char c) { return IdentStart(c) || (c >= '0' && c <= '9'); }
 
-bool IsMacroWord(const std::string& s)
-{
-    if (s.size() < 2 || (s[0] != 'm' && s[0] != 'i') || s[1] == '0') return false;
-    int v = 0;
-    for (size_t j = 1; j < s.size(); j++) {
-        if (s[j] < '0' || s[j] > '9' || v > 100) return false;
-        v = v * 10 + (s[j] - '0');
-    }
-    return v >= 1 && v <= 32;
-}
-
 }  // namespace
 
 bool IsFormulaBuiltinName(const std::string& s)
 {
     if (s == "true" || s == "false" || s == "index" || s == "id" || s == "count" || s == "time" || s == "seed") return true;
     if (FindBuiltin(s) || s == "conv") return true;
-    return IsMacroWord(s);
+    return MacroName(s);
 }
 
 bool ReservedName(const std::string& n)
@@ -274,8 +263,8 @@ FormulaSockets ReadFormula(const std::string& text)
     std::function<bool(const Expr&)> walk = [&](const Expr& x) -> bool {
         switch (x.kind) {
         case Expr::Name:
-            // a macro (m3, i2) is an input too: wired to a Macro node (Rack design 5)
-            if ((!IsFormulaBuiltinName(x.text) || IsMacroWord(x.text)) && !earlier.count(x.text) &&
+            // A macro is also an input wired to a Macro node (Rack design 5).
+            if ((!IsFormulaBuiltinName(x.text) || MacroName(x.text)) && !earlier.count(x.text) &&
                 std::find(r.inputs.begin(), r.inputs.end(), x.text) == r.inputs.end())
                 r.inputs.push_back(x.text);
             return true;

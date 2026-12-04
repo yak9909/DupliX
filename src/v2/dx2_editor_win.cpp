@@ -3330,6 +3330,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
     const dx5::InputDef* d = InDef(*n, whole.name);
     if (d && d->type == dx5::Type::Geometry) return;
     if (axis > 2 || (axis >= 0 && (!d || !d->HasXYZComponents() || axis >= d->dims))) axis = -1;
+    const bool exposeMacro3 = axis < 0 && d && dx5::IsXYZ(d->type);
     // the row as the operations name it ("count.x") and its own wire
     dx5::InputSlot slot = whole;
     if (axis >= 0) slot.name += std::string(".") + (char)('x' + axis), slot.link = whole.part[axis];
@@ -3382,6 +3383,11 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
     }
     const int id = PickMenu(client, items, false);
     if (id == M_EXPOSE) {
+        // Task 6 adds the menu and writer for three-component Expose.
+        if (exposeMacro3) {
+            Refused("Float3 or Int3 Macro writes are not supported by this menu");
+            return;
+        }
         dx5::MacroWrite w;
         if (dx5::Expose(s->graph, node, slot.name, &w)) Commit("expose", {w});
         else Refused("cannot expose this value");
