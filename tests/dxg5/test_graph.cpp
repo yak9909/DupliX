@@ -20,7 +20,7 @@ static Graph Sample()
     g.Find(p)->In("count")->value = Value::I(7);
     g.Find(s)->In("geometry")->link = {p, 0};
     g.Find(s)->In("position")->value = Value::V({1.5, -2, 0.1});
-    g.Find(s)->In("where")->value = Value::B(false);
+    g.Find(s)->In("selection")->value = Value::B(false);
     g.Find(o)->In("geometry")->link = {s, 0};
     const uint32_t e = AddNode(g, "expr", "out.copy_scale", 300, 120);
     g.Find(e)->text = "m4 * 2 + 0.5";
@@ -31,6 +31,20 @@ static Graph Sample()
     g.unknownLines.push_back("future thing 1 2 3");
     WireExprMacros(g, e);  // as an editor stores it: the formula's m4 is an input (Rack design 5)
     return g;
+}
+
+TEST(selection_is_stored_name)
+{
+    Graph g;
+    const uint32_t scale = AddNode(g, "set_scale", "s", 0, 0);
+    const uint32_t del = AddNode(g, "delete", "d", 0, 0);
+    const Node* s = g.Find(scale);
+    const Node* d = g.Find(del);
+    CHECK(s && s->In("selection") && !s->In("where"));
+    CHECK(d && d->In("selection") && !d->In("selection")->value.b());
+
+    const std::string saved = Serialize(g);
+    CHECK(saved.find("in " + std::to_string(scale) + " selection const b:1\n") != std::string::npos);
 }
 
 TEST(v2_roundtrip)
@@ -46,7 +60,7 @@ TEST(v2_roundtrip)
     CHECK(h.macros[3].name == "Spread Out");
     CHECK(h.intMacros[0].sliderMax == 50);
     const Node* s = h.FindKey("set_position1");
-    CHECK(s && s->In("position")->value.v.x == 1.5 && s->In("where")->value.b() == false);
+    CHECK(s && s->In("position")->value.v.x == 1.5 && s->In("selection")->value.b() == false);
     CHECK(h.FindKey("out.copy_scale") && h.FindKey("out.copy_scale")->text == "m4 * 2 + 0.5");
     CHECK(h.FindKey("out.copy_scale")->salt == 0x3fa1);
     CHECK(h.FindKey("m4")->setting == 4);

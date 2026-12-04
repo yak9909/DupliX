@@ -311,7 +311,7 @@ TEST(level_outward_not_written_back)
 
 TEST(level_delete_leaves_keeps_empty_level)
 {
-    Graph g = Scene("d = delete(h, where: position.x > -1000)\noutput(d)\n");
+    Graph g = Scene("d = delete(h, selection: position.x > -1000)\noutput(d)\n");
     On(g, "d", "leaves");
     const auto r = Evaluate(g, {});
     CHECK(r.elements.empty());

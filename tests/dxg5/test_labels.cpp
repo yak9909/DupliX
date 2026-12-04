@@ -22,7 +22,7 @@ TEST(labels_inputs)
 {
     CHECK(LabelOf("grid", "count") == "Count");
     CHECK(LabelOf("grid", "spacing") == "Spacing");
-    CHECK(LabelOf("set_rotation", "where") == "Selection");
+    CHECK(LabelOf("set_rotation", "selection") == "Selection");
     CHECK(LabelOf("circle", "start_angle") == "Start Angle");
     CHECK(LabelOf("set_position", "position") == "Position");
     CHECK(LabelOf("transform", "rotation") == "Rotation");

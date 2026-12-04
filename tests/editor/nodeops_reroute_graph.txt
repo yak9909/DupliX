@@ -8,11 +8,11 @@ in 1 elm const f:0
 node 2 set_scale 425 65 s
 in 2 geometry link 1 0 via 5
 in 2 scale const v:1,1,1
-in 2 where const b:1
+in 2 selection const b:1
 node 3 set_scale 425 320 t
 in 3 geometry const f:0
 in 3 scale const v:1,1,1
-in 3 where const b:1
+in 3 selection const b:1
 node 4 output 680 65 out
 in 4 geometry link 2 0
 node 6 math 150 520 ma op=add

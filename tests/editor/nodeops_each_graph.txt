@@ -11,11 +11,11 @@ in 2 body link 3 0 via 6
 node 3 set_scale 570 65 scale zone=2
 in 3 geometry link 2 1
 in 3 scale const v:1,1,1
-in 3 where const b:1
+in 3 selection const b:1
 node 4 output 20 330 out
 in 4 geometry link 2 0
 node 5 set_position 300 330 probe
 in 5 geometry const f:0
 in 5 position const v:0,0,0
-in 5 where const b:1
+in 5 selection const b:1
 reroute 6 70 270 node 3 0

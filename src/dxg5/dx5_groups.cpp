@@ -43,7 +43,7 @@ const std::map<std::string, std::string>& Sources()
     b = store(a, "t", count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? index / count : index / (count - 1)))
     c = store(b, "normal", vec(sin(angle * 0.017453292519943295), -cos(angle * 0.017453292519943295), 0))
     d = set_position(c, vec(radius * sin(angle * 0.017453292519943295), -radius * cos(angle * 0.017453292519943295), 0))
-    g = set_rotation(d, rot(0, 0, angle), where: align == 1)
+    g = set_rotation(d, rot(0, 0, angle), selection: align == 1)
     return g
 })"},
         // P2 (v4 1.1: concentric and radial): rings of `count`, the first at `radius`, `step` apart; 12 o'clock first,
@@ -107,7 +107,7 @@ const std::map<std::string, std::string>& Sources()
     es = (e) => e.scale
     eo = (e) => e.opacity
     a = set_position(geometry, ep + position * w)
-    b = set_rotation(a, er * rot(rotation.x * w, rotation.y * w, rotation.z * w), where: rotation.x != 0 || rotation.y != 0 || rotation.z != 0)
+    b = set_rotation(a, er * rot(rotation.x * w, rotation.y * w, rotation.z * w), selection: rotation.x != 0 || rotation.y != 0 || rotation.z != 0)
     c = set_scale(b, es * max(0, 1 + scale / 100 * w))
     g = set_opacity(c, clamp(eo * max(0, 1 + opacity / 100 * w), 0, 1))
     return g

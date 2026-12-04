@@ -218,7 +218,7 @@ struct RackPart {
     uint32_t main = 0;           // the node the part shows: the arrangement, the Set node
     uint32_t expr = 0;           // a Set part's Expression (its inputs are the fields)
     int bracket = 0;             // inside a Pick's bracket: 1 first, 2 inside, 3 last, 4 the only one
-    uint32_t pick = 0;           // a Set part in a bracket: the Pick's Expression (feeds its where); a "pick" part: 0
+    uint32_t pick = 0;           // a Set part in a bracket: the Pick's Expression (feeds its selection input); a "pick" part: 0
     uint32_t bottom = 0;         // the part's last node on the chain (an arrangement's Turn nodes; 0: a pick or the layer)
 };
 // The parts of duplication `chain` (index into RackChains), or of the Merge (-1: what acts on them all).
@@ -242,7 +242,7 @@ bool RackSetChainName(Graph& g, int chain, const std::string& name);
 // are made at the first non-zero value and go at 0; they belong to the arrangement's part.
 double RackTurn(const Graph& g, uint32_t placement);
 bool RackSetTurn(Graph& g, uint32_t placement, double degrees);
-// A Pick: an Index (level: the nearest arrangement above) into an Expression whose Bool feeds the where of the Set
+// A Pick: an Index (level: the nearest arrangement above) into an Expression whose Bool feeds the selection input of the Set
 // parts under it, up to the next arrangement, Pick or other part (the bracket). "+ Pick" with no Set part under it
 // is refused; a Pick does not move; taking it out frees its parts. Moving a Set part across the Pick takes it in or
 // out; a part's place decides its bracket.

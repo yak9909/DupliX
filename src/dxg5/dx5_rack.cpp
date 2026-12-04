@@ -397,9 +397,9 @@ int OutputIndex(const Graph& g, const Node& n, const std::string& name)
     return -1;
 }
 
-bool WhereOpen(const Node& n)
+bool SelectionOpen(const Node& n)
 {
-    const InputSlot* w = n.In("where");
+    const InputSlot* w = n.In("selection");
     return w && !w->link.from && !HasAdapter(*w) && w->value.b();
 }
 
@@ -414,7 +414,7 @@ bool FindTurn(const Graph& g, const Node& p, TurnNodes* t)
         const auto u = Users(g, from);
         if (u.size() != 1 || u[0].second != "geometry") return nullptr;
         const Node* s = g.Find(u[0].first);
-        return s && s->type == type && s->level == p.key && s->space == 0 && WhereOpen(*s) ? s : nullptr;
+        return s && s->type == type && s->level == p.key && s->space == 0 && SelectionOpen(*s) ? s : nullptr;
     };
     const Node* sp = setOn(p.id, "set_position");
     const Node* sr = sp ? setOn(sp->id, "set_rotation") : nullptr;
@@ -430,7 +430,7 @@ bool FindTurn(const Graph& g, const Node& p, TurnNodes* t)
     return true;
 }
 
-// ---- Pick (Rack design 2.5): Index -> Expression (Bool) -> the bracket's Set nodes' where ----
+// ---- Pick (Rack design 2.5): Index -> Expression (Bool) -> the bracket's Set nodes' selection inputs ----
 struct PickForm {
     const char* formula;
     std::initializer_list<const char*> inputs;
@@ -474,7 +474,7 @@ struct AssignNodes {
 bool AssignOf(const Graph& g, const Node& n, AssignNodes* a, uint32_t* pick)
 {
     if (n.type != "set_source" || n.level != "leaves" || n.space != 0) return false;
-    const InputSlot* w = n.In("where");
+    const InputSlot* w = n.In("selection");
     if (!w || HasAdapter(*w)) return false;
     PickNodes pn;
     if (w->link.from ? w->link.output != 0 || !FindPick(g, w->link.from, &pn) : !w->value.b()) return false;
@@ -537,12 +537,12 @@ bool FindLayerPart(const Graph& g, const Node& top, LayerNodes* ln)
     return true;
 }
 
-// the Set part a node is the main of (null: none); `pick`: the Pick feeding its where (0: none)
+// the Set part a node is the main of (null: none); `pick`: the Pick feeding its selection input (0: none)
 const SetTemplate* SetPartOf(const Graph& g, const Node& n, uint32_t* expr, uint32_t* pick)
 {
     for (const SetTemplate& t : SetTemplates()) {
         if (n.type != t.set || n.level != "leaves" || n.space != t.space) continue;
-        const InputSlot* w = n.In("where");
+        const InputSlot* w = n.In("selection");
         if (!w || HasAdapter(*w)) continue;
         PickNodes pn;
         if (w->link.from ? w->link.output != 0 || !FindPick(g, w->link.from, &pn) : !w->value.b()) continue;
@@ -857,7 +857,7 @@ void Tidy(Graph& g, int chain, const std::set<uint32_t>& picks)
             if (p.pick) {
                 if (p.pick == open) continue;
                 if (closed.count(p.pick)) {
-                    g.Find(p.main)->In("where")->link = {};
+                    g.Find(p.main)->In("selection")->link = {};
                     continue;
                 }
                 if (open) closed.insert(open);
@@ -875,8 +875,8 @@ void Tidy(Graph& g, int chain, const std::set<uint32_t>& picks)
     }
 }
 
-// the part's Set node's where (a Set part)
-InputSlot* WhereOf(Graph& g, const RackPart& p) { return g.Find(p.main)->In("where"); }
+// the part's Set node's selection input (a Set part)
+InputSlot* SelectionOf(Graph& g, const RackPart& p) { return g.Find(p.main)->In("selection"); }
 }  // namespace
 
 uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::string* why)
@@ -941,7 +941,7 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
         Node* en = g.Find(e);
         en->In("unit")->link = {ix, 0};
         en->In("n")->value = Value::I(2), en->In("start")->value = Value::I(0);
-        for (uint32_t s : sets) g.Find(s)->In("where")->link = {e, 0};
+        for (uint32_t s : sets) g.Find(s)->In("selection")->link = {e, 0};
         Tidy(g, chain, picks);  // aims the Index; a Pick whose whole bracket moved here goes
         return e;
     }
@@ -951,7 +951,7 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
         const RackPart& above = parts[at - 1];
         uint32_t into = above.kind == "pick" ? above.main : 0;
         if (above.pick && at < (int)parts.size() && parts[at].pick == above.pick) into = above.pick;
-        if (into) g.Find(set)->In("where")->link = {into, 0};
+        if (into) g.Find(set)->In("selection")->link = {into, 0};
     };
     if (kind == "assign") {
         // Assign Layers (Rack design 4.5.1): Layer 1 for every copy to start with
@@ -1003,7 +1003,7 @@ bool RackRemovePart(Graph& g, int chain, int part, std::string* why)
     if (p.kind == "layer") return fail("the layer stays");
     const std::set<uint32_t> picks = PicksIn(parts);
     if (p.kind == "pick") {
-        // its parts stay, on every copy again (their where is unwired)
+        // its parts stay, on every copy again (their selection inputs are unwired)
         for (uint32_t id : p.nodes) RemoveNode(g, id);
         Tidy(g, chain, picks);
         return true;
@@ -1053,7 +1053,7 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
         const bool in = parts[b].kind == "pick";
         const RackPart& s = in ? parts[a] : parts[b];
         if (!IsSetKind(s.kind)) return fail("only a Rotate, Scale, Move or Fade goes in or out of a Pick");
-        WhereOf(g, s)->link = in ? Link{parts[b].main, 0} : Link{};
+        SelectionOf(g, s)->link = in ? Link{parts[b].main, 0} : Link{};
         Tidy(g, chain, picks);
         return true;
     }
@@ -1077,7 +1077,7 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
     if (!aIn || !bIn || !PartBottom(A) || !PartBottom(B) || SharedPart(g, A) || SharedPart(g, B))
         return fail(dir < 0 ? "this part cannot move up" : "this part cannot move down");
     // two Set parts: the place decides the bracket (the moved one takes the other's)
-    if (IsSetKind(A.kind) && IsSetKind(B.kind) && A.pick != B.pick) std::swap(WhereOf(g, A)->link, WhereOf(g, B)->link);
+    if (IsSetKind(A.kind) && IsSetKind(B.kind) && A.pick != B.pick) std::swap(SelectionOf(g, A)->link, SelectionOf(g, B)->link);
     uint32_t consumer = c.into;
     std::string input = c.input;
     if (b + 1 < (int)parts.size()) InsertPoint(g, c, parts, b + 1, &consumer, &input);

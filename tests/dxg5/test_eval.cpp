@@ -238,7 +238,7 @@ TEST(field_context_differs)
     if (r.elements.size() == 3) CHECK_NEAR(r.elements[2].opacity, 0.2, 1e-12);
 }
 
-TEST(where_selects)
+TEST(selection_filters_elements)
 {
     B b;
     const uint32_t p = b.Add("points");
@@ -251,7 +251,7 @@ TEST(where_selects)
     const uint32_t sp = b.Add("set_position");
     b.Wire(p, sp, "geometry");
     b.Set(sp, "position", Value::V({7, 0, 0}));
-    b.Wire(eq, sp, "where");
+    b.Wire(eq, sp, "selection");
     const uint32_t o = b.Add("output");
     b.Wire(sp, o, "geometry");
     const dxg::EvalResult r = Evaluate(b.g, Ctx());
@@ -361,7 +361,7 @@ TEST(capture_rides_along)
     b.Wire(idx2, eq, "a");
     b.Set(eq, "b", Value::I(0));
     b.Wire(s2, del, "geometry");
-    b.Wire(eq, del, "where");
+    b.Wire(eq, del, "selection");
     const uint32_t s3 = b.Add("set_position");
     b.Wire(del, s3, "geometry");
     b.Wire(cap, s3, "position", 1);

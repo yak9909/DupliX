@@ -121,8 +121,8 @@ struct Zone {
     std::string key;
     Ref cur;  // the chain inside so far
     std::map<std::string, Ref> locals;
-    Ref where;
-    bool hasWhere = false;
+    Ref selection;
+    bool hasSelection = false;
     int counter = 0;
 };
 
@@ -1552,7 +1552,7 @@ private:
         } else {
             n->In(inName)->link = {v.node, v.output};
         }
-        if (z.hasWhere) n->In("where")->link = {z.where.node, z.where.output};
+        if (z.hasSelection) n->In("selection")->link = {z.selection.node, z.selection.output};
         Attrs na = a;
         if (!builtin) na[attr] = v.type;
         geoAttrs_[{id, 0}] = na;
@@ -1620,8 +1620,8 @@ private:
             Ref cond;
             if (!CaptureHere(*s.value, &cond)) return false;
             if (cond.type != Type::Bool && cond.type != Type::Any) return Err(s.value->pos, "if needs a true / false condition");
-            const Ref outer = z.where;
-            const bool had = z.hasWhere;
+            const Ref outer = z.selection;
+            const bool had = z.hasSelection;
             for (int branch = 0; branch < 2; branch++) {
                 const std::vector<Stmt>& body = branch ? s.elseBody : s.body;
                 if (body.empty()) continue;
@@ -1637,11 +1637,11 @@ private:
                     g_.Find(an)->In("b")->link = {sel.node, sel.output};
                     sel = Ref{an, 0, Type::Bool, true};
                 }
-                z.where = sel, z.hasWhere = true;
+                z.selection = sel, z.hasSelection = true;
                 for (const Stmt& b : body)
                     if (!Inner(b)) return false;
             }
-            z.where = outer, z.hasWhere = had;
+            z.selection = outer, z.hasSelection = had;
             return true;
         }
         case Stmt::ExprStmt: {
@@ -1660,7 +1660,7 @@ private:
                 InputSlot* in = g_.Find(id)->In("value");
                 if (v.constant) in->value = v.value;
                 else in->link = {v.node, v.output};
-                if (z.hasWhere) g_.Find(id)->In("where")->link = {z.where.node, z.where.output};
+                if (z.hasSelection) g_.Find(id)->In("selection")->link = {z.selection.node, z.selection.output};
                 a[name] = v.type;
                 geoAttrs_[{id, 0}] = a;
                 z.cur = Ref{id, 0, Type::Geometry};

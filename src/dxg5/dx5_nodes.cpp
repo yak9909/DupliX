@@ -40,7 +40,7 @@ NodeDef Def(const char* name, const char* label, const char* cat, std::vector<In
 
 NodeDef Set(const char* name, const char* label, const char* attr, Type t, Value dflt)
 {
-    return Def(name, label, "Set", {Geo(), Field(attr, t, dflt), Field("where", Type::Bool, Value::B(true))},
+    return Def(name, label, "Set", {Geo(), Field(attr, t, dflt), Field("selection", Type::Bool, Value::B(true))},
                {Out("geometry", Type::Geometry)});
 }
 
@@ -101,14 +101,14 @@ std::vector<NodeDef> Base()
     d.push_back(Set("set_weight", "Set Weight", "weight", Type::Float, Value::F(1)));
     {
         NodeDef s = Def("store", "Store", "Set",
-                        {Geo(), Field("value", Type::Any, Value::F(0)), Field("where", Type::Bool, Value::B(true))},
+                        {Geo(), Field("value", Type::Any, Value::F(0)), Field("selection", Type::Bool, Value::B(true))},
                         {Out("geometry", Type::Geometry)});
         s.text = "name";
         d.push_back(s);
     }
     d.push_back(Def("capture", "Capture", "Set", {Geo(), Field("value", Type::Any, Value::F(0))},
                     {Out("geometry", Type::Geometry), Out("value", Type::Any, true)}));
-    d.push_back(Def("delete", "Delete", "Geometry", {Geo(), Field("where", Type::Bool, Value::B(false))},
+    d.push_back(Def("delete", "Delete", "Geometry", {Geo(), Field("selection", Type::Bool, Value::B(false))},
                     {Out("geometry", Type::Geometry)}));
     // no Copy Scale: a Set Scale before the Output does it (the user, 11/30)
     d.push_back(Def("output", "Output", "Output", {Geo()}, {}));
@@ -370,7 +370,7 @@ std::string InputLabel(const InputDef& in)
 {
     if (!in.label.empty()) return in.label;
     static const std::pair<const char*, const char*> fixed[] = {
-        {"where", "Selection"}, {"elm", "Element"},
+        {"elm", "Element"},
         {"q", "Order Q"},    {"s", "Order Step"},   {"k", "Layer"},
     };
     for (const auto& f : fixed)

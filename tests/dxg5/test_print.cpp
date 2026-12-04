@@ -48,7 +48,7 @@ const char* kCodes[] = {
     "g = store(g, \"old\", b)\ng = set_position(g, old)\noutput(g)\n",
     "p = (e) => e.index * 10\ng = points(3)\ng = set_position(g, vec(p, 0, 0))\n"
     "h = set_position(g, vec(position.x, at(g, index - 1).position.x, p))\noutput(h)\n",
-    "g = points(3)\ng = set_scale(g, vec(0.8, 0.8, 0.8), where: index == 0)\nh = each g {\n"
+    "g = points(3)\ng = set_scale(g, vec(0.8, 0.8, 0.8), selection: index == 0)\nh = each g {\n"
     "  if scale.x < 1 {\n    scale *= 2\n    position += vec(1, 0, 0)\n  } else {\n    opacity = 0.5\n  }\n  old = position\n"
     "  position = vec(9, 0, 0)\n  store(\"was\", old)\n}\nk = set_position(h, was)\noutput(k)\n",
     "g = points(4)\nr = random(salt: 0x3fa1)\ng = set_opacity(g, r)\ng = set_position(g, vec(r * 100, accumulate(1), 0))\n"

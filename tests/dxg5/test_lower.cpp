@@ -44,6 +44,28 @@ TEST(lower_basic)
     for (const auto& w : r.warnings) std::printf("  warning: %s\n", w.c_str());
 }
 
+TEST(selection_code_round_trip)
+{
+    const std::string code = "a = set_scale(points(3), vec(2,2,2), selection: index == 1)\noutput(a)";
+    Graph g;
+    const bool built = Build(code, &g);
+    CHECK(built);
+    if (!built) return;
+    const std::string printed = GraphToCode(g);
+    CHECK(Has(printed, "selection: index == 1"));
+    CHECK(!Has(printed, "where"));
+    Graph roundTrip;
+    CHECK(Build(printed, &roundTrip) && GraphToCode(roundTrip) == printed);
+}
+
+TEST(selection_rejects_old_argument)
+{
+    Graph g;
+    std::string error;
+    CHECK(!Build("a = set_scale(points(3), vec(2,2,2), where: index == 1)\noutput(a)", &g, &error));
+    CHECK(Has(error, "set_scale() has no input 'where'"));
+}
+
 TEST(lower_macros_and_constants)
 {
     Graph g;
@@ -164,7 +186,7 @@ TEST(lambda_and_at)
 TEST(each_if_once)
 {
     Graph g;
-    CHECK(Build("g = points(3)\ng = set_scale(g, vec(0.8, 0.8, 0.8), where: index == 0)\nh = each g {\n"
+    CHECK(Build("g = points(3)\ng = set_scale(g, vec(0.8, 0.8, 0.8), selection: index == 0)\nh = each g {\n"
                 "  if scale.x < 1 {\n    scale *= 2\n    position += vec(1, 0, 0)\n  }\n  old = position\n"
                 "  position = vec(9, 0, 0)\n  store(\"was\", old)\n}\nk = set_position(h, was)\noutput(k)\n",
                 &g));

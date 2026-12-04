@@ -65,7 +65,7 @@ expect-socket-y g in elm above in count
 expect-socket-y points1 in elm above in count
 expect-socket-y circle1 in elm above in count
 expect-socket-y set_position1 in geometry same out 0
-expect-socket-y set_position1 in geometry above in where
+expect-socket-y set_position1 in geometry above in selection
 
 # The displayed Element sockets accept wires at their new positions.
 point circle1 out 0

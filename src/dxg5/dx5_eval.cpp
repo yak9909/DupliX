@@ -571,17 +571,17 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
             g->attrs["#capture:" + n.key] = c;
             return done();
         }
-        const Column where = Input(n, "where", base);
+        const Column selection = Input(n, "selection", base);
         if (t == "delete") {
             std::vector<char> keep(cnt);
-            for (size_t k = 0; k < cnt; k++) keep[k] = !where.Get(k).b() && AsFloat(where.Get(k)) == 0;
+            for (size_t k = 0; k < cnt; k++) keep[k] = !selection.Get(k).b() && AsFloat(selection.Get(k)) == 0;
             return done(&keep);
         }
         std::string attr = t == "store" ? n.text : t.substr(4);
         Column v = Input(n, t == "store" ? "value" : attr, base);
         std::vector<char> skip;
         if (n.space == 1 && t != "store") v = ToParentSpace(n, *base, attr, v, &skip);
-        auto skipped = [&](size_t k) { return AsFloat(where.Get(k)) == 0 || (!skip.empty() && skip[k]); };
+        auto skipped = [&](size_t k) { return AsFloat(selection.Get(k)) == 0 || (!skip.empty() && skip[k]); };
         if (t == "set_conv") {
             if (v.type != Type::Xform) {
                 if (cnt) Warn(n.key + ": conv wants Xform, got " + TypeName(v.type));

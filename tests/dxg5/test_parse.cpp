@@ -95,8 +95,8 @@ TEST(parse_lambda_member_call)
     CHECK(ExprOf("(e) => e.position + e.parent.index") == "(e) => (+ e.position e.parent.index)");
     CHECK(ExprOf("g.position") == "g.position");
     CHECK(ExprOf("g.(index * 2)") == "g.((* index 2))");
-    CHECK(ExprOf("set_position(g, position + vec(0, 1, 0), where: index % 2 == 0)") ==
-          "set_position(g, (+ position vec(0, 1, 0)), where=(== (% index 2) 0))");
+    CHECK(ExprOf("set_position(g, position + vec(0, 1, 0), selection: index % 2 == 0)") ==
+          "set_position(g, (+ position vec(0, 1, 0)), selection=(== (% index 2) 0))");
     CHECK(ExprOf("circle(count: 36, radius: 100 + index * 5)") == "circle(count=36, radius=(+ 100 (* index 5)))");
     CHECK(ExprOf("p(e)") == "p(e)");
     CHECK(ExprOf("f(\"ix\", a ? b : c)") == "f(\"ix\", (? a b c))");

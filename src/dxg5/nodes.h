@@ -27,7 +27,7 @@ struct InputDef {
 
 // Display names only. The code and stored graph keep the socket names.
 std::string SocketLabel(const std::string& name);
-// An input's explicit label, a conventional label (where -> Selection), or its socket label.
+// An input's explicit label, a conventional label (elm -> Element), or its socket label.
 std::string InputLabel(const InputDef& in);
 
 // "count.x" -> ("count", 0): a vector input's component (Rack design 6.6). False for a name without .x / .y / .z.

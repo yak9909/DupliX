@@ -818,7 +818,7 @@ private:
         Out cur{z.id, 1};
         for (size_t k = 0; k < chain.size(); k++) {
             const Node& n = *chain[k];
-            // if: a captured condition whose value only feeds the wheres of the sets that follow (or their not)
+            // if: a captured condition whose value only feeds the selection inputs of the sets that follow (or their not)
             if (n.type == "capture" && n.text.empty()) {
                 const InputSlot* v = n.In("value");
                 const std::string cond = v ? Arg(n, *v, cur, "") : "false";
@@ -828,7 +828,7 @@ private:
                 Out c2{n.id, 0};
                 for (; j < chain.size(); j++) {
                     const Node& m = *chain[j];
-                    const InputSlot* w = m.In("where");
+                    const InputSlot* w = m.In("selection");
                     if (!w || !w->link.from) break;
                     const Node* wn = g_.Find(w->link.from);
                     const bool then = w->link.from == n.id && w->link.output == 1;

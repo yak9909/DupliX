@@ -71,7 +71,7 @@ TEST(defs_have_points_and_set_position)
         CHECK(s->inputs.size() == 3);
         CHECK(s->inputs[0].name == "geometry" && s->inputs[0].type == Type::Geometry);
         CHECK(s->inputs[1].name == "position" && s->inputs[1].field && s->inputs[1].type == Type::Vector);
-        CHECK(s->inputs[2].name == "where" && s->inputs[2].field && s->inputs[2].type == Type::Bool && s->inputs[2].dflt.b());
+        CHECK(s->inputs[2].name == "selection" && s->inputs[2].field && s->inputs[2].type == Type::Bool && s->inputs[2].dflt.b());
     }
     CHECK(FindDef("nope") == nullptr);
     CHECK(FindDef("math_add") != nullptr);
