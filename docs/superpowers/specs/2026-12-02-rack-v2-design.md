@@ -125,7 +125,7 @@
 
 ### 4.1 名前と見せ方
 
-- Set 系のノードの入力 `where` を **Selection** に改名する（コードの引数も `selection:`）。保存済みの `where` は読むときに直す。
+- Set 系のノードの入力 `where` を **Selection** に改名する（保存の名前とコードの引数も `selection`）。古い名前 `where` は読まない。
 - ラックでは Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・選び直し（Reassign として見せる `pick` の Set）・Set Layer（12/03、Merge のラック））に**いつも** Selection の行を出す（Orbit と `pick` は 12/03 に足した。Layers に畳んだ `pick` は Selection を持たない。5.2 節）。閉じた状態は 1 行の要約、▸ で条件のリスト。
 
 ```
