@@ -10,8 +10,8 @@
 
 - ラックはコードの `|>` の鎖を縦にしたもの。1 行（**ユニット**）＝ 1 つの関数呼び出し、欄 ＝ 引数、行と行の間 ＝ `|>`。上が内側（上流）、下が外側（02 の「`|>` と合成」）。
 - ユニットは 1 つ以上のノードからなる。ユニットの間はアプリがつなぐ（前の段の G を次の段の最初のジオメトリの入力へ）。凝ったつなぎはノード表示で。
-- ラックはコードの構文から作る（グラフのパターン照合はしない）。
-- **ラックにできる段（筆者の判断。レビュー役の勧め）:** 次の 2 つを満たす段。
+- ラックはコードの構文から作る。
+- **ラックにできる段（筆者の判断）:** 次の 2 つを満たす段。
   - G を 1 つ受け取って G を返す呼び出しで、`|>` でつながっている。
   - 引数が、定数・マクロ・マクロを使う式・Selection のリストのどれか。
 - 満たさない段は、その段だけを**文字のユニット**にする（その段のコードを文字で見せる。クリックで編集、右クリックで Show in Nodes）。鎖の残りはユニットのまま。
@@ -42,14 +42,15 @@
 - **Merge のラック:** Merge の行を選ぶと、右に「合流の後」のラック（Merge から Output までの `|>` の鎖）を出す。グラフに Merge のノードがなければ、Merge のラックにユニットを足した時点で作る。
   - Layers はない（そこで候補を受け取る配置がないため）。
   - 置けるのは、深さ 0 の Set のユニット（Rotate・Scale・Move・Fade・Orbit・Set Block・深さ 0 の利用者のグループ・Set Layer）、Flatten、配置（「合流した結果の全体を並べる」）。Reassign は置けない。
-  - Set のユニットの扱う階層と Selection は、全部のコピー（`level: leaves`）で数え、名詞は「of copy」。書き出しはいつも `level: leaves` を書く。Merge のラックに置いた配置より下のユニットは、その配置が「すぐ上の配置」になる。**筆者の判断**（配置より下）
+  - 配置より上の Set のユニットは、扱う階層と Selection を全部のコピー（`level: leaves`）で数え、名詞は「of copy」。書き出しはいつも `level: leaves` を書く。
+  - Merge のラックに置いた配置より下のユニットは、その配置が「すぐ上の配置」になる（`level:` は既定）。**筆者の判断**
 
 ## ユニットの一覧
 
 | ユニット | 欄 | コード（例） |
 |---|---|---|
 | **Layers**（いつも一番上） | 候補の行（レイヤーか左の鎖）、Order（In sequence / Random）、行ごとの × 回数か Chance、Start at copy / Seed | `merge(layer(1), a \|> points(1)) \|> grid(…) \|> pick(…, level: g_grid)` |
-| **配置**（Grid・Circle・Line ほか。深さ ＋1 の利用者のグループも） | 配置の引数、Rotation X / Y / Z（すぐ後ろの Orbit を畳んだもの） | `grid(count: …, spacing: …) \|> orbit(rotation: …)` |
+| **配置**（Grid・Circle・Line ほか。深さ ＋1 以上の利用者のグループも） | 配置の引数、Rotation X / Y / Z（すぐ後ろの Orbit を畳んだもの） | `grid(count: …, spacing: …) \|> orbit(rotation: …)` |
 | **Orbit**（畳めないとき） | Rotation X / Y / Z、Selection | `orbit(rotation: …, selection: …)` |
 | **Rotate** | Rotation X / Y / Z、Local Space、Selection | `rotate(rotation: …, local: true, selection: …)` |
 | **Scale** | Scale X / Y / Z（%）、Local Space、Selection | `scale(…)` |
@@ -61,7 +62,7 @@
 | 利用者のグループ | グループの引数（表示名・既定値・範囲は作った人が付ける） | `ring(…)` |
 
 - 各ユニットの中身（組み込みのグループ）は 04。
-- **ユニットの中身を見る:** ▸ で開くと、中身が `|>` の鎖なら字下げのラックで出す。組み込みは読むだけ。利用者のグループの中を直すと、同じグループを使う所がすべて変わる。右クリックの「Make Local Copy」で、その場所だけのコピーにする（05 の「自分用にコピー」）。
+- **ユニットの中身を見る:** ▸ で開くと、中身が `|>` の鎖なら字下げのラックで出す（Set Block は除く。上の表）。組み込みは読むだけ。利用者のグループの中を直すと、同じグループを使う所がすべて変わる。右クリックの「Make Local Copy」で、その場所だけのコピーにする（05 の「グループ」）。
 
 ## 配置の Rotation（Orbit を畳む）
 
@@ -82,7 +83,7 @@
 
 ### 見せ方
 
-- Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・Reassign・Set Layer）には、いつも Selection の行を出す。Layers に畳んだ `pick` は Selection を持たない（下の「Layers」）。
+- Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・Reassign・Set Layer）には、いつも Selection の行を出す。Layers に畳んだ `pick` は下の「Layers」。
 - 閉じた状態は 1 行の要約、▸ で条件のリスト。
 
 ```
@@ -96,7 +97,7 @@
    ＋ Add condition
 ```
 
-- **要約（筆者の判断。レビュー役の勧め）:** 空なら「All」。2 件まで書き、残りは「… ほか N 件」。モードは「and」（Intersect）・「or」（Add）・「except」（Subtract）、Invert は「not」。
+- **要約（筆者の判断）:** 空なら「All」。2 件まで書き、残りは「… ほか N 件」。モードは「and」（Intersect）・「or」（Add）・「except」（Subtract）、Invert は「not」。
 - **数える単位:** 条件は、その行のすぐ上の配置のコピーの番号で数え、名詞（「of circle」「of grid」。すぐ上がなければ「of copy」）を行に出す。選択肢の増える欄ではなく、決まった規則。外の配置の番号で選ぶのは、ノード表示で `index(level: …)` を使う。
   - 例外: Reassign の Selection は、その Reassign が書く階層（`level:`）のコピーの番号で数え、名詞もその配置の名前を出す。
   - Merge のラックは上の「Merge のラック」。
@@ -116,7 +117,7 @@
   - Subtract: 上までの結果から除く（AND NOT）。
 - 各行の Invert は、その行の条件を反転してから結ぶ。
 - リストが空なら全部が真（Selection は未接続、コードは引数を省く）。
-- 真偽のまま（重み 0〜1 にはしない。**筆者の判断**、レビュー役の勧め）。
+- 真偽のまま（重み 0〜1 にはしない。**筆者の判断**）。
 
 ### ノードとの往復
 
@@ -143,7 +144,7 @@
 
 - 候補の一覧。行はレイヤー（This Layer・Layer 1〜8）か左の鎖。Order で最初の選び方を決める。候補の持ち方（1 行は 1 エントリ、空のレイヤーの行）は 04 の「何を描くか」。
 - 行が This Layer の 1 つだけのときは「This Layer」の 1 行（Order は出さない）。これは `elm` が null と同じ。ラックで行を全部消すと、この形になる。
-- Layers は消せない（右クリックの Remove も X も効かない）。理由: 何を並べているかがいつも分かるようにする（C4D・Blender・Cavalry・Trapcode も、候補の一覧は生成元が必ず持つ）。
+- Layers は消せない（右クリックの Remove も X も効かない）。理由: 何を並べているかがいつも分かるようにする。
 - **In sequence:** 行は「レイヤー × 何個続けるか」。同じレイヤーを何行置いてもよい。Start at copy は画面では 1 から数える。
 - **見本の 1 行:** 並びの最初の 1 周と次の周の頭を、レイヤーの番号（1 から）で出す。数える順（「row by row →」など、配置の種類ごとに決まった言葉）も添える。
 - **Random:** 行は「レイヤー Chance [数]」、右に割合（%）を自動で出す。言葉は Seed。
@@ -157,7 +158,7 @@
 
 ## Reassign（選び直し）
 
-- 書く階層（`level:`）のコピーごとに、Layers の候補から番号を選び直す。新しい候補は足さない（C4D の Effector の Modify Clone、Cavalry の Shape Id、Houdini の `variant` の書き換えと同じ形）。
+- 書く階層（`level:`）のコピーごとに、Layers の候補から番号を選び直す。新しい候補は足さない。
 - 欄: Order（In sequence / Random）、候補の行（Layers の候補から選ぶ。× 回数 / Chance）、Start at copy / Seed、Selection（選ばれたコピーだけ選び直す）。
 - 意味はどこに置いても同じで、結果だけが置き場所で変わる。Grid と Circle の間なら「選び直した同じ格子を円に並べる」、最後なら「全部のコピーがばらばら」。
 - 中身は `pick` の Set で、`level:` は候補を持つ階層（Layers を受け取った配置が作った階層）。ラックはこの `level:` を明示して作る。
@@ -168,9 +169,7 @@ layers |> grid(…) |> pick(…, level: g_grid) |> circle(…) |> pick(random(�
 
 - 選び直しと下流の決まり（選び直すと中への変更が消える）は 02 の「`pick`」。
 - **上書きの見せ方:** 下の Reassign が Selection なしでコピー全部を選び直すとき、Layers の Order の欄に「ⓘ Reassign below re-picks every copy」と出し、Order の欄だけを薄くする。候補の行は薄くしない（候補としては使われているため）。注記を押すとその行へ飛ぶ。**筆者の判断**
-- **名前:** Reassign（次点は Re-pick）。**筆者の判断**（先例を調べて選んだ）
-  - 先例: Houdini の Attribute from Pieces（「どのモデルを使うかを点に assign する」）、tyFlow の Shape operator（「パーティクルにメッシュを assign する」）。選び直しに一番近いのは X-Particles の xpGeometry。番号を選ぶ語は C4D の Modify Clone、Blender の Pick Instances、Cavalry の Shape Id。
-  - 理由: Reassign は、業界でよく使う assign に re- を付けた辞書にある語で、「上で決めた割り当てを選び直す」がそのまま伝わる。Repick は辞書にない語。Assign Layers は最初の割り当てに読め、候補が形（左の鎖）のときに「Layers」が合わない。
+- **名前:** Reassign。**筆者の判断**
 
 ## Set Layer（Merge のラック）
 
@@ -197,10 +196,10 @@ layers |> grid(…) |> pick(…, level: g_grid) |> circle(…) |> pick(random(�
 
 ## 操作
 
-- ユニットはクリックで選べる（選んだユニットは枠を明るく）。X で消す（取り消しで戻せる）。
+- ユニットはクリックで選べる。X で消す（取り消しで戻せる）。
 - **ドラッグで並べ替え:** ユニットの見出しをつかんで上下に動かす。置ける所に線を出す。置けない所（Layers より上など）には出さない。
 - **偶数行の色:** パラメータの行を 1 行おきにわずかに明るくする（ユニットの区切りでは数え直さない）。
-- **値のドラッグ:** 左右のドラッグで値を変える。Shift で 10 倍、Ctrl で 0.1 倍。ドラッグの間は AE にすぐ反映する。マクロにつながった欄はドラッグしない（マクロの値は変えない。07）。式の欄はクリックで式を開く。
+- **値のドラッグ:** 左右のドラッグで値を変える。ドラッグの間は AE にすぐ反映する。マクロにつながった欄はドラッグしない（マクロの値は変えない。07）。式の欄はクリックで式を開く。
 - **Macros からドラッグ:** 欄に落とすと、そのマクロをつなぐ。
 - **値の右クリック:** Reset（既定の値）、Connect Macro ▸（M1〜M32 / I1〜I32、名前つき）、Disconnect Macro（今の値を定数として残す）、Expose as Macro（07）、Edit Expression、Show in Nodes。**筆者の判断**
 - **ユニットの右クリック:** Move Up / Move Down、Remove、Show in Nodes、Make Local Copy（利用者のグループ）。
@@ -211,7 +210,7 @@ layers |> grid(…) |> pick(…, level: g_grid) |> circle(…) |> pick(random(�
 - 一般の DAG をラックで見せること。
 - ラックで外の配置の番号で数えること（ノード表示で `index(level: …)`）。
 - 指定した点を中心に回すこと（ノード表示の Set Position ＋ Set Rotation）。**筆者の判断**
-- 要素ごとに 2 つの結果から選ぶ Switch（構造の違う結果のエントリの対応が決められないため）。**筆者の判断**（レビュー役の勧め）
+- 要素ごとに 2 つの結果から選ぶ Switch（構造の違う結果のエントリの対応が決められないため）。**筆者の判断**
 - Selection の重み（0〜1）。
 - 入れ子の Merge をラックで開くこと。
 - コンポ画面での強調表示・中心のハンドル（後の候補）。

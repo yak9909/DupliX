@@ -6,7 +6,7 @@
 
 - 基本のノード（下）を組んだもの。ノード表示では 1 つのノード、ラックでは 1 行、コードでは関数呼び出し。
 - 開くと中身が見え、「自分用にコピー」で編集できる（05 の「グループ」）。
-- 本体の配置のノードは key を明示する（`points#pts(…)`。02 の「key」）。
+- 本体の key の付け方は 02 の「key」。
 - 速さのために C++ の実装に差し替えてよい。そのときも、グループのまま評価したものと要素の値と ID が一致する（試験で確かめる）。
 
 ### 配置のグループ
@@ -25,7 +25,7 @@
 | Spiral・Rose・Torus | 各配置の数と大きさ。まだ作らない | `t`・`u`・`v` など |
 
 - Grid は 1 階層（`ix`・`iy`・`iz` を残す）。2 階層の格子は利用者が `linear |> linear` のように書く。**筆者の判断**
-- コピーの向きは配置が付けない（既定 0°）。Circle の Align は既定でオフ。
+- コピーの向きは配置が付けない（既定 0°）。
 - 例（Grid の中身）:
 
 ```
@@ -47,11 +47,10 @@ group grid(count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 10
 | Modify | Position・Rotation・Scale・Opacity | 各属性に、要素の `weight` を掛けた量を効かせる |
 | Rotate | Rotation（float3。X / Y / Z の 3 つの欄を 1 つにまとめたのは**筆者の判断**）、Local Space（既定オフ） | オフ: 親の座標で回す（`rot(…) * rotation`）。オン: コピー自身の軸で回す（`rotation * rot(…)`） |
 | Scale | Scale（float3、百分率、既定 100）、Local Space（既定オフ） | 位置は変えない。オン: コピー自身の軸で掛ける。オフ: 親の軸で拡大する（`conv` に親の軸の拡大を掛ける）。違いが出るのは、大きさが軸ごとに違い、かつコピーが回っているときだけ |
-| Move | Position（float3） | `world.position + position`（画面の座標。**筆者の判断**） |
+| Move | Position（float3） | `set_position(g, world.position + position, space: world)`（レイヤーの座標で足す。**筆者の判断**） |
 | Fade | Opacity（百分率、既定 100） | `opacity * (opacity / 100)` |
 | Orbit | Rotation（float3、度） | 下の「Orbit」 |
 
-- Rotate・Scale・Move・Fade の名前のために、回転の演算のノードの保存の種類は `rotmath`。**筆者の判断**
 
 ### 値を出すグループ
 
@@ -96,7 +95,6 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 | 出口 | Output（Blend・Canvas。07） |
 
 - Set Block は基本のノードではなく、そのノードだけのグループ（03）。Expression ノードは 05。
-- Copy Scale は持たない。大きさは Set Scale で書く。
 
 ### Set 系
 
@@ -118,7 +116,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 ### 演算のノード
 
 - 演算ごとにノードの種類を分けず、ノードの上の選択欄で演算子を選ぶ（Blender と同じ）。
-- 種類は 5 つ: Math（Float・Int の算数と数の関数）、Vector Math（float3 の演算）、Compare（比較。出力は Bool）、Boolean Math（`&& || !`）、Rotate（回転の演算。保存の種類は `rotmath`）。
+- 種類は 5 つ: Math（Float・Int の算数と数の関数）、Vector Math（float3 の演算）、Compare（比較。出力は Bool）、Boolean Math（`&& || !`）、Rotate（回転の演算）。保存の種類の名前は 06。
 - 使える演算: 算数・比較・論理（`+ − * / % ** == != < <= > >= && || !`）、関数（`sin cos tan asin acos atan2 sqrt abs floor ceil round min max clamp mix smoothstep len normalize dot cross`）、回転（`rot(x, y, z)`・`a * b`（合成）・`r * v`（ベクトルを回す）・`inverse(r)`・`slerp(a, b, t)`・`axis_x(r)` など）。
 - 演算子によって入力の数と出力の型が変わる（`sin` は入力 1 つ、`clamp` は 3 つ、`dot` は Float を出す）。
 - 使わない入力は隠す。隠した入力の線は外さずに残し、効かなくする。演算子を戻すと線も効き直す。
@@ -140,7 +138,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 - `pick(geometry, value: Int の Field = 0, selection: Bool の Field = true)`。扱う階層（既定はいちばん外＝直前の配置が作った階層）のエントリの属性 `pick` を書く。`level:` はほかの Set と同じ。
 - 表示名は Set Pick（読む側の入力のノード Pick と、追加のメニューで見分けるため）。
 - 番号の作り方: Sequence（Index Table: 回数の表を展開した番号の列、Start at copy）、Random（Weighted Random: Chance と Seed、rendezvous hashing）、Input（任意の Int の Field）。
-- 範囲の外は個数で割った余り（負の数も床の割り算で折り返す。Blender と同じ）。
+- 範囲の外の番号は 02 の「`pick`」。
 - **Index Table:** 入力 Index（つながなければコピーの番号）・Offset。出力は `表[(Index + Offset) mod 表の長さ]`。
 - **Weighted Random:** 重み付きの rendezvous hashing。候補を 1 つ足しても、その取り分だけが入れ替わる（累積分布の方式は採らない）。この式は以後変えない（変えると保存済みの絵が変わる）。
 
@@ -154,8 +152,8 @@ merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, lev
 ```
 
 - **候補の 1 行は 1 エントリ。** 候補の数 n は行の数。**筆者の判断**
-  - レイヤーの行は `layer(k)`（k は Layer の番号 1〜8）。組み込みのグループで、中身は `points#pts(1) |> set_source(k − 1)`（葉 1 つ。`source` は 0 始まり。01）。
-  - `layer(k, count: c)` は c 行に広がる（k から順に。−1 は This Layer）。
+  - レイヤーの行は `layer(k)`。組み込みのグループで、中身は `points#pts(1) |> set_source(…)`（葉 1 つ）。k が 1〜8 なら `set_source(k − 1)`（`source` は 0 始まり。01）、k が 1 より小さければ This Layer（`set_source(-1)`）。
+  - `layer(k, count: c)` は c 行に広がる（k から順に）。
   - 左の鎖の行は `鎖 |> points(1)`（鎖全体を包む 1 エントリ）。`merge(a, b)` のままだと、a・b のいちばん外のエントリの数だけ候補が増える。
   - `pick` で選ぶと包んだエントリは外れ、ID は包む前と同じ。
 - **空のレイヤーの行:** AE の Layer の欄が空の行の扱い。**筆者の判断**
@@ -170,7 +168,7 @@ merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, lev
 **筆者の判断**
 
 - 中身は `set_source` に `index_table`（In sequence）か `index_table(…, index: weighted_random(…, rows: …))`（Random）をつないだ決まった形。
-- Random は空の欄のレイヤーの重みを 0 にする。In sequence で欄が空のレイヤーに当たったコピーは、Set Source と同じ扱い。
+- 空の欄のレイヤーの重みは上の「候補」と同じ。In sequence で欄が空のレイヤーに当たったコピーは、Set Source と同じ扱い。
 - ラックで使う所は 08（Merge のラックだけ）。
 
 ## Order（`q` と `s`）
@@ -195,7 +193,7 @@ merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, lev
 - **補間しないもの:** ID・`t_i`・`source`・それ以外の名前付きの属性。進み具合が 0.5 を超えたら行き先のものに切り替える。
 - 要素は並びから取り除かない。「消える」は `visible` を偽にすること。
 - 数が時間で変わる入力どうしの対応は、飛ぶことがある（仕様）。
-- Morph・Pair は入力を平らにして扱い、平らな 1 階層を出す（02）。
+- Morph・Pair の入力と出力の階層は 02 の「操作の一覧」。
 
 ### Morph
 
@@ -208,10 +206,10 @@ merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, lev
 
 ### Pair と Move To Target
 
-Morph 以外でも使う部品。エディターの「詳しい部品」に置く。
+Morph 以外でも使う部品。
 
 - **Pair:** 入力は元の形と候補の形（候補は `visible` で絞る）、決め方（Spread / One-to-one / Nearest / Random / Point）。出力は、行き先の位置・向き・色を属性として持たせた元の形。
-  - Nearest は Pair Time（構造の入力、時間で変えない）の時点で対応を決め、キャッシュする（動くと相手がフレームごとに入れ替わって飛ぶため）。探索は kd 木。
+  - Nearest は Pair Time（構造の入力、時間で変えない）の時点で対応を決める（動くと相手がフレームごとに入れ替わって飛ぶため）。
 - **Move To Target:** Amount（マクロ・ENV・Stagger から入れる）。着いたときに縮める・薄くする・消す（`visible` を偽）を選べる。
 
 ### Absorb（吸い込み）
@@ -260,7 +258,7 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 
 ## Layer Alpha
 
-- レイヤーのアルファに点を敷き詰める。Sample Time（読む時刻。時間で変えない構造の入力）を持ち、一度読んだ点の並びをキャッシュする（キーはレイヤー・時刻・そのレイヤーの変化の状態）。
+- レイヤーのアルファに点を敷き詰める。Sample Time（読む時刻。時間で変えない構造の入力）を持ち、一度読んだ点の並びをキャッシュする。
 - 読むレイヤーは Layer 1〜8 のパラメータで選ぶ（07）。
 
 ## 未決

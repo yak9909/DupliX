@@ -43,12 +43,12 @@
 | 元 | 先 | 決まり |
 |---|---|---|
 | Int | Float | そのまま |
-| Float | Int | 0 から遠い方へ丸める |
+| Float | Int | 四捨五入（上の `RoundHalfAway`） |
 | Bool | Int・Float | 0 / 1 |
 | Float・Int | float3 | 3 つとも同じ値 |
 | Int・Float | int3 | 3 つとも同じ値（Float は丸める） |
 | int3 | float3 | そのまま |
-| float3 | int3 | 要素ごとに 0 から遠い方へ丸める |
+| float3 | int3 | 要素ごとに四捨五入（`RoundHalfAway`） |
 | float3 | Rotation | `rot(x, y, z)` と同じ回転 |
 
 - 次はつながらない（線が赤になる）: Float・Int → Rotation（float3 を通して `rot(f, f, f)` になるのは意外なため）、int3 → Float・Int、Bool → float3・int3。
@@ -57,11 +57,11 @@
 ## 回転
 
 - Rotation の値（ソケットを流れる値・定数・保存）はクォータニオンで持つ。理由: Morph などで回転を補間するときに必ず要る。
-- 要素の向き（属性 `rotation` の列と、描画に渡す `#basis`）は 3×3 の行列で持つ。Set Rotation で書くときと、`rotation` を読むときに変換する。**筆者の判断**
+- 要素の向き（属性 `rotation`）の持ち方は 02 の「変換の持ち方」。Set Rotation で書くときと、`rotation` を読むときにクォータニオンと変換する。**筆者の判断**
 - 補間するノードは、クォータニオンで slerp する。
 - q と −q は同じ回転として比べる。**筆者の判断**
 - `rot(x, y, z)` の回転の順は AE と同じ（R ＝ Rz·Ry·Rx、Z が先）。
-- 保存の形は `quat(w, x, y, z)`。長さが 1 でない値は読まない（06）。**筆者の判断**
+- 保存の形は 06。
 
 ## 要素と属性
 
@@ -78,11 +78,12 @@
 | `opacity` | Float | 0〜1 |
 | `source` | Int | −1 ＝ 自分のレイヤー、0〜7 ＝ Layer 1〜8。どこも設定しなければ −1 として描く |
 | `pick` | Int | 中の候補のどれを使うか（02 の「pick」）。なしのときに読むと −1。`store` には使えない |
-| `L`・`conv` | 3×3・Xform | 残りの線形の行列（せん断など。既定は単位行列）と、エントリの変換 `T·R·S·L`（読むだけ） |
+| `L`・`conv` | 3×3・Xform | エントリの変換（読むだけ。02 の「変換の持ち方」） |
 | `world.position`・`world.rotation`・`world.scale` | | 経路の積から作る、レイヤーの座標の値 |
 | `visible` | Bool | 描くか |
 | `weight` | Float | 効き目 |
-| `q`・`s` | Float・Int | Order。既定は `q = index / (count − 1)`、`s = index`。Set Order で付け替える（04） |
+| `q`・`s` | Float・Int | Order（04 の「Order」） |
+| `t_i` | Float | 開始時刻（秒。04 の「Emitter」） |
 
 ## 名前付きの属性
 

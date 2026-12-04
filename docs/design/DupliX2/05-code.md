@@ -153,10 +153,10 @@ output(r.geometry)
 - 配列の値と無名関数の型は足さない。並びを作って位置を付けるときは、`points(n)` に `index` の Field をつなぐ。
 
 ```
-group linear(x: elm, count: int = 4, angle = 0, ofs = 50) {
+group linear(x: geometry, count: int = 4, angle = 0, ofs = 50) {
     return x |> points(count) |> set_position(vec(cos(angle) * ofs * index, sin(angle) * ofs * index, 0))
 }
-group grid2(x: elm, cx = 4, cy = 4, ofs = 50) { return x |> linear(cx, 0, ofs) |> linear(cy, 90, ofs) }
+group grid2(x: geometry, cx = 4, cy = 4, ofs = 50) { return x |> linear(cx, 0, ofs) |> linear(cy, 90, ofs) }
 ```
 
 - 理由: 配列の値と無名関数を新しい型として足すと、同じことを 2 通りに書けるうえ、ノードにできない形（中身の見えない箱）を生みやすい。Field は「要素を 1 つ受け取る関数」で、`map` の役をすでに果たしている。
@@ -168,7 +168,6 @@ group grid2(x: elm, cx = 4, cy = 4, ofs = 50) { return x |> linear(cx, 0, ofs) |
 
 - **ノードの位置:** key で引き継ぐ。コードに位置を埋め込まない（AI に渡すコードを汚さないため）。コードを読み直したとき、key が同じノードは前の位置を保ち、新しいノードは、つながる先のノードの左に自動で並べる。
 - **注記:** 文の前の注記（`// …`）は、その文のノードの Label に付けて運ぶ。ノード表示で直しても残り、書き出しで同じ文の前に戻る。ノードを消したら注記も消える。
-- **空白・改行:** 決まった整形にまかせ、保たない（Go の gofmt と同じ考え）。
 
 ## 往復の決まり（試験）
 
