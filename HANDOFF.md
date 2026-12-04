@@ -30,6 +30,7 @@
   - **12/05: 手順 6（ネット調査）・手順 7 のまとめは完了。** 結果は `research-step6.md`、名前の衝突は `questions.md` へ。マスターの「キー」はキーフレームと書き分けた。
   - **12/05: ask-1 の回答を受けて設計書・decisions（D19〜D25）・計画 B・C に入れた**（〜`ca28945`）。回答の一覧は `.superpowers/design-merge/ask-1-answers.md`、レビュー役の勧めは `reviewer-ask1.md`、名前の調べは `research-names.md`。
     - 利用者の回答待ち: 問 2（Orbit の名前。定番の名前が見つからず、調べ役の案は Rotate Around Pivot）。
+    - **利用者の確認待ち:** `.superpowers/design-merge/new-concepts-2026-12-05.md`（予定になかった新しい仕組み 1-1〜1-6）。利用者は決定の意味を十分に理解していなかった。答えが来るまで、1-1（計画 B の Task 8、計画 C の Task 5 の鍵）・1-3〜1-5 は作らない。取りやめたものは設計書・decisions・計画から外す。
     - 問 22 の訂正: Claude が ask-1 に「Blender の Ctrl+X は写さない」と書いたのは古い Blender の話で誤り。Blender 5 の Ctrl+X は写してから消す（node-ops の表 6 行の利用者の指定どおり）。Ctrl+X・Ctrl+Delete は今のまま、Alt+ドラッグだけ変える（D20）。
     - 実装に回すもの: 回転の演算のノードの表示名 Rotation Math（1g の後）。Orbit の名前は問 2 の答えの後。
     - 次: 手順 8 の残り（natural-japanese で添削 → 台帳の行と用語の出現の数を確かめる）→ 手順 9（元の文書を消し、参照を直す）。
