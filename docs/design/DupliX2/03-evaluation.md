@@ -151,7 +151,7 @@ output(r.geo)
 **筆者の判断**
 
 - 画素は SmartRender でしか読めない。Map を含むグラフは、グラフ全体の評価を SmartRender で行う（PreRender では評価しない）。
-- そのとき PreRender は描く範囲を正確に出せないので、Output の Canvas は Auto にできず、手動の範囲を使う（07 の Canvas）。エディターがそう知らせる。
+- そのとき PreRender は描く範囲を正確に出せないので、Canvas を Fit Copies にできない（07 の「Canvas」）。
 - Map を含まないグラフは PreRender で評価する。
 - Layer Alpha（点の並びを作る）は Sample Time とキャッシュで読む（04）。
 
