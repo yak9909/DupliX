@@ -90,6 +90,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write);
 bool RenameMacro(Graph& g, bool isInt, int k, const std::string& name);
 bool RenameMacroK(Graph& g, MacroKind kind, int k, const std::string& name);
 bool SetMacroRange(Graph& g, bool isInt, int k, double lo, double hi);
+bool SetMacroRangeK(Graph& g, MacroKind kind, int k, double lo, double hi);
 // The lowest macro no node reads and that has no name, or -1.
 int FreeMacro(const Graph& g, bool isInt);
 // Bits of the macros / layers the graph reads.
@@ -164,9 +165,10 @@ Vec3 Int3MacroDefault(int k);
 // One command per line:
 //   clear | preset <name> | add <Type> <x> <y> [as <alias>] | remove <n> | move <n> <x> <y>
 //   wire <from> <to> | unwire <to> | set <n> <input> <value> | expr <n> <input> <formula>
-//   link <n> <input> m<k>|i<k> | unlink <n> <input> | expose <n> <input>
-//   name m<k>|i<k> <name> | range m<k>|i<k> <lo> <hi> | value m<k>|i<k> <v>
+//   link <n> <input> <macro> | unlink <n> <input> | expose <n> <input>
+//   name <macro> <name> | range <macro> <lo> <hi> | value m<k>|i<k> <v>
 //   code ... end (the lines between applied as code)
+// <macro> is m<k>, i<k>, f3m<k> or i3m<k>.
 // <n> is an alias, a key or a node id; inputs use current socket names. '#' starts a comment.
 bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error);
 

@@ -1023,12 +1023,15 @@ bool RackRemovePart(Graph& g, int chain, int part, std::string* why)
     g.Find(consumer)->In(input)->link = up;
     // the Macro nodes only its fields read go with it (they were made for it: Rack design 5)
     std::set<uint32_t> gone(p.nodes.begin(), p.nodes.end());
-    for (uint32_t id : p.nodes)
+    std::map<uint32_t, int> removedMacroUses;
+    for (uint32_t id : gone)
         if (const Node* n = g.Find(id))
             for (const InputSlot& s : n->inputs)
                 for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]})
-                    if (const Node* m = g.Find(l.from); m && (m->type == "macro" || m->type == "int_macro") && ValueUses(g, m->id) == 1)
-                        gone.insert(m->id);
+                    if (const Node* m = g.Find(l.from); m && MacroKindOfNode(m->type))
+                        ++removedMacroUses[m->id];
+    for (const auto& [id, uses] : removedMacroUses)
+        if (ValueUses(g, id) == uses) gone.insert(id);
     for (uint32_t id : gone) RemoveNode(g, id);
     Tidy(g, chain, picks);  // the last part of a bracket gone: its Pick goes too
     return true;

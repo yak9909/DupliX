@@ -1151,7 +1151,11 @@ bool RenameMacroK(Graph& g, MacroKind kind, int k, const std::string& name)
 
 bool SetMacroRange(Graph& g, bool isInt, int k, double lo, double hi)
 {
-    const MacroKind kind = ScalarMacroKind(isInt);
+    return SetMacroRangeK(g, ScalarMacroKind(isInt), k, lo, hi);
+}
+
+bool SetMacroRangeK(Graph& g, MacroKind kind, int k, double lo, double hi)
+{
     if (k < 0 || k >= MacroDefFor(kind).count || !(lo < hi)) return false;
     MacroSetting& m = MacroSettings(g, kind)[k];
     m.sliderMin = lo, m.sliderMax = hi;
@@ -1623,7 +1627,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
         } else if (c == "expr" && t.size() >= 4) {
             if (!node(t[1], &a) || !SetConstText(g, a, t[2], tail(3), &why)) return fail("bad expr: " + why);
         } else if (c == "link" && t.size() >= 4) {
-            if (!node(t[1], &a) || !MacroName(t[3], &kind, &k) || IsMacro3(kind) || !LinkMacroK(g, a, t[2], kind, k))
+            if (!node(t[1], &a) || !MacroName(t[3], &kind, &k) || !LinkMacroK(g, a, t[2], kind, k))
                 return fail("bad link");
         } else if (c == "unlink" && t.size() >= 3) {
             if (!node(t[1], &a) || !Disconnect(g, a, t[2])) return fail("bad unlink");
@@ -1636,10 +1640,9 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             if (!Expose(g, a, t[2], &w)) return fail("cannot expose");
             if (writes) writes->push_back(w);
         } else if (c == "name" && t.size() >= 2) {
-            if (!MacroName(t[1], &kind, &k) || IsMacro3(kind) || !RenameMacroK(g, kind, k, tail(2))) return fail("bad name");
+            if (!MacroName(t[1], &kind, &k) || !RenameMacroK(g, kind, k, tail(2))) return fail("bad name");
         } else if (c == "range" && t.size() >= 4) {
-            if (!MacroName(t[1], &kind, &k) || IsMacro3(kind) || !Num(t[2], &x) || !Num(t[3], &y) ||
-                !SetMacroRange(g, kind == MacroKind::Int, k, x, y))
+            if (!MacroName(t[1], &kind, &k) || !Num(t[2], &x) || !Num(t[3], &y) || !SetMacroRangeK(g, kind, k, x, y))
                 return fail("bad range");
         } else if (c == "value" && t.size() >= 3) {
             if (!MacroName(t[1], &kind, &k)) return fail("bad value");

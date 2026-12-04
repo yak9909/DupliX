@@ -50,6 +50,19 @@ void WriteFile(const std::string& path, const std::string& text)
     f << text;
 }
 
+void ApplyScalarMacroWrites(const std::vector<dx5::MacroWrite>& macros)
+{
+    for (const dx5::MacroWrite& m : macros) {
+        // Task 6: store three-component values separately before accepting these writes.
+        if (dx5::IsMacro3(m.kind)) {
+            Log("editor app: refused Float3 or Int3 Macro write");
+            continue;
+        }
+        if (m.isInt) g_intMacro[m.k] = (int64_t)std::llround(m.value);
+        else g_macro[m.k] = m.value;
+    }
+}
+
 // what a render would find wrong, and the macros' values it would read
 void Evaluate()
 {
@@ -116,7 +129,7 @@ void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros, uint64_
 {
     if (!g_open) return;
     g_session.graph.revision++;
-    for (const dx5::MacroWrite& m : macros) (m.isInt ? g_intMacro[m.k] = (int64_t)std::llround(m.value) : g_macro[m.k] = m.value);
+    ApplyScalarMacroWrites(macros);
     const std::string text = dx5::Serialize(g_session.graph);
     // a drag's writes are one undo step (as in AE)
     if (drag && drag == g_lastDrag && !g_history.empty()) {
@@ -198,7 +211,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     for (int k = 0; k < 32; k++) g_macro[k] = dx5::MacroDefault(k), g_intMacro[k] = dx5::IntMacroDefault(k);
     const dx5::Preset preset = dx5::DefaultPreset();
     g_session.graph = preset.graph;
-    for (const dx5::MacroWrite& m : preset.macros) (m.isInt ? g_intMacro[m.k] = (int64_t)std::llround(m.value) : g_macro[m.k] = m.value);
+    ApplyScalarMacroWrites(preset.macros);
     if (!graphPath.empty()) {
         std::string err;
         dx5::Graph g;

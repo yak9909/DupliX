@@ -70,20 +70,43 @@ TEST(expose_int_for_count)
 TEST(expose_vector_takes_f3m)
 {
     Graph g;
+    g.float3Macros[0].name = "Reserved";
     const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
     MacroWrite w;
     CHECK(Expose(g, grid, "spacing", &w));
     const Node* macro = g.Find(g.Find(grid)->In("spacing")->link.from);
-    CHECK(macro && macro->type == "f3_macro" && macro->setting == 1);
-    CHECK(w.kind == MacroKind::Float3 && w.k == 0);
+    CHECK(macro && macro->type == "f3_macro" && macro->setting == 2);
+    CHECK(w.kind == MacroKind::Float3 && w.k == 1);
     CHECK(w.value3.x == 100 && w.value3.y == 100 && w.value3.z == 100);
-    CHECK(g.float3Macros[0].name == "Spacing" && UsedMacrosK(g, MacroKind::Float3) == 1u);
+    CHECK(g.float3Macros[0].name == "Reserved");
+    const MacroSetting& spacing = g.float3Macros[1];
+    CHECK(spacing.name == "Spacing" && spacing.sliderMin == 0 && spacing.sliderMax == 400);
+    CHECK(UsedMacrosK(g, MacroKind::Float3) == 2u);
 
     CHECK(Expose(g, grid, "count", &w));
     macro = g.Find(g.Find(grid)->In("count")->link.from);
     CHECK(macro && macro->type == "i3_macro" && macro->setting == 1);
     CHECK(w.kind == MacroKind::Int3 && w.k == 0 && UsedMacrosK(g, MacroKind::Int3) == 1u);
+    CHECK(w.value3.x == 5 && w.value3.y == 5 && w.value3.z == 1);
+    CHECK(g.int3Macros[0].sliderMin == 1 && g.int3Macros[0].sliderMax == 50);
     CHECK(!LinkMacroK(g, grid, "spacing.x", MacroKind::Float3, 0));
+}
+
+TEST(expose_macro3_requires_unwired_components_and_extends_range)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    CHECK(LinkMacro(g, grid, "spacing.x", false, 0));
+    const std::string wired = Serialize(g);
+    CHECK(!Expose(g, grid, "spacing", nullptr));
+    CHECK(Serialize(g) == wired);
+
+    CHECK(Disconnect(g, grid, "spacing.x"));
+    g.Find(grid)->In("spacing")->value = Value::V({-25, 60, 450});
+    MacroWrite w;
+    CHECK(Expose(g, grid, "spacing", &w) && w.kind == MacroKind::Float3 && w.k == 0);
+    CHECK(w.value3.x == -25 && w.value3.y == 60 && w.value3.z == 450);
+    CHECK(g.float3Macros[0].sliderMin == -25 && g.float3Macros[0].sliderMax == 450);
 }
 
 TEST(expr_reads_f3m1)
@@ -116,6 +139,29 @@ TEST(script_rejects_macro3_writes)
             CHECK(writes[1].isInt && writes[1].k == 0 && writes[1].value == 7);
         }
     }
+}
+
+TEST(script_edits_macro3_without_value_writes)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "g", 0, 0);
+    std::vector<MacroWrite> writes;
+    CHECK(RunScript(g, "link g spacing f3m8", &writes, nullptr));
+    CHECK(RunScript(g, "link g count i3m3", &writes, nullptr));
+    CHECK(RunScript(g, "name f3m8 Wide spacing", &writes, nullptr));
+    CHECK(RunScript(g, "name i3m3 Copy counts", &writes, nullptr));
+    CHECK(RunScript(g, "range f3m8 -12.5 42.5", &writes, nullptr));
+    CHECK(RunScript(g, "range i3m3 1 12", &writes, nullptr));
+    CHECK(!RunScript(g, "range f3m8 42.5 -12.5", &writes, nullptr));
+    CHECK(writes.empty());
+    const Node* spacing = g.Find(g.Find(grid)->In("spacing")->link.from);
+    const Node* count = g.Find(g.Find(grid)->In("count")->link.from);
+    CHECK(spacing && spacing->type == "f3_macro" && spacing->setting == 8);
+    CHECK(count && count->type == "i3_macro" && count->setting == 3);
+    const MacroSetting& f3 = g.float3Macros[7];
+    CHECK(f3.name == "Wide spacing" && f3.sliderMin == -12.5 && f3.sliderMax == 42.5);
+    const MacroSetting& i3 = g.int3Macros[2];
+    CHECK(i3.name == "Copy counts" && i3.sliderMin == 1 && i3.sliderMax == 12);
 }
 
 TEST(expand_collapse)

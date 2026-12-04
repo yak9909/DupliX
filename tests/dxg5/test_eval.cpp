@@ -61,10 +61,10 @@ TEST(float3_macro_drives_spacing)
     B b;
     const uint32_t grid = b.Add("grid"), out = b.Add("output");
     b.Set(grid, "count", Value::I3(2, 2, 1));
-    CHECK(LinkMacroK(b.g, grid, "spacing", MacroKind::Float3, 0));
+    CHECK(LinkMacroK(b.g, grid, "spacing", MacroKind::Float3, 2));
     b.Wire(grid, out, "geometry");
     EvalContext ctx;
-    ctx.macro3 = [](int, double) { return Vec3{50, 60, 70}; };
+    ctx.macro3 = [](int k, double) { return k == 2 ? Vec3{50, 60, 70} : Vec3{}; };
     const auto r = Evaluate(b.g, ctx);
     CHECK(r.elements.size() == 4 && r.warnings.empty());
     if (r.elements.size() == 4) {
@@ -77,12 +77,29 @@ TEST(int3_macro_drives_count)
 {
     B b;
     const uint32_t grid = b.Add("grid"), out = b.Add("output");
-    CHECK(LinkMacroK(b.g, grid, "count", MacroKind::Int3, 0));
+    CHECK(LinkMacroK(b.g, grid, "count", MacroKind::Int3, 2));
     b.Wire(grid, out, "geometry");
     EvalContext ctx;
-    ctx.intMacro3 = [](int, double) { return Vec3{2, 3, 1}; };
+    ctx.intMacro3 = [](int k, double) { return k == 2 ? Vec3{2.5, 2.6, 0.6} : Vec3{}; };
     const auto r = Evaluate(b.g, ctx);
-    CHECK(r.elements.size() == 6 && r.warnings.empty());
+    CHECK(r.elements.size() == 9 && r.warnings.empty());
+}
+
+TEST(float3_macro_drives_rotation)
+{
+    B b;
+    const uint32_t points = b.Add("points"), rotate = b.Add("set_rotation"), out = b.Add("output");
+    b.Wire(points, rotate, "geometry");
+    b.Wire(rotate, out, "geometry");
+    CHECK(LinkMacroK(b.g, rotate, "rotation", MacroKind::Float3, 0));
+    CHECK(!LinkMacroK(b.g, rotate, "rotation", MacroKind::Int3, 0));
+    EvalContext ctx;
+    ctx.macro3 = [](int k, double) { return k == 0 ? Vec3{0, 90, 0} : Vec3{}; };
+    const auto r = Evaluate(b.g, ctx);
+    CHECK(r.elements.size() == 1 && r.warnings.empty());
+    if (r.elements.size() != 1) return;
+    const Rot expected = RotXYZ(0, 90, 0);
+    for (int k = 0; k < 9; k++) CHECK_NEAR(r.elements[0].basis[k], expected.m[k], 1e-12);
 }
 
 TEST(vector_into_rotation)

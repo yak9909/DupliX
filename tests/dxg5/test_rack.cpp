@@ -765,6 +765,28 @@ TEST(rack_remove_takes_its_macros)
     CHECK(sp->link.from && !sp->part[0].from && !sp->part[1].from && !sp->part[2].from);
 }
 
+TEST(rack_remove_reclaims_macro3_slots)
+{
+    for (const char* count : {"i3m1", "f3m1"}) {
+        Graph g;
+        const bool read = Code(&g, "a = grid(count: " + std::string(count) + ", spacing: f3m1)\n"
+                                  "b = grid(elm: a)\noutput(b)\n");
+        CHECK(read);
+        if (!read) continue;
+        const uint32_t a = g.FindKey("a")->id, b = g.FindKey("b")->id;
+        const auto parts = RackParts(g, 0);
+        const auto part = std::find_if(parts.begin(), parts.end(), [&](const RackPart& p) { return p.main == a; });
+        CHECK(part != parts.end());
+        if (part == parts.end()) continue;
+        CHECK(RackRemovePart(g, 0, (int)(part - parts.begin()), nullptr));
+        CHECK(!g.Find(a) && !OfType(g, "f3_macro") && !OfType(g, "i3_macro"));
+
+        MacroWrite w;
+        CHECK(Expose(g, b, "spacing", &w) && w.kind == MacroKind::Float3 && w.k == 0);
+        CHECK(Expose(g, b, "count", &w) && w.kind == MacroKind::Int3 && w.k == 0);
+    }
+}
+
 TEST(rack_random_rows_keep_inputs)
 {
     // Rack design 4.4: a Random row keeps its Choose input; the other rows' copies stay when one goes or comes
