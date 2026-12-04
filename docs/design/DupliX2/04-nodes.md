@@ -100,7 +100,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 
 - すべての Set 系は Selection の入力（`selection:`、Bool の Field、既定は全部）を持つ。Selection が偽の要素は書き換えない。
 - `space: world` でレイヤーの座標で書ける（02 の「Field の中の名前」）。
-- Set Rotation の Rotation の入力は float3（度）も受け付ける（01 の「型の変換」）。
+- Set Rotation の Rotation の入力は float3（度）も受け付ける（01 の「型の変換」）。X / Y / Z の一部に線があるときは、Y は −90〜90 だけ打てる（範囲の外はオイラー角に戻すと別の角度の組になり、線の軸の値と混ざるため。**筆者の判断**）。
 - Set Order は `q`・`s` を付け替える（下の「Order」）。
 
 ### Merge
