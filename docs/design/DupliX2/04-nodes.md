@@ -116,7 +116,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 ### 演算のノード
 
 - 演算ごとにノードの種類を分けず、ノードの上の選択欄で演算子を選ぶ（Blender と同じ）。
-- 種類は 5 つ: Math（Float・Int の算数と数の関数）、Vector Math（float3 の演算）、Compare（比較。出力は Bool）、Boolean Math（`&& || !`）、Rotate（回転の演算）。保存の種類の名前は 06。
+- 種類は 5 つ: Math（Float・Int の算数と数の関数）、Vector Math（float3 の演算）、Compare（比較。出力は Bool）、Boolean Math（`&& || !`）、Rotation Math（回転の演算）。保存の種類の名前は 06。
 - 使える演算: 算数・比較・論理（`+ − * / % ** == != < <= > >= && || !`）、関数（`sin cos tan asin acos atan2 sqrt abs floor ceil round min max clamp mix smoothstep len normalize dot cross`）、回転（`rot(x, y, z)`・`a * b`（合成）・`r * v`（ベクトルを回す）・`inverse(r)`・`slerp(a, b, t)`・`axis_x(r)` など）。
 - 演算子によって入力の数と出力の型が変わる（`sin` は入力 1 つ、`clamp` は 3 つ、`dot` は Float を出す）。
 - 使わない入力は隠す。隠した入力の線は外さずに残し、効かなくする。演算子を戻すと線も効き直す。
