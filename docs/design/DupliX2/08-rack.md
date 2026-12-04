@@ -159,7 +159,8 @@
 ## Reassign（選び直し）
 
 - 書く階層（`level:`）のコピーごとに、Layers の候補から番号を選び直す。新しい候補は足さない。
-- 欄: Order（In sequence / Random）、候補の行（Layers の候補から選ぶ。× 回数 / Chance）、Start at copy / Seed、Selection（選ばれたコピーだけ選び直す）。
+- 欄: Order（In sequence / Random）、候補の行、Start at copy / Seed、Selection（選ばれたコピーだけ選び直す）。
+- 候補の行は、Layers の行をいつも全部写して並べ、× 回数 / Chance だけを入れる（選ぶ欄は使わない。思想 13）。Layers に行を足すと Reassign には × 0（Chance 0）の行が増え、Layers の行の並べ替え・削除にはついていく。Layers の × 0・Chance 0 の行（Reassign の候補にだけ使う行）も許す。
 - 意味はどこに置いても同じで、結果だけが置き場所で変わる。Grid と Circle の間なら「選び直した同じ格子を円に並べる」、最後なら「全部のコピーがばらばら」。
 - 中身は `pick` の Set で、`level:` は候補を持つ階層（Layers を受け取った配置が作った階層）。ラックはこの `level:` を明示して作る。
 

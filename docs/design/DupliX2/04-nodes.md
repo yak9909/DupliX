@@ -140,7 +140,9 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 - 番号の作り方: Sequence（Index Table: 回数の表を展開した番号の列、Start at copy）、Random（Weighted Random: Chance と Seed、rendezvous hashing）、Input（任意の Int の Field）。
 - 範囲の外の番号は 02 の「`pick`」。
 - **Index Table:** 入力 Index（つながなければコピーの番号）・Offset。出力は `表[(Index + Offset) mod 表の長さ]`。
-- **Weighted Random:** 重み付きの rendezvous hashing。候補を 1 つ足しても、その取り分だけが入れ替わる（累積分布の方式は採らない）。この式は以後変えない（変えると保存済みの絵が変わる）。
+- **Weighted Random:** 重み付きの rendezvous hashing。候補を 1 つ足しても、その取り分だけが入れ替わる（累積分布の方式は採らない）。
+  - 各行の鍵は、行を足したときに付けて保存する番号（引数として保存し、コードにも書く。既定の並びと同じ番号なら書かない）。行を並べ替えても各コピーの選ばれ方は変わらず、行を消すとその行だったコピーだけが選び直される。
+  - 式は実装のものに固定し、変えない（変えると保存済みの絵が変わる）。固定の値の試験で守る。
 
 ### 候補
 
