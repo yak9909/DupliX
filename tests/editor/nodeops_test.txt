@@ -441,36 +441,54 @@ point set_position1 in geometry
 up
 expect-link set_position1 geometry from s
 
-# A stationary Ctrl+click and movement of exactly 3 px leave the graph alone.
+# A stationary Alt+click and movement of exactly 3 px leave the graph alone.
 point g title
 click
 point s title
 mark
-hold ctrl
+hold alt
 click
-release ctrl
+expect-alt-up-handled
 expect-not-moved s
 expect-link s geometry from g
 expect-link set_position1 geometry from s
 expect-saves 0
 
-hold ctrl
+hold alt
 down
 move 3 0 1
 up
-release ctrl
+expect-alt-up-handled
 expect-not-moved s
 expect-link s geometry from g
 expect-link set_position1 geometry from s
 expect-saves 0
 
-# Crossing the threshold detaches immediately, even before release.
+# Ctrl+drag moves the wired node with its links in place.
 point s title
 mark
 hold ctrl
 down
 move 0 85 6
+up
 release ctrl
+expect-moved s
+expect-link s geometry from g
+expect-link s scale from separate_xyz1
+expect-link set_position1 geometry from s
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+expect-not-moved s
+
+# Crossing the threshold detaches immediately, even before release.
+point s title
+mark
+hold alt
+down
+move 0 85 6
+expect-alt-up-handled
 expect-link s geometry none
 expect-link set_position1 geometry from g
 expect-moved s
@@ -484,12 +502,12 @@ expect-saves 0
 
 point s title
 mark
-hold ctrl
+hold alt
 down
 move 0 85 6
-release ctrl
 rclick
 up
+expect-alt-up-handled
 expect-no-menu
 expect-not-moved s
 expect-link s geometry from g
@@ -498,13 +516,11 @@ expect-saves 0
 
 point s title
 mark
-hold ctrl
+hold alt
 down
 move 0 85 6
-release ctrl
-hold alt
 up
-release alt
+expect-alt-up-handled
 expect-node s
 expect-moved s
 expect-link s geometry none
@@ -523,10 +539,10 @@ expect-link set_position1 geometry from s
 # The detached node can insert onto the other branch on the same drag.
 point s title
 mark
-hold ctrl
+hold alt
 down
 point 610 150
-release ctrl
+expect-alt-up-handled
 up
 expect-link out geometry from s
 expect-link s geometry from g
@@ -552,11 +568,11 @@ click
 release shift
 point s title
 mark
-hold ctrl
+hold alt
 down
 move -25 -55 6
 up
-release ctrl
+expect-alt-up-handled
 expect-moved s
 expect-same-move s set_position1
 expect-link s geometry none
@@ -585,11 +601,11 @@ key esc
 expect-no-menu
 point math1 title
 mark
-hold ctrl
+hold alt
 down
 move -25 -55 6
 up
-release ctrl
+expect-alt-up-handled
 expect-moved math1
 expect-same-move math1 s
 expect-same-move math1 set_position1

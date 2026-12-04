@@ -177,6 +177,7 @@ struct Win {
     bool offsetUpstream = false;
     bool attachOnConfirm = true;
     bool ignoreRightUp = false;
+    bool suppressMoveAltUp = false;  // Alt can be released after the mouse ends a move.
     std::vector<dx5::Pt> rightPath;
     std::string lastAddedKey;  // the test script's "last", even after undo
     // the edit box: what it edits
@@ -1683,7 +1684,7 @@ void PaintPanel(HDC dc, const RECT& client)
     RECT help = {c.right + 10, std::max(listBottom, (int)client.bottom - 248), client.right - 10, client.bottom - 8};
     SetTextColor(dc, kDim);
     const wchar_t* hint =
-        L"Ctrl+drag a node: detach and move it. Esc or right-click: cancel.\n"
+        L"Alt+drag a node: detach and move it. Esc or right-click: cancel.\n"
         L"Right-click: add a node, a value's or a node's menu.\n"
         L"Click a value to type a number; drag it to change it. Formulas go in an Expression node (Ctrl+Enter applies).\n"
         L"Tab: open a group or an Expression (Tab / Esc: back). Shift+click, Ctrl+G: group.\n"
@@ -3709,6 +3710,7 @@ void FitAll()
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
 //   expect-macro-listed I|M N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
+//   expect-alt-up-handled: release Alt and check that the editor consumes WM_SYSKEYUP.
 //   "last" is the key of the last node added from the menu or dropped from the Macros panel.
 constexpr UINT_PTR kTestTimer = 3;
 constexpr UINT kTestDragDone = WM_APP + 1;
@@ -3719,6 +3721,7 @@ struct TestRun {
     bool closeAtEnd = false, ended = false, active = false;
     ULONGLONG waitUntil = 0;
     bool waitingForDrag = false;
+    bool altUpHandled = false;
     POINT cursor{};
     bool down = false;
     std::map<std::string, std::pair<double, double>> marked;
@@ -3913,6 +3916,11 @@ void TestStep(const std::string& line)
         const int vk = key == "shift" ? VK_SHIFT : key == "alt" ? VK_MENU : VK_CONTROL;
         if (c == "hold") g_testHeld.insert(vk);
         else g_testHeld.erase(vk);
+    } else if (c == "expect-alt-up-handled") {
+        g_testHeld.erase(VK_MENU);
+        g_test.altUpHandled = false;
+        SendMessageW(g_win.wnd, WM_SYSKEYUP, VK_MENU, 0);
+        Check(g_test.altUpHandled, line);
     } else if (c == "expect-system-shift-ignored") {
         std::array<BYTE, 256> saved{};
         if (!GetKeyboardState(saved.data())) return Check(false, "GetKeyboardState failed");
@@ -4477,7 +4485,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 if (canMove) g_win.drag = Drag::Move;
             }
         } else if (hi.what == Hit::Title) {
-            const bool detach = Held(VK_CONTROL);
+            const bool detach = Held(VK_MENU);
             const bool picked = (detach && g_win.selected == hi.node) ||
                                 std::find(g_win.multi.begin(), g_win.multi.end(), hi.node) != g_win.multi.end();
             bool deselected = false;
@@ -4600,6 +4608,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (!shift) g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
             g_win.drag = Drag::Box;
         }
+        if (g_win.drag == Drag::Move && Held(VK_MENU)) g_win.suppressMoveAltUp = true;
         if (g_win.drag != Drag::None) SetCapture(h);
         Redraw();
         return 0;
@@ -4998,9 +5007,17 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_SYSKEYDOWN:
     case WM_SYSKEYUP:
     case WM_KEYUP:
-        if (w == VK_MENU && (g_win.drag == Drag::Move || g_win.drag == Drag::Grab)) {
-            Redraw();
-            return 0;
+        if (w == VK_MENU) {
+            const bool moving = g_win.drag == Drag::Move || g_win.drag == Drag::Grab;
+            const bool down = m == WM_SYSKEYDOWN;
+            // A fresh Alt press outside a move starts a new gesture.
+            if (down && (moving || !(l & (1L << 30)))) g_win.suppressMoveAltUp = moving;
+            if (moving || g_win.suppressMoveAltUp) {
+                if (!down) g_win.suppressMoveAltUp = false;
+                if (g_test.active && m == WM_SYSKEYUP) g_test.altUpHandled = true;
+                Redraw();
+                return 0;
+            }
         }
         break;
     case WM_KEYDOWN:
