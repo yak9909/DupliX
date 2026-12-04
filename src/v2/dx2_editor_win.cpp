@@ -3710,7 +3710,9 @@ void FitAll()
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
 //   expect-macro-listed I|M N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
-//   expect-alt-up-handled: release Alt and check that the editor consumes WM_SYSKEYUP.
+//   alt-down: send a fresh WM_SYSKEYDOWN for Alt.
+//   expect-alt-up-handled | expect-alt-up-passed: release Alt and check how the editor handles WM_SYSKEYUP.
+//   expect-frame-same-move FRAME KEY: check that the frame's bounds moved by the node's delta (since mark).
 //   "last" is the key of the last node added from the menu or dropped from the Macros panel.
 constexpr UINT_PTR kTestTimer = 3;
 constexpr UINT kTestDragDone = WM_APP + 1;
@@ -3725,6 +3727,7 @@ struct TestRun {
     POINT cursor{};
     bool down = false;
     std::map<std::string, std::pair<double, double>> marked;
+    std::map<uint32_t, dx5::Box> markedFrames;
     int savesAtMark = 0;
 };
 TestRun g_test;
@@ -3916,11 +3919,14 @@ void TestStep(const std::string& line)
         const int vk = key == "shift" ? VK_SHIFT : key == "alt" ? VK_MENU : VK_CONTROL;
         if (c == "hold") g_testHeld.insert(vk);
         else g_testHeld.erase(vk);
-    } else if (c == "expect-alt-up-handled") {
+    } else if (c == "alt-down") {
+        g_testHeld.insert(VK_MENU);
+        SendMessageW(g_win.wnd, WM_SYSKEYDOWN, VK_MENU, 1);  // initial press, bit 30 clear
+    } else if (c == "expect-alt-up-handled" || c == "expect-alt-up-passed") {
         g_testHeld.erase(VK_MENU);
         g_test.altUpHandled = false;
         SendMessageW(g_win.wnd, WM_SYSKEYUP, VK_MENU, 0);
-        Check(g_test.altUpHandled, line);
+        Check(g_test.altUpHandled == (c == "expect-alt-up-handled"), line);
     } else if (c == "expect-system-shift-ignored") {
         std::array<BYTE, 256> saved{};
         if (!GetKeyboardState(saved.data())) return Check(false, "GetKeyboardState failed");
@@ -3935,6 +3941,9 @@ void TestStep(const std::string& line)
     } else if (c == "mark") {
         g_test.marked.clear();
         for (const dx5::Node& n : G().nodes) g_test.marked[n.key] = {n.x, n.y};
+        g_test.markedFrames.clear();
+        const auto layout = FrameLay();
+        for (const dx5::Frame& f : G().frames) g_test.markedFrames[f.id] = dx5::FrameBox(G(), f.id, layout);
         g_test.savesAtMark = g_win.saves;
     } else if (c == "log") {
         Log("editor test: %s", Rest(line, 1).c_str());
@@ -4278,6 +4287,18 @@ void TestStep(const std::string& line)
         const bool has = code.find(Rest(line, 1)) != std::string::npos;
         Check(c == "expect-code-has" ? has : !has, line);
         if (c == "expect-code-has" ? !has : has) Log("editor test: the code is:\n%s", code.c_str());
+    } else if (c == "expect-frame-same-move") {
+        if (w.size() != 3) return Check(false, "expected: expect-frame-same-move FRAME KEY");
+        const auto& frames = G().frames;
+        const auto f = std::find_if(frames.rbegin(), frames.rend(), [&](const dx5::Frame& frame) { return frame.name == w[1]; });
+        const dx5::Node* n = NodeByKey(w[2]);
+        const auto nm = n ? g_test.marked.find(n->key) : g_test.marked.end();
+        const auto fm = f != frames.rend() ? g_test.markedFrames.find(f->id) : g_test.markedFrames.end();
+        if (nm == g_test.marked.end() || fm == g_test.markedFrames.end()) return Check(false, "no marked position: " + line);
+        const dx5::Box before = fm->second, after = dx5::FrameBox(G(), f->id, FrameLay());
+        const double dx = n->x - nm->second.first, dy = n->y - nm->second.second;
+        Check(std::abs(after.l - before.l - dx) < 1e-8 && std::abs(after.r - before.r - dx) < 1e-8 &&
+              std::abs(after.t - before.t - dy) < 1e-8 && std::abs(after.b - before.b - dy) < 1e-8, line);
     } else if (c == "expect-same-move") {
         const dx5::Node* a = w.size() == 3 ? NodeByKey(w[1]) : nullptr;
         const dx5::Node* b = w.size() == 3 ? NodeByKey(w[2]) : nullptr;

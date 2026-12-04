@@ -84,6 +84,31 @@ click
 release alt
 expect-frame Parent mp set_position1
 expect-link last geometry from g
+
+# Alt-dragging the frame title moves the frame and its members without detaching the wired node.
+point frame-title Parent
+move -160 0
+mark
+hold alt
+down
+expect-frame-picked Parent yes
+move 30 -55 6
+up
+release alt
+expect-moved last
+expect-same-move last mp
+expect-same-move last ma
+expect-frame-same-move Parent last
+expect-frame Parent mp set_position1
+expect-link last geometry from g
+
+# Without an Alt-up from the drag, a fresh press outside the move clears suppression.
+alt-down
+expect-alt-up-passed
+hold ctrl
+key z
+release ctrl
+expect-not-moved last
 hold ctrl
 key z
 release ctrl
