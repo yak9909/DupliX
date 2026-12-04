@@ -3712,6 +3712,7 @@ void FitAll()
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
 //   alt-down: send a fresh WM_SYSKEYDOWN for Alt.
 //   expect-alt-up-handled | expect-alt-up-passed: release Alt and check how the editor handles WM_SYSKEYUP.
+//   expect-alt-suppressed yes|no: check whether an Alt release is pending suppression.
 //   expect-frame-same-move FRAME KEY: check that the frame's bounds moved by the node's delta (since mark).
 //   "last" is the key of the last node added from the menu or dropped from the Macros panel.
 constexpr UINT_PTR kTestTimer = 3;
@@ -3927,6 +3928,10 @@ void TestStep(const std::string& line)
         g_test.altUpHandled = false;
         SendMessageW(g_win.wnd, WM_SYSKEYUP, VK_MENU, 0);
         Check(g_test.altUpHandled == (c == "expect-alt-up-handled"), line);
+    } else if (c == "expect-alt-suppressed") {
+        if (w.size() != 2 || (w[1] != "yes" && w[1] != "no"))
+            return Check(false, "expected: expect-alt-suppressed yes|no");
+        Check(g_win.suppressMoveAltUp == (w[1] == "yes"), line);
     } else if (c == "expect-system-shift-ignored") {
         std::array<BYTE, 256> saved{};
         if (!GetKeyboardState(saved.data())) return Check(false, "GetKeyboardState failed");

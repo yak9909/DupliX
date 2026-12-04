@@ -38,10 +38,14 @@ TEST(selection_is_stored_name)
     Graph g;
     const uint32_t scale = AddNode(g, "set_scale", "s", 0, 0);
     const uint32_t del = AddNode(g, "delete", "d", 0, 0);
+    const uint32_t store = AddNode(g, "store", "st", 0, 0);
     const Node* s = g.Find(scale);
     const Node* d = g.Find(del);
+    const Node* st = g.Find(store);
     CHECK(s && s->In("selection") && !s->In("where"));
     CHECK(d && d->In("selection") && !d->In("selection")->value.b());
+    const InputSlot* selection = st ? st->In("selection") : nullptr;
+    CHECK(selection && selection->value.type == Type::Bool && selection->value.b() && !st->In("where"));
 
     const std::string saved = Serialize(g);
     CHECK(saved.find("in " + std::to_string(scale) + " selection const b:1\n") != std::string::npos);

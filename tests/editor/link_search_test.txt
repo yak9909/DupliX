@@ -103,7 +103,9 @@ expect-frame Parent mp set_position1
 expect-link last geometry from g
 
 # Without an Alt-up from the drag, a fresh press outside the move clears suppression.
+expect-alt-suppressed yes
 alt-down
+expect-alt-suppressed no
 expect-alt-up-passed
 hold ctrl
 key z
