@@ -26,7 +26,6 @@
 
 - Grid は 1 階層（`ix`・`iy`・`iz` を残す）。2 階層の格子は利用者が `linear |> linear` のように書く。**筆者の判断**
 - コピーの向きは配置が付けない（既定 0°）。Circle の Align は既定でオフ。
-- Circle の Sweep: 360° 以上は閉じた円で、最後のコピーを最初のコピーに重ねない（間隔 ＝ Sweep ÷ Count）。円弧は両端を含む（間隔 ＝ Sweep ÷ (Count − 1)）。
 - 例（Grid の中身）:
 
 ```
@@ -142,8 +141,8 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 - 表示名は Set Pick（読む側の入力のノード Pick と、追加のメニューで見分けるため）。
 - 番号の作り方: Sequence（Index Table: 回数の表を展開した番号の列、Start at copy）、Random（Weighted Random: Chance と Seed、rendezvous hashing）、Input（任意の Int の Field）。
 - 範囲の外は個数で割った余り（負の数も床の割り算で折り返す。Blender と同じ）。
-- **Index Table:** 入力 Index（つながなければコピーの番号）・Offset。出力は `表[(Index + Offset) mod 表の長さ]`。表は値の型にせず、ノードの定数として持つ（保存はノードの文に整数を並べる）。
-- **Weighted Random:** 重み付きの rendezvous hashing。候補 i の点数 `−ln(u_i) / w_i` が最小のものを選ぶ。`u_i` は（コピーの ID、Seed、候補 i の鍵）から作り、0 を避ける。重み 0 は選ばない。塩はノードの種類の定数 ＋ Seed（配置の `random()` とは別の塩）。性質: 候補を 1 つ足しても、その取り分だけが入れ替わる（累積分布の方式は採らない）。この式は以後変えない。
+- **Index Table:** 入力 Index（つながなければコピーの番号）・Offset。出力は `表[(Index + Offset) mod 表の長さ]`。
+- **Weighted Random:** 重み付きの rendezvous hashing。候補を 1 つ足しても、その取り分だけが入れ替わる（累積分布の方式は採らない）。この式は以後変えない（変えると保存済みの絵が変わる）。
 
 ### 候補
 
@@ -162,7 +161,7 @@ merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, lev
 - **空のレイヤーの行:** AE の Layer の欄が空の行の扱い。**筆者の判断**
   - `layer(k)` の行は、空でも候補として残り、This Layer を描く（In sequence の番号は行に付いたまま）。
   - `count` 2 以上の行は、空のレイヤーを飛ばして広がる。
-  - Random は空の行の重みを 0 にする（`weighted_random` の引数 `rows`）。候補の鍵は「行の番号 × 16 ＋ 広がった中の番号」で、行を足しても前の行の候補の選ばれ方は変わらない。
+  - Random は空の行の重みを 0 にする（`weighted_random` の引数 `rows`）。
   - 候補が 0 個なら何も描かない（02 の「n が 0 なら空」）。
 - 候補がどれもレイヤー（葉）なら、選び直しは Set Source と同じ計算で済む。
 
@@ -269,4 +268,3 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 - Spread で集まったとき、半透明の要素が重なった所だけ濃く見えるか（確かめる）。
 - 色（Color 型・Appearance・Gradient・Color Blend・Tint）は、まだ作らない。作るときに、色と透明度の順番（グラフの上流から下流へ）と Gradient の補間を決める。
 - Flow（t で決まる配置の t をずらしてループさせる）を作るか。
-- Pair が行き先の属性を写して持つので、要素 1 個あたりのデータが増える（推測。作るときに測る）。
