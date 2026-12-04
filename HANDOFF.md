@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-04 夜。Claude の 5 時間枠 90% で区切り、リセット 12/05 0:00）
+# 引き継ぎメモ（最新: 2026-12-05 0 時台）
 
 ## 再開の手順
 
@@ -13,9 +13,9 @@
   - **Task 2（型 int3・float3）は完了（`605ad07..ec694df`、レビュー済み）。** 判断 2 つを台帳に Ruling として記録した（マクロを数学以外の Bool 入力につなげなくなったのを採る。int3 の演算は後回し）。
   - **Task 3a は完了（`ec694df..f60cd8f`）。** 12/04 の利用者の指示「マイグレーションを勝手に足さない。あるものは全部消す」（記憶 `no-migrations`、`implementer-contract.md`、計画 B・C に反映）で、古い保存の扱いは取りやめた。
   - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。
-  - **直し（Codex `t20261204-190423-61`）は完了 `f11c416`**（push 済み。中身は `src`・`tests` だけ、設計書の commit とは混ざっていない）。報告: 古い XYZ の名前の受け付けを削除、旧名の拒否の試験 32 件、3 ビルド成功・核 4,840・台本 9 本 675 件・fast_match RGB 0・graph 8 bpc PASS。src/v2 に古いパラメータの並びの互換コードはなかった。懸念: fast_match の初回が AE の「{no current context}」で止まり、再実行 2 回は PASS（dev-log の調べ残しと同じ症状。ログは `build/task_m_fix1_fast_first*.log`）。Claude は報告書「Fix round 1」と差分の大きさを確かめた。差分は `.superpowers/sdd/2026-12-02-types-b/task-M-fix1.diff`（402 行）。
-  - **次の 1 手（計画 B）:** `task-M-fix1.diff` を Opus に渡して範囲を絞った再レビュー（観点: 前回の Important・Minor が直ったか、式の展開 `dx5_edit.cpp` の vec・sep_x/y/z が今の名前だけで動くか）。通ったら台帳 `progress.md` の Task M を完了にし、Task 3。「{no current context}」は dev-log のトラブルの表に 1 回分を足す。
-  - **次の 1 手（計画 B）:** Task M のレビュー → Task 3（`task-3-brief.md`）→ 4 → 5 → 6 → 7 → 8 → 9、続けて計画 C。エディターの台本は Task M で 9 本（old_graph を消した）。Codex の既定のモデルは今 gpt-6.1-sol / xhigh（新しい依頼で `model` を省いたとき）。
+  - **12/05: Task M は完了（`f60cd8f..f11c416`、再レビュー Approved）。** 残りの Minor 3 つ（graph.h の版の履歴のコメント、sep_x/y/z の展開の試験、旧名の拒否の試験で文言を確かめる）は台帳の Task M の行。Task 3 が終わったら、その Codex の続き（`continue_task_id`）で頼む。「{no current context}」は dev-log の表に足した（`de1fa91`）。
+  - **Task 3 は Codex `t20261205-000306-62` が実装中**（gpt-6.2-sol / xhigh。記憶 `sdd-workers` の指定）。終わったら: get_result と報告書 `task-3-report.md` と差分を確かめ → Opus でレビュー（差分は `-- src tests` に絞る）→ 上の Minor を同じ Codex の続きで → Task 4 → … → 9、続けて計画 C。
+  - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
   - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`・`03-evaluation.md`・`04-nodes.md`・`05-code.md`・`06-save.md`・`07-ae.md`・`08-rack.md`・`09-node-editor.md`**（まだ照合していない）。覆った決定の候補は `questions.md` の「decisions.md に入れるもの」に貯めている。04 で見つけた食い違い（Morph の ID、Modulator の深さ、Flow など）は `questions.md` に足した。05 の未決にグループの版（実装は版を持たない）。06・07 は実装の形で書いたところがある（保存の文の名前、Canvas、マクロの名前。違いは `questions.md`）。
   - マスター `docs/design/DupliX2.md`（約 110 行）と `docs/design/DupliX2/decisions.md`（D1〜D18）も下書き済み。
@@ -24,7 +24,8 @@
   - **手順 4（矛盾の探索）を実行中:** 用語ごとの出現 `.superpowers/design-merge/terms.md`（スクラッチパッドの `collect_terms.py` で作った）をエージェントに渡し、結果は `.superpowers/design-merge/contradictions.md`。
   - 結果は届いた（矛盾 6・古い名前の残り 1・二重の記述 4・参照の切れ 1・迷うもの 8）。ただしエージェントは本文の前後を確かめていない。特に表の #2（`layer(k)` と `source` の番号が 1 ずれる疑い）と #6（05 の例が書き出さない `s = f(s)` の形）は Claude が本文で確かめる。
   - **利用者の指示（12/04 夜）: 細かく書きすぎ。** 一般論・定番・推測できる細部は書かない（仕様 3.2 節に追記）。照合で足した細部（角度の向き・マクロの既定値・数値の書き方・Sweep の端・Weighted Random の式の細部・グループの深さ 64 など）は消した。手順 5 のレビューの観点に「書く必要のない細部」を入れ、元からある細部も削る。
-  - **次の 1 手:** `contradictions.md` を読んで直す（実装と食い違うものは実装を見て確かめ、決められないものは `questions.md`）。結果が無ければ、同じ材料でやり直す。続けて手順 5（文脈なしのレビュー）。
+  - **12/05: 手順 4 は完了（`42b3468`）。** 12 件を本文の前後で確かめて直した（#5 の Rotate の表示名の重なりだけ `questions.md`）。結果は `contradictions.md` の末尾。
+  - **手順 5（文脈なしのレビュー、Opus）を実行中。** 結果は `.superpowers/design-merge/review-step5.md` に出る。届いたら直す（決められないものは `questions.md`）→ 手順 6（ネット調査）→ 7（利用者に聞く）。
   - commit は `git commit -m … -- <パス>` で範囲を限る（Codex が同じ作業ツリーで `src`・`tests` を直しているため）。
   - 書き方の決まり（仕様の 3.2 節）: 本文は今の決まりだけ（取り消し線・経緯・日付を書かない）、1 つの決まりは 1 か所、筆者の判断に印、マイグレーションの記述は入れない。
 - **設計の変更（利用者の決定、12/03 夜）:** G → G は深さで 3 種類（Generator ＋1・Set 0・Flatten −1）。配置の Rotation は Set の `orbit`、Pick と Reassign は `pick` の Set、Each はゾーンをやめてグループ（表示名 Set Block）。v5 20.6 節とラック v2 の 3・5 節。文脈なしのレビューを 2 回通した（〜`b78f4e6`、`0b3d80d`）。計画 B の Task 7・8 と計画 C はこれに合わせて書き直し済み（`f072799`・`ac7fb09`・`0b3d80d`）。計画 C は 10 タスク（2 が Each のグループ化）。
