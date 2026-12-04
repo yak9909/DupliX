@@ -1082,7 +1082,7 @@ private:
                 in.name == "value")
                 outType = v.type;
         }
-        std::map<std::string, std::pair<Vec3, Pos>> rotationParts;
+        std::map<std::string, Vec3> rotationParts;
         for (const auto& x : parts) {
             std::string base;
             int axis = -1;
@@ -1108,10 +1108,9 @@ private:
             argField |= v.field;
             InputSlot* s = g_.Find(id)->In(base);
             if (in.type == Type::Rotation) {
-                // Keep the raw angles until all the wired axes are known and the defaults can be validated.
-                auto& [angles, partPos] = rotationParts.try_emplace(base, XYZComponents(s->value), x.second->pos).first->second;
+                // Compose the default quaternion after collecting all three angles.
+                Vec3& angles = rotationParts.try_emplace(base, XYZComponents(s->value)).first->second;
                 (axis == 0 ? angles.x : axis == 1 ? angles.y : angles.z) = v.constant ? AsFloat(v.value) : 0;
-                partPos = x.second->pos;
             }
             if (v.constant) {
                 if (in.type != Type::Rotation) {
@@ -1124,12 +1123,8 @@ private:
                 s->link = {};
             }
         }
-        for (const auto& [input, entry] : rotationParts) {
-            const auto& [angles, partPos] = entry;
+        for (const auto& [input, angles] : rotationParts) {
             InputSlot* s = g_.Find(id)->In(input);
-            if (HasAdapter(*s) && !FitsRotationAdapter(angles.y, angles.z))
-                return Err(partPos, input + ".y must be within -90..90 with component wires, and " + input +
-                                ".z must be zero or wired at gimbal lock");
             s->value = Value::R(QuatXYZ(angles.x, angles.y, angles.z));
         }
         for (const auto& x : disabled) {

@@ -167,6 +167,41 @@ TEST(ungroup_rotation_part_keeps_rotation)
     }
 }
 
+TEST(ungroup_rotation_part_keeps_wired_axis)
+{
+    Graph g;
+    CHECK(ReadE("group turn(geometry: geometry, a: float, angle: float = 45) {\n"
+                "  r = set_rotation(geometry, vec(a, 20, angle))\n  return r\n}\n"
+                "g = turn(points(1), a: m1)\noutput(g)\n", &g));
+    const Node* output = g.OutputNode();
+    const Node* group = output ? g.Find(output->In("geometry")->link.from) : nullptr;
+    CHECK(group && group->type == "turn");
+    if (!group || group->type != "turn") return;
+    const Link x = group->In("a")->link;
+    CHECK(x.from != 0);
+
+    EvalContext ctx = Ctx5();
+    ctx.macro = [](int k, double) { return k == 0 ? 10.0 : 0.0; };
+    const auto before = Evaluate(g, ctx);
+    CHECK(UngroupNode(g, group->id));
+    output = g.OutputNode();
+    const Node* r = output ? g.Find(output->In("geometry")->link.from) : nullptr;
+    CHECK(r && r->type == "set_rotation");
+    if (!r || r->type != "set_rotation") return;
+    const InputSlot& rotation = *r->In("rotation");
+    CHECK(!rotation.link.from && rotation.part[0].from == x.from && rotation.part[0].output == x.output);
+    CHECK(!rotation.part[1].from && !rotation.part[2].from);
+
+    const auto after = Evaluate(g, ctx);
+    CHECK(before.elements.size() == 1 && after.elements.size() == 1);
+    if (before.elements.size() != 1 || after.elements.size() != 1) return;
+    const Rot expected = RotXYZ(10, 20, 45);
+    for (int i = 0; i < 9; ++i) {
+        CHECK_NEAR(before.elements[0].basis[i], expected.m[i], 1e-12);
+        CHECK_NEAR(after.elements[0].basis[i], expected.m[i], 1e-12);
+    }
+}
+
 TEST(ungroup_refuses_unrepresentable_rotation_parts)
 {
     struct Case {
