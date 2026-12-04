@@ -415,7 +415,7 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
         const int k = d ? d->Input(input) : -1;
         if (k >= 0) expected = d->inputs[k].type;
     }
-    if (expected == Type::Rotation && n.type == "set_rotation" && !LinkActive(g_, n, inputIndex)) return One(s->value);
+    if (expected == Type::Rotation && !LinkActive(g_, n, inputIndex)) return One(s->value);
     Column source = Field(s->link.from, s->link.output, ctx);
     expected = InputValueType(n, expected, source.type);
     if ((!IsXYZ(expected) && expected != Type::Rotation) || expected == source.type || !TypeFits(source.type, expected)) return source;

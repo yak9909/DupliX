@@ -272,4 +272,31 @@ expect-popout last rotation yes
 up
 expect-adapter last rotation yes
 expect-part last rotation z m2
+
+# Editing Y uses the displayed X and the Z wire, even though Z used to be -135.
+point last value rotation.x
+click
+edit 10
+point last value rotation.y
+click
+edit 90
+expect-value last rotation.x 10
+expect-value last rotation.y 90
+point last value rotation.y
+click
+edit 120
+expect-value last rotation.x 10
+expect-value last rotation.y 90
+
+# Drag from 70 to 100 with a stop at 90. Only the valid steps are applied.
+point last value rotation.y
+click
+edit 70
+point last value rotation.y
+down
+move 30 0 3
+up
+expect-value last rotation.x 10
+expect-value last rotation.y 90
+expect-part last rotation z m2
 end

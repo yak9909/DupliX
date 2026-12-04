@@ -77,6 +77,8 @@ struct Value {
 Vec3 XYZComponents(const Value& v);
 Value XYZComponent(const Value& v, int axis);
 void SetXYZComponent(Value& v, int axis, double component);
+// Pass zero for any wired axis when testing the stored Euler angles of an adapter.
+bool FitsRotationAdapter(double y, double z);
 Mat4 AsXform(const Value& v);
 
 // Structural inputs round halves away from zero (design v4 8.1).

@@ -121,7 +121,9 @@ TEST(rotation_parts_build_rot)
     std::vector<Diag> errors, notes;
     CHECK(Parse(saved, &loaded));
     CHECK(Serialize(loaded) == saved);
-    CHECK(CodeToGraph(GraphToCode(b.g), b.g, &fromCode, &errors, &notes));
+    const std::string code = GraphToCode(b.g);
+    CHECK(code.find("rotation: vec(10, 20, m1") != std::string::npos);
+    CHECK(CodeToGraph(code, b.g, &fromCode, &errors, &notes));
     const Node* fromCodeRotation = fromCode.FindKey(b.g.Find(r)->key);
     CHECK(fromCodeRotation && HasAdapter(*fromCodeRotation->In("rotation")));
     const Rot expectedWithDefaults = RotXYZ(10, 20, 45);
@@ -131,6 +133,68 @@ TEST(rotation_parts_build_rot)
         if (withDefaults.elements.size() == 1)
             for (int i = 0; i < 9; ++i) CHECK_NEAR(withDefaults.elements[0].basis[i], expectedWithDefaults.m[i], 1e-12);
     }
+
+    CHECK(Disconnect(b.g, r, "rotation.z"));
+    CHECK(SetConst(b.g, r, "rotation.z", 30));
+    CHECK(Connect(b.g, f, 0, r, "rotation.z", nullptr));
+    CHECK(SetConstText(b.g, r, "rotation.y", "90", nullptr));
+    const Rot locked = RotXYZ(10, 90, 45);
+    const auto atLock = Evaluate(b.g, c);
+    CHECK(atLock.elements.size() == 1);
+    if (atLock.elements.size() == 1)
+        for (int i = 0; i < 9; ++i) CHECK_NEAR(atLock.elements[0].basis[i], locked.m[i], 1e-12);
+    const std::string beforeRefusal = Serialize(b.g);
+    CHECK(!SetConst(b.g, r, "rotation.y", 120));
+    CHECK(Serialize(b.g) == beforeRefusal);
+}
+
+TEST(rotation_noncanonical_vec_keeps_whole_wire)
+{
+    EvalContext ctx = Ctx();
+    ctx.macro = [](int, double) { return 10.0; };
+    for (const Vec3 angles : {Vec3{10, 120, 0}, Vec3{10, 90, 30}}) {
+        Graph g;
+        const std::string code = "r = set_rotation(points(1), vec(m1, " + Num(angles.y) + ", " + Num(angles.z) + "))\noutput(r)\n";
+        CHECK(CodeToGraph(code, Graph(), &g, nullptr, nullptr));
+        const Node* output = g.OutputNode();
+        const Node* node = output ? g.Find(output->In("geometry")->link.from) : nullptr;
+        CHECK(node && node->type == "set_rotation");
+        if (!node || node->type != "set_rotation") continue;
+        const InputSlot& rotation = *node->In("rotation");
+        CHECK(!HasAdapter(rotation));
+        const Node* source = g.Find(rotation.link.from);
+        CHECK(source && source->type == "expr");
+        const auto result = Evaluate(g, ctx);
+        CHECK(result.elements.size() == 1);
+        const Rot expected = RotXYZ(angles.x, angles.y, angles.z);
+        if (result.elements.size() == 1)
+            for (int i = 0; i < 9; ++i) CHECK_NEAR(result.elements[0].basis[i], expected.m[i], 1e-12);
+    }
+}
+
+TEST(rotation_named_parts_validate_angles)
+{
+    Graph g;
+    std::vector<Diag> errors;
+    for (const char* angles : {"120", "90, rotation.z: 30"}) {
+        const std::string code = std::string("r = set_rotation(points(1), rotation.x: m1, rotation.y: ") +
+                                 angles + ")\noutput(r)\n";
+        CHECK(!CodeToGraph(code, Graph(), &g, &errors, nullptr));
+        CHECK(!errors.empty() && errors[0].msg.find("rotation.y must be within -90..90") != std::string::npos);
+    }
+
+    CHECK(CodeToGraph("r = set_rotation(points(1), rotation.x: 10, rotation.y: 90, rotation.z: m1)\noutput(r)\n",
+                      Graph(), &g, &errors, nullptr));
+    const Node* output = g.OutputNode();
+    const Node* r = output ? g.Find(output->In("geometry")->link.from) : nullptr;
+    CHECK(r && r->type == "set_rotation" && HasAdapter(*r->In("rotation")));
+    EvalContext ctx = Ctx();
+    ctx.macro = [](int, double) { return 45.0; };
+    const auto result = Evaluate(g, ctx);
+    CHECK(result.elements.size() == 1);
+    const Rot expected = RotXYZ(10, 90, 45);
+    if (result.elements.size() == 1)
+        for (int i = 0; i < 9; ++i) CHECK_NEAR(result.elements[0].basis[i], expected.m[i], 1e-12);
 }
 
 TEST(field_sin_index)

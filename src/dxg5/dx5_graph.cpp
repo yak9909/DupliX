@@ -387,12 +387,19 @@ bool LinkActive(const Graph& g, const Node& n, int k)
     const InputSlot& s = n.inputs[k];
     if (!s.link.from) return true;
     const bool math = IsMathFamily(n.type);
-    if (!math && !(n.type == "set_rotation" && s.name == "rotation")) return true;
-    const MathOpDef* m = math ? MathOpOf(n) : nullptr;
-    if (math && (!m || k >= m->arity)) return false;
+    Type expected = Type::Rotation;
+    if (math) {
+        const MathOpDef* m = MathOpOf(n);
+        if (!m || k >= m->arity) return false;
+        expected = m->inTypes[k];
+    } else {
+        const NodeDef* d = DefFor(g, n.type);
+        const int in = d ? d->Input(s.name) : -1;
+        if (in < 0 || d->inputs[in].type != Type::Rotation) return true;
+    }
     const Node* f = g.Find(s.link.from);
     if (!f) return false;
-    return TypeFits(OutputType(g, *f, s.link.output), math ? m->inTypes[k] : Type::Rotation, math);
+    return TypeFits(OutputType(g, *f, s.link.output), expected, math);
 }
 
 bool NormalizeMath(Node& n)

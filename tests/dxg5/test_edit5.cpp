@@ -140,6 +140,47 @@ TEST(ungroup_remaps_vector_parts)
     for (const Link& part : spacing.part) CHECK(part.from == restoredSource->id && part.output == 1);
 }
 
+TEST(ungroup_rotation_part_keeps_rotation)
+{
+    Graph g;
+    CHECK(ReadE("group turn(geometry: geometry, angle: float = 45) {\n"
+                "  r = set_rotation(geometry, vec(10, 20, angle))\n  return r\n}\n"
+                "g = turn(points(1))\noutput(g)\n", &g));
+    const Node* group = g.FindKey("g");
+    if (!group) return;
+    const auto before = Evaluate(g, Ctx5());
+    CHECK(UngroupNode(g, group->id));
+    const Node* r = g.FindKey("r");
+    CHECK(r != nullptr);
+    if (!r) return;
+    const InputSlot& rotation = *r->In("rotation");
+    CHECK(rotation.value.type == Type::Rotation && !HasAdapter(rotation));
+    CHECK(SameRotation(rotation.value.q, QuatXYZ(10, 20, 45), 1e-12));
+    const auto after = Evaluate(g, Ctx5());
+    CHECK(before.elements.size() == 1 && after.elements.size() == 1);
+    if (before.elements.size() == 1 && after.elements.size() == 1)
+        for (int i = 0; i < 9; ++i) CHECK_NEAR(after.elements[0].basis[i], before.elements[0].basis[i], 1e-12);
+}
+
+TEST(ungroup_int3_part_keeps_int3)
+{
+    Graph g;
+    CHECK(ReadE("group layout(rows: int = 3) {\n"
+                "  grid_node = grid(count: int3(2, rows, 1))\n  return grid_node\n}\n"
+                "g = layout()\noutput(g)\n", &g));
+    const Node* group = g.FindKey("g");
+    if (!group) return;
+    const auto before = Evaluate(g, Ctx5());
+    CHECK(UngroupNode(g, group->id));
+    const Node* grid = g.FindKey("grid_node");
+    CHECK(grid != nullptr);
+    if (!grid) return;
+    const InputSlot& count = *grid->In("count");
+    CHECK(count.value.type == Type::Int3 && !HasAdapter(count));
+    CHECK(count.value.v.x == 2 && count.value.v.y == 3 && count.value.v.z == 1);
+    CHECK(before.elements.size() == 6 && SameElements(before, Evaluate(g, Ctx5()), false));
+}
+
 TEST(expression_to_group)
 {
     Graph g;

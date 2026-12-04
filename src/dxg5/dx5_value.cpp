@@ -234,11 +234,11 @@ Vec3 XYZComponents(const Value& v)
     if (v.type == Type::Rotation) {
         const Rot r = ToRot(v.q);
         const double cy = std::hypot(r.m[0], r.m[1]);
-        const double y = std::atan2(r.m[2], cy) / kDeg;
+        const double y = CleanFloat(std::atan2(r.m[2], cy) / kDeg);
         // R = Rx * Ry * Rz. At gimbal lock, fold Z into X and display Z as zero.
         if (cy <= 16 * std::numeric_limits<double>::epsilon())
-            return {std::atan2(r.m[7], r.m[4]) / kDeg, y, 0};
-        return {std::atan2(-r.m[5], r.m[8]) / kDeg, y, std::atan2(-r.m[1], r.m[0]) / kDeg};
+            return {CleanFloat(std::atan2(r.m[7], r.m[4]) / kDeg), y, 0};
+        return {CleanFloat(std::atan2(-r.m[5], r.m[8]) / kDeg), y, CleanFloat(std::atan2(-r.m[1], r.m[0]) / kDeg)};
     }
     Value vector;
     return Convert(v, Type::Vector, &vector) ? vector.v : Vec3{};
@@ -250,6 +250,11 @@ void SetXYZComponent(Value& v, int axis, double component)
     (axis == 0 ? xyz.x : axis == 1 ? xyz.y : xyz.z) = component;
     const Type type = v.type == Type::Rotation || v.type == Type::Int3 ? v.type : Type::Vector;
     Convert(Value::V(xyz), type, &v);
+}
+
+bool FitsRotationAdapter(double y, double z)
+{
+    return std::abs(y) <= 90 && (std::abs(y) < 90 - 1e-12 || z == 0);
 }
 
 bool Convert(const Value& in, Type to, Value* out)

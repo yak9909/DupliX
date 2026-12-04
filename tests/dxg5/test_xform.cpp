@@ -125,23 +125,32 @@ TEST(xform_editor_rejects_scalar_edits)
     }
 }
 
-TEST(affine_warns_on_non_rotation_column)
+TEST(affine_ignores_inactive_rotation_wire)
 {
     Graph g;
-    const uint32_t points = AddNode(g, "points", "p", 0, 0);
+    const uint32_t scalar = AddNode(g, "macro", "scalar", 0, 0);
+    const uint32_t integer = AddNode(g, "int_macro", "integer", 0, 0);
     const uint32_t decompose = AddNode(g, "decompose", "d", 0, 0);
     const uint32_t affine = AddNode(g, "affine", "a", 0, 0);
-    const uint32_t set = AddNode(g, "set_conv", "s", 0, 0);
-    const uint32_t output = AddNode(g, "output", "out", 0, 0);
-    // An invalid connection can reach evaluation without going through the editor's type check.
-    g.Find(affine)->In("rotation")->link = {decompose, 3};
-    g.Find(set)->In("geometry")->link = {points, 0};
-    g.Find(set)->In("conv")->link = {affine, 0};
-    g.Find(output)->In("geometry")->link = {set, 0};
-
-    const auto result = Evaluate(g, {});
-    CHECK(!result.elements.empty());
-    CHECK(result.warnings == std::vector<std::string>{"a: rotation wants Rotation, got Xform"});
+    g.Find(scalar)->setting = g.Find(integer)->setting = 1;
+    Node* node = g.Find(affine);
+    InputSlot* rotation = node->In("rotation");
+    rotation->value = Value::R(QuatXYZ(10, 20, 30));
+    const auto expected = Affine({}, RotXYZ(10, 20, 30), {1, 1, 1}, {});
+    const EvalContext ctx;
+    const auto geometry = std::make_shared<Geometry>(MakePoints(1));
+    for (const Link wire : {Link{scalar, 0}, Link{integer, 0}, Link{decompose, 3}}) {
+        rotation->link = {};
+        CHECK(!Connect(g, wire.from, wire.output, affine, "rotation", nullptr));
+        rotation->link = wire;  // an invalid wire already present in the graph
+        CHECK(!LinkActive(g, *node, int(rotation - node->inputs.data())));
+        dxg::EvalResult result;
+        Evaluator eval(g, ctx, result);
+        const Column field = eval.Field(affine, 0, geometry);
+        CHECK(field.type == Type::Xform && field.size() == 1);
+        CheckMatrix(AsXform(field.Get(0)), expected);
+        CHECK(result.warnings.empty());
+    }
 }
 
 TEST(xform_set_conv_then_read)

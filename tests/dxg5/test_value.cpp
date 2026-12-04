@@ -149,6 +149,15 @@ TEST(rotation_euler_display)
     CHECK_NEAR(AsFloat(XYZComponent(rotation, 1)), 20, 1e-9);
     CHECK_NEAR(AsFloat(XYZComponent(rotation, 2)), 30, 1e-9);
 
+    const Vec3 flipped = XYZComponents(Value::R(QuatXYZ(10, 120, 30)));
+    CHECK_NEAR(flipped.x, -170, 1e-9);
+    CHECK_NEAR(flipped.y, 60, 1e-9);
+    CHECK_NEAR(flipped.z, -150, 1e-9);
+    const Vec3 wrapped = XYZComponents(Value::R(QuatXYZ(190, 20, 30)));
+    CHECK_NEAR(wrapped.x, -170, 1e-9);
+    CHECK_NEAR(wrapped.y, 20, 1e-9);
+    CHECK_NEAR(wrapped.z, 30, 1e-9);
+
     for (const double y : {-90.0, 90.0}) {
         const Value locked = Value::R(QuatXYZ(10, y, 30));
         const double x = AsFloat(XYZComponent(locked, 0));

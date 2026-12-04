@@ -680,7 +680,22 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {
         if (!std::isfinite(v)) return false;
         v = CleanFloat(v);
-        SetXYZComponent(pr.slot->value, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
+        Value& value = pr.slot->value;
+        if (value.type == Type::Rotation && HasAdapter(*pr.slot)) {
+            Vec3 angles = XYZComponents(value);
+            double* axes[] = {&angles.x, &angles.y, &angles.z};
+            bool hasOtherWires = false;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (axis == pr.axis || !pr.slot->part[axis].from) continue;
+                *axes[axis] = 0;
+                hasOtherWires = true;
+            }
+            *axes[pr.axis] = v;
+            if (hasOtherWires && !FitsRotationAdapter(angles.y, angles.z)) return false;
+            value = Value::R(QuatXYZ(angles.x, angles.y, angles.z));
+        } else {
+            SetXYZComponent(value, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
+        }
         pr.slot->part[pr.axis] = {};
         return true;
     }

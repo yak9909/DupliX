@@ -1,7 +1,6 @@
 // DupliX 2 (design v5, 4.2, 5.1, 8, 9, 11): code -> graph. A call is a node, an argument a wire; an expression
 // made of operators, math functions and input values (attributes, macros, time, variables) is one Expression node.
 #include <algorithm>
-#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -993,11 +992,29 @@ private:
                 continue;
             }
             const std::string& name = a.first;
+            std::string base;
+            int axis = -1;
+            if (PartName(name, &base, &axis)) {
+                const int k = d->Input(base);
+                if (k < 0 || d->inputs[k].type != Type::Rotation || axis >= d->inputs[k].dims)
+                    return Err(a.second->pos, e.text + "() has no input '" + name + "'");
+                for (const auto& part : parts)
+                    if (part.first == name) return Err(a.second->pos, "'" + name + "' is given twice");
+                parts.push_back({name, a.second.get()});
+                continue;
+            }
             const int k = d->Input(name);
             if (k < 0) return Err(a.second->pos, e.text + "() has no input '" + a.first + "'");
             for (const auto& x : args)
                 if (x.first == k) return Err(a.second->pos, "'" + a.first + "' is given twice");
             args.push_back({k, a.second.get()});
+        }
+        for (const auto& part : parts) {
+            std::string base;
+            PartName(part.first, &base, nullptr);
+            for (const auto& arg : args)
+                if (d->inputs[arg.first].name == base)
+                    return Err(part.second->pos, "'" + base + "' is given both as a whole input and in components");
         }
         if (d->name == "at" && !atMember.empty()) {
             bool given = false;
@@ -1056,12 +1073,7 @@ private:
                     };
                     // Quaternion defaults use canonical Euler angles. Keep a whole float3 if
                     // converting its constant axes to that form would change a wired rotation.
-                    bool fitsAdapter = true;
-                    if (in.type == Type::Rotation) {
-                        const double y = constantAngle(1), z = constantAngle(2);
-                        fitsAdapter = std::abs(y) <= 90 && (std::abs(y) < 90 - 1e-12 || z == 0);
-                    }
-                    if (fitsAdapter) {
+                    if (in.type != Type::Rotation || FitsRotationAdapter(constantAngle(1), constantAngle(2))) {
                         for (int a = 0; a < 3; a++) parts.push_back({in.name + "." + char('x' + a), x.second->args[a].get()});
                         continue;
                     }
@@ -1088,6 +1100,7 @@ private:
                 in.name == "value")
                 outType = v.type;
         }
+        std::map<std::string, std::pair<Vec3, Pos>> rotationParts;
         for (const auto& x : parts) {
             std::string base;
             int axis = -1;
@@ -1112,14 +1125,30 @@ private:
             if (v.field && (in.structural || !in.field)) return Err(x.second->pos, x.first + " cannot vary per element");
             argField |= v.field;
             InputSlot* s = g_.Find(id)->In(base);
+            if (in.type == Type::Rotation) {
+                // Keep the raw angles until all the wired axes are known and the defaults can be validated.
+                auto& [angles, partPos] = rotationParts.try_emplace(base, XYZComponents(s->value), x.second->pos).first->second;
+                (axis == 0 ? angles.x : axis == 1 ? angles.y : angles.z) = v.constant ? AsFloat(v.value) : 0;
+                partPos = x.second->pos;
+            }
             if (v.constant) {
-                const double c = AsFloat(v.value);
-                SetXYZComponent(s->value, axis, in.structural ? (double)RoundHalfAway(c) : c);
+                if (in.type != Type::Rotation) {
+                    const double c = AsFloat(v.value);
+                    SetXYZComponent(s->value, axis, in.structural ? (double)RoundHalfAway(c) : c);
+                }
                 s->part[axis] = {};
             } else {
                 s->part[axis] = {v.node, v.output};
                 s->link = {};
             }
+        }
+        for (const auto& [input, entry] : rotationParts) {
+            const auto& [angles, partPos] = entry;
+            InputSlot* s = g_.Find(id)->In(input);
+            if (HasAdapter(*s) && !FitsRotationAdapter(angles.y, angles.z))
+                return Err(partPos, input + ".y must be within -90..90 with component wires, and " + input +
+                                ".z must be zero or wired at gimbal lock");
+            s->value = Value::R(QuatXYZ(angles.x, angles.y, angles.z));
         }
         for (const auto& x : disabled) {
             InputSlot* s = g_.Find(id)->In(x.first);
