@@ -255,46 +255,60 @@ bool UngroupNode(Graph& g, uint32_t node)
     for (const Node& m : g.nodes)
         for (const InputSlot& s : m.inputs)
             if (s.link.from == node) uses.push_back({m.id, s.name, s.link.output});
-    RemoveNode(g, node, /*tidyViewParts=*/false);
-    // the body's nodes come in with new ids (their keys kept when free)
+    // Prepare the replacement nodes before changing the graph.
     std::map<uint32_t, uint32_t> remap;
+    std::vector<Node> expanded;
+    uint32_t nextId = g.nextId;
     for (const Node& b : body.nodes) {
         if (b.type == "param" || b.type == "param_geo" || b.type == "group_output") continue;
-        Node c = b;
-        c.id = g.nextId++;
-        c.key = UniqueKey(g, b.key);
+        Node& c = expanded.emplace_back(b);
+        c.id = nextId++;
         remap[b.id] = c.id;
-        g.nodes.push_back(c);
     }
-    // a wire from a parameter is what fed the group node's input
-    auto outer = [&](Link l, Link& into, Value& value, int axis = -1) {
-        const Node* p = body.Find(l.from);
+    // An unwired parameter supplies a constant. Other wires are reconnected here.
+    auto resolve = [&](Link& wire) -> const Value* {
+        const Node* p = body.Find(wire.from);
         if (p && (p->type == "param" || p->type == "param_geo")) {
             const InputSlot* gs = G.In(p->text);
-            if (gs && gs->link.from) into = gs->link;
-            else {
-                into = {};
-                if (gs && axis < 0) value = gs->value;
-                if (gs && axis >= 0) SetXYZComponent(value, axis, AsFloat(gs->value));
+            if (gs && gs->link.from) {
+                wire = gs->link;
+                return nullptr;
             }
-            return;
+            wire = {};
+            return gs ? &gs->value : nullptr;
         }
-        auto it = remap.find(l.from);
-        into = it == remap.end() ? Link{} : Link{it->second, l.output};
+        auto it = remap.find(wire.from);
+        wire = it == remap.end() ? Link{} : Link{it->second, wire.output};
+        return nullptr;
     };
-    for (Node& c : g.nodes) {
-        if (!std::any_of(remap.begin(), remap.end(), [&](const std::pair<const uint32_t, uint32_t>& kv) { return kv.second == c.id; }))
-            continue;
+    for (Node& c : expanded) {
         for (InputSlot& s : c.inputs) {
-            if (s.link.from) outer(s.link, s.link, s.value);
-            for (int axis = 0; axis < 3; ++axis)
-                if (s.part[axis].from) outer(s.part[axis], s.part[axis], s.value, axis);
+            if (s.link.from) {
+                if (const Value* constant = resolve(s.link)) s.value = *constant;
+            }
+            const bool rotation = s.value.type == Type::Rotation;
+            std::array<std::optional<double>, 3> constants{};
+            for (int axis = 0; axis < 3; ++axis) {
+                Link& wire = s.part[axis];
+                const Value* constant = wire.from ? resolve(wire) : nullptr;
+                if (!constant) continue;
+                const double value = AsFloat(*constant);
+                if (rotation) constants[axis] = value;
+                else SetXYZComponent(s.value, axis, value);
+            }
+            if (rotation && !SetRotationParts(s, constants)) return false;
         }
         // a node inside an Each zone of the body stays in that zone (its new id)
         if (c.zone) {
             auto z = remap.find(c.zone);
             c.zone = z == remap.end() ? 0 : z->second;
         }
+    }
+    RemoveNode(g, node, /*tidyViewParts=*/false);
+    g.nextId = nextId;
+    for (Node& c : expanded) {
+        c.key = UniqueKey(g, c.key);
+        g.nodes.push_back(std::move(c));
     }
     const Node* ret = nullptr;
     for (const Node& b : body.nodes)
@@ -308,8 +322,10 @@ bool UngroupNode(Graph& g, uint32_t node)
             continue;
         }
         const InputSlot& r = ret->inputs[x.output];
-        if (r.link.from) outer(r.link, s->link, s->value);
-        else s->link = {}, s->value = r.value;
+        if (r.link.from) {
+            s->link = r.link;
+            if (const Value* constant = resolve(s->link)) s->value = *constant;
+        } else s->link = {}, s->value = r.value;
     }
     if (!Used(g, u.name))
         g.groups.erase(std::remove_if(g.groups.begin(), g.groups.end(), [&](const UserGroup& x) { return x.name == u.name; }), g.groups.end());

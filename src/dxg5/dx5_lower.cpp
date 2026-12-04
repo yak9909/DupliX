@@ -992,29 +992,11 @@ private:
                 continue;
             }
             const std::string& name = a.first;
-            std::string base;
-            int axis = -1;
-            if (PartName(name, &base, &axis)) {
-                const int k = d->Input(base);
-                if (k < 0 || d->inputs[k].type != Type::Rotation || axis >= d->inputs[k].dims)
-                    return Err(a.second->pos, e.text + "() has no input '" + name + "'");
-                for (const auto& part : parts)
-                    if (part.first == name) return Err(a.second->pos, "'" + name + "' is given twice");
-                parts.push_back({name, a.second.get()});
-                continue;
-            }
             const int k = d->Input(name);
             if (k < 0) return Err(a.second->pos, e.text + "() has no input '" + a.first + "'");
             for (const auto& x : args)
                 if (x.first == k) return Err(a.second->pos, "'" + a.first + "' is given twice");
             args.push_back({k, a.second.get()});
-        }
-        for (const auto& part : parts) {
-            std::string base;
-            PartName(part.first, &base, nullptr);
-            for (const auto& arg : args)
-                if (d->inputs[arg.first].name == base)
-                    return Err(part.second->pos, "'" + base + "' is given both as a whole input and in components");
         }
         if (d->name == "at" && !atMember.empty()) {
             bool given = false;

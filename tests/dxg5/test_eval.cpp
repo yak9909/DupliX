@@ -172,19 +172,20 @@ TEST(rotation_noncanonical_vec_keeps_whole_wire)
     }
 }
 
-TEST(rotation_named_parts_validate_angles)
+TEST(rotation_rejects_named_axis_arguments)
 {
     Graph g;
     std::vector<Diag> errors;
-    for (const char* angles : {"120", "90, rotation.z: 30"}) {
-        const std::string code = std::string("r = set_rotation(points(1), rotation.x: m1, rotation.y: ") +
-                                 angles + ")\noutput(r)\n";
-        CHECK(!CodeToGraph(code, Graph(), &g, &errors, nullptr));
-        CHECK(!errors.empty() && errors[0].msg.find("rotation.y must be within -90..90") != std::string::npos);
-    }
+    CHECK(!CodeToGraph("r = set_rotation(points(1), rotation.x: m1)\noutput(r)\n",
+                       Graph(), &g, &errors, nullptr));
+    CHECK(!errors.empty() && errors[0].msg.find("found ':'") != std::string::npos);
+}
 
-    CHECK(CodeToGraph("r = set_rotation(points(1), rotation.x: 10, rotation.y: 90, rotation.z: m1)\noutput(r)\n",
-                      Graph(), &g, &errors, nullptr));
+TEST(rotation_vec_parts_at_gimbal_lock)
+{
+    Graph g;
+    CHECK(CodeToGraph("r = set_rotation(points(1), vec(10, 90, m1))\noutput(r)\n",
+                      Graph(), &g, nullptr, nullptr));
     const Node* output = g.OutputNode();
     const Node* r = output ? g.Find(output->In("geometry")->link.from) : nullptr;
     CHECK(r && r->type == "set_rotation" && HasAdapter(*r->In("rotation")));

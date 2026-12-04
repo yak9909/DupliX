@@ -213,12 +213,9 @@ struct Parser {
                 return e;
             }
             for (;;) {
-                const bool named = Peek().kind == Token::Ident && IsOp(":", 1);
-                const bool namedPart = Peek().kind == Token::Ident && IsOp(".", 1) && IsOp(":", 3) &&
-                                       (IsWord("x", 2) || IsWord("y", 2) || IsWord("z", 2));
-                if (named || namedPart) {
-                    const std::string name = namedPart ? Peek().text + "." + Peek(2).text : Peek().text;
-                    i += namedPart ? 4 : 2;
+                if (Peek().kind == Token::Ident && IsOp(":", 1)) {
+                    const std::string name = Peek().text;
+                    i += 2;
                     auto v = ParseE();
                     if (!v) return nullptr;
                     if (IsOp("..")) {  // levels: K1..K2

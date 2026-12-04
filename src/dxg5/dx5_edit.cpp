@@ -675,27 +675,40 @@ bool Disconnect(Graph& g, uint32_t to, const std::string& input)
     return true;
 }
 
+bool SetRotationParts(InputSlot& input, const std::array<std::optional<double>, 3>& constants)
+{
+    if (std::none_of(constants.begin(), constants.end(), [](const auto& angle) { return angle.has_value(); }))
+        return true;
+    Vec3 angles = XYZComponents(input.value);
+    double* axes[] = {&angles.x, &angles.y, &angles.z};
+    bool hasWires = false;
+    for (int axis = 0; axis < 3; ++axis) {
+        if (constants[axis]) {
+            *axes[axis] = *constants[axis];
+        } else if (input.part[axis].from) {
+            *axes[axis] = 0;
+            hasWires = true;
+        }
+    }
+    if (hasWires && !FitsRotationAdapter(angles.y, angles.z)) return false;
+
+    input.value = Value::R(QuatXYZ(angles.x, angles.y, angles.z));
+    for (int axis = 0; axis < 3; ++axis)
+        if (constants[axis]) input.part[axis] = {};
+    return true;
+}
+
 bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {
         if (!std::isfinite(v)) return false;
         v = CleanFloat(v);
-        Value& value = pr.slot->value;
-        if (value.type == Type::Rotation && HasAdapter(*pr.slot)) {
-            Vec3 angles = XYZComponents(value);
-            double* axes[] = {&angles.x, &angles.y, &angles.z};
-            bool hasOtherWires = false;
-            for (int axis = 0; axis < 3; ++axis) {
-                if (axis == pr.axis || !pr.slot->part[axis].from) continue;
-                *axes[axis] = 0;
-                hasOtherWires = true;
-            }
-            *axes[pr.axis] = v;
-            if (hasOtherWires && !FitsRotationAdapter(angles.y, angles.z)) return false;
-            value = Value::R(QuatXYZ(angles.x, angles.y, angles.z));
-        } else {
-            SetXYZComponent(value, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
+        if (pr.slot->value.type == Type::Rotation && HasAdapter(*pr.slot)) {
+            std::array<std::optional<double>, 3> constants{};
+            constants[pr.axis] = v;
+            return SetRotationParts(*pr.slot, constants);
         }
+        SetXYZComponent(pr.slot->value, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
         pr.slot->part[pr.axis] = {};
         return true;
     }

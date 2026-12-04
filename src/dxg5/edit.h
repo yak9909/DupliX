@@ -2,7 +2,9 @@
 // call only these, and so do the tests (RunScript), so what a test drives is what the user drives.
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -50,6 +52,8 @@ bool SupportsVectorRows(const Graph& g, const Node& n, int k);
 bool IsScalarOutput(const Graph& g, uint32_t node, int output);
 bool ShowsRows(const Graph& g, const Node& n, int k);
 bool Disconnect(Graph& g, uint32_t to, const std::string& input);
+// Replace the supplied Euler components and remove their wires. The input is untouched on refusal.
+bool SetRotationParts(InputSlot& input, const std::array<std::optional<double>, 3>& constants);
 // Sets an unwired value (the wire is taken off). Structural inputs are rounded, choices kept in range.
 bool SetConst(Graph& g, uint32_t id, const std::string& input, double v);
 // A value typed into an input field (design v5 8.3): a number or a formula of numbers only ("360 / 12") is set as

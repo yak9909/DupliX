@@ -142,24 +142,70 @@ TEST(ungroup_remaps_vector_parts)
 
 TEST(ungroup_rotation_part_keeps_rotation)
 {
-    Graph g;
-    CHECK(ReadE("group turn(geometry: geometry, angle: float = 45) {\n"
-                "  r = set_rotation(geometry, vec(10, 20, angle))\n  return r\n}\n"
-                "g = turn(points(1))\noutput(g)\n", &g));
-    const Node* group = g.FindKey("g");
-    if (!group) return;
-    const auto before = Evaluate(g, Ctx5());
-    CHECK(UngroupNode(g, group->id));
-    const Node* r = g.FindKey("r");
-    CHECK(r != nullptr);
-    if (!r) return;
-    const InputSlot& rotation = *r->In("rotation");
-    CHECK(rotation.value.type == Type::Rotation && !HasAdapter(rotation));
-    CHECK(SameRotation(rotation.value.q, QuatXYZ(10, 20, 45), 1e-12));
-    const auto after = Evaluate(g, Ctx5());
-    CHECK(before.elements.size() == 1 && after.elements.size() == 1);
-    if (before.elements.size() == 1 && after.elements.size() == 1)
-        for (int i = 0; i < 9; ++i) CHECK_NEAR(after.elements[0].basis[i], before.elements[0].basis[i], 1e-12);
+    for (const double tilt : {20.0, 120.0}) {
+        Graph g;
+        CHECK(ReadE("group turn(geometry: geometry, tilt: float = " + Num(tilt) + ", angle: float = 45) {\n"
+                    "  r = set_rotation(geometry, vec(10, tilt, angle))\n  return r\n}\n"
+                    "g = turn(points(1))\noutput(g)\n", &g));
+        const Node* output = g.OutputNode();
+        const Node* group = output ? g.Find(output->In("geometry")->link.from) : nullptr;
+        CHECK(group && group->type == "turn");
+        if (!group || group->type != "turn") continue;
+        const auto before = Evaluate(g, Ctx5());
+        CHECK(UngroupNode(g, group->id));
+        output = g.OutputNode();
+        const Node* r = output ? g.Find(output->In("geometry")->link.from) : nullptr;
+        CHECK(r && r->type == "set_rotation");
+        if (!r || r->type != "set_rotation") continue;
+        const InputSlot& rotation = *r->In("rotation");
+        CHECK(rotation.value.type == Type::Rotation && !HasAdapter(rotation));
+        CHECK(SameRotation(rotation.value.q, QuatXYZ(10, tilt, 45), 1e-12));
+        const auto after = Evaluate(g, Ctx5());
+        CHECK(before.elements.size() == 1 && after.elements.size() == 1);
+        if (before.elements.size() == 1 && after.elements.size() == 1)
+            for (int i = 0; i < 9; ++i) CHECK_NEAR(after.elements[0].basis[i], before.elements[0].basis[i], 1e-12);
+    }
+}
+
+TEST(ungroup_refuses_unrepresentable_rotation_parts)
+{
+    struct Case {
+        const char* vector;
+        double angle, y, z;
+    };
+    const Case cases[] = {{"vec(a, 90, angle)", 45, 90, 45}, {"vec(a, angle, 0)", 120, 120, 0}};
+    EvalContext ctx = Ctx5();
+    ctx.macro = [](int k, double) { return k == 0 ? 10.0 : 0.0; };
+    for (const Case& test : cases) {
+        Graph g;
+        CHECK(ReadE("group turn(geometry: geometry, a: float, angle: float = " + Num(test.angle) + ") {\n"
+                    "  r = set_rotation(geometry, " + test.vector + ")\n  return r\n}\n"
+                    "g = turn(points(1), a: m1)\noutput(g)\n", &g));
+        const Node* output = g.OutputNode();
+        const Node* group = output ? g.Find(output->In("geometry")->link.from) : nullptr;
+        CHECK(group && group->type == "turn");
+        if (!group || group->type != "turn") continue;
+        CHECK(group->In("a") && group->In("a")->link.from);
+        const UserGroup* def = FindUserGroup(g, group->type);
+        const Node* r = nullptr;
+        if (def && def->body) {
+            for (const Node& candidate : def->body->nodes)
+                if (candidate.type == "set_rotation") r = &candidate;
+        }
+        CHECK(r && r->In("rotation")->part[0].from);
+        const auto before = Evaluate(g, ctx);
+        const std::string saved = Serialize(g);
+        CHECK(!UngroupNode(g, group->id));
+        CHECK(Serialize(g) == saved);
+        const auto after = Evaluate(g, ctx);
+        CHECK(before.elements.size() == 1 && after.elements.size() == 1);
+        if (before.elements.size() != 1 || after.elements.size() != 1) continue;
+        const Rot expected = RotXYZ(10, test.y, test.z);
+        for (int i = 0; i < 9; ++i) {
+            CHECK_NEAR(before.elements[0].basis[i], expected.m[i], 1e-12);
+            CHECK_NEAR(after.elements[0].basis[i], expected.m[i], 1e-12);
+        }
+    }
 }
 
 TEST(ungroup_int3_part_keeps_int3)
