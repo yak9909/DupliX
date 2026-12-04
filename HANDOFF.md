@@ -16,7 +16,8 @@
   - **12/05: Task M は完了（`f60cd8f..f11c416`、再レビュー Approved）。** 残りの Minor 3 つ（graph.h の版の履歴のコメント、sep_x/y/z の展開の試験、旧名の拒否の試験で文言を確かめる）は台帳の Task M の行。Task 3 が終わったら、その Codex の続き（`continue_task_id`）で頼む。「{no current context}」は dev-log の表に足した（`de1fa91`）。
   - **12/05: Task 3・Task 1g は完了（〜`86f1d25`、レビュー Approved）。Task 4（`task-4-brief.md`、1g の Minor の試験 2 件も）は Codex `t20261205-022835-66` が Codex の使用量の上限で中断（03:22 から再開できる）。**
     - 状態: 改名と試験 2 件は作業ツリーにあり、commit はまだ。ビルドと試験（ジョブ j441）の結果は未確認。
-    - **Task 4 は実装済み（`21c8ee3` 1g の試験、`62dc059` where → selection）。核 5,234・台本 9 本 713 件 PASS（核は Claude も再実行）。** Opus のレビューに出した（結果は `task-4-review.md`）。次の 1 手: レビューの結果を読み、直しがあれば Codex `t20261205-060104-67` の続きで頼む → Task 5。
+    - **Task 4 は完了（`86f1d25..62dc059`、レビュー Approved）。** 設計書に残っていた `where` は Claude が直した（`c10e304`）。
+    - **Task 5（Float3 / Int3 Macro の核、`task-5-brief.md`。Task 4 の Minor 1・2 も）は Codex `t20261205-061521-68` が作業中。** 次の 1 手: 終わったら get_result → 差分を確かめ → Opus でレビュー → Task 6。
     -  その後 5 → … → 9。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
   - （古い記録）**Task 3 は実装済み `29c26a0`**（3 ビルド・核 4,916・台本 9 本 683 件 PASS）。**レビューは Needs fixes**（`task-3-review.md`: 線のある軸がある Rotation の入力で別の軸を打つと回転がずれる、ほか Minor 6）。**直しは Codex `t20261205-004909-63` が作業中**（全部直す。Task M の残りの Minor 3 つも別の commit で同じ依頼に入れた）。終わったら: 差分を確かめ → 範囲を絞って Opus で再レビュー → Task 4 → … → 9、続けて計画 C。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
