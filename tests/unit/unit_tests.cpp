@@ -26,6 +26,7 @@
 #include "core/merge_plan.h"
 #include "effect/duplix_params.h"
 #include "core/raster.h"
+#include "v2/dx2_write_queue.h"
 #include "core/raster_ref.h"
 #include "core/tiles.h"
 #include "core/scatter.h"
@@ -2229,6 +2230,20 @@ TEST(ae_span_pieces)
             a = b + 1;
         }
     }
+}
+
+// a drag's writes to one effect collapse; the editor opens from a copy whose instance differs from the origin
+TEST(drag_writes_collapse_by_origin)
+{
+    ed::QueuedWriteKey a; a.drag = 5; a.live = true; a.origin = 3; a.instance = 7;
+    ed::QueuedWriteKey b = a;
+    CHECK(ed::ReplacesQueuedWrite(a, b));
+    b.origin = 4;
+    CHECK(!ed::ReplacesQueuedWrite(a, b));
+    b = a; b.drag = 6;
+    CHECK(!ed::ReplacesQueuedWrite(a, b));
+    b = a; a.live = false;
+    CHECK(!ed::ReplacesQueuedWrite(a, b));
 }
 
 int main()

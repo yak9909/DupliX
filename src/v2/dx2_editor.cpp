@@ -10,6 +10,7 @@
 // Tests: DUPLIX2_TEST_SCRIPT=<file> opens the editor on an instance when its Random Seed changes and runs that
 // editor script (dxg5/edit.h RunScript) on the editor's graph, committed like any edit.
 #include "v2/dx2_editor.h"
+#include "v2/dx2_write_queue.h"
 
 #include <algorithm>
 #include <chrono>
@@ -468,8 +469,10 @@ void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros, uint64_
     w.live = live;
     std::lock_guard<std::mutex> lk(g_mu);
     // a drag's write still queued is replaced by its next one (the idle hook comes about 10 times a second)
-    if (drag && !g_queue.empty() && g_queue.back().drag == drag && g_queue.back().live &&
-        g_queue.back().target.instance == w.target.origin) {
+    const auto key = [](const Write& x) {
+        return ::ed::QueuedWriteKey{x.drag, x.live, (uint64_t)x.target.origin, (uint64_t)x.target.instance};
+    };
+    if (!g_queue.empty() && ::ed::ReplacesQueuedWrite(key(g_queue.back()), key(w))) {
         g_queue.back() = std::move(w);
         return;
     }
