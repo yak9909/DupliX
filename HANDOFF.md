@@ -16,10 +16,8 @@
   - **12/05: Task M は完了（`f60cd8f..f11c416`、再レビュー Approved）。** 残りの Minor 3 つ（graph.h の版の履歴のコメント、sep_x/y/z の展開の試験、旧名の拒否の試験で文言を確かめる）は台帳の Task M の行。Task 3 が終わったら、その Codex の続き（`continue_task_id`）で頼む。「{no current context}」は dev-log の表に足した（`de1fa91`）。
   - **12/05: Task 3・1g・4・5 は完了（〜`7db4c32`、どれもレビュー Approved）。** 経緯は台帳。
   - **Task 6（Float3 / Int3 Macro を Effect Controls とエディターに出す）は実装済み `896f01a`（核 5,336・台本 9 本 735 件・AE 3 本 PASS）。レビューは Needs fixes（`task-6-review.md`）。**
-    - I-1: 保存直後に同じ AE で aep を開き直すと AE が終了する（`ucrtbase.dll`、`0xc0000409`）。`app.open()` の中で AE が `effect param_index out of range` を出したあと `ucrtbase!abort`。試験は別の AE で開く手順に変えてある。dev-log の表に記録。
-    - Codex の調べ（`t20261205-134314-73`・`-135102-74`）は 2 回とも理由なく failed。新しい会話でも同じく failed になったので、会話の長さは原因ではない（未確定）。
-    - 取り残された試行の 3 回目で、開き直しの始め（`begin open`）で AE が終了した（再現した）。**Codex は 4 回続けて理由なく failed（`-134314-73`・`-135102-74`・`-135550-76`・`-140759-77`）。助言に従い、原因の切り分けは Claude が自分で `build/test/task6_fix_probe.ps1` で流す（-Revision base=7db4c32 / after=896f01a、-Mode common / original、-NoRowNames、-NoEditorScript。結果は `build/test/task6_ae_exit_20261205-134607/fix-runs.tsv`）。直しだけを Codex に頼む。** 途中の記録は `task-6-fix-report.md`。A: ドライブの空きが 3 GB しかない（調べのファイル 288 MB）。 次の 1 手: 終わったら差分を確かめ → Opus で再レビュー → Task 7。新しい会話を始めるときは `model: gpt-6.2-sol`・`effort: xhigh` を必ず渡す（省くと既定の別のモデルになる）。
-    - `dev_plugins/DupliX2.aex` は調べ用の Release の版に差し替わったまま。直しの作業で HEAD のビルドに戻させる（brief に書いた）。Codex の週間枠は 82%（13:40）。
+    - I-1: 保存直後に同じ AE で aep を開き直すと AE が終了する。**原因は確定（Claude の切り分け、14:21）: Task 6 の前からある不具合。エディターを開いたままプロジェクトを閉じると、そのインスタンスの SEQUENCE_SETDOWN が来ず、エディターが死んだエフェクトの参照で AEGP を呼んで AE が abort する。** 詳細は `task-6-fix-report.md` と dev-log。
+    - **直しは Codex `t20261205-142315-78`（新しい会話、gpt-6.2-sol）が作業中（`task-6-fix-brief.md`: エディターの直し、"graph was not committed" の調べ、Minor 1・2・4・5・6）。** 次の 1 手: 終わったら差分を確かめ → Opus で再レビュー → Task 7。Codex のターンは理由なく failed になることがある（12/05 に 4 回）。そのときは `continue_task_id` で続けさせる。`dev_plugins/DupliX2.aex` は `896f01a` の版（`43ED773A…`）に戻した。A: の空きは 3 GB。
     - その後 7 → 8 → 9。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
