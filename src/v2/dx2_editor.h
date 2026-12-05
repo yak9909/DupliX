@@ -8,14 +8,22 @@
 namespace dx2 {
 namespace ed {
 
+// An applied effect, found again in the current project each time it is used (dx2_editor.cpp).
+// `origin` names the effect: AE's copies of its sequence data each get a new `instance` but keep the origin.
+struct EffectTarget {
+    A_u_longlong origin = 0;        // also what the render's reports are keyed by (dx2::OriginId)
+    A_u_longlong instance = 0;      // the copy the command came from: preferred if two effects share the origin
+    A_long compId = 0;
+    AEGP_LayerIDVal layerId = 0;
+    AEGP_InstalledEffectKey effectKey = AEGP_InstalledEffectKey_NONE;
+};
+
 // The instance the editor edits, and its graph as the editor shows it.
 struct Session {
-    AEGP_EffectRefH eff = nullptr;  // kept while the editor is open; never used after its instance went away
-    A_u_longlong instance = 0;
-    A_u_longlong origin = 0;        // what the render's reports are keyed by (dx2::OriginId)
+    EffectTarget target;
     dx5::Graph graph;               // the editor's copy (written to AE by Commit)
     HWND wnd = nullptr;
-    bool closing = false;           // the window is gone: the idle hook disposes the reference after the writes
+    bool closing = false;           // the window is gone: the idle hook retires the session
 };
 Session* Current();  // nullptr if no editor is open
 

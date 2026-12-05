@@ -4445,11 +4445,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (w == kProblemTimer && s) {
             // the problems the render reported for this very graph (an older revision's are not shown)
             std::vector<std::string> p;
-            if (!Problems(s->origin, s->graph.revision, &p)) p = g_win.problems;
+            if (!Problems(s->target.origin, s->graph.revision, &p)) p = g_win.problems;
             if (p != g_win.problems) g_win.problems = p, Redraw();
             // the macros' values the last render read (shown on Macro nodes and where a macro is wired)
             MacroSnapshot macros;
-            if (MacroValues(s->origin, &macros) &&
+            if (MacroValues(s->target.origin, &macros) &&
                 (macros.known != g_win.macros.known || macros.values != g_win.macros.values)) {
                 g_win.macros = macros;
                 Redraw();

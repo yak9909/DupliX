@@ -115,6 +115,7 @@
             setTriplet(scene.fx, 152, [2, 3, 1]);
             effectControls(scene.comp);
             field(scene.fx, 3).setValue(42);  // runs the editor script and writes on the idle hook
+            app.scheduleTask("app.project.numItems", 2250, false);  // wake AE after the delayed test write is due
         } else if (step === "verify") {
             var scene = current();
             triplet(scene.fx, 110, [50, 60, 70]);
@@ -126,9 +127,14 @@
             scalarFixtures(scene.fx, "unchanged");
             render(scene.comp, 0);
             app.project.save(new File(out + "/macro3.aep"));
-            app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         } else if (step === "reopen") {
-            // The runner starts a fresh AE instance with a copy of the generated project.
+            // Queue a delayed preset on the closing instance. The saved fixture only has the macro3 graph.
+            field(current().fx, 3).setValue(43);
+            log("begin close");
+            check(app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES), true, "close project");
+            log("begin open");
+            app.open(new File(out + "/reopen.aep"));
+            log("open returned");
             var reopened = current();
             triplet(reopened.fx, 110, [50, 60, 70]);
             triplet(reopened.fx, 152, [2, 3, 1]);
@@ -138,6 +144,8 @@
             effectControls(reopened.comp);
         } else if (step === "reopened_render") {
             var reopened = current();
+            triplet(reopened.fx, 120, [11, 21, 31]);
+            triplet(reopened.fx, 162, [2, 3, 4]);
             render(reopened.comp, reopened.comp.frameDuration);
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         } else if (step === "previous") {

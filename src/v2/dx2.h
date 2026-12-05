@@ -118,8 +118,11 @@ void OpenEditor(PF_InData* in_data);
 // (a UI event's in-place change of the Arbitrary Data was not taken by AE: only the macros changed, 11/28).
 // `delayMs` holds the write back (tests: the script that asked is still running).
 void QueuePreset(PF_InData* in_data, int index, int delayMs = 0);
-// SEQUENCE_SETDOWN of an instance (any thread): its editor closes.
+// SEQUENCE_SETDOWN of an instance (any thread): logged only. The editor finds its effect in the current project
+// each time instead (the call does not come for every instance when a project closes).
 void EditorInstanceGone(A_u_longlong instance);
+// PF_Cmd_COMPLETELY_GENERAL: identify an applied effect found in the current project.
+void EditorQueryInstance(PF_InData* in_data, void* extra);
 // The idle hook (registered at GLOBAL_SETUP).
 A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleep);
 // Tests: DUPLIX2_TEST_SCRIPT=<file> runs that editor script on this instance through the editor (once per script

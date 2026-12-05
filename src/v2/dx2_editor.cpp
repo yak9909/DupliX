@@ -3,8 +3,8 @@
 //     returned from AEGP_SetStreamValue), as one undo group: the graph data, and the macros it set (Expose, presets)
 //   - after the write, PF_RefreshAllWindows (else the Overview and UPDATE_PARAMS_UI wait for another action)
 //   - the graph's revision: the idle hook compares it and reloads after AE's own undo
-//   - the editor follows its instance: SEQUENCE_SETDOWN (any thread) marks it gone; its effect reference is never
-//     used after that (AE crashed in P0 when it was)
+//   - project close can omit SEQUENCE_SETDOWN for the editor's instance. Find it in the current project before
+//     using an effect reference, and keep that reference only for the current operation.
 // The window itself is dx2_editor_win.cpp.
 //
 // Tests: DUPLIX2_TEST_SCRIPT=<file> opens the editor on an instance when its Random Seed changes and runs that
@@ -14,17 +14,17 @@
 #include <algorithm>
 #include <chrono>
 #include <fstream>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <sstream>
+#include <type_traits>
 
 namespace dx2 {
 namespace {
 
 struct Write {
-    AEGP_EffectRefH eff = nullptr;
-    bool ownsEff = false;           // disposed after the write (a test's own reference)
-    A_u_longlong instance = 0;
+    ed::EffectTarget target;
     std::string text;               // the new graph data
     std::vector<dx5::MacroWrite> macros;
     std::string why;
@@ -36,22 +36,20 @@ struct Write {
 // The drag whose writes were done last, and how many: its last write (at the release) first undoes them all, so that
 // a drag is one undo step however many times it was written (main thread). Not before each write: AE's Undo took the
 // mouse from the editor, which ended the drag at its second write (11/30).
-AEGP_EffectRefH g_dragEff = nullptr;
+A_u_longlong g_dragOrigin = 0;
 uint64_t g_dragDone = 0;
 int g_dragWrites = 0;
 
-std::mutex g_mu;                 // the queue and g_gone (SEQUENCE_SETDOWN may come on a render thread)
+std::mutex g_mu;                 // the queue
 std::vector<Write> g_queue;
-std::set<A_u_longlong> g_gone;   // instances whose SEQUENCE_SETDOWN came
 ed::Session* g_session = nullptr;  // main thread only
-std::vector<ed::Session*> g_old;    // closed editors whose writes may still be queued (main thread only)
 int g_undo = 0;                  // AE commands asked by the editor: +1 undo, -1 redo (main thread)
 
-bool Gone(A_u_longlong inst)
-{
-    std::lock_guard<std::mutex> lk(g_mu);
-    return g_gone.count(inst) != 0;
-}
+// What PF_Cmd_COMPLETELY_GENERAL answers to FindEffect: the instance AE called, and its origin.
+struct Identity {
+    A_u_longlong instance = 0, origin = 0;
+};
+thread_local Identity* g_identityQuery = nullptr;
 
 AEGP_StreamRefH Stream(AEGP_EffectRefH eff, int index)
 {
@@ -79,30 +77,167 @@ bool ReadGraphText(AEGP_EffectRefH eff, std::string* out)
     return ok;
 }
 
-void DisposeEffect(AEGP_EffectRefH eff)
+struct EffectDisposer {
+    void operator()(AEGP_EffectRefH eff) const
+    {
+        Suite<AEGP_EffectSuite4> es(g_pica, kAEGPEffectSuite, kAEGPEffectSuiteVersion4);
+        if (es) es->AEGP_DisposeEffect(eff);
+    }
+};
+using EffectRef = std::unique_ptr<std::remove_pointer_t<AEGP_EffectRefH>, EffectDisposer>;
+
+EffectRef EffectFromCommand(PF_InData* in_data)
 {
-    Suite<AEGP_EffectSuite4> es(g_pica, kAEGPEffectSuite, kAEGPEffectSuiteVersion4);
-    if (es && eff) es->AEGP_DisposeEffect(eff);
+    Suite<AEGP_PFInterfaceSuite1> pfi(in_data->pica_basicP, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    AEGP_EffectRefH eff = nullptr;
+    if (!pfi || pfi->AEGP_GetNewEffectForEffect(g_pluginId, in_data->effect_ref, &eff)) return {};
+    return EffectRef(eff);
 }
 
-// One undo step: the graph data and the macros that go with it.
-void DoWrite(const Write& w)
+ed::EffectTarget TargetOf(PF_InData* in_data, AEGP_EffectRefH eff)
 {
+    Suite<AEGP_PFInterfaceSuite1> pfi(in_data->pica_basicP, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
+    Suite<AEGP_LayerSuite9> ls(g_pica, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_CompSuite12> cs(g_pica, kAEGPCompSuite, kAEGPCompSuiteVersion12);
+    Suite<AEGP_ItemSuite9> is(g_pica, kAEGPItemSuite, kAEGPItemSuiteVersion9);
+    Suite<AEGP_EffectSuite4> es(g_pica, kAEGPEffectSuite, kAEGPEffectSuiteVersion4);
+    ed::EffectTarget target;
+    AEGP_LayerH layer = nullptr;
+    AEGP_CompH comp = nullptr;
+    AEGP_ItemH item = nullptr;
+    if (!pfi || !ls || !cs || !is || !es || pfi->AEGP_GetEffectLayer(in_data->effect_ref, &layer) || !layer ||
+        ls->AEGP_GetLayerParentComp(layer, &comp) || !comp || cs->AEGP_GetItemFromComp(comp, &item) || !item ||
+        is->AEGP_GetItemID(item, &target.compId) || ls->AEGP_GetLayerID(layer, &target.layerId) ||
+        es->AEGP_GetInstalledKeyFromLayerEffect(eff, &target.effectKey)) return {};
+    target.instance = InstanceId(in_data);
+    target.origin = OriginId(in_data);
+    return target;
+}
+
+// The effect of `target` in the current project, or none (its project was closed, or it was deleted). Not
+// SEQUENCE_SETDOWN: it does not come for every instance when a project closes, and AE's copies of the sequence data
+// (the render's) are set down while the effect stays.
+// `*unknown` (if given) is set when the project could not be read now (AEGP fails while a script runs, 12/05): the
+// effect may still be there, so that is not a reason to close the editor or drop a write.
+EffectRef FindEffect(const ed::EffectTarget& target, bool* unknown = nullptr)
+{
+    if (unknown) *unknown = false;
+    // why it was not found, logged when it changes (TendSession asks on every idle call)
+    static std::string lastWhy;
+    auto fail = [&](const std::string& why) {
+        if (why != lastWhy) Log("find effect %llu: %s", target.origin, why.c_str());
+        lastWhy = why;
+        return EffectRef();
+    };
+    auto cannotRead = [&](const std::string& why) {
+        if (unknown) *unknown = true;
+        return fail("the project cannot be read now (" + why + ")");
+    };
+    if (!target.origin) return fail("no origin");
+    Suite<AEGP_ProjSuite6> ps(g_pica, kAEGPProjSuite, kAEGPProjSuiteVersion6);
+    Suite<AEGP_ItemSuite9> is(g_pica, kAEGPItemSuite, kAEGPItemSuiteVersion9);
+    Suite<AEGP_CompSuite12> cs(g_pica, kAEGPCompSuite, kAEGPCompSuiteVersion12);
+    Suite<AEGP_LayerSuite9> ls(g_pica, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    Suite<AEGP_EffectSuite4> es(g_pica, kAEGPEffectSuite, kAEGPEffectSuiteVersion4);
+    A_long projects = 0;
+    AEGP_ProjectH project = nullptr;
+    AEGP_ItemH item = nullptr;
+    if (!ps || !is || !cs || !ls || !es) return cannotRead("suites");
+    A_Err e = ps->AEGP_GetNumProjects(&projects);
+    if (e || projects == 0) return cannotRead("GetNumProjects " + std::to_string(e) + ", " + std::to_string(projects));
+    if ((e = ps->AEGP_GetProjectByIndex(0, &project)) || !project) return cannotRead("GetProjectByIndex " + std::to_string(e));
+    if ((e = is->AEGP_GetFirstProjItem(project, &item))) return cannotRead("GetFirstProjItem " + std::to_string(e));
+    while (item) {
+        A_long id = 0;
+        AEGP_ItemH next = nullptr;
+        if (!is->AEGP_GetItemID(item, &id) && id == target.compId) break;
+        if ((e = is->AEGP_GetNextProjItem(project, item, &next))) return cannotRead("GetNextProjItem " + std::to_string(e));
+        item = next;
+    }
+    AEGP_ItemType type = AEGP_ItemType_NONE;
+    AEGP_CompH comp = nullptr;
+    AEGP_LayerH layer = nullptr;
+    A_long count = 0;
+    if (!item || is->AEGP_GetItemType(item, &type) || type != AEGP_ItemType_COMP ||
+        cs->AEGP_GetCompFromItem(item, &comp) || !comp || ls->AEGP_GetLayerFromLayerID(comp, target.layerId, &layer) ||
+        !layer || es->AEGP_GetLayerNumEffects(layer, &count))
+        return fail("no comp " + std::to_string(target.compId) + " layer " + std::to_string(target.layerId));
+
+    // Comp and layer IDs can repeat when an AEP is reopened; origins are new in each session (sequence setup).
+    // Scan the layer's effects so changing their order keeps the editor on its effect. The command that opened the
+    // editor may have come from a copy of the sequence data (another instance, the same origin) while AE answers
+    // here from the effect's own, so the origin is matched; the instance only picks between effects that share
+    // an origin (a duplicated effect may keep it: not checked).
+    EffectRef found;
+    struct Seen {
+        A_long index;
+        A_Err err;
+        Identity id;
+    };
+    std::vector<Seen> seen;  // for the log when it is not found
+    for (A_long i = 0; i < count; ++i) {
+        AEGP_EffectRefH handle = nullptr;
+        if (es->AEGP_GetLayerEffectByIndex(g_pluginId, layer, i, &handle) || !handle) continue;
+        EffectRef eff(handle);
+        AEGP_InstalledEffectKey key = AEGP_InstalledEffectKey_NONE;
+        if (es->AEGP_GetInstalledKeyFromLayerEffect(eff.get(), &key) || key != target.effectKey) continue;
+        Identity id;
+        const A_Time t{0, 1};
+        g_identityQuery = &id;
+        const A_Err err = es->AEGP_EffectCallGeneric(g_pluginId, eff.get(), &t, PF_Cmd_COMPLETELY_GENERAL, &id);
+        g_identityQuery = nullptr;
+        seen.push_back({i, err, id});
+        if (err || id.origin != target.origin) continue;
+        if (id.instance == target.instance) {
+            lastWhy.clear();
+            return eff;
+        }
+        if (!found) found = std::move(eff);
+    }
+    if (found) {
+        lastWhy.clear();
+        return found;
+    }
+    std::string why = "not among the layer's " + std::to_string(count) + " effect(s):";
+    for (const Seen& s : seen)
+        why += " [" + std::to_string(s.index) + ": err " + std::to_string(s.err) + ", instance " +
+               std::to_string(s.id.instance) + ", origin " + std::to_string(s.id.origin) + "]";
+    return fail(why);
+}
+
+// One undo step: the graph data and the macros that go with it. Returns false if it is to be tried again later
+// (the project cannot be read now).
+bool DoWrite(const Write& w)
+{
+    bool unknown = false;
+    EffectRef effect = FindEffect(w.target, &unknown);
+    if (unknown) return false;
+    if (!effect) {
+        Log("write (%s): effect %llu is no longer in the current project, dropped", w.why.c_str(), w.target.origin);
+        return true;
+    }
     const auto t0 = std::chrono::steady_clock::now();
     Suite<AEGP_UtilitySuite6> util(g_pica, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6);
     Suite<AEGP_StreamSuite6> ss(g_pica, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
     Suite<AEGP_KeyframeSuite5> ks(g_pica, kAEGPKeyframeSuite, kAEGPKeyframeSuiteVersion5);
-    if (!util || !ss) return;
+    if (!util || !ss) return true;
     // a drag's last write: the writes made while it was dragged are undone first (one undo step for the drag, 11/30)
     int undone = 0;
-    const bool sameDrag = w.drag && w.drag == g_dragDone && w.eff == g_dragEff;
+    const bool sameDrag = w.drag && w.drag == g_dragDone && w.target.origin == g_dragOrigin;
     if (sameDrag && !w.live) {
+        effect.reset();
         Suite<AEGP_CommandSuite1> cs(g_pica, kAEGPCommandSuite, kAEGPCommandSuiteVersion1);
         for (; cs && undone < g_dragWrites && !cs->AEGP_DoCommand(16); undone++) {}  // Edit > Undo
+        effect = FindEffect(w.target);
+        g_dragDone = 0, g_dragWrites = 0, g_dragOrigin = 0;
+        if (!effect) {
+            Log("write (%s): effect %llu went away during undo, dropped", w.why.c_str(), w.target.origin);
+            return true;
+        }
     }
     A_Err eStart = util->AEGP_StartUndoGroup("Edit DupliX Graph");
     A_Err eGraph = -1;
-    AEGP_StreamRefH st = Stream(w.eff, P_GRAPH);
+    AEGP_StreamRefH st = Stream(effect.get(), P_GRAPH);
     AEGP_StreamValue2 v{};
     A_Time t{0, 1};
     if (st && !ss->AEGP_GetNewStreamValue(g_pluginId, st, AEGP_LTimeMode_LayerTime, &t, FALSE, &v)) {
@@ -120,7 +255,7 @@ void DoWrite(const Write& w)
     // the hidden revision: its change makes AE draw the frame again (the graph data's does not)
     int revSet = 0;
     if (!eGraph) {
-        AEGP_StreamRefH rs = Stream(w.eff, P_REVISION);
+        AEGP_StreamRefH rs = Stream(effect.get(), P_REVISION);
         AEGP_StreamValue2 rv{};
         if (rs && !ss->AEGP_GetNewStreamValue(g_pluginId, rs, AEGP_LTimeMode_LayerTime, &t, FALSE, &rv)) {
             // a number it never had in this session: after a drag's write was undone the value is back where it was,
@@ -143,7 +278,7 @@ void DoWrite(const Write& w)
         const double values[] = {m.value3.x, m.value3.y, m.value3.z};
         macroStreams += count;
         for (int axis = 0; axis < count; ++axis) {
-            AEGP_StreamRefH ms = Stream(w.eff, MacroValueParam(m.kind, m.k, axis));
+            AEGP_StreamRefH ms = Stream(effect.get(), MacroValueParam(m.kind, m.k, axis));
             if (!ms) continue;
             A_long nk = 0;
             if (ks) ks->AEGP_GetStreamNumKFs(ms, &nk);
@@ -169,7 +304,7 @@ void DoWrite(const Write& w)
         const std::shared_ptr<const dx5::Graph> ng = GraphOfText(w.text);
         const uint32_t usedM = dx5::UsedMacros(*ng), usedI = dx5::UsedIntMacros(*ng);
         auto show = [&](int index) {
-            AEGP_StreamRefH s = Stream(w.eff, index);
+            AEGP_StreamRefH s = Stream(effect.get(), index);
             if (!s) return;
             if (ds && !ds->AEGP_SetDynamicStreamFlag(s, AEGP_DynStreamFlag_HIDDEN, FALSE, FALSE)) shown++;
             ss->AEGP_DisposeStream(s);
@@ -193,11 +328,12 @@ void DoWrite(const Write& w)
         }
     }
     A_Err eEnd = util->AEGP_EndUndoGroup();
+    effect.reset();
     if (!eGraph && w.live) {
         g_dragWrites = sameDrag ? g_dragWrites + 1 : 1;
-        g_dragDone = w.drag, g_dragEff = w.eff;
+        g_dragDone = w.drag, g_dragOrigin = w.target.origin;
     } else {
-        g_dragDone = 0, g_dragWrites = 0;
+        g_dragDone = 0, g_dragWrites = 0, g_dragOrigin = 0;
     }
     // the Overview and UPDATE_PARAMS_UI at once (P0)
     Suite<PF_AdvAppSuite2> adv(g_pica, kPFAdvAppSuite, kPFAdvAppSuiteVersion2);
@@ -206,45 +342,60 @@ void DoWrite(const Write& w)
         w.why.c_str(), w.live ? ", live" : "", w.text.size(), (int)eStart, (int)eGraph, (int)eEnd, revSet ? "set" : "NOT set", macrosSet,
         macroStreams, shown, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
         undone ? (" (the drag's " + std::to_string(undone) + " write(s) undone first)").c_str() : "");
-}
-
-bool QueuedFor(AEGP_EffectRefH eff)
-{
-    std::lock_guard<std::mutex> lk(g_mu);
-    for (const Write& w : g_queue)
-        if (w.eff == eff) return true;
-    return false;
-}
-
-// A closed session lets its reference go once its writes are done. Returns true if it was deleted.
-bool Retire(ed::Session* s)
-{
-    if (QueuedFor(s->eff)) return false;
-    const bool gone = Gone(s->instance);
-    if (!gone) DisposeEffect(s->eff);  // the reference of an instance that went away is not touched (P0)
-    Log("editor: session closed (instance %llu%s)", (unsigned long long)s->instance, gone ? ", gone" : "");
-    delete s;
     return true;
 }
 
-// The editor's session after the writes: AE's undo noticed (by the revision), the reference let go when closed.
+bool QueuedFor(A_u_longlong origin)
+{
+    std::lock_guard<std::mutex> lk(g_mu);
+    for (const Write& w : g_queue)
+        if (w.target.origin == origin) return true;
+    return false;
+}
+
+// `gone`: the effect is no longer in the current project; its queued writes are dropped.
+void CloseSession(bool gone)
+{
+    ed::Session* s = g_session;
+    g_session = nullptr;
+    const A_u_longlong origin = s->target.origin;
+    if (gone) {
+        std::lock_guard<std::mutex> lk(g_mu);
+        g_queue.erase(std::remove_if(g_queue.begin(), g_queue.end(), [origin](const Write& w) {
+            if (w.target.origin != origin) return false;
+            Log("write (%s): effect %llu is no longer in the current project, dropped", w.why.c_str(), origin);
+            return true;
+        }), g_queue.end());
+        if (g_dragOrigin == origin) g_dragDone = 0, g_dragWrites = 0, g_dragOrigin = 0;
+    }
+    g_undo = 0;
+    if (s->wnd) DestroyWindow(s->wnd);
+    Log("editor: session closed (effect %llu%s)", origin, gone ? ", gone" : "");
+    delete s;
+}
+
+// Reload after AE's undo, or close the editor when the effect leaves the current project.
 void TendSession()
 {
-    g_old.erase(std::remove_if(g_old.begin(), g_old.end(), Retire), g_old.end());
     ed::Session* s = g_session;
     if (!s) return;
-    const bool gone = Gone(s->instance);
-    if (s->closing || gone) {
-        if (gone && s->wnd) PostMessageA(s->wnd, WM_CLOSE, 0, 0);
-        if (!s->closing) return;
-        g_session = nullptr;
-        if (!Retire(s)) g_old.push_back(s);
+    if (s->closing) {
+        CloseSession(false);
         return;
     }
-    if (QueuedFor(s->eff)) return;  // our own write comes first
+    bool unknown = false;
+    EffectRef effect = FindEffect(s->target, &unknown);
+    if (unknown) return;  // asked again at the next idle call
+    if (!effect) {
+        CloseSession(true);
+        return;
+    }
+    if (QueuedFor(s->target.origin)) return;  // our own write comes first
     std::string text;
+    const bool read = ReadGraphText(effect.get(), &text);
+    effect.reset();
     dx5::Graph g;
-    if (!ReadGraphText(s->eff, &text) || !dx5::Parse(text, &g)) return;
+    if (!read || !dx5::Parse(text, &g)) return;
     if (g.revision != s->graph.revision) {
         Log("editor: the graph changed outside the editor: revision %u -> %u (reloaded)", (unsigned)s->graph.revision,
             (unsigned)g.revision);
@@ -257,38 +408,35 @@ void TendSession()
 ed::Session* Open(PF_InData* in_data)
 {
     const A_u_longlong inst = InstanceId(in_data);
-    if (g_session && g_session->instance == inst && !g_session->closing) {
+    if (g_session && g_session->target.origin == OriginId(in_data) && !g_session->closing) {
         if (g_session->wnd) SetForegroundWindow(g_session->wnd);
         return g_session;
     }
-    if (g_session) {
-        // one editor at a time: the other instance's closes (its queued writes are still done, then it lets go)
-        if (g_session->wnd) DestroyWindow(g_session->wnd);
-        g_session->wnd = nullptr;
-        g_session->closing = true;
-        g_old.push_back(g_session);
-        g_session = nullptr;
-    }
-    Suite<AEGP_PFInterfaceSuite1> pfi(in_data->pica_basicP, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
-    AEGP_EffectRefH eff = nullptr;
-    if (!pfi || pfi->AEGP_GetNewEffectForEffect(g_pluginId, in_data->effect_ref, &eff) || !eff) {
+    if (g_session) CloseSession(false);  // queued writes carry their own target
+    EffectRef effect = EffectFromCommand(in_data);
+    if (!effect) {
         Log("editor: no effect reference");
         return nullptr;
     }
+    const ed::EffectTarget target = TargetOf(in_data, effect.get());
+    if (!target.origin) {
+        Log("editor: no effect identity");
+        return nullptr;
+    }
     auto* s = new ed::Session();
-    s->eff = eff;
-    s->instance = inst;
-    s->origin = OriginId(in_data);
+    s->target = target;
     std::string text;
-    if (!ReadGraphText(eff, &text) || !dx5::Parse(text, &s->graph)) s->graph = dx5::DefaultPreset().graph;
+    const bool read = ReadGraphText(effect.get(), &text);
+    effect.reset();
+    if (!read || !dx5::Parse(text, &s->graph)) s->graph = dx5::DefaultPreset().graph;
     g_session = s;
     // owned by AE's main window: it stays above it and goes with it
     void* owner = nullptr;
     Suite<AEGP_UtilitySuite6> util(g_pica, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6);
     if (util) util->AEGP_GetMainHWND(&owner);
     s->wnd = ed::CreateEditorWindow(s, (HWND)owner);
-    Log("editor: opened on instance %llu (revision %u, window %p)", (unsigned long long)inst, (unsigned)s->graph.revision,
-        (void*)s->wnd);
+    Log("editor: opened on instance %llu (effect %llu, revision %u, window %p)", (unsigned long long)inst,
+        (unsigned long long)target.origin, (unsigned)s->graph.revision, (void*)s->wnd);
     if (!s->wnd) s->closing = true;
     // tests: DUPLIX2_EDITOR_TEST=<file> drives the editor as a user would, once (dx2_editor_win.cpp's test script)
     static bool tested = false;
@@ -312,8 +460,7 @@ void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros, uint64_
     if (!s) return;
     s->graph.revision++;
     Write w;
-    w.eff = s->eff;
-    w.instance = s->instance;
+    w.target = s->target;
     w.text = dx5::Serialize(s->graph);
     w.macros = macros;
     w.why = why;
@@ -321,7 +468,8 @@ void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros, uint64_
     w.live = live;
     std::lock_guard<std::mutex> lk(g_mu);
     // a drag's write still queued is replaced by its next one (the idle hook comes about 10 times a second)
-    if (drag && !g_queue.empty() && g_queue.back().drag == drag && g_queue.back().live && g_queue.back().eff == w.eff) {
+    if (drag && !g_queue.empty() && g_queue.back().drag == drag && g_queue.back().live &&
+        g_queue.back().target.instance == w.target.origin) {
         g_queue.back() = std::move(w);
         return;
     }
@@ -341,15 +489,19 @@ void WindowGone(Session* s)
 
 void EditorInstanceGone(A_u_longlong instance)
 {
-    if (!instance) return;
-    Log("sequence setdown: instance %llu", (unsigned long long)instance);
-    std::lock_guard<std::mutex> lk(g_mu);
-    g_gone.insert(instance);
+    if (instance) Log("sequence setdown: instance %llu", (unsigned long long)instance);
+}
+
+void EditorQueryInstance(PF_InData* in_data, void* extra)
+{
+    if (!g_identityQuery || extra != g_identityQuery) return;
+    g_identityQuery->instance = InstanceId(in_data);
+    g_identityQuery->origin = OriginId(in_data);
 }
 
 namespace {
 // The queued writes that are due, done now (main thread)
-void WriteDue()
+void WriteDue(bool trace)
 {
     std::vector<Write> todo;
     {
@@ -358,17 +510,14 @@ void WriteDue()
         std::vector<Write> later;
         for (Write& w : g_queue) (w.notBefore <= now ? todo : later).push_back(std::move(w));
         g_queue.swap(later);
-        // a write for an instance that went away is dropped, and its reference is not touched
-        for (Write& w : todo)
-            if (g_gone.count(w.instance)) {
-                Log("write (%s): the instance went away, dropped", w.why.c_str());
-                w.eff = nullptr;
-            }
     }
-    for (Write& w : todo) {
-        if (!w.eff) continue;
-        DoWrite(w);
-        if (w.ownsEff) DisposeEffect(w.eff);
+    for (size_t i = 0; i < todo.size(); ++i) {
+        if (trace) Log("idle: applying queued write (%s)", todo[i].why.c_str());
+        if (DoWrite(todo[i])) continue;
+        // the project cannot be read now: this write and the ones after it wait, in order, for the next idle call
+        std::lock_guard<std::mutex> lk(g_mu);
+        g_queue.insert(g_queue.begin(), std::make_move_iterator(todo.begin() + i), std::make_move_iterator(todo.end()));
+        return;
     }
 }
 }  // namespace
@@ -389,16 +538,23 @@ void WriteLiveNow()
 }
 }  // namespace ed
 
+static void Idle(A_long* max_sleep);
+
+// A C++ exception must not go on into AE (it ends AE: 0xc0000409, Task 6 review).
 A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleep)
 {
-    WriteDue();
-    if (g_undo) {
-        Suite<AEGP_CommandSuite1> cs(g_pica, kAEGPCommandSuite, kAEGPCommandSuiteVersion1);
-        for (; cs && g_undo > 0; g_undo--) cs->AEGP_DoCommand(16);    // Edit > Undo
-        for (; cs && g_undo < 0; g_undo++) cs->AEGP_DoCommand(2035);  // Edit > Redo
-        g_undo = 0;
+    try {
+        Idle(max_sleep);
+    } catch (const std::exception& e) {
+        Log("idle: exception: %s", e.what());
+    } catch (...) {
+        Log("idle: exception");
     }
-    TendSession();
+    return A_Err_NONE;
+}
+
+static void Idle(A_long* max_sleep)
+{
     // tests: DUPLIX2_IDLE_LOG=1 logs that AE's main loop is alive (once every 2 s)
     static auto lastBeat = std::chrono::steady_clock::now();
     static const bool beat = GetEnvironmentVariableA("DUPLIX2_IDLE_LOG", nullptr, 0) > 0;
@@ -406,8 +562,21 @@ A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleep)
         lastBeat = std::chrono::steady_clock::now();
         Log("idle: alive (editor %s)", g_session ? (g_session->wnd ? "open" : "closing") : "none");
     }
+    WriteDue(beat);
+    bool unknown = false;
+    // the undo waits for the next idle call while the project cannot be read
+    if (g_undo && (!g_session || FindEffect(g_session->target, &unknown) || !unknown)) {
+        const int undo = g_undo;
+        g_undo = 0;
+        // FindEffect again: its reference is not kept across AE's commands
+        if (g_session && FindEffect(g_session->target)) {
+            Suite<AEGP_CommandSuite1> cs(g_pica, kAEGPCommandSuite, kAEGPCommandSuiteVersion1);
+            for (int n = undo; cs && n > 0; --n) cs->AEGP_DoCommand(16);    // Edit > Undo
+            for (int n = undo; cs && n < 0; ++n) cs->AEGP_DoCommand(2035);  // Edit > Redo
+        }
+    }
+    TendSession();
     if (g_session && max_sleep && *max_sleep > 6) *max_sleep = 6;  // the editor is open: come back soon (1/10 s)
-    return A_Err_NONE;
 }
 
 void OpenEditor(PF_InData* in_data) { Open(in_data); }
@@ -416,21 +585,25 @@ void QueuePreset(PF_InData* in_data, int index, int delayMs)
 {
     if (index < 0 || index >= (int)dx5::Presets().size()) return;
     const dx5::PresetInfo& info = dx5::Presets()[index];
-    Suite<AEGP_PFInterfaceSuite1> pfi(in_data->pica_basicP, kAEGPPFInterfaceSuite, kAEGPPFInterfaceSuiteVersion1);
-    AEGP_EffectRefH eff = nullptr;
-    if (!pfi || pfi->AEGP_GetNewEffectForEffect(g_pluginId, in_data->effect_ref, &eff) || !eff) {
+    EffectRef effect = EffectFromCommand(in_data);
+    if (!effect) {
         Log("preset %s: no effect reference", info.name);
         return;
     }
+    const ed::EffectTarget target = TargetOf(in_data, effect.get());
+    if (!target.origin) {
+        Log("preset %s: no effect identity", info.name);
+        return;
+    }
     std::string text;
+    const bool read = ReadGraphText(effect.get(), &text);
+    effect.reset();
     dx5::Graph old;
-    const uint32_t rev = ReadGraphText(eff, &text) && dx5::Parse(text, &old) ? old.revision : 0;
+    const uint32_t rev = read && dx5::Parse(text, &old) ? old.revision : 0;
     dx5::Preset p = info.make();
     p.graph.revision = rev + 1;  // an open editor sees the change and reloads
     Write w;
-    w.eff = eff;
-    w.ownsEff = true;
-    w.instance = InstanceId(in_data);
+    w.target = target;
     w.text = dx5::Serialize(p.graph);
     w.macros = p.macros;
     w.why = std::string("preset ") + info.name;

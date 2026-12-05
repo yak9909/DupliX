@@ -303,6 +303,9 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
             ForgetRowNames(in_data);
             SequenceSetdown(in_data, out_data);
             break;
+        case PF_Cmd_COMPLETELY_GENERAL:
+            EditorQueryInstance(in_data, extra);
+            break;
         case PF_Cmd_UPDATE_PARAMS_UI:
             if (UpdateParamsUI(in_data, params)) out_data->out_flags |= PF_OutFlag_REFRESH_UI;
             break;

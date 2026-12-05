@@ -49,7 +49,36 @@ struct Instance {
 };
 std::mutex g_mu;
 std::map<A_u_longlong, Instance> g_inst;
-std::atomic<A_u_longlong> g_nextId{1};
+// Ids start at random high bits in each AE session: they are saved in the aep (sequence data), and an aep from another
+// session must not bring an origin that is live in this one.
+A_u_longlong FirstId()
+{
+    LARGE_INTEGER t{};
+    QueryPerformanceCounter(&t);
+    A_u_longlong x = (A_u_longlong)t.QuadPart ^ ((A_u_longlong)GetCurrentProcessId() << 20) ^ GetTickCount64();
+    x ^= x >> 33, x *= 0xff51afd7ed558ccdULL, x ^= x >> 33;  // mixed
+    return (x & 0x7fffffff00000000ULL) | 1;
+}
+std::atomic<A_u_longlong> g_nextId{FirstId()};
+
+// The live instances (main and render threads): which origin each has, and its handle. Sequence setup on the handle of
+// a live instance replaces it (AE re-sets up an instance in place when it saves, with no setdown before).
+struct LiveSeq {
+    PF_Handle handle;
+    A_u_longlong origin;
+};
+std::mutex g_seqMu;
+std::map<A_u_longlong, LiveSeq> g_live;
+// the origin given to sequence data read from an aep, by the origin it was saved with (its other copies, such as the
+// render thread's, are also read from the aep and get the same one)
+std::map<A_u_longlong, A_u_longlong> g_loaded;
+
+bool OriginLive(A_u_longlong origin)  // g_seqMu held
+{
+    for (const auto& kv : g_live)
+        if (kv.second.origin == origin) return true;
+    return false;
+}
 // which Layer rows are set, per instance: read in UPDATE_PARAMS_UI (AEGP), shown by the Overview, which draws without
 // AEGP (AEGP from a custom UI's drawing: AE's alert "{no current context}" at times, 12/01)
 std::mutex g_layersMu;
@@ -235,16 +264,42 @@ PF_Err SequenceSetup(PF_InData* in_data, PF_OutData* out_data)
         if (!h) return PF_Err_OUT_OF_MEMORY;
     }
     SeqData* sd = (SeqData*)PF_LOCK_HANDLE(h);
-    const bool copy = h == in_data->sequence_data && sd->magic == kSeqMagic && sd->origin;
+    const bool had = h == in_data->sequence_data && sd->magic == kSeqMagic && sd->origin;
+    const A_u_longlong inId = had ? sd->id : 0, inOrigin = had ? sd->origin : 0;
     sd->magic = kSeqMagic;
     sd->id = g_nextId.fetch_add(1);  // a loaded or duplicated instance starts with nothing remembered
-    // a copy (the render's, 11/30) keeps the instance it was copied from: its reports reach that instance's editor
-    if (!copy) sd->origin = sd->id;
+    // A copy of a live instance (the render's, 11/30; the one AE makes when it saves) keeps its origin: its reports
+    // reach that instance's editor, and the editor finds the effect by it. Sequence data read from an aep (in this
+    // AE session too, after its project was closed) gets a new origin: the editor of the closed project must not take
+    // the reopened effect for its own (12/05).
+    const char* how = "new";
+    {
+        std::lock_guard<std::mutex> lk(g_seqMu);
+        if (!had) {
+            sd->origin = sd->id;
+        } else if (OriginLive(inOrigin)) {
+            sd->origin = inOrigin;
+            how = "a copy";
+        } else {
+            const auto it = g_loaded.find(inOrigin);
+            if (it != g_loaded.end() && OriginLive(it->second)) {
+                sd->origin = it->second;
+            } else {
+                sd->origin = sd->id;
+                g_loaded[inOrigin] = sd->id;
+            }
+            how = "read from an aep";
+        }
+        const auto old = g_live.find(inId);
+        if (had && old != g_live.end() && old->second.handle == h) g_live.erase(old);  // re-set up in place
+        g_live[sd->id] = {h, sd->origin};
+    }
     const A_u_longlong id = sd->id, origin = sd->origin;
     PF_UNLOCK_HANDLE(h);
     out_data->sequence_data = h;
     static std::atomic<int> logged{0};
-    if (logged++ < 8) Log("sequence setup: instance %llu (from %llu%s)", id, origin, copy ? ", a copy" : "");
+    if (logged++ < 64)
+        Log("sequence setup: instance %llu (origin %llu, %s; was instance %llu origin %llu)", id, origin, how, inId, inOrigin);
     return PF_Err_NONE;
 }
 
@@ -273,6 +328,8 @@ void SequenceSetdown(PF_InData* in_data, PF_OutData* out_data)
         if (id) g_inst.erase(id);
         std::lock_guard<std::mutex> lk2(g_layersMu);
         if (id) g_layersSet.erase(id);
+        std::lock_guard<std::mutex> lk3(g_seqMu);
+        if (id) g_live.erase(id);
     }
     if (in_data->sequence_data) {
         PF_DISPOSE_HANDLE(in_data->sequence_data);

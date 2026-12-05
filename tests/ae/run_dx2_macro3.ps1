@@ -15,7 +15,7 @@ if (Get-Process AfterFX, aerender -ErrorAction SilentlyContinue) { throw "AfterF
 if ($CheckPreviousLayout -and -not (Test-Path -LiteralPath $previous)) { throw "Record the previous-layout fixture first" }
 $exe = "C:\Program Files\Adobe\Adobe After Effects 2025\Support Files\AfterFX.exe"
 $jsx = Join-Path $env:TEMP ("duplix_dx2_macro3_" + [guid]::NewGuid().ToString("N") + ".jsx")
-$reopen = [IO.Path]::ChangeExtension($jsx, ".aep")
+$reopen = Join-Path $out "reopen.aep"
 $oldCopy = [IO.Path]::ChangeExtension($jsx, ".previous.aep")
 Copy-Item (Join-Path $PSScriptRoot "dx2_macro3.jsx") $jsx
 $script = Join-Path $out "editor_script.txt"
@@ -43,6 +43,8 @@ set p count.y 3
 set p count.z 4
 expose p spacing
 expose p count
+== seed 43 ==
+uipreset Circle
 '@
 $ae = $null
 function Start-FixtureAe([string]$project = "") {
@@ -52,6 +54,7 @@ function Start-FixtureAe([string]$project = "") {
     $env:DUPLIX_LOG = Join-Path $out "plugin.log"
     $env:DUPLIX2_DUMP = Join-Path $out "dump.txt"
     $env:DUPLIX2_TEXT_PROBE = '1'
+    $env:DUPLIX2_IDLE_LOG = '1'
     if (-not $project) {
         $env:DUPLIX2_TEST_SCRIPT = $script
         $env:DUPLIX2_SHOW_ALL = '1'
@@ -59,7 +62,7 @@ function Start-FixtureAe([string]$project = "") {
     try {
         $script:ae = Start-AeHidden -Exe $exe -Arguments $project
     } finally {
-        Remove-Item env:DUPLIX_LOG, env:DUPLIX2_DUMP, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX_TEST_DIR, env:DUPLIX2_SHOW_ALL, env:DUPLIX2_TEXT_PROBE -ErrorAction SilentlyContinue
+        Remove-Item env:DUPLIX_LOG, env:DUPLIX2_DUMP, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX_TEST_DIR, env:DUPLIX2_SHOW_ALL, env:DUPLIX2_TEXT_PROBE, env:DUPLIX2_IDLE_LOG -ErrorAction SilentlyContinue
     }
     $ready = $false
     $title = if ($project) { [IO.Path]::GetFileNameWithoutExtension($project) } else { "" }
@@ -102,16 +105,32 @@ try {
     do {
         $written = Test-Path $plog
         $written = $written -and (Select-String -Path $plog -Pattern 'dx2: write \(test script\)' -Quiet)
-        if (-not $written) { Start-Sleep -Milliseconds 500 }
+        if (-not $written) {
+            $alerts = Get-AeModalWindows -ProcessId $ae.Id | Where-Object { -not $_.Title -and $_.Text -match 'no current context' }
+            if ($alerts) { throw "AE blocked before the editor could commit the graph: $($alerts.Text)" }
+            Start-Sleep -Milliseconds 500
+        }
     } while (-not $written -and (Get-Date) -lt $deadline -and -not $ae.HasExited)
     if (-not $written) { throw "The editor did not commit the graph" }
     Send-Step "verify" 150
-    Stop-FixtureAe
+    function Get-EditorWindow {
+        Get-AeHiddenWindows -ProcessId $ae.Id | Where-Object Class -eq "DupliX2Editor"
+    }
+    if (-not (Get-EditorWindow)) { throw "The editor must still be open before closing the project" }
+    Write-Host "Closing and reopening the fixture in AE PID $($ae.Id) with the editor open"
     Move-Item -LiteralPath (Join-Path $out "dump.txt") -Destination (Join-Path $out "dump-before.txt")
     Copy-Item -LiteralPath (Join-Path $out "macro3.aep") -Destination $reopen
-    Start-FixtureAe $reopen
     Send-Step "reopen" 150
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-EditorWindow) -and -not $ae.HasExited -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 250
+    }
+    if ($ae.HasExited) { throw "AE exited after reopening the project ($($ae.ExitCode))" }
+    if (Get-EditorWindow) { throw "The previous project's editor stayed open after reopening" }
     Send-Step "reopened_render" 150
+    if (-not (Select-String -LiteralPath $plog -Pattern 'write \(preset Circle\): effect \d+ is no longer in the current project, dropped' -Quiet)) {
+        throw "The closing project's queued preset was not dropped"
+    }
     if ($CheckPreviousLayout) {
         Stop-FixtureAe
         Copy-Item -LiteralPath $previous -Destination $oldCopy
@@ -125,7 +144,7 @@ try {
     if (Test-Path (Join-Path $out "jsx.log")) { Get-Content (Join-Path $out "jsx.log") }
 }
 
-# The two AE processes write separate PreRender dumps. Measure the two X and three Y positions in each.
+# Measure the two X and three Y positions in the PreRender dumps before and after reopening.
 function Test-Grid([string]$file, [string]$time) {
     $blocks = (Get-Content -LiteralPath (Join-Path $out $file) -Raw) -split '(?m)(?=^t )'
     $stamp = [regex]::Escape($time)
