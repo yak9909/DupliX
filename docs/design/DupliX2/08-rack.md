@@ -79,6 +79,7 @@
 | **Merge** | レーン（上の「並べてつなぐ」） | `merge(x \|> points(1), x \|> circle(count: 3))` |
 | **Pick Layer** | Order、候補の行（Layers の行を写したもの）、Start at copy / Seed、Selection | `pick(…, from: layers)` |
 | **Orbit** | Rotation X / Y / Z、Selection | `orbit(rotation: …, selection: …)` |
+| **Align Outward** | Selection | `align_outward()` |
 | **Rotate** | Rotation X / Y / Z、Local Space、Selection | `rotate(rotation: …, local: true, selection: …)` |
 | **Scale** | Scale X / Y / Z（%）、Local Space、Selection | `scale(…)` |
 | **Move** | Position X / Y / Z、Selection | `move(…)` |

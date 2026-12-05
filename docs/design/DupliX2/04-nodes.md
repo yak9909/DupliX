@@ -15,25 +15,26 @@
 
 | グループ | 入力（**太字**は構造の入力） | 残す名前付きの属性 |
 |---|---|---|
-| Grid | **Count**（int3、既定 (5, 5, 1)）、Spacing（float3） | `ix`・`iy`・`iz`、`u`・`v`・`w` |
-| Circle | **Count**、Radius、Start Angle、Sweep、**Align**（Off / Outward、既定 Off） | `angle`、`t`、`normal`（外向きの単位ベクトル） |
-| Line | **Count**、Length、Angle | `t`、`normal`（線の左手側） |
+| Grid | **Count X**・**Count Y**（Int、既定 5）、Spacing X・Spacing Y | `ix`・`iy`、`u`・`v` |
+| Circle | **Count**、Radius、Sweep（弧の広さ。決まった向きを中心に左右対称に置く） | `angle`、`t`、`normal`（外向きの単位ベクトル） |
+| Line | **Count**、Offset（float3。1 つごとのずれ） | `t` |
 | Polar | **Rings**、**Count**、Radius、Step | `ring`、`ix`、`angle` |
 | Fibonacci | **Count**、Radius、**Shape**（円盤 / 球） | `angle`、`t`、`h` |
 | Sphere | **Rows**、**Cols**、Radius | `row`、`ix`、`lat`、`lon` |
 | Point | **Count**（全部を原点に置く） | |
 | Spiral・Rose・Torus | 各配置の数と大きさ。まだ作らない | `t`・`u`・`v` など |
 
-- Grid は 1 階層（`ix`・`iy`・`iz` を残す）。2 階層の格子は利用者が `linear |> linear` のように書く。**筆者の判断**
-- コピーの向きは配置が付けない（既定 0°）。
+- Grid は平面の 1 階層（`ix`・`iy` を残す）。奥行きは `line(count: 3, offset: vec(0, 0, 50)) |> grid(…)`（格子の各点に奥へ 3 つ）か `grid(…) |> line(…)`（格子を奥へ 3 枚重ねる）と組み合わせて書く。2 階層の格子は `line |> line` と書く。**筆者の判断**（1 階層にすること）
+- **配置の引数は形を決めるものだけ。** 原点のまわりに並び全体を回すのと結果が同じになる角度（並びの向き）は持たない。並びの向きは後ろの Orbit で決める（ラックでも Orbit の行。08）。並びの形を変える角度（Circle の Sweep）は持つ。名前付きの属性（`angle`・`normal` など）は、配置が作ったときの形の値で、後ろの Orbit では変わらない。**筆者の判断**
+- コピーの向きは配置が付けない（既定 0°）。外を向かせるのは Align Outward（下の「書き換えのグループ」）。
 - 例（Grid の中身）:
 
 ```
-group grid(geometry: geometry, count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 100, 100)) {
-    pts = geometry |> points#pts(count.x * count.y * count.z)
-    a = pts |> store("ix", index % count.x)
+group grid(geometry: geometry, count_x: int structural = 5, count_y: int structural = 5, spacing_x = 100, spacing_y = 100) {
+    pts = geometry |> points#pts(count_x * count_y)
+    a = pts |> store("ix", index % count_x)
     …
-    return f |> set_position(vec((ix - (count.x - 1) / 2) * spacing.x, …))
+    return f |> set_position(vec((ix - (count_x - 1) / 2) * spacing_x, …))
 }
 ```
 
@@ -50,6 +51,7 @@ group grid(geometry: geometry, count: int3 structural = int3(5, 5, 1), spacing: 
 | Move | Position（float3） | `g |> set_position(world.position + position, space: world)`（レイヤーの座標で足す。**筆者の判断**） |
 | Fade | Opacity（百分率、既定 100） | `opacity * (opacity / 100)` |
 | Orbit | Rotation（float3、度） | 下の「Orbit」 |
+| Align Outward | なし | 各コピーを、配置の原点から自分の位置へ向かう向きに回す（今の位置から決めるので、Orbit の後ろに置けば回した後の位置で向く）。**筆者の判断** |
 
 
 ### 値を出すグループ
@@ -73,7 +75,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 | Count | `count` | 単一（扱っている階層のエントリの数）。`count(within: parent)` などは Field（02 の「採番」） |
 | Time | `time` | 単一（秒、レイヤーの時間） |
 | Seed | `seed` | 単一（Random Seed） |
-| Macro | `m1`〜`m32`（Float）、`i1`〜`i32`（Int）、`cm1`〜`cm8`（Color）、`pm1`〜`pm8`（Point）、Float3・Int3 のマクロ | 単一。種類・番号・名前は 07 の「マクロ」 |
+| Macro | `m1`〜`m32`（Float）、`i1`〜`i32`（Int）、`cm1`〜`cm8`（Color）、`pm1`〜`pm8`（Point）、Float3 のマクロ | 単一。種類・番号・名前は 07 の「マクロ」 |
 | Random | `random(salt: 0x3fa1)`（0〜1。hash(id, seed, salt)） | Field |
 | Noise | `noise(position * f, time)` | Field |
 
@@ -268,6 +270,7 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 
 ## 未決
 
+- Transform（Pivot が Origin のときの Rotation）と Orbit の役が重なる。どちらかにまとめるかを決める。
 - Spread で集まったとき、半透明の要素が重なった所だけ濃く見えるか（確かめる）。
 - 色（Color 型・Appearance・Gradient・Color Blend・Tint）は、まだ作らない。作るときに、色と透明度の順番（グラフの上流から下流へ）と Gradient の補間を決める。
 - Modulator の深さ（「基準 ＋ 深さ × LFO などの出力」を欄で決める仕組み）を持つか。今は Expression ノードの式で書く。作るときに利用者に訊く。
