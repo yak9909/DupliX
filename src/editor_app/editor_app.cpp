@@ -27,8 +27,7 @@ std::string g_logPath, g_outPath;
 std::mutex g_logMu;
 std::vector<std::string> g_problems;
 uint32_t g_problemRevision = 0;
-double g_macro[32];
-int64_t g_intMacro[32];
+MacroSnapshot g_macros;
 // the undo steps: the stored text after each change; g_at is the one shown
 std::vector<std::string> g_history;
 size_t g_at = 0;
@@ -50,16 +49,13 @@ void WriteFile(const std::string& path, const std::string& text)
     f << text;
 }
 
-void ApplyScalarMacroWrites(const std::vector<dx5::MacroWrite>& macros)
+void ApplyMacroWrites(const std::vector<dx5::MacroWrite>& macros)
 {
     for (const dx5::MacroWrite& m : macros) {
-        // Task 6: store three-component values separately before accepting these writes.
-        if (dx5::IsMacro3(m.kind)) {
-            Log("editor app: refused Float3 or Int3 Macro write");
-            continue;
-        }
-        if (m.isInt) g_intMacro[m.k] = (int64_t)std::llround(m.value);
-        else g_macro[m.k] = m.value;
+        if (m.k < 0 || m.k >= dx5::MacroDefFor(m.kind).count) continue;
+        auto& value = g_macros.At(m.kind, m.k);
+        if (dx5::IsMacro3(m.kind)) value = {m.value3.x, m.value3.y, m.value3.z};
+        else value[0] = m.kind == dx5::MacroKind::Int ? (double)std::llround(m.value) : m.value;
     }
 }
 
@@ -67,8 +63,10 @@ void ApplyScalarMacroWrites(const std::vector<dx5::MacroWrite>& macros)
 void Evaluate()
 {
     dx5::EvalContext ctx;
-    ctx.macro = [](int k, double) { return k >= 0 && k < 32 ? g_macro[k] : 0.0; };
-    ctx.intMacro = [](int k, double) { return k >= 0 && k < 32 ? g_intMacro[k] : (int64_t)0; };
+    ctx.macro = [](int k, double) { return g_macros.At(dx5::MacroKind::Float, k)[0]; };
+    ctx.intMacro = [](int k, double) { return (int64_t)g_macros.At(dx5::MacroKind::Int, k)[0]; };
+    ctx.macro3 = [](int k, double) { return g_macros.Triple(dx5::MacroKind::Float3, k); };
+    ctx.intMacro3 = [](int k, double) { return g_macros.Triple(dx5::MacroKind::Int3, k); };
     ctx.layersSet = 0xff;  // the preview: every layer has something to show
     const dxg::EvalResult r = dx5::Evaluate(g_session.graph, ctx);
     g_problems = r.warnings;
@@ -113,11 +111,11 @@ bool Problems(A_u_longlong, uint32_t revision, std::vector<std::string>* out)
     *out = g_problems;
     return true;
 }
-void ReportMacroValues(A_u_longlong, const double*, const int64_t*, uint32_t, uint32_t) {}
-bool MacroValues(A_u_longlong, double m[32], int64_t im[32], uint32_t* knownM, uint32_t* knownI)
+void ReportMacroValues(A_u_longlong, const MacroSnapshot&) {}
+bool MacroValues(A_u_longlong, MacroSnapshot* snapshot)
 {
-    for (int k = 0; k < 32; k++) m[k] = g_macro[k], im[k] = g_intMacro[k];
-    *knownM = *knownI = 0xffffffffu;
+    *snapshot = g_macros;
+    snapshot->known.fill(UINT32_MAX);
     return true;
 }
 
@@ -129,7 +127,7 @@ void Commit(const char* why, const std::vector<dx5::MacroWrite>& macros, uint64_
 {
     if (!g_open) return;
     g_session.graph.revision++;
-    ApplyScalarMacroWrites(macros);
+    ApplyMacroWrites(macros);
     const std::string text = dx5::Serialize(g_session.graph);
     // a drag's writes are one undo step (as in AE)
     if (drag && drag == g_lastDrag && !g_history.empty()) {
@@ -208,10 +206,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     }
     LocalFree(argv);
     if (g_outPath.empty()) g_outPath = graphPath;
-    for (int k = 0; k < 32; k++) g_macro[k] = dx5::MacroDefault(k), g_intMacro[k] = dx5::IntMacroDefault(k);
+    for (int k = 0; k < dx5::kNumMacros; ++k) g_macros.At(dx5::MacroKind::Float, k)[0] = dx5::MacroDefault(k);
+    for (int k = 0; k < dx5::kNumIntMacros; ++k) g_macros.At(dx5::MacroKind::Int, k)[0] = (double)dx5::IntMacroDefault(k);
     const dx5::Preset preset = dx5::DefaultPreset();
     g_session.graph = preset.graph;
-    ApplyScalarMacroWrites(preset.macros);
+    ApplyMacroWrites(preset.macros);
     if (!graphPath.empty()) {
         std::string err;
         dx5::Graph g;

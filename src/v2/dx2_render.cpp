@@ -433,48 +433,36 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         PF_CHECKIN_PARAM(in_data, &d);
     }
     // the macros the graph reads, at this frame's time; another time (later: births) is checked out when asked
-    const uint32_t usedM = dx5::UsedMacros(*g), usedI = dx5::UsedIntMacros(*g);
-    double now[kMacros] = {};
-    for (int k = 0; k < kMacros; k++) {
-        now[k] = dx5::MacroDefault(k);
-        if (!(usedM >> k & 1)) continue;
-        AEFX_CLR_STRUCT(d);
-        if (!PF_CHECKOUT_PARAM(in_data, MacroParam(k), in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
-            now[k] = d.u.fs_d.value;
-            PF_CHECKIN_PARAM(in_data, &d);
+    MacroSnapshot now;
+    auto checkout = [&](dx5::MacroKind kind, int k, A_long at, MacroSnapshot::Axes values) {
+        const int count = dx5::IsMacro3(kind) ? 3 : 1;
+        for (int axis = 0; axis < count; ++axis) {
+            PF_ParamDef m{};
+            if (PF_CHECKOUT_PARAM(in_data, MacroValueParam(kind, k, axis), at, in_data->time_step, in_data->time_scale, &m)) continue;
+            // The integer slider returns AE's rounded integer, including the result of an expression.
+            values[axis] = dx5::IsIntMacro(kind) ? (double)m.u.sd.value : m.u.fs_d.value;
+            PF_CHECKIN_PARAM(in_data, &m);
         }
-    }
-    int64_t nowI[kIntMacros] = {};
-    for (int k = 0; k < kIntMacros; k++) {
-        nowI[k] = dx5::IntMacroDefault(k);
-        if (!(usedI >> k & 1)) continue;
-        AEFX_CLR_STRUCT(d);
-        if (!PF_CHECKOUT_PARAM(in_data, IntParam(k), in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
-            nowI[k] = d.u.sd.value;
-            PF_CHECKIN_PARAM(in_data, &d);
-        }
-    }
-    auto intMacro = [&](int k, double t) -> int64_t {
-        if (k < 0 || k >= kIntMacros) return 0;
-        if (t == tSec) return nowI[k];
-        const A_long at = (A_long)std::llround(t * in_data->time_scale);
-        PF_ParamDef m;
-        AEFX_CLR_STRUCT(m);
-        if (PF_CHECKOUT_PARAM(in_data, IntParam(k), at, in_data->time_step, in_data->time_scale, &m)) return nowI[k];
-        const int64_t v = m.u.sd.value;
-        PF_CHECKIN_PARAM(in_data, &m);
-        return v;
+        return values;
     };
-    auto macro = [&](int k, double t) -> double {
-        if (k < 0 || k >= kMacros) return 0;
-        if (t == tSec) return now[k];
-        const A_long at = (A_long)std::llround(t * in_data->time_scale);
-        PF_ParamDef m;
-        AEFX_CLR_STRUCT(m);
-        if (PF_CHECKOUT_PARAM(in_data, MacroParam(k), at, in_data->time_step, in_data->time_scale, &m)) return now[k];
-        const double v = m.u.fs_d.value;
-        PF_CHECKIN_PARAM(in_data, &m);
-        return v;
+    for (dx5::MacroKind kind : dx5::kMacroKinds) {
+        const uint32_t used = dx5::UsedMacrosK(*g, kind);
+        now.known[static_cast<int>(kind)] = used;
+        for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k) {
+            auto& values = now.At(kind, k);
+            if (kind == dx5::MacroKind::Float) values[0] = dx5::MacroDefault(k);
+            if (kind == dx5::MacroKind::Int) values[0] = (double)dx5::IntMacroDefault(k);
+            if (used >> k & 1) values = checkout(kind, k, in_data->current_time, values);
+        }
+    }
+    auto macroAt = [&](dx5::MacroKind kind, int k, double t) -> MacroSnapshot::Axes {
+        if (k < 0 || k >= dx5::MacroDefFor(kind).count) return {};
+        if (t == tSec) return now.At(kind, k);
+        return checkout(kind, k, (A_long)std::llround(t * in_data->time_scale), now.At(kind, k));
+    };
+    auto tripleAt = [&](dx5::MacroKind kind, int k, double t) -> dx5::Vec3 {
+        const auto a = macroAt(kind, k, t);
+        return {a[0], a[1], a[2]};
     };
 
     // every layer whole, whatever part of the output is asked for
@@ -516,8 +504,10 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     dx5::EvalContext ctx;
     ctx.time = tSec;
     ctx.seed = seed;
-    ctx.macro = macro;
-    ctx.intMacro = intMacro;
+    ctx.macro = [&](int k, double t) { return macroAt(dx5::MacroKind::Float, k, t)[0]; };
+    ctx.intMacro = [&](int k, double t) { return (int64_t)macroAt(dx5::MacroKind::Int, k, t)[0]; };
+    ctx.macro3 = [&](int k, double t) { return tripleAt(dx5::MacroKind::Float3, k, t); };
+    ctx.intMacro3 = [&](int k, double t) { return tripleAt(dx5::MacroKind::Int3, k, t); };
     ctx.layersSet = layersSet;
     const dxg::EvalResult res = dx5::Evaluate(*g, ctx);
     Dump(tSec, (int)in_result.ref_width, (int)in_result.ref_height, res);
@@ -526,7 +516,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     const A_u_longlong origin = OriginId(in_data);
     ReportProblems(origin, g->revision, res.warnings);
     // the values of the macros the graph reads at this frame, for the editor (a macro wired to a value shows it)
-    ReportMacroValues(origin, now, nowI, usedM, usedI);
+    ReportMacroValues(origin, now);
 
     // the camera, the comp and the anchor (without them nothing is drawn, as in DupliX's Fast)
     const bool ok = FastSetup(in_data, in_data->current_time, pre);

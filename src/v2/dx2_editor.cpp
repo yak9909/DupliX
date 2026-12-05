@@ -88,13 +88,6 @@ void DisposeEffect(AEGP_EffectRefH eff)
 // One undo step: the graph data and the macros that go with it.
 void DoWrite(const Write& w)
 {
-    // Task 6: add a separate writer for three-component macros before accepting these transactions.
-    for (const dx5::MacroWrite& m : w.macros) {
-        if (dx5::IsMacro3(m.kind)) {
-            Log("write refused: Float3 or Int3 Macro write in a scalar transaction");
-            return;
-        }
-    }
     const auto t0 = std::chrono::steady_clock::now();
     Suite<AEGP_UtilitySuite6> util(g_pica, kAEGPUtilitySuite, kAEGPUtilitySuiteVersion6);
     Suite<AEGP_StreamSuite6> ss(g_pica, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
@@ -142,24 +135,31 @@ void DoWrite(const Write& w)
         }
         if (rs) ss->AEGP_DisposeStream(rs);
     }
-    int macrosSet = 0;
+    int macrosSet = 0, macroStreams = 0;
     for (const dx5::MacroWrite& m : w.macros) {
-        AEGP_StreamRefH ms = Stream(w.eff, (m.isInt ? IntParam(m.k) : MacroParam(m.k)));
-        if (!ms) continue;
-        A_long nk = 0;
-        if (ks) ks->AEGP_GetStreamNumKFs(ms, &nk);
-        if (nk > 0) {
-            Log("write: %s %d has keys: its value is left as it is", m.isInt ? "Int Macro" : "Macro", m.k + 1);
-        } else {
-            AEGP_StreamValue2 mv{};
-            if (!ss->AEGP_GetNewStreamValue(g_pluginId, ms, AEGP_LTimeMode_LayerTime, &t, FALSE, &mv)) {
-                AEGP_StreamValue2 nv = mv;
-                nv.val.one_d = m.value;
-                if (!ss->AEGP_SetStreamValue(g_pluginId, ms, &nv)) macrosSet++;
-                ss->AEGP_DisposeStreamValue(&mv);
+        if (eGraph || m.k < 0 || m.k >= dx5::MacroDefFor(m.kind).count) continue;
+        const bool triple = dx5::IsMacro3(m.kind);
+        const int count = triple ? 3 : 1;
+        const double values[] = {m.value3.x, m.value3.y, m.value3.z};
+        macroStreams += count;
+        for (int axis = 0; axis < count; ++axis) {
+            AEGP_StreamRefH ms = Stream(w.eff, MacroValueParam(m.kind, m.k, axis));
+            if (!ms) continue;
+            A_long nk = 0;
+            if (ks) ks->AEGP_GetStreamNumKFs(ms, &nk);
+            if (nk > 0) {
+                Log("write: %s %d stream %d has keys: its value is left as it is", dx5::MacroDefFor(m.kind).label, m.k + 1, axis);
+            } else {
+                AEGP_StreamValue2 mv{};
+                if (!ss->AEGP_GetNewStreamValue(g_pluginId, ms, AEGP_LTimeMode_LayerTime, &t, FALSE, &mv)) {
+                    AEGP_StreamValue2 nv = mv;
+                    nv.val.one_d = triple ? values[axis] : m.value;
+                    if (!ss->AEGP_SetStreamValue(g_pluginId, ms, &nv)) macrosSet++;
+                    ss->AEGP_DisposeStreamValue(&mv);
+                }
             }
+            ss->AEGP_DisposeStream(ms);
         }
-        ss->AEGP_DisposeStream(ms);
     }
     // the macro rows the new graph reads are shown at once (UPDATE_PARAMS_UI comes only when the Effect Controls show
     // this layer, and a hidden row takes no keys: an Expose'd macro must be keyable now). Hiding stays with it.
@@ -180,6 +180,17 @@ void DoWrite(const Write& w)
             if (usedM >> k & 1) show(MacroParam(k));
             if (usedI >> k & 1) show(IntParam(k));
         }
+        for (dx5::MacroKind kind : kMacro3Kinds) {
+            const uint32_t used = dx5::UsedMacrosK(*ng, kind);
+            if (!used) continue;
+            if (!usedM) show(P_MACRO_TOPIC);
+            show(Macro3Topic(kind));
+            for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k) {
+                if (!(used >> k & 1)) continue;
+                const int slot = Macro3Group(kind, k);
+                for (int index = slot; index < slot + kMacro3SlotSize; ++index) show(index);
+            }
+        }
     }
     A_Err eEnd = util->AEGP_EndUndoGroup();
     if (!eGraph && w.live) {
@@ -191,9 +202,9 @@ void DoWrite(const Write& w)
     // the Overview and UPDATE_PARAMS_UI at once (P0)
     Suite<PF_AdvAppSuite2> adv(g_pica, kPFAdvAppSuite, kPFAdvAppSuiteVersion2);
     if (adv) adv->PF_RefreshAllWindows();
-    Log("write (%s%s): graph %zu bytes (start %d set %d end %d), revision %s, %d of %zu macro(s) set, %d row(s) shown, %.2f ms%s",
+    Log("write (%s%s): graph %zu bytes (start %d set %d end %d), revision %s, %d of %d macro stream(s) set, %d row(s) shown, %.2f ms%s",
         w.why.c_str(), w.live ? ", live" : "", w.text.size(), (int)eStart, (int)eGraph, (int)eEnd, revSet ? "set" : "NOT set", macrosSet,
-        w.macros.size(), shown, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
+        macroStreams, shown, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
         undone ? (" (the drag's " + std::to_string(undone) + " write(s) undone first)").c_str() : "");
 }
 

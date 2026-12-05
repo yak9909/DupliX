@@ -1481,21 +1481,21 @@ std::string ValueText(const Value& v)
     case Type::Int: std::snprintf(b, sizeof(b), "%lld", (long long)v.i); return b;
     case Type::Bool: return v.b() ? "On" : "Off";
     case Type::Float: std::snprintf(b, sizeof(b), "%.6g", std::fabs(v.f) < 1e-12 ? 0.0 : v.f); return b;
+    case Type::Int3:
     case Type::Vector: std::snprintf(b, sizeof(b), "%.6g, %.6g, %.6g", v.v.x, v.v.y, v.v.z); return b;
     default: return "\xE2\x80\xA6";  // …
     }
 }
-// a Macro / Int Macro node: its colour's number (k, or 100 + k) and the name shown faint ("Spread", else "M3")
+// A macro node's colour and its name or slot tag.
 bool MacroOf(const Graph& g, uint32_t id, int* code, std::string* name)
 {
     const Node* m = g.Find(id);
-    if (!m || (m->type != "macro" && m->type != "int_macro") || m->setting < 1 || m->setting > 32) return false;
-    const bool isInt = m->type == "int_macro";
+    MacroKind kind;
+    if (!m || !MacroKindOfNode(m->type, &kind) || m->setting < 1 || m->setting > MacroDefFor(kind).count) return false;
     const int k = m->setting;
-    *code = MacroColourCode(isInt, k);
-    const std::string t = MacroTitle(isInt, k, (isInt ? g.intMacros : g.macros)[k - 1].name);
-    const size_t p = t.find(" (");
-    *name = p == std::string::npos ? t : t.substr(p + 2, t.size() - p - 3);
+    *code = MacroColourCode(kind, k);
+    const std::string& own = MacroSettings(g, kind)[k - 1].name;
+    *name = own.empty() ? MacroTitle(kind, k, {}) : own;
     return true;
 }
 }  // namespace
@@ -1585,11 +1585,10 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text)
     auto word = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
     // the macros' names, longest first (one may hold another: "Spread" in "Spread X")
     std::vector<std::pair<std::string, std::string>> names;
-    for (int pass = 0; pass < 2; pass++) {
-        const bool isInt = pass == 1;
-        const auto& ms = isInt ? g.intMacros : g.macros;
-        for (int k = 0; k < (isInt ? kNumIntMacros : kNumMacros) && k < 32; k++)
-            if (!ms[k].name.empty()) names.push_back({ms[k].name, std::string(isInt ? "i" : "m") + std::to_string(k + 1)});
+    for (MacroKind kind : kMacroKinds) {
+        const MacroSetting* ms = MacroSettings(g, kind);
+        for (int k = 0; k < MacroDefFor(kind).count; k++)
+            if (!ms[k].name.empty()) names.push_back({ms[k].name, MacroCodeName(kind, k)});
     }
     std::stable_sort(names.begin(), names.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
     std::string s = text;
@@ -1604,7 +1603,7 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text)
             at += tag.size();
         }
     }
-    // the tags as the rack shows them: M3, I1
+    // The slot tags as the rack shows them, for example M3 and F3M1.
     std::string r;
     for (size_t i = 0; i < s.size();) {
         if (!word(s[i])) {
@@ -1614,8 +1613,9 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text)
         size_t j = i;
         while (j < s.size() && word(s[j])) j++;
         std::string w = s.substr(i, j - i);
-        if (w.size() >= 2 && (w[0] == 'M' || w[0] == 'I') && std::all_of(w.begin() + 1, w.end(), [](char c) { return std::isdigit((unsigned char)c); }))
-            w[0] = (char)std::tolower((unsigned char)w[0]);
+        std::string code = w;
+        std::transform(code.begin(), code.end(), code.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        if (MacroName(code)) w = code;
         r += w;
         i = j;
     }

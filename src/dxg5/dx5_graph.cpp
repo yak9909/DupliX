@@ -479,9 +479,8 @@ MacroSetting* MacroSettings(Graph& g, MacroKind kind)
     return const_cast<MacroSetting*>(MacroSettings(static_cast<const Graph&>(g), kind));
 }
 
-std::string MacroLabel(const Graph& g, bool isInt, int k)
+std::string MacroLabel(const Graph& g, MacroKind kind, int k)
 {
-    const MacroKind kind = ScalarMacroKind(isInt);
     const MacroDef& def = MacroDefFor(kind);
     if (k < 0 || k >= def.count) return "";
     const MacroSetting& m = MacroSettings(g, kind)[k];

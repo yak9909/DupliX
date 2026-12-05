@@ -2,6 +2,7 @@
 // rows shown in the Effect Controls, the macros' slider ranges, which Layer rows are set.
 #include "v2/dx2.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdarg>
@@ -293,19 +294,35 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     // tests only: DUPLIX2_SHOW_ALL=1 shows every row (a script cannot set a hidden parameter)
     const bool all = GetEnvironmentVariableA("DUPLIX2_SHOW_ALL", nullptr, 0) > 0;
     // rows `first` .. `first + count - 1`; the topic and its end go with the rows
-    auto group = [&](int topic, int first, int count, auto shown) {
+    auto group = [&](int topic, int end, int first, int count, auto shown) {
         bool any = false;
         for (int k = 0; k < count; k++) {
             const bool on = all || shown(k);
             want[first + k] = on ? 0 : 1;
             any |= on;
         }
-        want[topic] = want[first + count] = any ? 0 : 1;
+        want[topic] = want[end] = any ? 0 : 1;
     };
-    group(P_MACRO_TOPIC, P_MACRO, kMacros, [&](int k) { return (usedM >> k & 1) || st.Animated(MacroParam(k)); });
-    group(P_INT_TOPIC, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(IntParam(k)); });
-    group(P_COLOR_TOPIC, P_COLOR, kColorMacros, [&](int k) { return st.Animated(P_COLOR + k); });
-    group(P_POINT_TOPIC, P_POINT, kPointMacros, [&](int k) { return st.Animated(P_POINT + k); });
+    group(P_MACRO_TOPIC, P_MACRO_TOPIC_END, P_MACRO, kMacros, [&](int k) { return (usedM >> k & 1) || st.Animated(MacroParam(k)); });
+    group(P_INT_TOPIC, P_INT_TOPIC_END, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(IntParam(k)); });
+    const uint32_t usedF3 = dx5::UsedMacrosK(*g, dx5::MacroKind::Float3);
+    const uint32_t usedI3 = dx5::UsedMacrosK(*g, dx5::MacroKind::Int3);
+    for (dx5::MacroKind kind : kMacro3Kinds) {
+        const uint32_t used = kind == dx5::MacroKind::Int3 ? usedI3 : usedF3;
+        bool any = false;
+        for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k) {
+            bool on = all || (used >> k & 1);
+            for (int axis = 0; axis < 3 && !on; ++axis)
+                on = st.Animated(MacroValueParam(kind, k, axis));
+            const int first = Macro3Group(kind, k);
+            std::fill_n(want.begin() + first, kMacro3SlotSize, on ? 0 : 1);
+            any |= on;
+        }
+        want[Macro3Topic(kind)] = want[Macro3TopicEnd(kind)] = any ? 0 : 1;
+        if (any) want[P_MACRO_TOPIC] = want[P_MACRO_TOPIC_END] = 0;
+    }
+    group(P_COLOR_TOPIC, P_COLOR_TOPIC_END, P_COLOR, kColorMacros, [&](int k) { return st.Animated(P_COLOR + k); });
+    group(P_POINT_TOPIC, P_POINT_TOPIC_END, P_POINT, kPointMacros, [&](int k) { return st.Animated(P_POINT + k); });
     uint32_t layersSet = 0;
     for (int k = 0; k < kLayers; k++)
         if (st.LayerId(in_data, P_LAYER + k) != 0) layersSet |= 1u << k;
@@ -313,7 +330,7 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
         std::lock_guard<std::mutex> lk(g_layersMu);
         g_layersSet[InstanceId(in_data)] = layersSet;
     }
-    group(P_LAYER_TOPIC, P_LAYER, kLayers, [&](int k) { return (usedL >> k & 1) || (layersSet >> k & 1); });
+    group(P_LAYER_TOPIC, P_LAYER_TOPIC_END, P_LAYER, kLayers, [&](int k) { return (usedL >> k & 1) || (layersSet >> k & 1); });
     want[P_GRAPH] = 1;  // never shown (PF_PUI_NO_ECW_UI; the flag keeps it out of the timeline too)
     // the revision keeps the PF_PUI_INVISIBLE it was made with and never gets AEGP's HIDDEN (AE ignores the change of
     // a row AEGP hides: the frame was not drawn again, 11/29)
@@ -323,36 +340,47 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     // the macros' slider ranges from the graph (PF_UpdateParamUI is not saved: applied again every time)
     Suite<PF_ParamUtilsSuite3> pu(in_data->pica_basicP, kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3);
     int ranges = 0;
-    for (int k = 0; pu && k < kMacros; k++) {
-        PF_ParamDef* p = params[MacroParam(k)];
-        if (!p || p->param_type != PF_Param_FLOAT_SLIDER) continue;
-        const dx5::MacroSetting& m = g->macros[k];
+    auto floatRange = [&](int index, const dx5::MacroSetting& m) {
+        PF_ParamDef* p = params[index];
+        if (!p || p->param_type != PF_Param_FLOAT_SLIDER) return;
         const PF_FpShort lo = (PF_FpShort)m.sliderMin, hi = (PF_FpShort)m.sliderMax;
-        if (p->u.fs_d.slider_min == lo && p->u.fs_d.slider_max == hi) continue;
+        if (p->u.fs_d.slider_min == lo && p->u.fs_d.slider_max == hi) return;
         PF_ParamDef d = *p;
         d.u.fs_d.slider_min = lo;
         d.u.fs_d.slider_max = hi;
-        if (!pu->PF_UpdateParamUI(in_data->effect_ref, MacroParam(k), &d)) {
+        if (!pu->PF_UpdateParamUI(in_data->effect_ref, index, &d)) {
             p->u.fs_d.slider_min = lo, p->u.fs_d.slider_max = hi;
             ranges++;
         }
-    }
-    for (int k = 0; pu && k < kIntMacros; k++) {
-        PF_ParamDef* p = params[IntParam(k)];
-        if (!p || p->param_type != PF_Param_SLIDER) continue;
-        const dx5::MacroSetting& m = g->intMacros[k];
+    };
+    auto intRange = [&](int index, const dx5::MacroSetting& m) {
+        PF_ParamDef* p = params[index];
+        if (!p || p->param_type != PF_Param_SLIDER) return;
         const PF_ParamValue lo = (PF_ParamValue)std::llround(m.sliderMin), hi = (PF_ParamValue)std::llround(m.sliderMax);
-        if (p->u.sd.slider_min == lo && p->u.sd.slider_max == hi) continue;
+        if (p->u.sd.slider_min == lo && p->u.sd.slider_max == hi) return;
         PF_ParamDef d = *p;
         d.u.sd.slider_min = lo;
         d.u.sd.slider_max = hi;
-        if (!pu->PF_UpdateParamUI(in_data->effect_ref, IntParam(k), &d)) {
+        if (!pu->PF_UpdateParamUI(in_data->effect_ref, index, &d)) {
             p->u.sd.slider_min = lo, p->u.sd.slider_max = hi;
             ranges++;
         }
+    };
+    if (pu) {
+        for (dx5::MacroKind kind : dx5::kMacroKinds) {
+            const auto* settings = dx5::MacroSettings(*g, kind);
+            const int axes = dx5::IsMacro3(kind) ? 3 : 1;
+            for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k)
+                for (int axis = 0; axis < axes; ++axis) {
+                    const int index = MacroValueParam(kind, k, axis);
+                    if (dx5::IsIntMacro(kind)) intRange(index, settings[k]);
+                    else floatRange(index, settings[k]);
+                }
+        }
     }
     changed |= ranges > 0 || names;
-    Log("params ui: macros used %08x, int macros used %08x, layers used %02x, %d range(s) set, %.1f ms (instance %llu)", usedM, usedI, usedL, ranges,
+    Log("params ui: macros used %08x, int macros used %08x, float3 %02x, int3 %02x, layers used %02x, %d range(s) set, %.1f ms (instance %llu)",
+        usedM, usedI, usedF3, usedI3, usedL, ranges,
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
         (unsigned long long)InstanceId(in_data));
     return changed;
@@ -396,35 +424,29 @@ bool Problems(A_u_longlong instance, uint32_t revision, std::vector<std::string>
 }
 
 namespace {
-struct MacroReport {
-    double m[32] = {};
-    int64_t im[32] = {};
-    uint32_t knownM = 0, knownI = 0;
-};
-std::map<A_u_longlong, MacroReport> g_macroValues;  // behind g_problemMu
+std::map<A_u_longlong, MacroSnapshot> g_macroValues;  // behind g_problemMu
 }  // namespace
 
-void ReportMacroValues(A_u_longlong instance, const double m[32], const int64_t im[32], uint32_t knownM, uint32_t knownI)
+void ReportMacroValues(A_u_longlong instance, const MacroSnapshot& snapshot)
 {
-    static std::atomic<int> logged{0};
-    if (logged++ < 3) Log("macro values: instance %llu, known %08x / %08x", (unsigned long long)instance, knownM, knownI);
     if (!instance) return;
     std::lock_guard<std::mutex> lk(g_problemMu);
-    MacroReport& r = g_macroValues[instance];
-    for (int k = 0; k < 32; k++) {
-        if (knownM >> k & 1) r.m[k] = m[k];
-        if (knownI >> k & 1) r.im[k] = im[k];
+    MacroSnapshot& report = g_macroValues[instance];
+    for (dx5::MacroKind kind : dx5::kMacroKinds) {
+        const int family = static_cast<int>(kind);
+        const uint32_t known = snapshot.known[family];
+        for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k)
+            if (known >> k & 1) report.At(kind, k) = snapshot.At(kind, k);
+        report.known[family] |= known;
     }
-    r.knownM |= knownM, r.knownI |= knownI;
 }
 
-bool MacroValues(A_u_longlong instance, double m[32], int64_t im[32], uint32_t* knownM, uint32_t* knownI)
+bool MacroValues(A_u_longlong instance, MacroSnapshot* snapshot)
 {
     std::lock_guard<std::mutex> lk(g_problemMu);
     auto it = g_macroValues.find(instance);
-    if (it == g_macroValues.end() || !(it->second.knownM | it->second.knownI)) return false;
-    for (int k = 0; k < 32; k++) m[k] = it->second.m[k], im[k] = it->second.im[k];
-    *knownM = it->second.knownM, *knownI = it->second.knownI;
+    if (it == g_macroValues.end()) return false;
+    *snapshot = it->second;
     return true;
 }
 

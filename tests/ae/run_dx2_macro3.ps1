@@ -1,0 +1,147 @@
+# DupliX 2: three-component macro streams, editor writes, and Disk IDs across the layout change.
+# On the old layout, -RecordPreviousLayout creates the test fixture before the macro3 checks (RED).
+# On the new layout, -CheckPreviousLayout also opens a copy of that generated fixture.
+param([switch]$RecordPreviousLayout, [switch]$CheckPreviousLayout)
+$ErrorActionPreference = "Stop"
+if ($RecordPreviousLayout -and $CheckPreviousLayout) { throw "Choose one layout phase" }
+$root = Resolve-Path (Join-Path $PSScriptRoot "../..")
+$base = Join-Path $root "build/test/dx2_macro3"
+$out = Join-Path $base ([guid]::NewGuid().ToString("N"))
+$null = New-Item -ItemType Directory -Force $out
+$previous = Join-Path $base "previous-layout.aep"
+. (Join-Path $root "spike/tools/ae_bg.ps1")
+. (Join-Path $root "spike/tools/ae_guard.ps1")
+if (Get-Process AfterFX, aerender -ErrorAction SilentlyContinue) { throw "AfterFX/aerender is already running. Close it first." }
+if ($CheckPreviousLayout -and -not (Test-Path -LiteralPath $previous)) { throw "Record the previous-layout fixture first" }
+$exe = "C:\Program Files\Adobe\Adobe After Effects 2025\Support Files\AfterFX.exe"
+$jsx = Join-Path $env:TEMP ("duplix_dx2_macro3_" + [guid]::NewGuid().ToString("N") + ".jsx")
+$reopen = [IO.Path]::ChangeExtension($jsx, ".aep")
+$oldCopy = [IO.Path]::ChangeExtension($jsx, ".previous.aep")
+Copy-Item (Join-Path $PSScriptRoot "dx2_macro3.jsx") $jsx
+$script = Join-Path $out "editor_script.txt"
+Set-Content -Encoding utf8NoBOM $script @'
+== seed 42 ==
+clear
+code
+g = grid()
+output(g)
+end
+link g spacing f3m1
+link g count i3m1
+name f3m1 Probe Spacing
+name i3m1 Probe Count
+value f3m2 12.5 -6.25 30
+value i3m2 -2 7 9
+name f3m2 Direct Spacing
+name i3m2 Direct Counts
+add grid 0 300 as p
+set p spacing.x 11
+set p spacing.y 21
+set p spacing.z 31
+set p count.x 2
+set p count.y 3
+set p count.z 4
+expose p spacing
+expose p count
+'@
+$ae = $null
+function Start-FixtureAe([string]$project = "") {
+    if (Get-Process AfterFX, aerender -ErrorAction SilentlyContinue) { throw "AfterFX/aerender is already running." }
+    $null = Repair-AeCrashState
+    $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
+    $env:DUPLIX_LOG = Join-Path $out "plugin.log"
+    $env:DUPLIX2_DUMP = Join-Path $out "dump.txt"
+    $env:DUPLIX2_TEXT_PROBE = '1'
+    if (-not $project) {
+        $env:DUPLIX2_TEST_SCRIPT = $script
+        $env:DUPLIX2_SHOW_ALL = '1'
+    }
+    try {
+        $script:ae = Start-AeHidden -Exe $exe -Arguments $project
+    } finally {
+        Remove-Item env:DUPLIX_LOG, env:DUPLIX2_DUMP, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX_TEST_DIR, env:DUPLIX2_SHOW_ALL, env:DUPLIX2_TEXT_PROBE -ErrorAction SilentlyContinue
+    }
+    $ready = $false
+    $title = if ($project) { [IO.Path]::GetFileNameWithoutExtension($project) } else { "" }
+    for ($j = 0; $j -lt 80 -and -not $ae.HasExited; $j++) {
+        if (Get-AeHiddenWindows -ProcessId $ae.Id | Where-Object {
+            $_.Visible -and $_.Class -like "AE_CApplication*" -and (-not $title -or $_.Title -like "*$title*")
+        }) {
+            $ready = $true
+            break
+        }
+        if (Get-AeHiddenDialogs | Where-Object Blocking) { break }
+        Start-Sleep -Seconds 3
+    }
+    if (-not $ready) { throw "AE did not finish starting" }
+}
+function Stop-FixtureAe {
+    if ($ae) {
+        foreach ($d in Get-AeHiddenDialogs) { Write-Host ("dialog: [{0}] {1}" -f $d.Title, $d.Text) }
+        if (-not $ae.HasExited) { $null = Stop-AeHidden -Process $ae -TimeoutSec 20 }
+        $script:ae = $null
+    }
+    $null = Repair-AeCrashState
+}
+try {
+    Start-FixtureAe
+    function Send-Step([string]$step, [int]$sec = 90) {
+        Set-Content -Encoding utf8NoBOM (Join-Path $out "step.txt") $step
+        $done = Join-Path $out "step_done_$step.txt"
+        $null = Send-AeScript -Ae $ae -Exe $exe -Jsx $jsx -Done $done -TimeoutSec $sec
+        if ((Get-Content $done -Raw).Trim() -ne "ok") { throw "AE step failed: $step" }
+    }
+    if ($RecordPreviousLayout) {
+        Send-Step "before"
+        Copy-Item (Join-Path $out "layout.aep") $previous -Force
+        Write-Host "Saved previous-layout fixture"
+    }
+    Send-Step "setup"
+    $plog = Join-Path $out "plugin.log"
+    $deadline = (Get-Date).AddSeconds(45)
+    do {
+        $written = Test-Path $plog
+        $written = $written -and (Select-String -Path $plog -Pattern 'dx2: write \(test script\)' -Quiet)
+        if (-not $written) { Start-Sleep -Milliseconds 500 }
+    } while (-not $written -and (Get-Date) -lt $deadline -and -not $ae.HasExited)
+    if (-not $written) { throw "The editor did not commit the graph" }
+    Send-Step "verify" 150
+    Stop-FixtureAe
+    Move-Item -LiteralPath (Join-Path $out "dump.txt") -Destination (Join-Path $out "dump-before.txt")
+    Copy-Item -LiteralPath (Join-Path $out "macro3.aep") -Destination $reopen
+    Start-FixtureAe $reopen
+    Send-Step "reopen" 150
+    Send-Step "reopened_render" 150
+    if ($CheckPreviousLayout) {
+        Stop-FixtureAe
+        Copy-Item -LiteralPath $previous -Destination $oldCopy
+        Start-FixtureAe $oldCopy
+        Send-Step "previous" 150
+    }
+} finally {
+    Stop-FixtureAe
+    Remove-Item -LiteralPath $jsx, $reopen, $oldCopy -ErrorAction SilentlyContinue
+    Write-Host "Logs: $out"
+    if (Test-Path (Join-Path $out "jsx.log")) { Get-Content (Join-Path $out "jsx.log") }
+}
+
+# The two AE processes write separate PreRender dumps. Measure the two X and three Y positions in each.
+function Test-Grid([string]$file, [string]$time) {
+    $blocks = (Get-Content -LiteralPath (Join-Path $out $file) -Raw) -split '(?m)(?=^t )'
+    $stamp = [regex]::Escape($time)
+    foreach ($block in $blocks) {
+        if ($block -notmatch "^t $stamp layer 23 27\s+elements 6\b") { continue }
+        $pos = [regex]::Matches($block, '(?m)^e \d+ \w+ pos ([-.\d]+) ([-.\d]+) ([-.\d]+) ')
+        $x = @($pos | ForEach-Object { [double]$_.Groups[1].Value } | Sort-Object -Unique)
+        $y = @($pos | ForEach-Object { [double]$_.Groups[2].Value } | Sort-Object -Unique)
+        if ($pos.Count -eq 6 -and $x.Count -eq 2 -and $y.Count -eq 3 -and
+            [Math]::Abs(($x[1] - $x[0]) - 50) -lt .0001 -and
+            [Math]::Abs(($y[1] - $y[0]) - 60) -lt .0001 -and
+            [Math]::Abs(($y[2] - $y[1]) - 60) -lt .0001) { return }
+    }
+    throw "$file did not have a frame with 6 copies, X spacing 50, and Y spacing 60"
+}
+Test-Grid "dump-before.txt" "0.000000"
+Test-Grid "dump.txt" "0.100000"
+Write-Host "PreRender before and after reopen: 6 copies, X spacing 50, Y spacing 60"
+Write-Host "DX2 MACRO3 PASS"

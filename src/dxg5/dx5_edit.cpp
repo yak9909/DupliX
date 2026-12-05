@@ -1051,7 +1051,12 @@ uint32_t UsedMacrosK(const Graph& g, MacroKind kind)
 
 uint32_t MacroNodeBits(const Graph& g, bool isInt)
 {
-    return MacroNodeBitsK(g, ScalarMacroKind(isInt));
+    return MacroNodeBitsOf(g, ScalarMacroKind(isInt));
+}
+
+uint32_t MacroNodeBitsOf(const Graph& g, MacroKind kind)
+{
+    return MacroNodeBitsK(g, kind);
 }
 
 uint32_t UsedLayers(const Graph& g)
@@ -1090,6 +1095,11 @@ int FreeMacro(const Graph& g, bool isInt)
     return FreeMacroK(g, ScalarMacroKind(isInt));
 }
 
+std::string ExposeRefusal(const Graph& g, MacroKind kind)
+{
+    return FreeMacroK(g, kind) < 0 ? "No free macro (clear the name of an unused macro to use it)" : "";
+}
+
 bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component (Rack design 6.6)
@@ -1102,7 +1112,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
         MacroSetting& m = MacroSettings(g, ScalarMacroKind(isInt))[k];
         m.name = InputLabel(*pr.def) + " " + char('X' + pr.axis);
         m.sliderMin = std::min(pr.def->softMin, v), m.sliderMax = std::max(pr.def->softMax, v);
-        if (write) *write = {isInt, k, v};
+        if (write) *write = {ScalarMacroKind(isInt), k, v};
         return true;
     }
     Node* n = g.Find(id);
@@ -1122,7 +1132,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
         m.name = Label(input);
         m.sliderMin = std::min({d->softMin, v.x, v.y, v.z});
         m.sliderMax = std::max({d->softMax, v.x, v.y, v.z});
-        if (write) *write = {kind == MacroKind::Int3, k, 0, kind, v};
+        if (write) *write = {kind, k, 0, v};
         return true;
     }
     const bool isInt = d->type == Type::Int || d->structural;
@@ -1133,7 +1143,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
     MacroSetting& m = MacroSettings(g, ScalarMacroKind(isInt))[k];
     m.name = Label(input);
     m.sliderMin = std::min(d->softMin, v), m.sliderMax = std::max(d->softMax, v);
-    if (write) *write = {isInt, k, v};
+    if (write) *write = {ScalarMacroKind(isInt), k, v};
     return true;
 }
 
@@ -1480,7 +1490,8 @@ Preset DefaultPreset()
     p.graph.intMacros[0] = {"Count", 1, 50};
     p.graph.macros[1] = {"Spacing", 0, 400};
     p.graph.macros[2] = {"Scale", 0, 200};
-    p.macros = {{true, 0, (double)IntMacroDefault(0)}, {false, 1, MacroDefault(1)}, {false, 2, MacroDefault(2)}};
+    p.macros = {{MacroKind::Int, 0, (double)IntMacroDefault(0)}, {MacroKind::Float, 1, MacroDefault(1)},
+                {MacroKind::Float, 2, MacroDefault(2)}};
     return p;
 }
 
@@ -1490,7 +1501,7 @@ Preset CirclePreset()
     p.graph.intMacros[0] = {"Count", 1, 100};
     p.graph.macros[1] = {"Radius", 0, 1000};
     p.graph.macros[2] = {"Scale", 0, 200};
-    p.macros = {{true, 0, 12}, {false, 1, 300}, {false, 2, 100}};
+    p.macros = {{MacroKind::Int, 0, 12}, {MacroKind::Float, 1, 300}, {MacroKind::Float, 2, 100}};
     return p;
 }
 
@@ -1633,9 +1644,6 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             if (!node(t[1], &a) || !Disconnect(g, a, t[2])) return fail("bad unlink");
         } else if (c == "expose" && t.size() >= 3) {
             if (!node(t[1], &a)) return fail("cannot expose");
-            // Task 6: allow triple writes once the script's AE writer supports them.
-            if (const InputDef* d = DefOf(g, a, t[2]); d && IsXYZ(d->type))
-                return fail("Float3 or Int3 Macro writes are not supported by this script");
             MacroWrite w;
             if (!Expose(g, a, t[2], &w)) return fail("cannot expose");
             if (writes) writes->push_back(w);
@@ -1645,10 +1653,17 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             if (!MacroName(t[1], &kind, &k) || !Num(t[2], &x) || !Num(t[3], &y) || !SetMacroRangeK(g, kind, k, x, y))
                 return fail("bad range");
         } else if (c == "value" && t.size() >= 3) {
-            if (!MacroName(t[1], &kind, &k)) return fail("bad value");
-            if (IsMacro3(kind)) return fail("Float3 or Int3 Macro writes are not supported by this script");
-            if (!Num(t[2], &x)) return fail("bad value");
-            if (writes) writes->push_back({kind == MacroKind::Int, k, x});
+            if (!MacroName(t[1], &kind, &k) || !Num(t[2], &x)) return fail("bad value");
+            MacroWrite w{kind, k};
+            if (IsMacro3(kind)) {
+                double z = 0;
+                if (t.size() != 5 || !Num(t[3], &y) || !Num(t[4], &z)) return fail("bad value: expected X Y Z");
+                w.value3 = kind == MacroKind::Int3 ? Value::I3(RoundHalfAway(x), RoundHalfAway(y), RoundHalfAway(z)).v
+                                                   : Vec3{x, y, z};
+            } else {
+                w.value = x;
+            }
+            if (writes) writes->push_back(w);
         } else {
             return fail("unknown command");
         }

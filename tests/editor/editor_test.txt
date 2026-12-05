@@ -56,6 +56,8 @@ expect-menu-levels 2
 expect-menu-item Position no
 expect-menu-item Macro yes
 expect-menu-item Int Macro yes
+expect-menu-item Float3 Macro yes
+expect-menu-item Int3 Macro yes
 expect-menu-item Layer Set yes
 expect-menu-item Time yes
 expect-menu-item Seed yes
@@ -285,4 +287,48 @@ move 0 30 3
 up
 wait 100
 expect-moved m2
+
+# A separate Grid's component menus expose whole inputs to three-component macros.
+fit
+point 650 350
+hold ctrl
+key a
+release ctrl
+type grid
+key enter
+hold alt
+click
+release alt
+expect-title last Grid
+fit
+point last value spacing.x
+rclick
+expect-menu-item Expose to Macro yes
+expect-menu-item Expose to Float3 Macro yes
+menu-click Expose to Float3 Macro
+expect-node f3m1
+expect-link last spacing from f3m1
+point macro F3 1
+wait 350
+expect-macro-value F3 1 100, 100, 100
+point last value count.z
+rclick
+expect-menu-item Expose to Int Macro yes
+expect-menu-item Expose to Int3 Macro yes
+menu-click Expose to Int3 Macro
+expect-node i3m1
+expect-link last count from i3m1
+point macro I3 1
+wait 350
+expect-macro-value I3 1 5, 5, 1
+expect-macro-value M 1 5
+expect-macro-value I 1 5
+expect-title f3m1 F3M1 (Spacing)
+expect-title i3m1 I3M1 (Count)
+point last value spacing
+rclick
+expect-menu-item Disconnect Macro yes
+menu-click Disconnect Macro
+expect-link last spacing none
+expect-const last spacing 100.0, 100.0, 100.0
 end

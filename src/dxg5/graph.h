@@ -22,9 +22,11 @@ constexpr int kNumInt3Macros = 8;
 constexpr int kNumLayers = 8;
 
 enum class MacroKind { Float, Int, Float3, Int3 };
+inline constexpr MacroKind kMacroKinds[] = {MacroKind::Float, MacroKind::Int, MacroKind::Float3, MacroKind::Int3};
 
 constexpr MacroKind ScalarMacroKind(bool isInt) { return isInt ? MacroKind::Int : MacroKind::Float; }
 constexpr bool IsMacro3(MacroKind kind) { return kind == MacroKind::Float3 || kind == MacroKind::Int3; }
+constexpr bool IsIntMacro(MacroKind kind) { return kind == MacroKind::Int || kind == MacroKind::Int3; }
 
 struct MacroDef {
     MacroKind kind;
@@ -182,7 +184,8 @@ bool Parse(const std::string& text, Graph* out, std::string* error = nullptr);
 const MacroSetting* MacroSettings(const Graph& g, MacroKind kind);
 MacroSetting* MacroSettings(Graph& g, MacroKind kind);
 // "Macro 7" / "Int Macro 2" or the name the editor gave it.
-std::string MacroLabel(const Graph& g, bool isInt, int k);
+std::string MacroLabel(const Graph& g, MacroKind kind, int k);
+inline std::string MacroLabel(const Graph& g, bool isInt, int k) { return MacroLabel(g, ScalarMacroKind(isInt), k); }
 // A macro node's title (Rack design 6): "M2 (Spacing)", "I2 (Rows)", "M2" without a name. k counts from 1.
 std::string MacroTitle(bool isInt, int k, const std::string& name);
 std::string MacroTitle(MacroKind kind, int k, const std::string& name);

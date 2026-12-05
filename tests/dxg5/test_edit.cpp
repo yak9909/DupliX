@@ -18,7 +18,10 @@ EvalContext Ctx(const std::vector<MacroWrite>& w = {})
     double m[32];
     int64_t im[32];
     for (int k = 0; k < 32; k++) m[k] = MacroDefault(k), im[k] = IntMacroDefault(k);
-    for (const MacroWrite& x : w) (x.isInt ? im[x.k] = (int64_t)x.value : m[x.k] = x.value);
+    for (const MacroWrite& x : w) {
+        if (x.kind == MacroKind::Int) im[x.k] = (int64_t)x.value;
+        if (x.kind == MacroKind::Float) m[x.k] = x.value;
+    }
     std::vector<double> mv(m, m + 32);
     std::vector<int64_t> iv(im, im + 32);
     c.macro = [mv](int k, double) { return mv[k]; };
@@ -42,7 +45,8 @@ TEST(default_preset_5x5)
     CHECK(IntMacroDefault(0) == 5);
     CHECK(UsedIntMacros(p.graph) == 1u && UsedMacros(p.graph) == 6u);
     // the preset's macro values are the effect's defaults (a new instance draws without a write)
-    for (const MacroWrite& w : p.macros) CHECK(w.value == (w.isInt ? (double)IntMacroDefault(w.k) : MacroDefault(w.k)));
+    for (const MacroWrite& w : p.macros)
+        CHECK(w.value == (w.kind == MacroKind::Int ? (double)IntMacroDefault(w.k) : MacroDefault(w.k)));
     const auto c = Evaluate(CirclePreset().graph, Ctx(CirclePreset().macros));
     CHECK(c.elements.size() == 12);
 }
@@ -56,11 +60,11 @@ TEST(expose_int_for_count)
     CHECK(Connect(g, c, 0, o, "geometry", &why));
     MacroWrite w;
     CHECK(Expose(g, c, "count", &w));
-    CHECK(w.isInt && w.k == 0 && w.value == 12);
+    CHECK(w.kind == MacroKind::Int && w.k == 0 && w.value == 12);
     CHECK(g.Find(g.Find(c)->In("count")->link.from)->type == "int_macro");
     CHECK(g.intMacros[0].name == "Count");
     CHECK(Expose(g, c, "radius", &w));
-    CHECK(!w.isInt && w.k == 0 && w.value == 300);
+    CHECK(w.kind == MacroKind::Float && w.k == 0 && w.value == 300);
     CHECK(g.macros[0].name == "Radius" && g.macros[0].sliderMax >= 1000);
     CHECK(Expose(g, c, "start_angle", &w) && w.k == 1 && g.macros[1].name == "Start Angle");
     CHECK(!Expose(g, c, "align", &w));  // a choice
@@ -120,25 +124,29 @@ TEST(expr_reads_f3m1)
     CHECK(UsedMacrosK(g, MacroKind::Float3) == 1u);
 }
 
-TEST(script_rejects_macro3_writes)
+TEST(script_writes_only_the_addressed_macro_family)
 {
     Graph g;
     CHECK(AddNode(g, "grid", "g", 0, 0) != 0);
     g.macros[0] = {"Float", -20, 30};
     g.intMacros[0] = {"Int", 1, 12};
-    const std::string before = Serialize(g);
-    std::vector<MacroWrite> writes{{false, 0, 18}, {true, 0, 7}};
-    for (const char* script : {"expose g spacing", "expose g count", "value f3m1 10", "value i3m1 10"}) {
-        std::string error;
-        CHECK(!RunScript(g, script, &writes, &error));
-        CHECK(error.find("Float3 or Int3") != std::string::npos);
-        CHECK(Serialize(g) == before);
-        CHECK(writes.size() == 2);
-        if (writes.size() == 2) {
-            CHECK(!writes[0].isInt && writes[0].k == 0 && writes[0].value == 18);
-            CHECK(writes[1].isInt && writes[1].k == 0 && writes[1].value == 7);
-        }
-    }
+    std::vector<MacroWrite> writes;
+    CHECK(RunScript(g, "value m1 18\nvalue i1 7\nset g spacing.x 80\nset g count.z 9\n"
+                       "expose g spacing\nexpose g count\nvalue f3m2 50.5 -60.5 70\nvalue i3m2 2.5 -3.5 4",
+                    &writes, nullptr));
+    CHECK(writes.size() == 6);
+    if (writes.size() != 6) return;
+    CHECK(writes[0].kind == MacroKind::Float && writes[0].k == 0 && writes[0].value == 18);
+    CHECK(writes[1].kind == MacroKind::Int && writes[1].k == 0 && writes[1].value == 7);
+    CHECK(writes[2].kind == MacroKind::Float3 && writes[2].k == 0 && writes[2].value3.x == 80);
+    CHECK(writes[3].kind == MacroKind::Int3 && writes[3].k == 0 && writes[3].value3.z == 9);
+    CHECK(writes[4].kind == MacroKind::Float3 && writes[4].k == 1);
+    CHECK(writes[4].value3.x == 50.5 && writes[4].value3.y == -60.5 && writes[4].value3.z == 70);
+    CHECK(writes[5].kind == MacroKind::Int3 && writes[5].k == 1);
+    CHECK(writes[5].value3.x == 3 && writes[5].value3.y == -4 && writes[5].value3.z == 4);
+    CHECK(g.macros[0].name == "Float" && g.macros[0].sliderMin == -20 && g.macros[0].sliderMax == 30);
+    CHECK(g.intMacros[0].name == "Int" && g.intMacros[0].sliderMin == 1 && g.intMacros[0].sliderMax == 12);
+    CHECK(!RunScript(g, "value f3m1 10", &writes, nullptr) && writes.size() == 6);
 }
 
 TEST(script_edits_macro3_without_value_writes)
@@ -621,6 +629,6 @@ TEST(script_code_block)
     w.clear();
     CHECK(RunScript(d, "set 1 count.z 2\nset 1 spacing.z 80\nexpose 1 spacing.z\n", &w, &err));
     if (!err.empty()) std::printf("  %s\n", err.c_str());
-    CHECK(w.size() == 1 && !w[0].isInt && w[0].k == 0 && w[0].value == 80);
+    CHECK(w.size() == 1 && w[0].kind == MacroKind::Float && w[0].k == 0 && w[0].value == 80);
     CHECK(Evaluate(d, Ctx(w)).elements.size() == 50);
 }

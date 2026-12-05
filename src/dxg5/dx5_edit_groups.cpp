@@ -599,19 +599,14 @@ bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::str
     return true;
 }
 
-std::vector<int> UnusedNamedMacros(const Graph& g, bool isInt)
+std::vector<int> UnusedNamedMacros(const Graph& g, MacroKind kind)
 {
-    const uint32_t used = (isInt ? UsedIntMacros(g) : UsedMacros(g)) | MacroNodeBits(g, isInt);  // a node: listed as used
-    const MacroSetting* ms = isInt ? g.intMacros : g.macros;
+    const uint32_t used = UsedMacrosK(g, kind) | MacroNodeBitsOf(g, kind);
+    const MacroSetting* ms = MacroSettings(g, kind);
     std::vector<int> r;
-    for (int k = 0; k < 32; k++)
+    for (int k = 0; k < MacroDefFor(kind).count; k++)
         if (!(used >> k & 1) && !ms[k].name.empty()) r.push_back(k);
     return r;
-}
-
-std::string ExposeRefusal(const Graph& g, bool isInt)
-{
-    return FreeMacro(g, isInt) < 0 ? "No free macro (clear the name of an unused macro to use it)" : "";
 }
 
 }  // namespace dx5

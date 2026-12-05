@@ -486,6 +486,23 @@ TEST(rack_value_typed)
     std::printf("  refused: %s\n", why.c_str());
 }
 
+TEST(rack_names_and_displays_macro3)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "grid", "g", 0, 0);
+    CHECK(LinkMacroK(g, grid, "spacing", MacroKind::Float3, 1));
+    CHECK(LinkMacroK(g, grid, "count", MacroKind::Int3, 2));
+    CHECK(RenameMacroK(g, MacroKind::Float3, 1, "Grid Spacing"));
+    CHECK(RackFormulaTyped(g, "Grid Spacing.x + I3M3.y + F3M2.z") == "f3m2.x + i3m3.y + f3m2.z");
+    EvalContext ctx = CtxS();
+    ctx.macro3 = [](int k, double) -> Vec3 { return k == 1 ? Vec3{10, 20, 30} : Vec3{}; };
+    ctx.intMacro3 = [](int k, double) -> Vec3 { return k == 2 ? Vec3{2, 3, 4} : Vec3{}; };
+    const RackValue f = RackValueOf(g, grid, "spacing", 1, ctx);
+    const RackValue i = RackValueOf(g, grid, "count", -1, ctx);
+    CHECK(f.name == "Grid Spacing" && f.text == "20" && f.macro == MacroColourCode(MacroKind::Float3, 2) && !f.formula);
+    CHECK(i.name == "I3M3" && i.text == "2, 3, 4" && i.macro == MacroColourCode(MacroKind::Int3, 3) && !i.formula);
+}
+
 TEST(rack_scale_xy_takes_macro_and_formula)
 {
     Graph g;

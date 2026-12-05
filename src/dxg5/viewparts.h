@@ -102,12 +102,12 @@ inline constexpr const char* kNodeMenuCategories[] = {
     "Generate", "Set", "Geometry", "Input", "Math", "Utility", "Group", "Zone", "Output"
 };
 std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression, bool nested);
-std::string MacroOwnName(const Graph& g, bool isInt, int k);
+std::string MacroOwnName(const Graph& g, MacroKind kind, int k);
 
 struct LinkSearchItem {
     std::string type, label;
     int socket = 0;
-    int macro = -1;  // index for Macro / Int Macro
+    int macro = -1;  // zero-based index in the family identified by type
 };
 std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool fromIsOutput, int socket,
                                             bool inExpression = false, bool nested = false, int axis = -1);

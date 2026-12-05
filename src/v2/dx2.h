@@ -19,6 +19,7 @@
 #include "AE_EffectUI.h"
 #include "AE_GeneralPlug.h"
 
+#include <array>
 #include <memory>
 #include <string>
 #include <vector>
@@ -91,10 +92,25 @@ void MaybeTestRename(PF_InData* in_data, PF_ParamDef* params[], int changed, int
 // Kept with the graph's revision: the editor shows them only for the graph it has.
 void ReportProblems(A_u_longlong instance, uint32_t revision, const std::vector<std::string>& problems);
 bool Problems(A_u_longlong instance, uint32_t revision, std::vector<std::string>* out);
-// The macros' values the editor shows (a render's, at the frame it drew last; any thread). Bit k of *knownM /
-// *knownI: Macro / Int Macro k+1 is known. False if none is.
-void ReportMacroValues(A_u_longlong instance, const double m[32], const int64_t im[32], uint32_t knownM, uint32_t knownI);
-bool MacroValues(A_u_longlong instance, double m[32], int64_t im[32], uint32_t* knownM, uint32_t* knownI);
+// The last reported values, indexed by family and slot. Scalar families use X only.
+struct MacroSnapshot {
+    using Axes = std::array<double, 3>;
+    std::array<std::array<Axes, dx5::kNumMacros>, std::size(dx5::kMacroKinds)> values{};
+    std::array<uint32_t, std::size(dx5::kMacroKinds)> known{};
+    Axes& At(dx5::MacroKind kind, int k) { return values[static_cast<int>(kind)][k]; }
+    const Axes& At(dx5::MacroKind kind, int k) const { return values[static_cast<int>(kind)][k]; }
+    dx5::Vec3 Triple(dx5::MacroKind kind, int k) const
+    {
+        const Axes& a = At(kind, k);
+        return {a[0], a[1], a[2]};
+    }
+    bool Knows(dx5::MacroKind kind, int k) const
+    {
+        return k >= 0 && k < dx5::MacroDefFor(kind).count && (known[static_cast<int>(kind)] >> k & 1);
+    }
+};
+void ReportMacroValues(A_u_longlong instance, const MacroSnapshot& snapshot);
+bool MacroValues(A_u_longlong instance, MacroSnapshot* snapshot);
 
 // ---- the editor (dx2_editor.cpp) ----
 void OpenEditor(PF_InData* in_data);

@@ -96,7 +96,13 @@ int main(int argc, char** argv)
             return 1;
         }
         std::ofstream(argv[3], std::ios::binary) << Serialize(g);
-        for (const MacroWrite& x : w) std::printf("%c%d=%.17g\n", x.isInt ? 'i' : 'm', x.k + 1, x.value);
+        for (const MacroWrite& x : w) {
+            const std::string name = MacroCodeName(x.kind, x.k);
+            if (IsMacro3(x.kind))
+                std::printf("%s=%.17g %.17g %.17g\n", name.c_str(), x.value3.x, x.value3.y, x.value3.z);
+            else
+                std::printf("%s=%.17g\n", name.c_str(), x.value);
+        }
         return 0;
     }
     return RunTests(nullptr);

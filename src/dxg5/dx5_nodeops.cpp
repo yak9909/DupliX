@@ -861,7 +861,7 @@ std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression
     std::vector<const NodeDef*> direct;
     std::vector<std::vector<const NodeDef*>> submenus;
     for (const NodeDef& def : AllDefs()) {
-        if (def.category != category || def.name == "each" || def.name == "macro" || def.name == "int_macro") continue;
+        if (def.category != category || def.name == "each" || MacroKindOfNode(def.name)) continue;
         if (inExpression && def.category != "Math" && def.category != "Input" && def.menu != "Read" &&
             def.name != "random" && def.name != "combine_xyz" && def.name != "separate_xyz") continue;
         if (nested && def.name == "output") continue;
@@ -878,11 +878,12 @@ std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression
     return direct;
 }
 
-std::string MacroOwnName(const Graph& g, bool isInt, int k)
+std::string MacroOwnName(const Graph& g, MacroKind kind, int k)
 {
-    if (k < 0 || k >= (isInt ? kNumIntMacros : kNumMacros)) return "";
-    const std::string& name = (isInt ? g.intMacros : g.macros)[k].name;
-    return name == std::string(isInt ? "Int Macro " : "Macro ") + std::to_string(k + 1) ? "" : name;
+    const MacroDef& def = MacroDefFor(kind);
+    if (k < 0 || k >= def.count) return "";
+    const std::string& name = MacroSettings(g, kind)[k].name;
+    return name == std::string(def.label) + " " + std::to_string(k + 1) ? "" : name;
 }
 
 std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool fromIsOutput, int socket,
@@ -927,11 +928,12 @@ std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool 
     for (const char* category : kNodeMenuCategories) {
         const std::string_view cat(category);
         if (!fromIsOutput && cat == "Input") {
-            for (const bool isInt : {false, true}) {
-                if (!WireTypesFit(isInt ? Type::Int : Type::Float, originType, originMath, axis)) continue;
-                for (int k = 0; k < (isInt ? kNumIntMacros : kNumMacros); ++k) {
-                    const std::string title = MacroTitle(isInt, k + 1, MacroOwnName(g, isInt, k));
-                    items.push_back({isInt ? "int_macro" : "macro", (isInt ? "Int Macro" : "Macro") + (separator + title), 0, k});
+            for (MacroKind kind : kMacroKinds) {
+                const MacroDef& def = MacroDefFor(kind);
+                if (!WireTypesFit(def.type, originType, originMath, axis)) continue;
+                for (int k = 0; k < def.count; ++k) {
+                    const std::string title = MacroTitle(kind, k + 1, MacroOwnName(g, kind, k));
+                    items.push_back({def.nodeType, def.label + (separator + title), 0, k});
                 }
             }
         }

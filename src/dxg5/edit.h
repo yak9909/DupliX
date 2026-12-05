@@ -16,10 +16,9 @@ namespace dx5 {
 
 // A macro whose value must be set in After Effects together with the graph (in the same undo step).
 struct MacroWrite {
-    bool isInt = false;
-    int k = -1;  // 0..31
+    MacroKind kind = MacroKind::Float;
+    int k = -1;  // zero-based in its family
     double value = 0;
-    MacroKind kind = ScalarMacroKind(isInt);
     Vec3 value3;
 };
 
@@ -100,13 +99,16 @@ uint32_t UsedMacrosK(const Graph& g, MacroKind kind);
 uint32_t UsedLayers(const Graph& g);
 // Bits of the macros that have a Macro / Int Macro node in this graph (wired or not): the panel lists them.
 uint32_t MacroNodeBits(const Graph& g, bool isInt);
+uint32_t MacroNodeBitsOf(const Graph& g, MacroKind kind);
 // Is this output a field (a value per element)?
 bool IsField(const Graph& g, uint32_t node, int output);
 
 // The macros no node reads and no Macro node stands for that have a name (the Macros panel folds them under "unused": design v5 4.4).
-std::vector<int> UnusedNamedMacros(const Graph& g, bool isInt);
+std::vector<int> UnusedNamedMacros(const Graph& g, MacroKind kind);
+inline std::vector<int> UnusedNamedMacros(const Graph& g, bool isInt) { return UnusedNamedMacros(g, ScalarMacroKind(isInt)); }
 // Why Expose cannot pick a macro ("" when it can).
-std::string ExposeRefusal(const Graph& g, bool isInt);
+std::string ExposeRefusal(const Graph& g, MacroKind kind);
+inline std::string ExposeRefusal(const Graph& g, bool isInt) { return ExposeRefusal(g, ScalarMacroKind(isInt)); }
 
 // An Expression node made into one Math node per operation, and back (design v5 8.3).
 bool ExpandExpression(Graph& g, uint32_t exprNode);
@@ -166,7 +168,7 @@ Vec3 Int3MacroDefault(int k);
 //   clear | preset <name> | add <Type> <x> <y> [as <alias>] | remove <n> | move <n> <x> <y>
 //   wire <from> <to> | unwire <to> | set <n> <input> <value> | expr <n> <input> <formula>
 //   link <n> <input> <macro> | unlink <n> <input> | expose <n> <input>
-//   name <macro> <name> | range <macro> <lo> <hi> | value m<k>|i<k> <v>
+//   name <macro> <name> | range <macro> <lo> <hi> | value m<k>|i<k> <v> | value f3m<k>|i3m<k> <x> <y> <z>
 //   code ... end (the lines between applied as code)
 // <macro> is m<k>, i<k>, f3m<k> or i3m<k>.
 // <n> is an alias, a key or a node id; inputs use current socket names. '#' starts a comment.
@@ -315,11 +317,12 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text);
 // is an Expression node wired into the input (or the vector's row, "count.x"), its macros wired too. A name that is no
 // macro is refused (the graph untouched).
 bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const std::string& text, std::string* why);
-// The colour code for a one-based Macro or Int Macro number.
-constexpr int MacroColourCode(bool isInt, int number)
+// The colour code for a one-based macro number.
+constexpr int MacroColourCode(MacroKind kind, int number)
 {
-    return (isInt ? 100 : 0) + number;
+    return 100 * static_cast<int>(kind) + number;
 }
+constexpr int MacroColourCode(bool isInt, int number) { return MacroColourCode(ScalarMacroKind(isInt), number); }
 // A macro's colour (0xRRGGBB), one of 8 fixed by its number (not its name): 1, 9, 17 ... and 101 alike.
 uint32_t MacroColour(int macro);
 

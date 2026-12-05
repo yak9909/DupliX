@@ -87,6 +87,15 @@ TEST(link_search_types_and_socket_order)
     CHECK(has(reverse, "Math ▸ Value"));
     CHECK(has(reverse, "Macro ▸ M3 (Spacing)"));
     CHECK(!has(reverse, "Grid ▸ Geometry"));
+    g.float3Macros[7].name = "Wide";
+    const Node* gridNode = g.Find(grid);
+    const int spacing = static_cast<int>(gridNode->In("spacing") - gridNode->inputs.data());
+    const auto vector = LinkSearchItems(g, grid, false, spacing);
+    CHECK(has(vector, "Float3 Macro ▸ F3M8 (Wide)"));
+    CHECK(has(vector, "Int3 Macro ▸ I3M8"));
+    const auto component = LinkSearchItems(g, grid, false, spacing, false, false, 0);
+    CHECK(!has(component, "Float3 Macro ▸ F3M8 (Wide)"));
+    CHECK(!has(component, "Int3 Macro ▸ I3M8"));
     const auto expression = LinkSearchItems(g, number, true, 0, true, true);
     CHECK(has(expression, "Math ▸ A"));
     CHECK(!has(expression, "Set Position ▸ Position"));

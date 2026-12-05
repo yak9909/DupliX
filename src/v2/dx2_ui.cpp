@@ -222,6 +222,16 @@ dxg::EvalResult EvaluateNow(PF_InData* in_data, PF_ParamDef* params[], const dx5
     int64_t nowI[kIntMacros];
     for (int k = 0; k < kIntMacros; k++) nowI[k] = params[IntParam(k)]->u.sd.value;
     c.intMacro = [&](int k, double) { return nowI[k]; };
+    auto triple = [&](dx5::MacroKind kind, int k) -> dx5::Vec3 {
+        double v[3];
+        for (int axis = 0; axis < 3; ++axis) {
+            const PF_ParamDef& p = *params[MacroValueParam(kind, k, axis)];
+            v[axis] = kind == dx5::MacroKind::Int3 ? (double)p.u.sd.value : p.u.fs_d.value;
+        }
+        return {v[0], v[1], v[2]};
+    };
+    c.macro3 = [&](int k, double) { return triple(dx5::MacroKind::Float3, k); };
+    c.intMacro3 = [&](int k, double) { return triple(dx5::MacroKind::Int3, k); };
     c.layersSet = LayersSet(in_data);  // read in UPDATE_PARAMS_UI: no AEGP while drawing
     c.maxElements = 20000;  // the picture: enough to show the shape
     return dx5::Evaluate(g, c);

@@ -47,6 +47,8 @@ namespace dx2 {
 namespace ed {
 namespace {
 
+using dx5::MacroKind;
+
 constexpr int kNodeW = 200, kTitleH = 22, kRowH = 20, kPort = 5, kPanelW = 230, kTabH = 26, kStatusH = 20;
 constexpr COLORREF kBg = RGB(30, 30, 32), kGridC = RGB(40, 40, 43), kNodeC = RGB(52, 52, 56), kNodeSel = RGB(70, 70, 78),
                    kTitleGen = RGB(48, 110, 90), kTitleSet = RGB(64, 92, 140), kTitleVal = RGB(90, 78, 120),
@@ -71,7 +73,7 @@ struct HitInfo {
     Hit what = Hit::None;
     uint32_t node = 0;
     int index = 0;  // the output, the input (row in Node::inputs), or the macro
-    bool isInt = false;
+    MacroKind macroKind = MacroKind::Float;
     int axis = -1;  // a vector input's row (0 x, 1 y, 2 z: Rack design 6.6), -1 the input itself
 };
 
@@ -92,7 +94,7 @@ constexpr double kZoomMin = 0.3, kZoomMax = 3, kSnap = 24;
 constexpr double kInsertMargin = 40;
 
 struct MacroRowInfo {
-    bool isInt;
+    MacroKind kind;
     int k;
     bool header = false;   // the "Int Macros" / "Macros" heading
     bool unused = false;   // the "unused" heading (click: fold / unfold), or a row under it (design v5 4.4)
@@ -149,7 +151,7 @@ struct Win {
     dx5::Link liftLink{};
     dx5::Graph liftBefore;
     // a macro dragged from the panel
-    bool macroDragInt = false;
+    MacroKind macroDragKind = MacroKind::Float;
     int macroDragK = -1;
     // the add menu's search
     bool editSearch = false, enterPressed = false;
@@ -183,7 +185,8 @@ struct Win {
     // the edit box: what it edits
     uint32_t editNode = 0, editFrame = 0;
     int editInput = -1, editMacro = -1, editAxis = -1;
-    bool editMacroInt = false, editExprText = false;
+    MacroKind editMacroKind = MacroKind::Float;
+    bool editExprText = false;
     WNDPROC editProc = nullptr;
     std::vector<MacroRowInfo> macroRows;  // the macros listed in the panel, top to bottom
     std::string status;                   // the last refusal (shown at the bottom)
@@ -201,9 +204,7 @@ struct Win {
     std::string macroLog;     // the last "macros used / unused" logged
     std::vector<std::string> problems;  // what the last render of this graph found (the Overview shows one line)
     // the macros' values (a render's): shown where a macro is wired and on Macro nodes
-    double macroVal[32] = {};
-    int64_t intVal[32] = {};
-    uint32_t knownM = 0, knownI = 0;
+    MacroSnapshot macros;
     uint64_t dragSerial = 0;  // the drag going on (its writes are one undo step)
     int liveWrites = 0;       // written while that drag went on
     int saves = 0;            // changes written (tests)
@@ -276,7 +277,7 @@ std::string ShownName(const dx5::Node& n, int k)
     return d ? dx5::InputLabel(*d) : n.inputs[k].name;
 }
 int NumOutputs(const dx5::Node& n) { return (int)dx5::OutputsOf(G(), n).size(); }
-bool IsMacroNode(const dx5::Node& n) { return n.type == "macro" || n.type == "int_macro"; }
+bool IsMacroNode(const dx5::Node& n, MacroKind* kind = nullptr) { return dx5::MacroKindOfNode(n.type, kind); }
 // the rows under the outputs before the inputs: an Expression's formula (a row a line), a math node's operator
 int TextRows(const dx5::Node& n)
 {
@@ -526,7 +527,7 @@ HitInfo HitTest(POINT p)
             if (mr.header && mr.unused) return {Hit::UnusedToggle, 0, 0};
             if (mr.header) continue;
             HitInfo m{Hit::Macro, 0, mr.k};
-            m.isInt = mr.isInt;
+            m.macroKind = mr.kind;
             return m;
         }
         return {Hit::Panel, 0, 0};
@@ -623,19 +624,37 @@ std::string LinkText(const dx5::Graph& g, const dx5::InputSlot& s)
 {
     const dx5::Node* f = g.Find(s.link.from);
     if (!f) return "?";
-    if (f->type == "macro") return dx5::MacroLabel(g, false, f->setting - 1);
-    if (f->type == "int_macro") return dx5::MacroLabel(g, true, f->setting - 1);
+    MacroKind kind;
+    if (IsMacroNode(*f, &kind)) return dx5::MacroLabel(g, kind, f->setting - 1);
     if (f->type == "expr") return dx5::ExprText(g, f->id, s.link.output);
     return "<- " + f->key;
 }
 
-// "I1" / "M2": a macro as the panel and the Effect Controls number it
-std::string MacroTag(bool isInt, int k) { return (isInt ? "I" : "M") + std::to_string(k + 1); }
-// the macro's value as the last render read it ("" until one did)
-std::string MacroValueText(bool isInt, int k)
+std::string MacroTag(MacroKind kind, int k) { return dx5::MacroDefFor(kind).titlePrefix + std::to_string(k + 1); }
+
+dx5::Value CurrentMacroValue(MacroKind kind, int k)
 {
-    if (k < 0 || k >= 32 || !(((isInt ? g_win.knownI : g_win.knownM) >> k) & 1)) return "";
-    return isInt ? std::to_string((long long)g_win.intVal[k]) : FloatText(g_win.macroVal[k]);
+    const auto& v = g_win.macros;
+    const bool known = v.Knows(kind, k);
+    switch (kind) {
+    case MacroKind::Float: return dx5::Value::F(known ? v.At(kind, k)[0] : dx5::MacroDefault(k));
+    case MacroKind::Int: return dx5::Value::I(known ? (int64_t)v.At(kind, k)[0] : dx5::IntMacroDefault(k));
+    case MacroKind::Float3: return dx5::Value::V(known ? v.Triple(kind, k) : dx5::Float3MacroDefault(k));
+    case MacroKind::Int3: {
+        const auto p = known ? v.Triple(kind, k) : dx5::Int3MacroDefault(k);
+        return dx5::Value::I3((int64_t)p.x, (int64_t)p.y, (int64_t)p.z);
+    }
+    }
+    return {};
+}
+
+// the macro's value as the last render read it ("" until one did)
+std::string MacroValueText(MacroKind kind, int k)
+{
+    if (!g_win.macros.Knows(kind, k)) return "";
+    const auto& a = g_win.macros.At(kind, k);
+    auto text = [&](int axis) { return dx5::IsIntMacro(kind) ? std::to_string((int64_t)a[axis]) : FloatText(a[axis]); };
+    return dx5::IsMacro3(kind) ? text(0) + ", " + text(1) + ", " + text(2) : text(0);
 }
 
 // the name the user gave the macro ("" for none or the default "Macro 3" a new Macro node gets)
@@ -644,10 +663,8 @@ std::string NodeTitle(const dx5::Graph& g, const dx5::Node& n)
 {
     const dx5::NodeDef* d = dx5::DefFor(g, n.type);
     std::string title = d ? d->label : n.type + " (unknown)";
-    if (n.type == "macro" || n.type == "int_macro") {  // "M2 (Spacing)" (Rack design 6)
-        const bool isInt = n.type == "int_macro";
-        title = dx5::MacroTitle(isInt, n.setting, dx5::MacroOwnName(g, isInt, n.setting - 1));
-    }
+    MacroKind kind;
+    if (IsMacroNode(n, &kind)) title = dx5::MacroTitle(kind, n.setting, dx5::MacroOwnName(g, kind, n.setting - 1));
     if (n.type == "param" || n.type == "param_geo") title = "Input: " + n.text;
     if (n.type == "group_output") title = "Group Output";
     return title;
@@ -662,11 +679,11 @@ LinkShow LinkShown(const dx5::Graph& g, const dx5::InputSlot& s)
 {
     const dx5::Node* f = g.Find(s.link.from);
     if (!f) return {"?", ""};
-    if (IsMacroNode(*f)) {
-        const bool isInt = f->type == "int_macro";
+    MacroKind kind;
+    if (IsMacroNode(*f, &kind)) {
         const int k = f->setting - 1;
-        return {MacroTag(isInt, k) + " " + dx5::MacroLabel(g, isInt, k), MacroValueText(isInt, k),
-                dx5::MacroColourCode(isInt, f->setting)};
+        return {MacroTag(kind, k) + " " + dx5::MacroLabel(g, kind, k), MacroValueText(kind, k),
+                dx5::MacroColourCode(kind, f->setting)};
     }
     if (f->type == "expr") return {LinkText(g, s), ""};
     return {"", ""};
@@ -895,8 +912,10 @@ constexpr int kSRowH = 26, kSInH = 22, kRackListW = 190, kRackLabelW = 150;
 dx5::EvalContext RackCtx()
 {
     dx5::EvalContext c;
-    c.macro = [](int k, double) { return (g_win.knownM >> k & 1) ? g_win.macroVal[k] : dx5::MacroDefault(k); };
-    c.intMacro = [](int k, double) { return (g_win.knownI >> k & 1) ? g_win.intVal[k] : dx5::IntMacroDefault(k); };
+    c.macro = [](int k, double) { return CurrentMacroValue(MacroKind::Float, k).f; };
+    c.intMacro = [](int k, double) { return CurrentMacroValue(MacroKind::Int, k).i; };
+    c.macro3 = [](int k, double) { return CurrentMacroValue(MacroKind::Float3, k).v; };
+    c.intMacro3 = [](int k, double) { return CurrentMacroValue(MacroKind::Int3, k).v; };
     c.layersSet = 0xff;
     return c;
 }
@@ -1483,9 +1502,11 @@ void PaintNodes(HDC dc, const RECT& client)
             RECT orow = {r.left + Z(10), RowTop(n, k), r.right - Z(12), RowTop(n, k) + Z(kRowH)};
             Text(dc, dx5::SocketLabel(outs[k].name), orow, kDim, DT_RIGHT);
             // a Macro node shows its value (the last render's) at the left of its output
-            const bool isInt = n.type == "int_macro";
-            const std::string mv = IsMacroNode(n) ? MacroValueText(isInt, n.setting - 1) : "";
-            if (!mv.empty()) Text(dc, mv, orow, MacroColor(dx5::MacroColourCode(isInt, n.setting)), DT_LEFT);
+            MacroKind kind;
+            if (IsMacroNode(n, &kind)) {
+                const std::string mv = MacroValueText(kind, n.setting - 1);
+                if (!mv.empty()) Text(dc, mv, orow, MacroColor(dx5::MacroColourCode(kind, n.setting)), DT_LEFT);
+            }
             Port(dc, OutPort(n, k), TypeColor(OutType(g, n.id, k)), false);
         }
         if (HasTextRow(n)) {
@@ -1571,8 +1592,8 @@ void PaintNodes(HDC dc, const RECT& client)
     }
     if (g_win.drag == Drag::MacroLink && g_win.moved && g_win.macroDragK >= 0) {
         // the macro being dragged, under the cursor
-        const std::string chip = (g_win.macroDragInt ? "I" : "M") + std::to_string(g_win.macroDragK + 1) + "  " +
-                                 dx5::MacroLabel(g, g_win.macroDragInt, g_win.macroDragK);
+        const std::string chip = MacroTag(g_win.macroDragKind, g_win.macroDragK) + "  " +
+                                 dx5::MacroLabel(g, g_win.macroDragKind, g_win.macroDragK);
         RECT cr = {g_win.now.x + 12, g_win.now.y - 10, g_win.now.x + 172, g_win.now.y + 10};
         FillRect(dc, cr, RGB(60, 80, 100));
         SelectObject(dc, g_win.font);
@@ -1627,31 +1648,26 @@ void PaintPanel(HDC dc, const RECT& client)
     SelectObject(dc, g_win.font);
     g_win.macroRows.clear();
     // a macro with a node is listed even before it is wired (the user, 11/30: an added Macro was nowhere)
-    const uint32_t usedI = dx5::UsedIntMacros(g) | dx5::MacroNodeBits(g, true), usedM = dx5::UsedMacros(g) | dx5::MacroNodeBits(g, false);
-    // the macros in use under their headings, I (Int Macro) and M (Macro); the named ones no node reads folded under
-    // "unused" (design v5 4.4: a macro only has a name and whether it is used)
-    for (int pass = 0; pass < 2; pass++) {
-        const bool isInt = pass == 0;
-        const uint32_t used = isInt ? usedI : usedM;
+    constexpr MacroKind order[] = {MacroKind::Int, MacroKind::Float, MacroKind::Float3, MacroKind::Int3};
+    std::vector<MacroRowInfo> unused;
+    int nused = 0;
+    for (MacroKind kind : order) {
+        const uint32_t used = dx5::UsedMacrosK(g, kind) | dx5::MacroNodeBitsOf(g, kind);
         const size_t head = g_win.macroRows.size();
-        for (int k = 0; k < 32; k++)
+        for (int k = 0; k < dx5::MacroDefFor(kind).count; k++)
             if (used >> k & 1) {
-                if (g_win.macroRows.size() == head) g_win.macroRows.push_back({isInt, -1, true});
-                g_win.macroRows.push_back({isInt, k});
+                if (g_win.macroRows.size() == head) g_win.macroRows.push_back({kind, -1, true});
+                g_win.macroRows.push_back({kind, k});
+                ++nused;
             }
+        for (int k : dx5::UnusedNamedMacros(g, kind)) unused.push_back({kind, k, false, true});
     }
-    const std::vector<int> unusedI = dx5::UnusedNamedMacros(g, true), unusedM = dx5::UnusedNamedMacros(g, false);
-    if (!unusedI.empty() || !unusedM.empty()) {
-        g_win.macroRows.push_back({false, -1, true, true});
-        if (g_win.unusedOpen) {
-            for (int k : unusedI) g_win.macroRows.push_back({true, k, false, true});
-            for (int k : unusedM) g_win.macroRows.push_back({false, k, false, true});
-        }
+    if (!unused.empty()) {
+        g_win.macroRows.push_back({MacroKind::Float, -1, true, true});
+        if (g_win.unusedOpen) g_win.macroRows.insert(g_win.macroRows.end(), unused.begin(), unused.end());
     }
     {
-        int nused = 0;
-        for (int k = 0; k < 32; k++) nused += (usedI >> k & 1) + (usedM >> k & 1);
-        const std::string ml = "used " + std::to_string(nused) + " unused " + std::to_string(unusedI.size() + unusedM.size());
+        const std::string ml = "used " + std::to_string(nused) + " unused " + std::to_string(unused.size());
         if (ml != g_win.macroLog) Log("editor: macros %s", ml.c_str()), g_win.macroLog = ml;
     }
     for (size_t row = 0; row < g_win.macroRows.size(); row++) {
@@ -1661,21 +1677,24 @@ void PaintPanel(HDC dc, const RECT& client)
             r.left += 2;
             if (m.unused)
                 Text(dc, std::string(g_win.unusedOpen ? "\xE2\x96\xBE" : "\xE2\x96\xB8") + "  unused (" +
-                             std::to_string(unusedI.size() + unusedM.size()) + ")",
+                             std::to_string(unused.size()) + ")",
                      r, kDim, DT_LEFT);
             else
-                Text(dc, m.isInt ? "I  Int Macros" : "M  Macros", r, kDim, DT_LEFT);
+                Text(dc, std::array{"M  Macros", "I  Int Macros", "F3  Float3 Macros", "I3  Int3 Macros"}[static_cast<int>(m.kind)],
+                     r, kDim, DT_LEFT);
             continue;
         }
         FillRect(dc, r, RGB(46, 46, 50));
-        RECT a = {r.left + 6, r.top, r.left + 34, r.bottom};
-        Text(dc, (m.isInt ? "I" : "M") + std::to_string(m.k + 1), a, kDim, DT_LEFT);
-        RECT b = {r.left + 34, r.top, r.right - 80, r.bottom};
-        Text(dc, dx5::MacroLabel(g, m.isInt, m.k), b, MacroColor(dx5::MacroColourCode(m.isInt, m.k + 1)), DT_LEFT);
-        const dx5::MacroSetting& ms = m.isInt ? g.intMacros[m.k] : g.macros[m.k];
-        RECT rr = {r.right - 80, r.top, r.right - 6, r.bottom};
+        const bool triple = dx5::IsMacro3(m.kind);
+        const int tagW = triple ? 46 : 34, valueW = triple ? 106 : 80;
+        RECT a = {r.left + 6, r.top, r.left + tagW, r.bottom};
+        Text(dc, MacroTag(m.kind, m.k), a, kDim, DT_LEFT);
+        RECT b = {r.left + tagW, r.top, r.right - valueW, r.bottom};
+        Text(dc, dx5::MacroLabel(g, m.kind, m.k), b, MacroColor(dx5::MacroColourCode(m.kind, m.k + 1)), DT_LEFT);
+        const dx5::MacroSetting& ms = dx5::MacroSettings(g, m.kind)[m.k];
+        RECT rr = {r.right - valueW, r.top, r.right - 6, r.bottom};
         // its value (the last render's), else its slider's range
-        const std::string mv = MacroValueText(m.isInt, m.k);
+        const std::string mv = MacroValueText(m.kind, m.k);
         if (!mv.empty()) Text(dc, mv, rr, kText, DT_RIGHT);
         else Text(dc, Num(ms.sliderMin, false) + ".." + Num(ms.sliderMax, false), rr, kDim, DT_RIGHT);
     }
@@ -2132,7 +2151,8 @@ void BeginValueEditAt(const dx5::Node& n, int input, const RECT& r, HFONT font, 
     if (s.link.from) {
         const dx5::Node* f = G().Find(s.link.from);
         text = f && f->type == "expr" ? dx5::ExprText(G(), f->id, 0) : LinkText(G(), s);
-        if (f && (f->type == "macro" || f->type == "int_macro")) text = std::string(f->type == "macro" ? "m" : "i") + std::to_string(f->setting);
+        MacroKind kind;
+        if (f && IsMacroNode(*f, &kind)) text = dx5::MacroCodeName(kind, f->setting - 1);
     }
     BeginEdit(r, text, font);
 }
@@ -2165,7 +2185,7 @@ void EndEdit(bool commit)
         const dx5::Frame* f = G().FindFrame(frame);
         if (f && f->name != text && dx5::RenameFrame(G(), frame, text)) Save("rename frame");
     } else if (g_win.editMacro >= 0) {
-        if (dx5::RenameMacro(s->graph, g_win.editMacroInt, g_win.editMacro, text)) Commit("rename macro");
+        if (dx5::RenameMacroK(s->graph, g_win.editMacroKind, g_win.editMacro, text)) Commit("rename macro");
     } else if (g_win.editExprText) {
         // the formula applies when it is committed: its inputs and outputs follow it, wires kept by name (8.3)
         dx5::Node* n = G().Find(g_win.editNode);
@@ -2186,16 +2206,14 @@ void EndEdit(bool commit)
             const std::string key = SlotName(*n, g_win.editInput, g_win.editAxis);
             const dx5::Graph before = G();
             std::string why;
-            bool isInt = false;
+            MacroKind kind;
             int k = -1;
-            // "m3" / "i2": link that macro
-            if (text.size() >= 2 && std::strchr("miMI", text[0]) && std::all_of(text.begin() + 1, text.end(), ::isdigit)) {
-                isInt = text[0] == 'i' || text[0] == 'I';
-                k = std::atoi(text.c_str() + 1) - 1;
-            }
+            std::string tag = text;
+            std::transform(tag.begin(), tag.end(), tag.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+            const bool macro = dx5::MacroName(tag, &kind, &k);
             Log("editor: %s.%s = '%s'", n->key.c_str(), key.c_str(), text.c_str());
             // the rack's fields also take a formula of macros ("Spread / 100": an Expression, Rack design 2.6)
-            const bool ok = k >= 0 && k < 32           ? dx5::LinkMacro(G(), n->id, key, isInt, k)
+            const bool ok = macro                      ? dx5::LinkMacroK(G(), n->id, key, kind, k)
                             : g_win.view == View::Rack ? dx5::RackSetValueText(G(), n->id, key, text, &why)
                                                        : dx5::SetConstText(G(), n->id, key, text, &why);
             if (ok) {
@@ -2785,8 +2803,13 @@ void FinishRightDrag(Drag drag, POINT p)
     Save("lazy connect");
 }
 
-enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES, M_LINK = 300, M_LINKI = 400,
-              M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDIMACRO = 800 };
+enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES,
+              M_EXPOSE3, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700 };
+
+constexpr int kMacroMenuSlots = dx5::kNumMacros;
+constexpr int kMacroMenuSize = kMacroMenuSlots * std::size(dx5::kMacroKinds);
+int MacroMenuOffset(MacroKind kind, int k) { return kMacroMenuSlots * static_cast<int>(kind) + k; }
+MacroKind MacroMenuKind(int offset) { return static_cast<MacroKind>(offset / kMacroMenuSlots); }
 
 std::string MenuLabel(const dx5::NodeDef& d) { return d.label; }
 
@@ -2818,8 +2841,8 @@ void AddAt(POINT client, size_t index)
     const uint32_t nid = dx5::AddNodeAt(G(), type, p.x, p.y);
     if (nid) {
         GrabAddedNode(nid);
-    } else if (type == "macro" || type == "int_macro") {
-        Refused(dx5::ExposeRefusal(G(), type == "int_macro"));
+    } else if (MacroKind kind; dx5::MacroKindOfNode(type, &kind)) {
+        Refused(dx5::ExposeRefusal(G(), kind));
     }
 }
 
@@ -2836,14 +2859,15 @@ void AddMenu(POINT client, bool fromShortcut = false)
     for (const char* cat : dx5::kNodeMenuCategories) {
         MenuItem c;
         c.text = cat;
-        if (std::string(cat) == "Input")  // Macro and Int Macro first, M1..M32 with their names (Rack design 6)
-            for (const bool isInt : {false, true}) {
+        if (std::string(cat) == "Input")
+            for (MacroKind kind : dx5::kMacroKinds) {
+                const dx5::MacroDef& def = dx5::MacroDefFor(kind);
                 MenuItem m;
-                m.text = isInt ? "Int Macro" : "Macro";
-                for (int k = 0; k < (isInt ? dx5::kNumIntMacros : dx5::kNumMacros); k++) {
+                m.text = def.label;
+                for (int k = 0; k < def.count; k++) {
                     MenuItem it;
-                    it.text = dx5::MacroTitle(isInt, k + 1, dx5::MacroOwnName(G(), isInt, k));
-                    it.id = (isInt ? M_ADDIMACRO : M_ADDMACRO) + k;
+                    it.text = dx5::MacroTitle(kind, k + 1, dx5::MacroOwnName(G(), kind, k));
+                    it.id = M_ADDMACRO + MacroMenuOffset(kind, k);
                     m.sub.push_back(it);
                 }
                 c.sub.push_back(m);
@@ -2877,10 +2901,10 @@ void AddMenu(POINT client, bool fromShortcut = false)
         if (!c.sub.empty()) items.push_back(c);
     }
     const int id = PickMenu(client, items, true, false, fromShortcut);
-    if (id >= M_ADDMACRO && id < M_ADDIMACRO + dx5::kNumIntMacros) {
-        const bool isInt = id >= M_ADDIMACRO;
+    if (id >= M_ADDMACRO && id < M_ADDMACRO + kMacroMenuSize) {
+        const int offset = id - M_ADDMACRO;
         const double x = (client.x - g_win.panX) / g_win.zoom, y = (client.y - kTabH - g_win.panY) / g_win.zoom;
-        if (const uint32_t nid = dx5::PlaceMacroNode(G(), isInt, id - (isInt ? M_ADDIMACRO : M_ADDMACRO), x, y)) {
+        if (const uint32_t nid = dx5::PlaceMacroNodeK(G(), MacroMenuKind(offset), offset % kMacroMenuSlots, x, y)) {
             GrabAddedNode(nid);
         }
     } else if (id >= M_ADD && id < M_ADD + (int)(defs.size() + G().groups.size())) {
@@ -2930,8 +2954,9 @@ void LinkSearchMenu(POINT client)
     }
 
     dx5::Graph& g = G();
-    const uint32_t added = choice.macro < 0 ? dx5::AddNodeAt(g, choice.type, at.x, at.y) :
-        dx5::PlaceMacroNode(g, choice.type == "int_macro", choice.macro, at.x, at.y);
+    MacroKind kind;
+    const uint32_t added = choice.macro >= 0 && dx5::MacroKindOfNode(choice.type, &kind) ?
+        dx5::PlaceMacroNodeK(g, kind, choice.macro, at.x, at.y) : dx5::AddNodeAt(g, choice.type, at.x, at.y);
     if (!added) return Refused("cannot add " + choice.type);
 
     const uint32_t to = fromOutput ? added : origin;
@@ -3329,13 +3354,14 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
     const dx5::InputSlot whole = n->inputs[index];
     const dx5::InputDef* d = InDef(*n, whole.name);
     if (d && d->type == dx5::Type::Geometry) return;
-    if (axis > 2 || (axis >= 0 && (!d || !d->HasXYZComponents() || axis >= d->dims))) axis = -1;
-    const bool exposeMacro3 = axis < 0 && d && dx5::IsXYZ(d->type);
+    if (whole.link.from || axis > 2 || (axis >= 0 && (!d || !d->HasXYZComponents() || axis >= d->dims))) axis = -1;
+    const bool xyz = d && dx5::IsXYZ(d->type);
     // the row as the operations name it ("count.x") and its own wire
     dx5::InputSlot slot = whole;
     if (axis >= 0) slot.name += std::string(".") + (char)('x' + axis), slot.link = whole.part[axis];
     const dx5::Node* from = slot.link.from ? G().Find(slot.link.from) : nullptr;
-    const bool fromMacro = from && (from->type == "macro" || from->type == "int_macro");
+    MacroKind fromKind;
+    const bool fromMacro = from && IsMacroNode(*from, &fromKind);
     const bool fromExpr = from && from->type == "expr";
     std::vector<MenuItem> items;
     auto add = [&](const std::string& t, int id, bool on = true, bool checked = false) {
@@ -3354,21 +3380,35 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
     } else {
         const bool isInt = d && (d->type == dx5::Type::Int || d->type == dx5::Type::Int3 || d->structural);
         // Expose writes the macro's value with the graph: at the effect's graph only; without a free macro it says why
-        const std::string refusal = dx5::ExposeRefusal(s->graph, isInt);
-        add(!refusal.empty() ? refusal : isInt ? "Expose to Int Macro" : "Expose to Macro", M_EXPOSE,
-            refusal.empty() && !slot.link.from && g_win.frames.empty());
+        if (!xyz || axis >= 0) {
+            const std::string refusal = dx5::ExposeRefusal(s->graph, isInt);
+            add(!refusal.empty() ? refusal : isInt ? "Expose to Int Macro" : "Expose to Macro", M_EXPOSE,
+                refusal.empty() && !slot.link.from && g_win.frames.empty());
+        }
+        if (xyz) {
+            const MacroKind kind = d->type == dx5::Type::Int3 ? MacroKind::Int3 : MacroKind::Float3;
+            const bool wired = whole.link.from || std::any_of(std::begin(whole.part), std::end(whole.part),
+                                                               [](const dx5::Link& link) { return link.from != 0; });
+            const std::string refusal = dx5::ExposeRefusal(s->graph, kind);
+            add(std::string("Expose to ") + dx5::MacroDefFor(kind).label, M_EXPOSE3,
+                refusal.empty() && !wired && g_win.frames.empty());
+            if (!refusal.empty()) items.back().hint = "no free macro";
+        }
         // the macros to link, each kind opening to the side; one that cannot go in says why (design v5 6.2)
-        for (int pass = 0; pass < 2; pass++) {
-            const bool mi = pass == 0;
+        constexpr MacroKind order[] = {MacroKind::Int, MacroKind::Float, MacroKind::Float3, MacroKind::Int3};
+        for (MacroKind kind : order) {
+            const bool triple = dx5::IsMacro3(kind);
+            if (triple && !xyz && (!d || d->type != dx5::Type::Rotation)) continue;
+            const dx5::MacroDef& def = dx5::MacroDefFor(kind);
             MenuItem sub;
-            sub.text = mi ? "Link to Int Macro" : "Link to Macro";
-            const std::string why = dx5::LinkRefusal(G(), node, slot.name, mi ? dx5::Type::Int : dx5::Type::Float);
+            sub.text = std::string("Link to ") + def.label;
+            const std::string why = dx5::LinkRefusal(G(), node, triple ? whole.name : slot.name, def.type);
             if (!why.empty()) sub.hint = "not here";
-            for (int k = 0; k < 32; k++) {
+            for (int k = 0; k < def.count; k++) {
                 MenuItem it;
-                it.text = MacroTag(mi, k) + "  " + dx5::MacroLabel(s->graph, mi, k);
-                it.id = (mi ? M_LINKI : M_LINK) + k;  // picked where it cannot go, it says why (the status line)
-                it.hint = MacroValueText(mi, k);
+                it.text = MacroTag(kind, k) + "  " + dx5::MacroLabel(s->graph, kind, k);
+                it.id = M_LINK + MacroMenuOffset(kind, k);  // picked where it cannot go, it says why (the status line)
+                it.hint = MacroValueText(kind, k);
                 sub.sub.push_back(it);
             }
             items.push_back(sub);
@@ -3382,14 +3422,9 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         if (at) add("Show in Nodes", M_SHOWNODES);
     }
     const int id = PickMenu(client, items, false);
-    if (id == M_EXPOSE) {
-        // Task 6 adds the menu and writer for three-component Expose.
-        if (exposeMacro3) {
-            Refused("Float3 or Int3 Macro writes are not supported by this menu");
-            return;
-        }
+    if (id == M_EXPOSE || id == M_EXPOSE3) {
         dx5::MacroWrite w;
-        if (dx5::Expose(s->graph, node, slot.name, &w)) Commit("expose", {w});
+        if (dx5::Expose(s->graph, node, id == M_EXPOSE3 ? whole.name : slot.name, &w)) Commit("expose", {w});
         else Refused("cannot expose this value");
     } else if (id == M_RESET) {
         if (d && axis >= 0) {
@@ -3407,12 +3442,17 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         }
     } else if (id == M_DISCMACRO && fromMacro) {
         // the value it shows now stays (Rack design 2.6)
-        const bool mi = from->type == "int_macro";
-        const int k = from->setting - 1;
-        const bool known = k >= 0 && k < 32 && (((mi ? g_win.knownI : g_win.knownM) >> k) & 1);
-        const double v = !known ? (mi ? (double)dx5::IntMacroDefault(k) : dx5::MacroDefault(k)) : mi ? (double)g_win.intVal[k] : g_win.macroVal[k];
-        dx5::Disconnect(G(), node, slot.name);
-        if (dx5::SetConst(G(), node, slot.name, v)) Save("disconnect macro");
+        const dx5::Value v = CurrentMacroValue(fromKind, from->setting - 1);
+        if (dx5::IsMacro3(fromKind) && d && axis < 0) {
+            dx5::Value constant;
+            if (dx5::Convert(v, d->type, &constant) && dx5::Disconnect(G(), node, slot.name)) {
+                G().Find(node)->In(slot.name)->value = constant;
+                Save("disconnect macro");
+            }
+        } else {
+            dx5::Disconnect(G(), node, slot.name);
+            if (dx5::SetConst(G(), node, slot.name, dx5::AsFloat(v))) Save("disconnect macro");
+        }
     } else if (id == M_EDITEXPR && fromExpr && at) {
         g_win.editNode = from->id, g_win.editExprText = true, g_win.editMacro = -1, g_win.editInput = -1, g_win.editSearch = false;
         RECT er = *at;
@@ -3428,10 +3468,12 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         if (dx5::ExpandExpression(G(), slot.link.from)) Save("expand formula");
     } else if (id >= M_CHOICE && id < M_CHOICE + 64) {
         if (dx5::SetConst(G(), node, slot.name, id - M_CHOICE)) Save("set choice");
-    } else if ((id >= M_LINK && id < M_LINK + 32) || (id >= M_LINKI && id < M_LINKI + 32)) {
-        const bool mi = id >= M_LINKI;
-        if (dx5::LinkMacro(G(), node, slot.name, mi, id - (mi ? M_LINKI : M_LINK))) Save("link macro");
-        else Refused(dx5::LinkRefusal(G(), node, slot.name, mi ? dx5::Type::Int : dx5::Type::Float));
+    } else if (id >= M_LINK && id < M_LINK + kMacroMenuSize) {
+        const int offset = id - M_LINK;
+        const MacroKind kind = MacroMenuKind(offset);
+        const std::string& input = dx5::IsMacro3(kind) ? whole.name : slot.name;
+        if (dx5::LinkMacroK(G(), node, input, kind, offset % kMacroMenuSlots)) Save("link macro");
+        else Refused(dx5::LinkRefusal(G(), node, input, dx5::MacroDefFor(kind).type));
     }
     Redraw();
 }
@@ -3714,7 +3756,7 @@ void FitAll()
 //   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value", "none", or "from KEY")
 //   expect-value KEY INPUT.x|y|z NUMBER
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
-//   expect-macro-listed I|M N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
+//   expect-macro-listed M|I|F3|I3 N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
 //   alt-down: send a fresh WM_SYSKEYDOWN for Alt.
 //   expect-alt-up-handled | expect-alt-up-passed: release Alt and check how the editor handles WM_SYSKEYUP.
@@ -3885,6 +3927,16 @@ const dx5::Reroute* TestReroute(double n)
     return &reroutes[(size_t)n - 1];
 }
 
+bool TestMacroKind(const std::string& s, MacroKind* kind)
+{
+    if (s == "M") *kind = MacroKind::Float;
+    else if (s == "I") *kind = MacroKind::Int;
+    else if (s == "F3") *kind = MacroKind::Float3;
+    else if (s == "I3") *kind = MacroKind::Int3;
+    else return false;
+    return true;
+}
+
 void TestStep(const std::string& line)
 {
     const std::vector<std::string> w = Words(line);
@@ -4005,12 +4057,13 @@ void TestStep(const std::string& line)
         g_test.cursor = {(found->r.left + found->r.right) / 2, (found->r.top + found->r.bottom) / 2};
         PostMouse(WM_MOUSEMOVE, g_test.cursor);
     } else if (c == "point" && w.size() >= 4 && w[1] == "macro") {
-        // point macro M|I K: the Macros panel's row of that macro (as last painted)
-        const bool isInt = w[2] == "I";
+        // point macro M|I|F3|I3 K: the Macros panel's row of that macro (as last painted)
+        MacroKind kind;
+        if (!TestMacroKind(w[2], &kind)) return Check(false, "no such point: " + line);
         const int k = (int)num(3) - 1;
         int row = -1;
         for (size_t i = 0; i < g_win.macroRows.size(); i++)
-            if (!g_win.macroRows[i].header && g_win.macroRows[i].isInt == isInt && g_win.macroRows[i].k == k) row = (int)i;
+            if (!g_win.macroRows[i].header && g_win.macroRows[i].kind == kind && g_win.macroRows[i].k == k) row = (int)i;
         if (row < 0) return Check(false, "no such point: " + line);
         const RECT r = MacroRow(row);
         g_test.cursor = {r.left + 40, (r.top + r.bottom) / 2};
@@ -4039,11 +4092,15 @@ void TestStep(const std::string& line)
         }
         Check(t == Rest(line, 2), line + " (it is " + t + ")");
     } else if (c == "expect-macro-value") {
-        // expect-macro-value M|I K VALUE: the value last reported to the editor
-        const bool isInt = w.size() > 1 && w[1] == "I";
+        // expect-macro-value M|I|F3|I3 K VALUE: the value last reported to the editor
+        MacroKind kind;
         const int k = w.size() > 2 ? (int)num(2) - 1 : -1;
         std::string t = "(no macro)";
-        if (k >= 0 && k < 32) t = NumText(isInt ? (double)g_win.intVal[k] : g_win.macroVal[k]);
+        if (w.size() > 1 && TestMacroKind(w[1], &kind) && g_win.macros.Knows(kind, k)) {
+            const auto& a = g_win.macros.At(kind, k);
+            t = NumText(a[0]);
+            if (dx5::IsMacro3(kind)) t += ", " + NumText(a[1]) + ", " + NumText(a[2]);
+        }
         Check(t == Rest(line, 3), line + " (it is " + t + ")");
     } else if (c == "expect-turn") {
         const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
@@ -4331,10 +4388,11 @@ void TestStep(const std::string& line)
         const int n = g_win.saves - g_test.savesAtMark;
         Check(c == "expect-saves" ? n == (int)num(1) : n >= (int)num(1), line + " (" + std::to_string(n) + ")");
     } else if (c == "expect-macro-listed") {
-        const bool isInt = w.size() > 1 && w[1] == "I";
+        MacroKind kind;
+        if (w.size() < 3 || !TestMacroKind(w[1], &kind)) return Check(false, line);
         const int k = (int)num(2) - 1;
         bool listed = false;
-        for (const MacroRowInfo& r : g_win.macroRows) listed |= !r.header && !r.unused && r.isInt == isInt && r.k == k;
+        for (const MacroRowInfo& r : g_win.macroRows) listed |= !r.header && !r.unused && r.kind == kind && r.k == k;
         Check(listed, line);
     } else if (c == "expect-op") {
         const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
@@ -4390,17 +4448,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (!Problems(s->origin, s->graph.revision, &p)) p = g_win.problems;
             if (p != g_win.problems) g_win.problems = p, Redraw();
             // the macros' values the last render read (shown on Macro nodes and where a macro is wired)
-            double m[32];
-            int64_t im[32];
-            uint32_t km = 0, ki = 0;
-            if (MacroValues(s->origin, m, im, &km, &ki)) {
-                bool changed = km != g_win.knownM || ki != g_win.knownI;
-                for (int k = 0; k < 32; k++) changed |= m[k] != g_win.macroVal[k] || im[k] != g_win.intVal[k];
-                if (changed) {
-                    std::copy(m, m + 32, g_win.macroVal), std::copy(im, im + 32, g_win.intVal);
-                    g_win.knownM = km, g_win.knownI = ki;
-                    Redraw();
-                }
+            MacroSnapshot macros;
+            if (MacroValues(s->origin, &macros) &&
+                (macros.known != g_win.macros.known || macros.values != g_win.macros.values)) {
+                g_win.macros = macros;
+                Redraw();
             }
         } else if (w == kTestTimer) {
             TestTick();
@@ -4442,7 +4494,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 const HitInfo hi = HitTest(p);
                 if (hi.what == Hit::Macro) {
                     g_win.drag = Drag::MacroLink;
-                    g_win.macroDragInt = hi.isInt, g_win.macroDragK = hi.index;
+                    g_win.macroDragKind = hi.macroKind, g_win.macroDragK = hi.index;
                     SetCapture(h);
                 }
                 return 0;
@@ -4613,7 +4665,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
         } else if (hi.what == Hit::Macro) {
             g_win.drag = Drag::MacroLink;
-            g_win.macroDragInt = hi.isInt, g_win.macroDragK = hi.index;
+            g_win.macroDragKind = hi.macroKind, g_win.macroDragK = hi.index;
         } else if (hi.what == Hit::Value) {
             const dx5::Node* n = G().Find(hi.node);
             if (!shift) g_win.parts.clear();
@@ -4824,18 +4876,19 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
             const dx5::Node* n = hi.what == Hit::Value ? G().Find(hi.node) : nullptr;
             if (g_win.moved && n && hi.index < (int)n->inputs.size()) {
-                if (dx5::LinkMacro(G(), n->id, SlotName(*n, hi.index, hi.axis), g_win.macroDragInt, g_win.macroDragK)) {
+                const MacroKind kind = g_win.macroDragKind;
+                const std::string input = SlotName(*n, hi.index, dx5::IsMacro3(kind) ? -1 : hi.axis);
+                if (dx5::LinkMacroK(G(), n->id, input, kind, g_win.macroDragK)) {
                     g_win.status.clear();
                     Save("link macro");
                 } else {
-                    const std::string why = dx5::LinkRefusal(G(), n->id, n->inputs[hi.index].name,
-                                                             g_win.macroDragInt ? dx5::Type::Int : dx5::Type::Float);
+                    const std::string why = dx5::LinkRefusal(G(), n->id, input, dx5::MacroDefFor(kind).type);
                     Refused(why.empty() ? "a macro cannot feed " + n->inputs[hi.index].name : why);
                 }
             } else if (g_win.moved && g_win.view == View::Nodes && hi.what == Hit::Canvas) {
                 // let go on empty space: a Macro node there (Rack design 6)
                 const auto [x, y] = ToGraph(p);
-                if (const uint32_t id = dx5::PlaceMacroNode(G(), g_win.macroDragInt, g_win.macroDragK, x, y)) {
+                if (const uint32_t id = dx5::PlaceMacroNodeK(G(), g_win.macroDragKind, g_win.macroDragK, x, y)) {
                     g_win.lastAddedKey = G().Find(id)->key;
                     g_win.selected = id, g_win.multi.clear(), g_win.parts.clear();
                     Save("add macro node");
@@ -5023,12 +5076,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         }
         if (hi.what == Hit::Macro) {
             for (size_t row = 0; row < g_win.macroRows.size(); row++)
-                if (g_win.macroRows[row].k == hi.index && g_win.macroRows[row].isInt == hi.isInt) {
+                if (g_win.macroRows[row].k == hi.index && g_win.macroRows[row].kind == hi.macroKind) {
                     RECT r = MacroRow((int)row);
-                    r.left += 30, r.right -= 80;
-                    g_win.editMacro = hi.index, g_win.editMacroInt = hi.isInt, g_win.editExprText = false, g_win.editInput = -1,
+                    const bool triple = dx5::IsMacro3(hi.macroKind);
+                    r.left += triple ? 46 : 34, r.right -= triple ? 106 : 80;
+                    g_win.editMacro = hi.index, g_win.editMacroKind = hi.macroKind, g_win.editExprText = false, g_win.editInput = -1,
                     g_win.editSearch = false;
-                    BeginEdit(r, (hi.isInt ? s->graph.intMacros : s->graph.macros)[hi.index].name);
+                    BeginEdit(r, dx5::MacroSettings(s->graph, hi.macroKind)[hi.index].name);
                 }
             return 0;
         }

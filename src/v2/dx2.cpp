@@ -22,7 +22,7 @@ static_assert(DX2_OUT_FLAGS2 == (PF_OutFlag2_PARAM_GROUP_START_COLLAPSED_FLAG | 
 
 namespace {
 
-// Adds the parameters in order; the Disk ID of each is DiskId(index) (dx2_params.h).
+// Adds parameters in display order. DiskId(index) keeps the saved IDs independent of that order.
 struct Builder {
     PF_InData* in;
     int next = 1;  // 0 is the input layer
@@ -147,7 +147,7 @@ struct Builder {
     {
         PF_ParamDef d = Def("Graph", PF_Param_ARBITRARY_DATA, PF_ParamFlag_CANNOT_TIME_VARY);
         d.ui_flags = PF_PUI_NO_ECW_UI;
-        d.u.arb_d.id = (A_short)at;
+        d.u.arb_d.id = (A_short)DiskId(at);
         d.u.arb_d.refconPV = nullptr;
         d.u.arb_d.dephault = NewGraphHandle(DefaultGraphText());
         if (!d.u.arb_d.dephault) {
@@ -174,6 +174,24 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
         snprintf(nm, sizeof(nm), "M%d", k + 1);
         // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write
         b.Float(MacroParam(k), nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
+    }
+    for (dx5::MacroKind kind : kMacro3Kinds) {
+        const bool integer = kind == dx5::MacroKind::Int3;
+        const dx5::MacroDef& def = dx5::MacroDefFor(kind);
+        b.Topic(Macro3Topic(kind), integer ? "Int3 Macros" : "Float3 Macros", false);
+        for (int k = 0; k < def.count; ++k) {
+            const int slot = Macro3Group(kind, k);
+            snprintf(nm, sizeof(nm), "%s%d", def.titlePrefix, k + 1);
+            b.Topic(slot, nm, false);
+            for (int axis = 0; axis < 3; ++axis) {
+                snprintf(nm, sizeof(nm), "%s%d %c", def.titlePrefix, k + 1, 'X' + axis);
+                const int at = MacroValueParam(kind, k, axis);
+                if (integer) b.Slider(at, nm, -1000000, 1000000, 0, 100, 0);
+                else b.Float(at, nm, -1000000, 1000000, -100, 100, 0);
+            }
+            b.End(slot + kMacro3SlotSize - 1);
+        }
+        b.End(Macro3TopicEnd(kind));
     }
     b.End(P_MACRO_TOPIC_END);
 

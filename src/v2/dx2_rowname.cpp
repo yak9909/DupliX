@@ -87,15 +87,11 @@ thread_local Split t_split;
 
 // the names of each registered instance, by AE's effect pointer
 struct Names {
-    std::wstring macro[kMacros], intMacro[kIntMacros];
+    std::array<std::array<std::wstring, kMacros>, std::size(dx5::kMacroKinds)> byKind;
     A_u_longlong instance = 0;  // who registered it: only its own SEQUENCE_SETDOWN forgets it (not a render copy's)
     bool operator==(const Names& o) const
     {
-        for (int k = 0; k < kMacros; k++)
-            if (macro[k] != o.macro[k]) return false;
-        for (int k = 0; k < kIntMacros; k++)
-            if (intMacro[k] != o.intMacro[k]) return false;
-        return true;
+        return byKind == o.byKind;
     }
 };
 std::mutex g_lock;
@@ -136,6 +132,13 @@ bool ReadRow(void* row, RowInfo* r)
         const char* topic = *(const char* const*)(node + 0x70);
         if (!topic || *(const uint64_t*)(topic + 0x20) != kTag || !ReadWStr(topic + 0x38, r->topic, 16)) return false;
         const char* effect = *(const char* const*)(topic + 0x70);
+        if (!wcscmp(r->topic, L"Float3 Macros") || !wcscmp(r->topic, L"Int3 Macros")) {
+            // The slot's topic is itself inside Macros. Follow that parent to the effect row.
+            wchar_t outer[16];
+            if (!effect || *(const uint64_t*)(effect + 0x20) != kTag ||
+                !ReadWStr(effect + 0x38, outer, std::size(outer)) || wcscmp(outer, L"Macros")) return false;
+            effect = *(const char* const*)(effect + 0x70);
+        }
         if (!effect || *(const uint64_t*)(effect + 0x20) != kTag) return false;
         const char* effectRow = *(const char* const*)(effect + 0x30);
         if (!effectRow || *(const char* const*)(effectRow + 0x78) != effect) return false;
@@ -146,28 +149,30 @@ bool ReadRow(void* row, RowInfo* r)
     }
 }
 
-// "M<N>" (topic "Macros") or "I<N>" (topic "Int Macros"), N in 1..32: its index (0-based), or -1
-int MacroOf(const RowInfo& r, bool* isInt)
+// A scalar slider or a three-component slot group. The topic disambiguates other AE rows.
+int MacroOf(const RowInfo& r, dx5::MacroKind* kind)
 {
     const wchar_t* digits = nullptr;
-    if (r.name[0] == L'M' && !wcscmp(r.topic, L"Macros")) digits = r.name + 1, *isInt = false;
-    else if (r.name[0] == L'I' && !wcscmp(r.topic, L"Int Macros")) digits = r.name + 1, *isInt = true;
+    if (r.name[0] == L'M' && !wcscmp(r.topic, L"Macros")) digits = r.name + 1, *kind = dx5::MacroKind::Float;
+    else if (r.name[0] == L'I' && !wcscmp(r.topic, L"Int Macros")) digits = r.name + 1, *kind = dx5::MacroKind::Int;
+    else if (!wcsncmp(r.name, L"F3M", 3) && !wcscmp(r.topic, L"Float3 Macros")) digits = r.name + 3, *kind = dx5::MacroKind::Float3;
+    else if (!wcsncmp(r.name, L"I3M", 3) && !wcscmp(r.topic, L"Int3 Macros")) digits = r.name + 3, *kind = dx5::MacroKind::Int3;
     if (!digits || !*digits || (digits[0] == L'0') || wcslen(digits) > 2) return -1;
     int n = 0;
     for (const wchar_t* p = digits; *p; p++) {
         if (*p < L'0' || *p > L'9') return -1;
         n = n * 10 + (*p - L'0');
     }
-    return n >= 1 && n <= 32 ? n - 1 : -1;
+    return n >= 1 && n <= dx5::MacroDefFor(*kind).count ? n - 1 : -1;
 }
 
 void* HookGetter(void* row, void* out)
 {
     if ((uintptr_t)_ReturnAddress() != g_return) return g_getter(row, out);  // any other caller: AE's own
     RowInfo r = {};
-    bool isInt = false;
+    dx5::MacroKind kind = dx5::MacroKind::Float;
     int k = -1;
-    if (ReadRow(row, &r)) k = MacroOf(r, &isInt);
+    if (ReadRow(row, &r)) k = MacroOf(r, &kind);
     if (k >= 0) {
         std::wstring text;
         {
@@ -175,7 +180,7 @@ void* HookGetter(void* row, void* out)
             if (g_names) {
                 const auto it = g_names->find(r.effect);
                 if (it != g_names->end()) {
-                    const std::wstring& name = isInt ? it->second.intMacro[k] : it->second.macro[k];
+                    const std::wstring& name = it->second.byKind[static_cast<int>(kind)][k];
                     if (!name.empty()) text = std::wstring(r.name) + L" " + name;
                 }
             }
@@ -375,8 +380,11 @@ bool RegisterRowNames(PF_InData* in_data, const dx5::Graph& g)
     if (!effect) return false;
     Names n;
     static_assert(dx5::kNumMacros == kMacros && dx5::kNumIntMacros == kIntMacros, "one name per macro row");
-    for (int k = 0; k < kMacros; k++) n.macro[k] = WideOf(g.macros[k].name);
-    for (int k = 0; k < kIntMacros; k++) n.intMacro[k] = WideOf(g.intMacros[k].name);
+    for (dx5::MacroKind kind : dx5::kMacroKinds) {
+        const auto* settings = dx5::MacroSettings(g, kind);
+        for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k)
+            n.byKind[static_cast<int>(kind)][k] = WideOf(settings[k].name);
+    }
     n.instance = InstanceId(in_data);
     std::lock_guard<std::mutex> lk(g_lock);
     if (!g_names) return false;
