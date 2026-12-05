@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-05 0 時台）
+# 引き継ぎメモ（最新: 2026-12-05 17 時台）
 
 ## 再開の手順
 
@@ -6,7 +6,7 @@
 
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
-- 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（subagent-driven-development。要件は `scripts/task-brief` で切り出し、Codex に `implementer-contract.md` と一緒に渡す。レビューは Opus。設計書の commit が間に入ったら、レビューの差分は `-- src tests` に絞って作る）。
+- 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
 - **計画 B（`docs/superpowers/plans/2026-12-02-types-b.md`）を実行中。** 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md`、Codex への決まり `implementer-contract.md`（同じフォルダー）。利用者の要望で Task 1b〜1f を足した（順: 1 → 1b → 1f → 1c → 1d → 1e → 2 …）。Task 1・1b・1f・1c は完了（〜`7ceadf9`）。**Task 1d（Frame の色・範囲選択・Frame に入れる）は実装済み `2db375e`。** `nodeops_test.txt` が 1 回だけ失敗した件は Codex `t20261203-225011-51` が直した（`4a104d6`）。原因: 台本が Windows 側の Shift を拾い、Frame のクリックが選択解除になっていた。Shift の注入で 82 件の失敗を再現し、台本の実行中は台本の入力状態だけを見るように直した。Codex の報告: 3 ビルド成功、核 4,358 件・エディター 9 本 608 件成功、`nodeops_test.txt` 216 件で 20 回連続 PASS。報告書 `.superpowers/sdd/2026-12-02-types-b/task-1d-report.md` の「直し」、dev-log のトラブルの表（85 行目付近）に記録済み。**Claude はまだ get_result と差分を確かめていない。**
   - **12/04 02 時: Task 1d は完了（`7ceadf9..2b495de`、レビュー済み）。** レビューの指摘（F で Frame から出しても確定で入れ直される）を直した: F はその移動の間だけ「確定で Frame に入れる」を切り替える（Blender 4.x と同じ）。
   - **Task 1e（線を空いた所で離すと検索メニュー）は完了（`2b495de..605ad07`、レビュー済み）。** エディターの台本は `link_search_test.txt` を足して 10 本。
@@ -15,12 +15,9 @@
   - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。
   - **12/05: Task M は完了（`f60cd8f..f11c416`、再レビュー Approved）。** 残りの Minor 3 つ（graph.h の版の履歴のコメント、sep_x/y/z の展開の試験、旧名の拒否の試験で文言を確かめる）は台帳の Task M の行。Task 3 が終わったら、その Codex の続き（`continue_task_id`）で頼む。「{no current context}」は dev-log の表に足した（`de1fa91`）。
   - **12/05: Task 3・1g・4・5 は完了（〜`7db4c32`、どれもレビュー Approved）。** 経緯は台帳。
-  - **Task 6（Float3 / Int3 Macro を Effect Controls とエディターに出す）は実装済み `896f01a`（核 5,336・台本 9 本 735 件・AE 3 本 PASS）。レビューは Needs fixes（`task-6-review.md`）。**
-    - I-1: 保存直後に同じ AE で aep を開き直すと AE が終了する。**原因は確定（Claude の切り分け、14:21）: Task 6 の前からある不具合。エディターを開いたままプロジェクトを閉じると、そのインスタンスの SEQUENCE_SETDOWN が来ず、エディターが死んだエフェクトの参照で AEGP を呼んで AE が abort する。** 詳細は `task-6-fix-report.md` と dev-log。
-    - **直しは Codex `t20261205-142315-78`（gpt-6.2-sol）が使用量の上限で中断（18:06 から再開できる）。直しのコードは作業ツリーにある（commit 前: `src/v2/dx2.cpp`・`dx2.h`・`dx2_editor.cpp`・`dx2_editor.h`、`tests/ae/dx2_macro3.jsx`・`run_dx2_macro3.ps1`。消さない）。**
-      - Claude が直しの版で 5 回流した: AE の終了は 0 回。ただし直しで入った不具合がある。エディターが写しのインスタンスの ID で開くと、引き直しで見つからず書き込みを捨てる（`task-6-fix-report.md` の「Claude の確かめ」）。
-      - 次の 1 手: 18:06 以降に `send_task` の `continue_task_id: t20261205-142315-78` で「`task-6-fix-report.md` の Claude の確かめを読んで、インスタンスの照合を直し、5 回続けて PASS を示す → "graph was not committed" → Minor」と送る → 差分を確かめ → Opus で再レビュー → Task 7。Codex のターンは理由なく failed になることがある（12/05 に 4 回）。そのときは `continue_task_id` で続けさせる。`dev_plugins/DupliX2.aex` は `896f01a` の版（`43ED773A…`、14:44）。A: の空きは 3 GB。
-    - その後 7 → 8 → 9。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
+  - **12/05 夕: 実行の仕方を変えた（利用者の指示）。Task 6 の直しから、Claude が自分で実装する（superpowers:executing-plans、Native）。Codex・サブエージェントには渡さない。タスクごとのレビューはせず、計画の最後にブランチ全体を 1 回レビューする。** Codex `t20261205-142315-78` は続けない。
+  - **Task 6 は完了（`7db4c32..4124621`）。** AE の終了（I-1、Task 6 の前からの不具合）は `bcb8030` で直した: エディターはエフェクトの参照を持たず、使うたびに今のプロジェクトから引き直す（鍵は origin）。台本の実行中はプロジェクトを読めないので待つ。aep から読んだシーケンスデータには新しい origin を振る。Minor は `4124621`（3 は Task 9）。結果と測った事実は `task-6-fix-report.md` の「Claude が直しを仕上げた」と dev-log。`run_dx2_macro3` 12 回で AE の終了 0、PASS 8、残り 4 回は前からの「{no current context}」の警告（AE 自身の idle から出ている。DupliX の関数はスタックにない。記録だけ）。`dev_plugins/DupliX2.aex` は HEAD のビルド（`b822091c…`）。
+    - 次の 1 手: Task 7（`scripts/task-start` の brief を読む）→ 8 → 9 → ブランチ全体のレビュー。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
   - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`・`03-evaluation.md`・`04-nodes.md`・`05-code.md`・`06-save.md`・`07-ae.md`・`08-rack.md`・`09-node-editor.md`**（まだ照合していない）。覆った決定の候補は `questions.md` の「decisions.md に入れるもの」に貯めている。04 で見つけた食い違い（Morph の ID、Modulator の深さ、Flow など）は `questions.md` に足した。05 の未決にグループの版（実装は版を持たない）。06・07 は実装の形で書いたところがある（保存の文の名前、Canvas、マクロの名前。違いは `questions.md`）。
@@ -50,7 +47,7 @@
 
 ### 次の手（この順）
 
-1. 計画 B を台帳から続ける（subagent-driven-development。Codex が実装、Opus がレビュー）。
+1. 計画 B を台帳から続ける（12/05 夕から executing-plans。Claude が実装、最後にブランチ全体のレビュー）。
 2. そのあと計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）。
 
 ### 利用者に伝えること・試してもらうこと
@@ -60,6 +57,8 @@
   - G・Shift+A・Ctrl+C / Ctrl+V・Shift+D・Ctrl+Z。
   - AE のショートカットが反応してしまわないか。Alt を離したときに AE のメニューに入ってしまわないか。
 - 新しいノードを線の上に落とすと、その線に挟み込まれるようになった（Alt を押しながらだと挟まない）。
+- エディターを開いたままプロジェクトを閉じる・別のプロジェクトを開くと AE が落ちる不具合を直した（Task 6 の前からあった）。今はエディターが閉じる。
+- 確かめていないこと: 同じレイヤーで DupliX のエフェクトを複製すると、元と複製が同じ origin を持つかもしれない。そのときエディターがどちらに書くかは、重ねた順で決まる（台帳の Ruling）。
 
 ### 気を付けること
 
