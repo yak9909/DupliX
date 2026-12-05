@@ -14,16 +14,13 @@
   - **Task 3a は完了（`ec694df..f60cd8f`）。** 12/04 の利用者の指示「マイグレーションを勝手に足さない。あるものは全部消す」（記憶 `no-migrations`、`implementer-contract.md`、計画 B・C に反映）で、古い保存の扱いは取りやめた。
   - **Task M（マイグレーションを全部消す）は実装済み `0ebbdb3`**（3,102 行削除、成果物 −598KB、核 4,809・台本 9 本・fast_match RGB 0・graph 8 bpc PASS）。**レビューは Needs fixes（Critical なし）。** 指摘: コードの言語がまだ古い XYZ の名前（`vmath_vec`・`vmath_sep_x` など）を読む。中身と直し方は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の Task M の行。
   - **12/05: Task M は完了（`f60cd8f..f11c416`、再レビュー Approved）。** 残りの Minor 3 つ（graph.h の版の履歴のコメント、sep_x/y/z の展開の試験、旧名の拒否の試験で文言を確かめる）は台帳の Task M の行。Task 3 が終わったら、その Codex の続き（`continue_task_id`）で頼む。「{no current context}」は dev-log の表に足した（`de1fa91`）。
-  - **12/05: Task 3・Task 1g は完了（〜`86f1d25`、レビュー Approved）。Task 4（`task-4-brief.md`、1g の Minor の試験 2 件も）は Codex `t20261205-022835-66` が Codex の使用量の上限で中断（03:22 から再開できる）。**
-    - 状態: 改名と試験 2 件は作業ツリーにあり、commit はまだ。ビルドと試験（ジョブ j441）の結果は未確認。
-    - **Task 4 は完了（`86f1d25..62dc059`、レビュー Approved）。** 設計書に残っていた `where` は Claude が直した（`c10e304`）。
-    - **Task 5（Float3 / Int3 Macro の核、`task-5-brief.md`。Task 4 の Minor 1・2 も）は実装済み `9fb6397`（核 5,290・台本 9 本 715 件 PASS）。レビューは Needs fixes（`task-5-review.md`、Critical なし）。Task 5 は完了（`c10e304..7db4c32`、再レビュー Approved）。**
-    - **Task 6（Float3 / Int3 Macro を Effect Controls とエディターに出す、`task-6-brief.md`）は Codex `t20261205-071955-71` が使用量の上限で中断（11:01 から再開できる）。**
-      - 状態: 試験だけ書いた（commit 前: `tests/editor/editor_test.txt`、`tests/ae/dx2_macro3.jsx`、`tests/ae/run_dx2_macro3.ps1`。消さない）。エディターの RED は確認済み。AE の RED（ジョブ j463）と、古い並びの保存用プロジェクトの生成は未確認。実装は未着手。
-      - **実装済み `896f01a`（核 5,336・台本 9 本 735 件・AE 3 本 PASS）。懸念: 保存直後に同じ AE で aep を開き直すと AE が終了（`ucrtbase.dll`、`0xc0000409`）。試験は別の AE で開く手順に変えてある。** dev-log の表に記録。
-      - 原因の調べ（再現の回数、Task 6 の前の版との比較、WER のダンプのスタック）は Codex `t20261205-135102-74`（前の `-134314-73` は理由なく failed）、結果は `task-6-report.md` の「AE の終了の原因」。並行して Opus のレビュー（`task-6-review.md`）。次の 1 手: 両方を読んで、直しを Codex に頼む → Task 7。Codex の週間枠は 82%（13:40 時点）。 Minor 5・8 は計画 B の Task 6 に、Minor 7 は 06-save.md に入れた（`fb8c50a`）。次の 1 手: 直しが届いたら差分を確かめ、範囲を絞って Opus で再レビュー → Task 6。 Task 4 の Minor は `57df1b0`。Codex の問い（既存の経路からの 3 つの数の Expose）には「Task 6 まで明示的に拒む」と答えた（台帳の Ruling）。 次の 1 手: 終わったら get_result → 差分を確かめ → Opus でレビュー → Task 6。
-    -  その後 5 → … → 9。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
-  - （古い記録）**Task 3 は実装済み `29c26a0`**（3 ビルド・核 4,916・台本 9 本 683 件 PASS）。**レビューは Needs fixes**（`task-3-review.md`: 線のある軸がある Rotation の入力で別の軸を打つと回転がずれる、ほか Minor 6）。**直しは Codex `t20261205-004909-63` が作業中**（全部直す。Task M の残りの Minor 3 つも別の commit で同じ依頼に入れた）。終わったら: 差分を確かめ → 範囲を絞って Opus で再レビュー → Task 4 → … → 9、続けて計画 C。
+  - **12/05: Task 3・1g・4・5 は完了（〜`7db4c32`、どれもレビュー Approved）。** 経緯は台帳。
+  - **Task 6（Float3 / Int3 Macro を Effect Controls とエディターに出す）は実装済み `896f01a`（核 5,336・台本 9 本 735 件・AE 3 本 PASS）。レビューは Needs fixes（`task-6-review.md`）。**
+    - I-1: 保存直後に同じ AE で aep を開き直すと AE が終了する（`ucrtbase.dll`、`0xc0000409`）。原因は未確定。試験は別の AE で開く手順に変えてある。dev-log の表に記録。
+    - Codex の調べ（`t20261205-134314-73`・`-135102-74`）は 2 回とも理由なく failed。Task 4 から同じ会話を使い続けていて長すぎるのが疑わしいので、次は**新しい会話**で頼む。
+    - 取り残された試行の 3 回目で、開き直しの始め（`begin open`）で AE が終了した（再現した）。**新しい会話の Codex `t20261205-135550-76`（gpt-6.2-sol）が `task-6-fix-brief.md`（原因の切り分けと Minor 1〜6）を作業中。** 次の 1 手: 終わったら差分を確かめ → Opus で再レビュー → Task 7。新しい会話を始めるときは `model: gpt-6.2-sol`・`effort: xhigh` を必ず渡す（省くと既定の別のモデルになる）。
+    - `dev_plugins/DupliX2.aex` は調べ用の Release の版に差し替わったまま。直しの作業で HEAD のビルドに戻させる（brief に書いた）。Codex の週間枠は 82%（13:40）。
+    - その後 7 → 8 → 9。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
   - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`・`03-evaluation.md`・`04-nodes.md`・`05-code.md`・`06-save.md`・`07-ae.md`・`08-rack.md`・`09-node-editor.md`**（まだ照合していない）。覆った決定の候補は `questions.md` の「decisions.md に入れるもの」に貯めている。04 で見つけた食い違い（Morph の ID、Modulator の深さ、Flow など）は `questions.md` に足した。05 の未決にグループの版（実装は版を持たない）。06・07 は実装の形で書いたところがある（保存の文の名前、Canvas、マクロの名前。違いは `questions.md`）。
