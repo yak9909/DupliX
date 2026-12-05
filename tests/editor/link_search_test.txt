@@ -146,10 +146,10 @@ point index1 out 0
 down
 point 300 785
 up
-expect-menu-item Grid ▸ Count yes
+expect-menu-item Grid ▸ Count X yes
 type grid
 key enter
-expect-status count cannot vary per element
+expect-status count_x cannot vary per element
 expect-count 9
 expect-saves 0
 

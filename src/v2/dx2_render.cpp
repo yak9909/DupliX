@@ -507,7 +507,6 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     ctx.macro = [&](int k, double t) { return macroAt(dx5::MacroKind::Float, k, t)[0]; };
     ctx.intMacro = [&](int k, double t) { return (int64_t)macroAt(dx5::MacroKind::Int, k, t)[0]; };
     ctx.macro3 = [&](int k, double t) { return tripleAt(dx5::MacroKind::Float3, k, t); };
-    ctx.intMacro3 = [&](int k, double t) { return tripleAt(dx5::MacroKind::Int3, k, t); };
     ctx.layersSet = layersSet;
     const dxg::EvalResult res = dx5::Evaluate(*g, ctx);
     Dump(tSec, (int)in_result.ref_width, (int)in_result.ref_height, res);

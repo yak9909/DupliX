@@ -20,7 +20,6 @@ struct EvalContext {
     std::function<double(int k, double t)> macro;      // Macro k+1 (k = 0..31) at time t
     std::function<int64_t(int k, double t)> intMacro;  // Int Macro k+1
     std::function<Vec3(int k, double t)> macro3;     // Float3 Macro k+1
-    std::function<Vec3(int k, double t)> intMacro3;  // Int3 Macro k+1
     uint32_t layersSet = 0;       // bit k: Layer k+1 has a layer chosen
     size_t maxElements = 100000;  // the most elements a graph may make (the rest are cut, with a warning)
     bool groupsByDefinition = false;  // tests: evaluate built-in groups from their code, not their C++ stand-ins

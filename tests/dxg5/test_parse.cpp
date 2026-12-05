@@ -95,8 +95,8 @@ TEST(parse_lambda_member_call)
     CHECK(ExprOf("(e) => e.position + e.parent.index") == "(e) => (+ e.position e.parent.index)");
     CHECK(ExprOf("g.position") == "g.position");
     CHECK(ExprOf("g.(index * 2)") == "g.((* index 2))");
-    CHECK(ExprOf("set_position(g, position + vec(0, 1, 0), selection: index % 2 == 0)") ==
-          "set_position(g, (+ position vec(0, 1, 0)), selection=(== (% index 2) 0))");
+    CHECK(ExprOf("set_position(geometry: g, position + vec(0, 1, 0), selection: index % 2 == 0)") ==
+          "set_position((+ position vec(0, 1, 0)), geometry=g, selection=(== (% index 2) 0))");
     CHECK(ExprOf("circle(count: 36, radius: 100 + index * 5)") == "circle(count=36, radius=(+ 100 (* index 5)))");
     CHECK(ExprOf("p(e)") == "p(e)");
     CHECK(ExprOf("f(\"ix\", a ? b : c)") == "f(\"ix\", (? a b c))");
@@ -105,7 +105,7 @@ TEST(parse_lambda_member_call)
     CHECK(ParseProgram("g_b, b = capture(g, position)\n", &p, &d));
     CHECK(p.stmts.size() == 1 && p.stmts[0].names.size() == 2 && p.stmts[0].names[0] == "g_b" && p.stmts[0].names[1] == "b");
     // a call spanning lines
-    CHECK(ParseProgram("g = grid(count: vec(3, 4, 1))\n"
+    CHECK(ParseProgram("g = grid(count_x: 3, count_y: 4)\n"
         "output(g)\n", &p, &d) && p.stmts.size() == 2);
 }
 
@@ -139,9 +139,9 @@ TEST(parse_errors)
     CHECK(!ParseProgram("f(a b)\n", &p, &d));
 }
 
-TEST(int3_code_round_trip)
+TEST(float3_code_round_trip)
 {
-    const std::string code = "a = grid(count: int3(4, 3, 1))\noutput(a)\n";
+    const std::string code = "a = grid(count_x: 4, count_y: 3)\noutput(a)\n";
     Graph g;
     std::vector<Diag> errors, notes;
     CHECK(CodeToGraph(code, Graph(), &g, &errors, &notes));
@@ -150,19 +150,19 @@ TEST(int3_code_round_trip)
     CHECK(Parse(Serialize(g), &saved));
     CHECK(GraphToCode(saved) == code);
 
-    for (const char* component : {"int3(4, 3, 1).x", "int3(3, 4, 1).y", "int3(1, 3, 4).z"}) {
+    for (const char* component : {"vec(4, 3, 1).x", "vec(3, 4, 1).y", "vec(1, 3, 4).z"}) {
         std::unique_ptr<Expr> expr;
         Diag diag;
         Value value;
         CHECK(ParseExpr(component, &expr, &diag) && EvalConst(*expr, &value));
-        CHECK(value.type == Type::Int && value.i == 4);
+        CHECK(value.type == Type::Float && value.f == 4);
     }
 
-    CHECK(CodeToGraph("axes = separate_xyz(int3(4, 3, 1))\na = points(axes.y)\noutput(a)\n",
+    CHECK(CodeToGraph("axes = separate_xyz(vec(4, 3, 1))\na = points(axes.y)\noutput(a)\n",
                       Graph(), &g, &errors, &notes));
     CHECK(Parse(Serialize(g), &saved));
     const Node* axes = saved.FindKey("axes");
-    for (int k = 0; k < 3; ++k) CHECK(axes && OutputType(saved, *axes, k) == Type::Int);
+    for (int k = 0; k < 3; ++k) CHECK(axes && OutputType(saved, *axes, k) == Type::Float);
     const auto result = Evaluate(saved, {});
     CHECK(result.warnings.empty() && result.elements.size() == 3);
 }

@@ -62,14 +62,14 @@ NodeDef Math(const char* name, const char* label, int args, Type out = Type::Any
 std::vector<NodeDef> Base()
 {
     std::vector<NodeDef> d;
-    d.push_back(Def("points", "Points", "Generate", {Struct("count", 1, 0, 100), Geo("elm")},
+    d.push_back(Def("points", "Points", "Generate", {Struct("count", 1, 0, 100), Geo("geometry")},
                     {Out("geometry", Type::Geometry)}));
     // the turtle placement: entry i is step^(i + offset) (design v5 20.3)
     d.push_back(Def("repeat", "Repeat", "Generate",
                     {Struct("count", 5, 0, 100), In("step", Type::Xform, Value::X(Affine({100, 0, 0}, Rot{}, {1, 1, 1}, {}))),
-                     Struct("offset", 0, -100, 100), Geo("elm")},
+                     Struct("offset", 0, -100, 100), Geo("geometry")},
                     {Out("geometry", Type::Geometry)}));
-    d.push_back(Def("place", "Place", "Geometry", {Geo("elm"), Geo("template")}, {Out("geometry", Type::Geometry)}));
+    d.push_back(Def("place", "Place", "Geometry", {Geo("geometry"), Geo("template")}, {Out("geometry", Type::Geometry)}));
     {
         // a..z: as many as the rack's duplications (Rack design 6.5 1). Input k's elements are salted by k, so a
         // stored two-input Merge reads the same; the node view shows the wired ones and one more.
@@ -79,7 +79,7 @@ std::vector<NodeDef> Base()
     }
     d.push_back(Def("flatten", "Flatten", "Geometry", {Geo()}, {Out("geometry", Type::Geometry)}));
     {
-        // each copy of the arrangement that takes it in elm takes input `index` (wrapped); in0..in15 are fixed keys
+        // each copy of the arrangement that takes it in geometry takes input `index` (wrapped); in0..in15 are fixed keys
         // (Weighted Random's), unwiring one keeps the others' (as Merge's a..z)
         std::vector<InputDef> in;
         for (int k = 0; k < 16; k++) in.push_back(Geo(("in" + std::to_string(k)).c_str()));
@@ -132,8 +132,6 @@ std::vector<NodeDef> Base()
     d.push_back(Read("visible", "Visible", Type::Bool));
     d.push_back(Read("weight", "Weight", Type::Float));
     d.push_back(Read("read_pick", "Pick", Type::Int));  // code: pick (-1: none)
-    d.push_back(Read("q", "Order Q", Type::Float));
-    d.push_back(Read("s", "Order Step", Type::Int));
     {
         NodeDef a = Read("attr", "Named Attribute", Type::Any);
         a.text = "name";
@@ -159,9 +157,6 @@ std::vector<NodeDef> Base()
         NodeDef f3 = Def("f3_macro", "Float3 Macro", "Input", {}, {Out("value", Type::Vector)});
         f3.setting = "f3_macro";
         d.push_back(f3);
-        NodeDef i3 = Def("i3_macro", "Int3 Macro", "Input", {}, {Out("value", Type::Int3)});
-        i3.setting = "i3_macro";
-        d.push_back(i3);
     }
     d.push_back(Def("random", "Random", "Utility", {}, {Out("value", Type::Float, true)}));  // salt: Node::salt
     {
@@ -380,8 +375,7 @@ std::string InputLabel(const InputDef& in)
 {
     if (!in.label.empty()) return in.label;
     static const std::pair<const char*, const char*> fixed[] = {
-        {"elm", "Element"},
-        {"q", "Order Q"},    {"s", "Order Step"},   {"k", "Layer"},
+        {"k", "Layer"},
     };
     for (const auto& f : fixed)
         if (in.name == f.first) return f.second;
@@ -410,6 +404,25 @@ bool PartName(const std::string& name, std::string* base, int* axis)
     if (base) *base = name.substr(0, n - 2);
     if (axis) *axis = name[n - 1] - 'x';
     return true;
+}
+
+int NodeDef::FirstGeometryInput() const
+{
+    for (size_t k = 0; k < inputs.size(); ++k)
+        if (inputs[k].type == Type::Geometry) return static_cast<int>(k);
+    return -1;
+}
+
+int NodeDef::PipeOnlyInput() const
+{
+    if (outputs.size() != 1 || outputs.front().type != Type::Geometry) return -1;
+    int geometry = -1;
+    for (size_t k = 0; k < inputs.size(); ++k) {
+        if (inputs[k].type != Type::Geometry) continue;
+        if (geometry >= 0) return -1;
+        geometry = static_cast<int>(k);
+    }
+    return geometry;
 }
 
 int NodeDef::Input(const std::string& n) const

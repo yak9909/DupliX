@@ -20,8 +20,10 @@ std::string LabelOf(const char* type, const char* input)
 
 TEST(labels_inputs)
 {
-    CHECK(LabelOf("grid", "count") == "Count");
-    CHECK(LabelOf("grid", "spacing") == "Spacing");
+    CHECK(LabelOf("grid", "count_x") == "Count X");
+    CHECK(LabelOf("grid", "count_y") == "Count Y");
+    CHECK(LabelOf("grid", "spacing_x") == "Spacing X");
+    CHECK(LabelOf("grid", "spacing_y") == "Spacing Y");
     CHECK(LabelOf("set_rotation", "selection") == "Selection");
     CHECK(LabelOf("circle", "start_angle") == "Start Angle");
     CHECK(LabelOf("set_position", "position") == "Position");

@@ -15,19 +15,18 @@
 namespace dx5 {
 
 // The format includes node level and space, component links, view frames and reroutes, and quaternion Rotation constants.
-constexpr int kFormatVersion = 6;
+constexpr int kFormatVersion = 7;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumFloat3Macros = 8;
-constexpr int kNumInt3Macros = 8;
 constexpr int kNumLayers = 8;
 
-enum class MacroKind { Float, Int, Float3, Int3 };
-inline constexpr MacroKind kMacroKinds[] = {MacroKind::Float, MacroKind::Int, MacroKind::Float3, MacroKind::Int3};
+enum class MacroKind { Float, Int, Float3 };
+inline constexpr MacroKind kMacroKinds[] = {MacroKind::Float, MacroKind::Int, MacroKind::Float3};
 
 constexpr MacroKind ScalarMacroKind(bool isInt) { return isInt ? MacroKind::Int : MacroKind::Float; }
-constexpr bool IsMacro3(MacroKind kind) { return kind == MacroKind::Float3 || kind == MacroKind::Int3; }
-constexpr bool IsIntMacro(MacroKind kind) { return kind == MacroKind::Int || kind == MacroKind::Int3; }
+constexpr bool IsMacro3(MacroKind kind) { return kind == MacroKind::Float3; }
+constexpr bool IsIntMacro(MacroKind kind) { return kind == MacroKind::Int; }
 
 struct MacroDef {
     MacroKind kind;
@@ -127,7 +126,6 @@ struct Graph {
     MacroSetting macros[kNumMacros];
     MacroSetting intMacros[kNumIntMacros];
     MacroSetting float3Macros[kNumFloat3Macros];
-    MacroSetting int3Macros[kNumInt3Macros];
     std::vector<std::string> unknownLines;
     std::vector<Frame> frames;
     std::vector<Reroute> reroutes;
@@ -185,7 +183,6 @@ Type OutputType(const Graph& g, const Node& n, int output);
 Type MathInputType(const Graph& g, const Node& n, int k);
 // Can a value of type `from` go into an input of type `to` (Any fits all)?
 bool TypeFits(Type from, Type to, bool mathOperand = false);
-Type InputValueType(const Node& n, Type declared, Type source);
 // Is input k drawn? (A math node hides the inputs its operator does not use: design v5 6.2.)
 bool InputVisible(const Graph& g, const Node& n, int k);
 // Does the wire into input k count? Not on a hidden input, nor when the output's type does not fit the operator's

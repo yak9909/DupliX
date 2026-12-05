@@ -17,7 +17,7 @@ TEST(socket_label_capitalised)
 TEST(combine_xyz_evaluates)
 {
     Graph g;
-    CHECK(CodeToGraph("g = points(4)\nh = set_position(g, combine_xyz(x: 1, y: 2, z: index))\noutput(h)\n",
+    CHECK(CodeToGraph("g = points(4)\nh = g |> set_position(combine_xyz(x: 1, y: 2, z: index))\noutput(h)\n",
                       Graph(), &g, nullptr, nullptr));
     const Node* combine = g.FindKey("h.position");
     CHECK(combine && IsField(g, combine->id, 0));
@@ -31,8 +31,8 @@ TEST(combine_xyz_evaluates)
 TEST(separate_xyz_evaluates)
 {
     Graph g;
-    CHECK(CodeToGraph("g = points(4)\nh = set_position(g, vec(0, index, 0))\n"
-                      "s = separate_xyz(position)\nk = set_position(h, combine_xyz(x: s.y, y: 0, z: 0))\noutput(k)\n",
+    CHECK(CodeToGraph("g = points(4)\nh = g |> set_position(vec(0, index, 0))\n"
+                      "s = separate_xyz(position)\nk = h |> set_position(combine_xyz(x: s.y, y: 0, z: 0))\noutput(k)\n",
                       Graph(), &g, nullptr, nullptr));
     const auto r = Evaluate(g, EvalContext{});
     CHECK(r.elements.size() == 4);
@@ -43,9 +43,9 @@ TEST(separate_xyz_evaluates)
 TEST(xyz_code_round_trip)
 {
     Graph g;
-    CHECK(CodeToGraph("g = points(4)\nh = set_position(g, combine_xyz(1, 2, separate_xyz(position).z))\n"
+    CHECK(CodeToGraph("g = points(4)\nh = g |> set_position(combine_xyz(1, 2, separate_xyz(position).z))\n"
                       "s = separate_xyz(position)\nw = (e) => s.y + 1\n"
-                      "k = set_position(h, combine_xyz(x: w, y: s.x, z: s.z))\noutput(k)\n",
+                      "k = h |> set_position(combine_xyz(x: w, y: s.x, z: s.z))\noutput(k)\n",
                       Graph(), &g, nullptr, nullptr));
     const std::string code = GraphToCode(g);
     CHECK(code.find("combine_xyz(x:") != std::string::npos);

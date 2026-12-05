@@ -8,10 +8,9 @@ namespace dx5 {
 
 // Any: a math node's input or output, whose type follows its inputs (Int + Int = Int, a Float makes it Float,
 // a Vector makes it Vector, a comparison is Bool).
-enum class Type { Geometry, Float, Int, Bool, Vector, Rotation, Color, Any, Xform, Int3 };
+enum class Type { Geometry, Float, Int, Bool, Vector, Rotation, Color, Any, Xform };
 const char* TypeName(Type t);
-inline bool IsXYZ(Type t) { return t == Type::Vector || t == Type::Int3; }
-inline Type XYZComponentType(Type t) { return t == Type::Int3 ? Type::Int : Type::Float; }
+inline bool IsXYZ(Type t) { return t == Type::Vector; }
 
 struct Vec3 {
     double x = 0, y = 0, z = 0;
@@ -60,13 +59,6 @@ struct Value {
     static Value I(int64_t x) { Value a; a.type = Type::Int, a.i = x; return a; }
     static Value B(bool x) { Value a; a.type = Type::Bool, a.i = x ? 1 : 0; return a; }
     static Value V(Vec3 x) { Value a; a.type = Type::Vector, a.v = x; return a; }
-    static Value I3(int64_t x, int64_t y, int64_t z)
-    {
-        Value a;
-        a.type = Type::Int3;
-        a.v = {static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)};
-        return a;
-    }
     static Value R(const Quat& x) { Value a; a.type = Type::Rotation, a.q = x; return a; }
     static Value X(const double* x);
     static Value X(const Mat4& x);
@@ -85,7 +77,7 @@ Mat4 AsXform(const Value& v);
 int64_t RoundHalfAway(double v);
 double AsFloat(const Value& v);   // Float, Int, Bool (a Vector or a Rotation: 0)
 int64_t AsInt(const Value& v);    // rounded (half away from zero)
-// Implicit value conversions, including scalar broadcast and component rounding for Int3.
+// Implicit value conversions, including scalar broadcast to float3.
 bool Convert(const Value& in, Type to, Value* out);
 
 // The shortest text that reads back to the same double, never locale dependent, and never with an exponent

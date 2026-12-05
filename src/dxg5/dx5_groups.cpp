@@ -22,69 +22,66 @@ constexpr double kDeg = 3.14159265358979323846 / 180.0;
 const std::map<std::string, std::string>& Sources()
 {
     static const std::map<std::string, std::string> s = {
-        {"grid", R"(group grid(count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 100, 100), elm: geometry) {
-    cx = count.x
-    cy = count.y
-    cz = count.z
-    pts = points(cx * cy * cz, elm: elm)
-    a = store(pts, "ix", index % cx)
-    b = store(a, "iy", floordiv(index, cx) % cy)
-    c = store(b, "iz", floordiv(index, cx * cy))
-    d = store(c, "u", ix / max(cx - 1, 1))
-    e = store(d, "v", iy / max(cy - 1, 1))
-    f = store(e, "w", iz / max(cz - 1, 1))
-    g = set_position(f, vec((ix - (cx - 1) / 2) * spacing.x, (iy - (cy - 1) / 2) * spacing.y, (iz - (cz - 1) / 2) * spacing.z))
+        {"grid", R"(group grid(count_x: int structural = 5, count_y: int structural = 5, spacing_x: float = 100, spacing_y: float = 100, geometry: geometry) {
+    cx = clamp(count_x, 0, 1000000)
+    cy = clamp(count_y, 0, 1000000)
+    pts = geometry |> points(cx * cy)
+    a = pts |> store("ix", index % cx)
+    b = a |> store("iy", floordiv(index, cx))
+    c = b |> store("u", ix / max(cx - 1, 1))
+    d = c |> store("v", iy / max(cy - 1, 1))
+    g = d |> set_position(vec((ix - (cx - 1) / 2) * spacing_x, (iy - (cy - 1) / 2) * spacing_y, 0))
     return g
 })"},
-        {"circle", R"(group circle(count: int structural = 12, radius = 300, start_angle = 0, sweep = 360, align: int structural = 0, elm: geometry) {
-    pts = points(count, elm: elm)
+        {"circle", R"(group circle(count: int structural = 12, radius = 300, start_angle = 0, sweep = 360, align: int structural = 0, geometry: geometry) {
+    pts = geometry |> points(count)
     step = (e) => count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? sweep / count : sweep / (count - 1))
-    a = store(pts, "angle", start_angle + step * index)
-    b = store(a, "t", count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? index / count : index / (count - 1)))
-    c = store(b, "normal", vec(sin(angle * 0.017453292519943295), -cos(angle * 0.017453292519943295), 0))
-    d = set_position(c, vec(radius * sin(angle * 0.017453292519943295), -radius * cos(angle * 0.017453292519943295), 0))
-    g = set_rotation(d, rot(0, 0, angle), selection: align == 1)
+    a = pts |> store("angle", start_angle + step * index)
+    b = a |> store("t", count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? index / count : index / (count - 1)))
+    c = b |> store("normal", vec(sin(angle * 0.017453292519943295), -cos(angle * 0.017453292519943295), 0))
+    d = c |> set_position(vec(radius * sin(angle * 0.017453292519943295), -radius * cos(angle * 0.017453292519943295), 0))
+    g = d |> set_rotation(rot(0, 0, angle), selection: align == 1)
     return g
 })"},
         // P2 (v4 1.1: concentric and radial): rings of `count`, the first at `radius`, `step` apart; 12 o'clock first,
         // clockwise (as Circle)
-        {"polar", R"(group polar(rings: int structural = 3, count: int structural = 12, radius = 100, step = 100, elm: geometry) {
-    pts = points(rings * count, elm: elm)
-    a = store(pts, "ring", floordiv(index, count))
-    b = store(a, "ix", index % count)
-    c = store(b, "angle", 360 * ix / count)
-    g = set_position(c, vec((radius + ring * step) * sin(angle * 0.017453292519943295), -(radius + ring * step) * cos(angle * 0.017453292519943295), 0))
+        {"polar", R"(group polar(rings: int structural = 3, count: int structural = 12, radius = 100, step = 100, geometry: geometry) {
+    pts = geometry |> points(rings * count)
+    a = pts |> store("ring", floordiv(index, count))
+    b = a |> store("ix", index % count)
+    c = b |> store("angle", 360 * ix / count)
+    g = c |> set_position(vec((radius + ring * step) * sin(angle * 0.017453292519943295), -(radius + ring * step) * cos(angle * 0.017453292519943295), 0))
     return g
 })"},
         // P2: the golden-angle spiral (Vogel) on a disc (shape 0) or a sphere (shape 1, from the top down); t = (i + 0.5) / count
-        {"fibonacci", R"(group fibonacci(count: int structural = 100, radius = 300, shape: int structural = 0, elm: geometry) {
-    pts = points(count, elm: elm)
-    a = store(pts, "angle", index * 137.50776405003785)
-    b = store(a, "t", (index + 0.5) / count)
-    c = store(b, "h", 1 - 2 * t)
-    g = set_position(c, shape == 0 ? vec(radius * sqrt(t) * sin(angle * 0.017453292519943295), -radius * sqrt(t) * cos(angle * 0.017453292519943295), 0) : vec(radius * sqrt(1 - h * h) * sin(angle * 0.017453292519943295), -radius * h, radius * sqrt(1 - h * h) * cos(angle * 0.017453292519943295)))
+        {"fibonacci", R"(group fibonacci(count: int structural = 100, radius = 300, shape: int structural = 0, geometry: geometry) {
+    pts = geometry |> points(count)
+    a = pts |> store("angle", index * 137.50776405003785)
+    b = a |> store("t", (index + 0.5) / count)
+    c = b |> store("h", 1 - 2 * t)
+    g = c |> set_position(shape == 0 ? vec(radius * sqrt(t) * sin(angle * 0.017453292519943295), -radius * sqrt(t) * cos(angle * 0.017453292519943295), 0) : vec(radius * sqrt(1 - h * h) * sin(angle * 0.017453292519943295), -radius * h, radius * sqrt(1 - h * h) * cos(angle * 0.017453292519943295)))
     return g
 })"},
         // P2: latitude and longitude: a pole at the top, `rows` rings of `cols`, a pole at the bottom (no point twice)
-        {"sphere", R"(group sphere(rows: int structural = 8, cols: int structural = 16, radius = 300, elm: geometry) {
-    pts = points(rows * cols + 2, elm: elm)
-    a = store(pts, "row", index == 0 ? 0 : (index > rows * cols ? rows + 1 : floordiv(index - 1, cols) + 1))
-    b = store(a, "ix", index == 0 ? 0 : (index > rows * cols ? 0 : (index - 1) % cols))
-    c = store(b, "lat", 180 * row / (rows + 1))
-    d = store(c, "lon", 360 * ix / cols)
-    g = set_position(d, vec(radius * sin(lat * 0.017453292519943295) * sin(lon * 0.017453292519943295), -radius * cos(lat * 0.017453292519943295), radius * sin(lat * 0.017453292519943295) * cos(lon * 0.017453292519943295)))
+        {"sphere", R"(group sphere(rows: int structural = 8, cols: int structural = 16, radius = 300, geometry: geometry) {
+    pts = geometry |> points(rows * cols + 2)
+    a = pts |> store("row", index == 0 ? 0 : (index > rows * cols ? rows + 1 : floordiv(index - 1, cols) + 1))
+    b = a |> store("ix", index == 0 ? 0 : (index > rows * cols ? 0 : (index - 1) % cols))
+    c = b |> store("lat", 180 * row / (rows + 1))
+    d = c |> store("lon", 360 * ix / cols)
+    g = d |> set_position(vec(radius * sin(lat * 0.017453292519943295) * sin(lon * 0.017453292519943295), -radius * cos(lat * 0.017453292519943295), radius * sin(lat * 0.017453292519943295) * cos(lon * 0.017453292519943295)))
     return g
 })"},
         // P2 (v4 1.1): every copy at the same place (the origin); others move them (Scatter, Morph, Modulators)
-        {"point", R"(group point(count: int structural = 10, elm: geometry) {
-    pts = points(count, elm: elm)
+        {"point", R"(group point(count: int structural = 10, geometry: geometry) {
+    pts = geometry |> points(count)
     return pts
 })"},
-        {"line", R"(group line(count: int structural = 10, length = 800, angle = 0, elm: geometry) {
-    pts = points(count, elm: elm)
-    a = store(pts, "t", count <= 1 ? 0.5 : index / (count - 1))
-    b = store(a, "normal", vec(-sin(angle * 0.017453292519943295), cos(angle * 0.017453292519943295), 0))
-    g = set_position(b, vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
+        {"line", R"(group line(count: int structural = 10, length = 800, angle = 0, geometry: geometry) {
+    pts = geometry |> points(count)
+    a = pts |> store("t", count <= 1 ? 0.5 : index / (count - 1))
+    b = a |> store("normal", vec(-sin(angle * 0.017453292519943295), cos(angle * 0.017453292519943295), 0))
+    g = b |> set_position(vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
     return g
 })"},
         {"transform", R"(group transform(geometry: geometry, position: float3 = vec(0, 0, 0), rotation: float3 = vec(0, 0, 0), scale: float3 = vec(100, 100, 100), pivot: int structural = 0) {
@@ -95,9 +92,9 @@ const std::map<std::string, std::string>& Sources()
     c = pivot == 0 ? bounds(geometry, ep).center : vec(0, 0, 0)
     axes = separate_xyz(scale)
     s = vec(axes.x / 100, axes.y / 100, 1)
-    a = set_position(geometry, position + r * ((ep - c) * s))
-    b = set_rotation(a, r * er)
-    g = set_scale(b, es * s)
+    a = geometry |> set_position(position + r * ((ep - c) * s))
+    b = a |> set_rotation(r * er)
+    g = b |> set_scale(es * s)
     return g
 })"},
         {"modify", R"(group modify(geometry: geometry, position: float3 = vec(0, 0, 0), rotation: float3 = vec(0, 0, 0), scale = 0, opacity = 0) {
@@ -106,22 +103,22 @@ const std::map<std::string, std::string>& Sources()
     er = (e) => e.rotation
     es = (e) => e.scale
     eo = (e) => e.opacity
-    a = set_position(geometry, ep + position * w)
-    b = set_rotation(a, er * rot(rotation.x * w, rotation.y * w, rotation.z * w), selection: rotation.x != 0 || rotation.y != 0 || rotation.z != 0)
-    c = set_scale(b, es * max(0, 1 + scale / 100 * w))
-    g = set_opacity(c, clamp(eo * max(0, 1 + opacity / 100 * w), 0, 1))
+    a = geometry |> set_position(ep + position * w)
+    b = a |> set_rotation(er * rot(rotation.x * w, rotation.y * w, rotation.z * w), selection: rotation.x != 0 || rotation.y != 0 || rotation.z != 0)
+    c = b |> set_scale(es * max(0, 1 + scale / 100 * w))
+    g = c |> set_opacity(clamp(eo * max(0, 1 + opacity / 100 * w), 0, 1))
     return g
 })"},
         // the source (Rack v2 5.1): count rows from Layer `layer` (-1 or 0: this layer, one row). A row of one layer
         // stays when its AE field is empty (it draws this layer); of several, the empty ones are left out
         {"layer", R"(group layer(layer: int structural = -1, count: int structural = 1) {
     pts = points(layer < 1 ? 1 : clamp(count, 1, 8))
-    g = set_source(pts, layer < 1 || (count <= 1 && !layer_set(layer)) ? -1 : layer - 1 + index)
-    return delete(g, selection: layer >= 1 && count > 1 && !layer_set(layer + index))
+    g = pts |> set_source(layer < 1 || (count <= 1 && !layer_set(layer)) ? -1 : layer - 1 + index)
+    return g |> delete(selection: layer >= 1 && count > 1 && !layer_set(layer + index))
 })"},
         // Rack design 3: the copies' positions turned about the parent's origin; their facing stays (replaces Turn)
         {"orbit", R"(group orbit(geometry: geometry, rotation: float3 = vec(0, 0, 0), selection: bool = true) {
-    return set_position(geometry, rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)
+    return geometry |> set_position(rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)
 })"},
     };
     return s;
@@ -177,32 +174,23 @@ void Attr(Geometry& g, const char* name, Type t)
 bool Grid(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
-    const int64_t cap = (int64_t)std::min<size_t>(ev.Ctx().maxElements, 1000000);
-    Value count = Value::I3(0, 0, 0);
-    Convert(ev.Single(n, "count"), Type::Int3, &count);
-    const Vec3 spacing = in.V("spacing");
-    auto whole = [&](int axis) { return std::clamp<int64_t>(XYZComponent(count, axis).i, 0, cap); };
-    const int64_t cx = whole(0), cy = whole(1), cz = whole(2);
-    const double sx = spacing.x, sy = spacing.y, sz = spacing.z;
+    const int64_t cx = in.I("count_x", 0, 1000000), cy = in.I("count_y", 0, 1000000);
+    const double sx = in.F("spacing_x"), sy = in.F("spacing_y");
     if (!in.ok) return false;
-    const double total = (double)cx * (double)cy * (double)cz;
-    const size_t cnt = ev.Cap((size_t)std::min<double>(std::max(0.0, total), (double)ev.Ctx().maxElements + 1));
+    const int64_t total = cx * cy;
+    const size_t cnt = ev.Cap((size_t)std::min<int64_t>(total, (int64_t)ev.Ctx().maxElements + 1));
     Geometry g = MakePoints(cnt);
-    for (const char* a : {"ix", "iy", "iz"}) Attr(g, a, Type::Int);
-    for (const char* a : {"u", "v", "w"}) Attr(g, a, Type::Float);
-    Column &pos = g.attrs["position"], &ix = g.attrs["ix"], &iy = g.attrs["iy"], &iz = g.attrs["iz"], &u = g.attrs["u"],
-           &v = g.attrs["v"], &w = g.attrs["w"];
-    size_t i = 0;
-    for (int64_t c = 0; c < cz && i < cnt; c++)
-        for (int64_t b = 0; b < cy && i < cnt; b++)
-            for (int64_t a = 0; a < cx && i < cnt; a++, i++) {
-                g.id[i] = ev.ElementId(n, i, "pts");
-                pos.v[i] = {(a - (cx - 1) * 0.5) * sx, (b - (cy - 1) * 0.5) * sy, (c - (cz - 1) * 0.5) * sz};
-                ix.i[i] = a, iy.i[i] = b, iz.i[i] = c;
-                u.f[i] = (double)a / (double)std::max<int64_t>(cx - 1, 1);
-                v.f[i] = (double)b / (double)std::max<int64_t>(cy - 1, 1);
-                w.f[i] = (double)c / (double)std::max<int64_t>(cz - 1, 1);
-            }
+    for (const char* a : {"ix", "iy"}) Attr(g, a, Type::Int);
+    for (const char* a : {"u", "v"}) Attr(g, a, Type::Float);
+    Column &pos = g.attrs["position"], &ix = g.attrs["ix"], &iy = g.attrs["iy"], &u = g.attrs["u"], &v = g.attrs["v"];
+    for (size_t i = 0; i < cnt; ++i) {
+        const int64_t x = i % cx, y = i / cx;
+        g.id[i] = ev.ElementId(n, i, "pts");
+        pos.v[i] = {(x - (cx - 1) * 0.5) * sx, (y - (cy - 1) * 0.5) * sy, 0};
+        ix.i[i] = x, iy.i[i] = y;
+        u.f[i] = (double)x / (double)std::max<int64_t>(cx - 1, 1);
+        v.f[i] = (double)y / (double)std::max<int64_t>(cy - 1, 1);
+    }
     *out = std::move(g);
     return true;
 }
@@ -473,9 +461,6 @@ GeoPtr UserGroupGeo(Evaluator& ev, const Node& n, int output)
     Evaluator sub(*u->body, ev.Ctx(), ev.Result());
     sub.BindGroup(&ev, &n);
     GeoPtr out = sub.InputGeo(*ret, u->def.outputs[output].name);
-    const int elm = u->def.Input("elm");
-    if (elm >= 0 && u->def.inputs[elm].type == Type::Geometry && !sub.UsedElm())
-        out = ev.PlaceElm(n, out);
 
     const std::string path = ev.KeyPath(n);
     const std::string prefix = path + "/";
@@ -538,13 +523,6 @@ InputDef VD(const char* n, Vec3 d, double lo, double hi, const char* ctx)
     i.dflt = Value::V(d), i.softMin = lo, i.softMax = hi;
     return i;
 }
-InputDef Count3()
-{
-    InputDef i;
-    i.name = "count", i.type = Type::Int3, i.dflt = Value::I3(5, 5, 1);
-    i.softMin = 1, i.softMax = 50, i.structural = true;
-    return i;
-}
 InputDef G(const char* name = "geometry")
 {
     InputDef i;
@@ -565,20 +543,21 @@ std::vector<NodeDef> GroupDefs()
 {
     std::vector<NodeDef> d;
     d.push_back(Group("grid", "Grid", "Generate",
-                      {Count3(), VD("spacing", {100, 100, 100}, 0, 400, "make"), G("elm")}));
+                      {I("count_x", 5, 1, 50), I("count_y", 5, 1, 50),
+                       F("spacing_x", 100, 0, 400, "make"), F("spacing_y", 100, 0, 400, "make"), G()}));
     d.push_back(Group("circle", "Circle", "Generate",
                       {I("count", 12, 1, 100), F("radius", 300, 0, 1000, "make"), F("start_angle", 0, -180, 180, "make"),
-                       F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward"), G("elm")}));
+                       F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward"), G()}));
     d.push_back(Group("polar", "Polar", "Generate",
                       {I("rings", 3, 1, 50), I("count", 12, 1, 100), F("radius", 100, 0, 1000, "make"), F("step", 100, 0, 1000, "make"),
-                       G("elm")}));
-    d.push_back(Group("point", "Point", "Generate", {I("count", 10, 1, 1000), G("elm")}));
+                       G()}));
+    d.push_back(Group("point", "Point", "Generate", {I("count", 10, 1, 1000), G()}));
     d.push_back(Group("sphere", "Sphere", "Generate",
-                      {I("rows", 8, 1, 50), I("cols", 16, 1, 100), F("radius", 300, 0, 1000, "make"), G("elm")}));
+                      {I("rows", 8, 1, 50), I("cols", 16, 1, 100), F("radius", 300, 0, 1000, "make"), G()}));
     d.push_back(Group("fibonacci", "Fibonacci", "Generate",
-                      {I("count", 100, 1, 1000), F("radius", 300, 0, 1000, "make"), I("shape", 0, 0, 1, "Disc|Sphere"), G("elm")}));
+                      {I("count", 100, 1, 1000), F("radius", 300, 0, 1000, "make"), I("shape", 0, 0, 1, "Disc|Sphere"), G()}));
     d.push_back(Group("line", "Line", "Generate",
-                      {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make"), G("elm")}));
+                      {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make"), G()}));
     {
         // Transform moves the layout as a whole: single values (design v3 2.3)
         InputDef p = V("position", "");
@@ -598,7 +577,7 @@ std::vector<NodeDef> GroupDefs()
         sel.name = "selection", sel.type = Type::Bool, sel.dflt = Value::B(true), sel.field = true, sel.context = "geometry";
         d.push_back(Group("orbit", "Orbit", "Set", {G(), VD("rotation", {0, 0, 0}, -180, 180, "geometry"), sel}));
     }
-    // a Layer: still read by the Choose and an arrangement's elm (Evaluator::Chosen, PlaceElm) until plan C
+    // a Layer: still read by the Choose and an arrangement's geometry (Evaluator::Chosen, PlaceInput) until plan C
     d.push_back(Group("layer", "Layer", "Geometry", {I("layer", -1, -1, 8), I("count", 1, 1, 8)}));
     return d;
 }

@@ -316,14 +316,13 @@ bool DoWrite(const Write& w)
             if (usedM >> k & 1) show(MacroParam(k));
             if (usedI >> k & 1) show(IntParam(k));
         }
-        for (dx5::MacroKind kind : kMacro3Kinds) {
-            const uint32_t used = dx5::UsedMacrosK(*ng, kind);
-            if (!used) continue;
+        constexpr dx5::MacroKind kind = dx5::MacroKind::Float3;
+        if (const uint32_t used = dx5::UsedMacrosK(*ng, kind)) {
             if (!usedM) show(P_MACRO_TOPIC);
-            show(Macro3Topic(kind));
+            show(P_F3_TOPIC);
             for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k) {
                 if (!(used >> k & 1)) continue;
-                const int slot = Macro3Group(kind, k);
+                const int slot = Float3Group(k);
                 for (int index = slot; index < slot + kMacro3SlotSize; ++index) show(index);
             }
         }

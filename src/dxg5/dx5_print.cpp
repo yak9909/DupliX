@@ -28,7 +28,7 @@ bool IsGeoNode(const Graph& g, const Node& n)
 
 bool IsReaderType(const std::string& t)
 {
-    static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
+    static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight",
                               "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale",
                               "read_pick"};
     for (const char* x : r)
@@ -41,9 +41,6 @@ std::string ConstText(const Value& v)
     switch (v.type) {
     case Type::Int: return std::to_string(v.i);
     case Type::Bool: return v.i ? "true" : "false";
-    case Type::Int3:
-        return "int3(" + ConstText(XYZComponent(v, 0)) + ", " + ConstText(XYZComponent(v, 1)) +
-               ", " + ConstText(XYZComponent(v, 2)) + ")";
     case Type::Vector: return "vec(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
     case Type::Rotation: return QuatText(v.q);
     case Type::Xform: return "affine()";
@@ -173,13 +170,6 @@ private:
         return outs.size() == 1;
     }
 
-    static int FirstGeoInput(const NodeDef& d)
-    {
-        for (size_t k = 0; k < d.inputs.size(); ++k)
-            if (d.inputs[k].type == Type::Geometry) return static_cast<int>(k);
-        return -1;
-    }
-
     // "g" for key g_grid / g_grid_3 of type grid ("" if the key is not of that form)
     static std::string HeadOf(const std::string& key, const std::string& type)
     {
@@ -202,7 +192,7 @@ private:
         for (const Node& y : g_.nodes) {
             if (!Chainable(y)) continue;
             const NodeDef* d = DefFor(g_, y.type);
-            const int gi = d ? FirstGeoInput(*d) : -1;
+            const int gi = d ? d->FirstGeometryInput() : -1;
             const InputSlot* s = gi >= 0 ? y.In(d->inputs[gi].name) : nullptr;
             if (!s || !s->link.from || s->link.output != 0) continue;
             const Node* x = g_.Find(s->link.from);
@@ -264,7 +254,7 @@ private:
             const int k = ++seen[n.type];
             const std::string rule = c.head + "_" + n.type + (k > 1 ? "_" + std::to_string(k) : "");
             const std::string callee = n.key != rule || kinds[n.type] > 1 ? n.type + "#" + n.key : n.type;
-            s += (i ? " |> " : "") + callee + "(" + Args(n, FieldCtx(n), false, i > 0) + ")";
+            s += (i ? " |> " : "") + GeometryCall(n, callee, i > 0);
             name_[{n.id, 0}] = i + 1 == c.stages.size() ? c.head : n.key;
         }
         return s + "\n";
@@ -337,7 +327,7 @@ private:
             if (!n || seen.count(n->id)) return;
             seen.insert(n->id);
             if (n->type == "store" && !n->text.empty()) a.insert(n->text);
-            if (n->type == "grid") a.insert({"ix", "iy", "iz", "u", "v", "w"});
+            if (n->type == "grid") a.insert({"ix", "iy", "u", "v"});
             if (n->type == "circle") a.insert({"angle", "t", "normal"});
             if (n->type == "line") a.insert({"t", "normal"});
             const char* in = n->type == "each" ? (o.second == 1 ? "geometry" : "body") : "geometry";
@@ -354,7 +344,7 @@ private:
         if (HasAdapter(s)) {  // the components' wires (Rack design 6.6)
             Value base = s.value;
             if (!IsXYZ(base.type) && base.type != Type::Rotation && !Convert(base, Type::Vector, &base)) base = Value::V({});
-            std::string t = base.type == Type::Int3 ? "int3(" : "vec(";
+            std::string t = "vec(";
             for (int a = 0; a < 3; a++)
                 t += (a ? ", " : "") +
                      (s.part[a].from ? Val({s.part[a].from, s.part[a].output}, ctx, lambda) + MacroNote(s.part[a]) : ConstText(XYZComponent(base, a)));
@@ -465,6 +455,21 @@ private:
         std::string s;
         for (size_t k = 0; k < parts.size(); k++) s += (k ? ", " : "") + parts[k];
         return s;
+    }
+
+    std::string GeometryCall(const Node& n, const std::string& callee, bool piped)
+    {
+        std::string prefix;
+        const NodeDef* d = DefFor(g_, n.type);
+        const int k = d ? d->PipeOnlyInput() : -1;
+        if (!piped && k >= 0) {
+            const InputSlot* s = n.In(d->inputs[k].name);
+            if (s && s->link.from) {
+                prefix = GeoName({s->link.from, s->link.output}) + " |> ";
+                piped = true;
+            }
+        }
+        return prefix + callee + "(" + Args(n, FieldCtx(n), false, piped) + ")";
     }
 
     Out FieldCtx(const Node& n) const
@@ -757,7 +762,7 @@ private:
             if (const UserGroup* u = FindUserGroup(g_, n.type))
                 if (u->def.outputs.size() > 1)
                     for (size_t k = 0; k < u->def.outputs.size(); k++) name_[{n.id, (int)k}] = n.key + "." + u->def.outputs[k].name;
-            return n.key + " = " + n.type + "(" + Args(n, FieldCtx(n)) + ")\n";
+            return n.key + " = " + GeometryCall(n, n.type, false) + "\n";
         }
         if (Block(n)) {
             const std::string name = Ident(n.key) ? n.key : IdentOf(n.key);

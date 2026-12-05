@@ -19,7 +19,6 @@ Column FromValues(const std::vector<Value>& vals, Type fallback)
     for (const Value& v : vals) {
         if (v.type == t) continue;
         if (v.type == Type::Vector || t == Type::Vector) t = Type::Vector;
-        else if (v.type == Type::Int3 || t == Type::Int3) t = Type::Int3;
         else if ((v.type == Type::Float || t == Type::Float) && v.type != Type::Rotation && t != Type::Rotation) t = Type::Float;
     }
     if (t == Type::Any || t == Type::Geometry) t = Type::Float;
@@ -121,10 +120,6 @@ Value ReadMacro(const EvalContext& ctx, MacroKind kind, int k)
     case MacroKind::Float: return Value::F(valid && ctx.macro ? ctx.macro(k, ctx.time) : 0);
     case MacroKind::Int: return Value::I(valid && ctx.intMacro ? ctx.intMacro(k, ctx.time) : 0);
     case MacroKind::Float3: return Value::V(valid && ctx.macro3 ? ctx.macro3(k, ctx.time) : Vec3{});
-    case MacroKind::Int3: {
-        const Vec3 v = valid && ctx.intMacro3 ? ctx.intMacro3(k, ctx.time) : Vec3{};
-        return Value::I3(RoundHalfAway(v.x), RoundHalfAway(v.y), RoundHalfAway(v.z));
-    }
     }
     return Value::F(0);
 }
@@ -270,13 +265,12 @@ GeoPtr Evaluator::OptionalGeo(const Node& n, const std::string& input)
     if (!s || !s->link.from) return nullptr;
     const Node* source = g_.Find(s->link.from);
     if (outer_ && source && source->type == "param_geo") {
-        if (source->text == "elm") usedElm_ = true;
         return outer_->OptionalGeo(*outerNode_, source->text);
     }
     return Geo(s->link.from, s->link.output);
 }
 
-GeoPtr Evaluator::InputElm(const Node& n) { return OptionalGeo(n, "elm"); }
+GeoPtr Evaluator::PlacementInput(const Node& n) { return OptionalGeo(n, "geometry"); }
 
 const Node* Evaluator::SourceNode(const Node& n, const std::string& input, Evaluator** ev)
 {
@@ -284,7 +278,6 @@ const Node* Evaluator::SourceNode(const Node& n, const std::string& input, Evalu
     if (!s || !s->link.from) return nullptr;
     const Node* source = g_.Find(s->link.from);
     if (outer_ && source && source->type == "param_geo") {
-        if (source->text == "elm") usedElm_ = true;
         return outer_->SourceNode(*outerNode_, source->text, ev);
     }
     *ev = this;
@@ -303,17 +296,17 @@ std::vector<int> Evaluator::LayerSlots(const Node& layer)
     return r;
 }
 
-GeoPtr Evaluator::PlaceElm(const Node& n, const GeoPtr& g)
+GeoPtr Evaluator::PlaceInput(const Node& n, const GeoPtr& g)
 {
     Evaluator* ev = nullptr;
-    const Node* src = SourceNode(n, "elm", &ev);
+    const Node* src = SourceNode(n, "geometry", &ev);
     bool nested = false;
     for (size_t k = 0; g && k < g->count && !nested; k++) nested = ChildAt(*g, k) != nullptr;
     if (src && (src->type == "layer" || src->type == "choose") && g && !nested) {
-        // a Layer of several layers alone in elm is a G of them (a level), as any G
+        // a Layer of several layers alone in geometry is a G of them (a level), as any G
         if (src->type == "choose" || ev->LayerSlots(*src).size() <= 1) return ev->Chosen(*src, g);
     }
-    return Place(g, InputElm(n));
+    return Place(g, PlacementInput(n));
 }
 
 GeoPtr Evaluator::Chosen(const Node& src, const GeoPtr& g)
@@ -352,7 +345,7 @@ GeoPtr Evaluator::Chosen(const Node& src, const GeoPtr& g)
     const size_t cnt = out->count, m = opts.size();
     bool any = false;
     for (const Option& o : opts) any |= !o.empty;
-    if (!m || !cnt || !any) return out;  // nothing to choose from: this layer, as an empty elm
+    if (!m || !cnt || !any) return out;  // nothing to choose from: this layer, as an empty geometry
     // the number each entry takes (Rack design 4.3: counted over this arrangement's copies)
     std::vector<int64_t> pick(cnt, 0);
     if (src.type == "choose") {
@@ -420,7 +413,7 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
             parts[a] = s->part[a].from ? Field(s->part[a].from, s->part[a].output, ctx) : One(Value::F(defaults[a]));
             n0 = std::max(n0, parts[a].size());
         }
-        const Type type = s->value.type == Type::Int3 || s->value.type == Type::Rotation ? s->value.type : Type::Vector;
+        const Type type = s->value.type == Type::Rotation ? s->value.type : Type::Vector;
         Column c = MakeColumn(type, n0, s->value);
         for (size_t k = 0; k < n0; k++) {
             double x[3];
@@ -439,7 +432,6 @@ Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& c
     }
     if (expected == Type::Rotation && !LinkActive(g_, n, inputIndex)) return One(s->value);
     Column source = Field(s->link.from, s->link.output, ctx);
-    expected = InputValueType(n, expected, source.type);
     if ((!IsXYZ(expected) && expected != Type::Rotation) || expected == source.type || !TypeFits(source.type, expected)) return source;
 
     Column converted = MakeColumn(expected, source.size(), Value::V({}));
@@ -497,10 +489,10 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         auto g = std::make_shared<Geometry>(MakePoints(cnt));
         g->level = KeyPath(n);
         for (size_t k = 0; k < cnt; k++) g->id[k] = ElementId(n, k);
-        return PlaceElm(n, g);
+        return PlaceInput(n, g);
     }
     if (t == "choose") {
-        // alone (not in an arrangement's elm): one entry at the origin that takes its pick (a Layer is a group now)
+        // alone (not in an arrangement's geometry): one entry at the origin that takes its pick (a Layer is a group now)
         auto g = std::make_shared<Geometry>(MakePoints(1));
         g->level = KeyPath(n);
         g->id[0] = ElementId(n, 0);
@@ -530,11 +522,11 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
             g->id[k] = ElementId(n, made[k]);
             SetEntryTransform(*g, k, entries[k]);
         }
-        return PlaceElm(n, g);
+        return PlaceInput(n, g);
     }
     if (t == "place") {
         // inputs in their order (design v5 20.3.2): what is put in first, the template after (its settings win)
-        const GeoPtr x = InputElm(n);
+        const GeoPtr x = PlacementInput(n);
         const GeoPtr tmpl = InputGeo(n, "template");
         return Place(tmpl, x);
     }
@@ -548,7 +540,7 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
     }
     if (t == "flatten") {
         const GeoPtr g = InputGeo(n, "geometry");
-        // flatten(g, levels: K1..K2): those levels only (design v5 20.4.4, 20.6)
+        // g |> flatten(levels: K1..K2): those levels only (design v5 20.4.4, 20.6)
         const std::string ref = LevelRef(n);
         if (const size_t dots = ref.find(".."); dots != std::string::npos) {
             const std::string outer = LevelName(*g, ref.substr(0, dots)), inner = LevelName(*g, ref.substr(dots + 2));
@@ -686,7 +678,6 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
     }
     if (t == "param_geo") {
         if (outer_) {
-            if (n.text == "elm") usedElm_ = true;
             return outer_->InputGeo(*outerNode_, n.text);
         }
         Warn(n.key + ": a group's input outside a group");
@@ -701,9 +692,10 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         Geometry out;
         const bool native = !ctx_.groupsByDefinition && NativeGroup(*this, n, &out);
         if (native || GroupByDefinition(*this, n, &out)) {
-            if (d->Input("elm") >= 0) out.level = KeyPath(n);
+            const bool placement = d->category == "Generate";
+            if (placement) out.level = KeyPath(n);
             auto g = std::make_shared<Geometry>(std::move(out));
-            return native ? PlaceElm(n, g) : g;
+            return native && placement ? PlaceInput(n, g) : g;
         }
         Warn(n.key + ": " + t + " has no definition");
         return std::make_shared<Geometry>(MakePoints(0));
@@ -783,7 +775,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
     }
     if (t == "separate_xyz") {
         const Column vector = Input(n, "vector", ctx);
-        Column c = MakeColumn(XYZComponentType(vector.type), Size(vector, cnt), Value::F(0));
+        Column c = MakeColumn(Type::Float, Size(vector, cnt), Value::F(0));
         for (size_t k = 0; k < c.size(); ++k) {
             const Value v = vector.Get(k);
             c.Set(k, IsXYZ(v.type) ? XYZComponent(v, output) : Value::F(AsFloat(v)));
@@ -1044,7 +1036,7 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
         return it != G.attrs.end() && it->second.size() == G.count ? &it->second : nullptr;
     };
     const Column *pos = col("position"), *rot = col("rotation"), *scl = col("scale"), *op = col("opacity"), *src = col("source"),
-                 *vis = col("visible"), *wt = col("weight"), *q = col("q"), *s = col("s");
+                 *vis = col("visible"), *wt = col("weight");
     // In a mixed result #basis carries the effective basis of every row, with unit scale for shear rows.
     if (const Column* basis = col("#basis")) rot = basis;
     const Column* residual = col("#L");
@@ -1070,8 +1062,6 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
         if (src) e.source = src->i[k] == kSourceUnset ? -1 : (int)src->i[k];
         if (vis) e.visible = vis->i[k] != 0;
         if (wt) e.weight = wt->f[k];
-        if (q) e.q = q->f[k];
-        if (s) e.s = (int)s->i[k];
     }
     return res;
 }

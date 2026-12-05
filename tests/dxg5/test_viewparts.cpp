@@ -209,12 +209,12 @@ TEST(viewparts_component_chain_reads_before_nodes)
         "reroute 7 30 40 reroute 6\n"
         "reroute 6 10 20 node 1 1\n"
         "node 1 separate_xyz 0 0 source\n"
-        "node 2 grid 0 0 g\n"
-        "in 2 count.x link 1 1 via 7\n", &g));
+        "node 2 set_position 0 0 g\n"
+        "in 2 position.x link 1 1 via 7\n", &g));
     const Node* grid = g.Find(2);
-    CHECK(grid && grid->In("count"));
-    if (!grid || !grid->In("count")) return;
-    const Link& wire = grid->In("count")->part[0];
+    CHECK(grid && grid->In("position"));
+    if (!grid || !grid->In("position")) return;
+    const Link& wire = grid->In("position")->part[0];
     CHECK(wire.from == 1 && wire.output == 1 && wire.via == 7);
     CHECK((ViaChain(g, wire) == std::vector<uint32_t>{7, 6}));
     uint32_t node = 0;
@@ -223,7 +223,7 @@ TEST(viewparts_component_chain_reads_before_nodes)
     CHECK(node == 1 && output == 1);
     CHECK(NewViewId(g) == 8);
     const std::string text = Serialize(g);
-    CHECK(text.find("in 2 count.x link 1 1 via 7\n") != std::string::npos);
+    CHECK(text.find("in 2 position.x link 1 1 via 7\n") != std::string::npos);
     CHECK(text.find("reroute 7 30 40 reroute 6\n") != std::string::npos);
     Graph back;
     CHECK(Parse(text, &back) && Serialize(back) == text);
@@ -536,10 +536,13 @@ TEST(connect_replaces_via)
     CHECK(wire.from == other && wire.via == 0);
     CHECK(!g.FindReroute(via));
 
-    InputSlot* count = g.FindKey("g")->In("count");
+    const uint32_t scaleId = scale->id;
+    CHECK(LinkMacro(g, scaleId, "scale.x", false, 1));
+    CHECK(LinkMacro(g, scaleId, "scale.y", false, 1));
+    InputSlot* count = g.Find(scaleId)->In("scale");
     const uint32_t x = AddVia(g, count->part[0]);
     const uint32_t y = AddVia(g, count->part[1]);
-    CHECK(Connect(g, g.FindKey("i1")->id, 0, g.FindKey("g")->id, "count", nullptr));
+    CHECK(Connect(g, g.FindKey("i1")->id, 0, scaleId, "scale", nullptr));
     CHECK(count->link.from == g.FindKey("i1")->id && count->link.via == 0);
     CHECK(!HasAdapter(*count));
     CHECK(!g.FindReroute(x) && !g.FindReroute(y));
@@ -582,7 +585,7 @@ TEST(code_reapply_keeps_parts)
     CHECK(reroute && reroute->fromNode == grid && reroute->x == 120 && reroute->y == 80);
     CHECK(g.FindKey("out")->In("geometry")->link.via == via);
 
-    CHECK(ApplyCode(g, "g = circle()\ns = set_scale(g, scale: 1)\noutput(g)\n", nullptr, nullptr));
+    CHECK(ApplyCode(g, "g = circle()\ns = g |> set_scale(scale: 1)\noutput(g)\n", nullptr, nullptr));
     const uint32_t circle = g.FindKey("g")->id;
     CHECK(circle != grid);
     reroute = g.FindReroute(via);
@@ -596,7 +599,7 @@ TEST(code_reapply_drops_gone)
     const uint32_t via = AddVia(g, g.FindKey("s")->In("geometry")->link);
     const uint32_t gone = AddFrame(g, {"g"});
     const uint32_t kept = AddFrame(g, {"s"});
-    CHECK(ApplyCode(g, "c = circle()\ns = set_scale(c, scale: 1)\noutput(s)\n", nullptr, nullptr));
+    CHECK(ApplyCode(g, "c = circle()\ns = c |> set_scale(scale: 1)\noutput(s)\n", nullptr, nullptr));
     CHECK(!g.FindKey("g") && !g.FindFrame(gone) && !g.FindReroute(via));
     CHECK(g.FindFrame(kept));
     CHECK(g.FindKey("s")->In("geometry")->link.via == 0);
@@ -681,21 +684,21 @@ TEST(copy_keeps_inner_reroute_only)
 TEST(code_reapply_remaps_component_via)
 {
     Graph g;
-    CHECK(ApplyCode(g, "g = grid(count: vec(i1, 1, 1))\noutput(g)\n", nullptr, nullptr));
+    CHECK(ApplyCode(g, "p = points(1)\ng = p |> set_position(vec(i1, 0, 0))\noutput(g)\n", nullptr, nullptr));
     const uint32_t source = g.FindKey("i1")->id;
-    Link& x = g.FindKey("g")->In("count")->part[0];
+    Link& x = g.FindKey("g")->In("position")->part[0];
     CHECK(x.from == source && x.output == 0);
     const uint32_t via = AddVia(g, x);
-    const std::string code = "g = grid(count: vec(1, i1, 1))\noutput(g)\n";
+    const std::string code = "p = points(1)\ng = p |> set_position(vec(0, i1, 0))\noutput(g)\n";
     CHECK(ApplyCode(g, code, nullptr, nullptr));
     CHECK(!g.FindReroute(via));
-    Link& y = g.FindKey("g")->In("count")->part[1];
+    Link& y = g.FindKey("g")->In("position")->part[1];
     CHECK(y.from == source && y.output == 0 && y.via == 0);
     const uint32_t kept = AddVia(g, y);
     CHECK(ApplyCode(g, code, nullptr, nullptr));
     const Reroute* r = g.FindReroute(kept);
     CHECK(r && r->fromNode == source && r->fromOutput == 0);
-    CHECK(g.FindKey("g")->In("count")->part[1].via == kept);
+    CHECK(g.FindKey("g")->In("position")->part[1].via == kept);
 }
 
 TEST(formula_output_reorder_clears_via)
@@ -715,7 +718,7 @@ TEST(formula_output_reorder_clears_via)
 TEST(code_reapply_keeps_group_viewparts)
 {
     Graph g;
-    CHECK(ApplyCode(g, "group layout() {\n  g = grid()\n  s = set_scale(g, scale: 1)\n  return s\n}\n"
+    CHECK(ApplyCode(g, "group layout() {\n  g = grid()\n  s = g |> set_scale(scale: 1)\n  return s\n}\n"
                        "h = layout()\noutput(h)\n", nullptr, nullptr));
     const UserGroup* layout = FindUserGroup(g, "layout");
     CHECK(layout && layout->body);

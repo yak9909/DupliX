@@ -27,7 +27,7 @@ struct InputDef {
 
 // Display names only. The code and stored graph keep the socket names.
 std::string SocketLabel(const std::string& name);
-// An input's explicit label, a conventional label (elm -> Element), or its socket label.
+// An input's explicit label, a conventional label, or its socket label.
 std::string InputLabel(const InputDef& in);
 
 // "count.x" -> ("count", 0): a vector input's component (Rack design 6.6). False for a name without .x / .y / .z.
@@ -51,6 +51,9 @@ struct NodeDef {
     std::string text;
     // what the node's setting holds ("" none): "macro" / "int_macro" (1..32), "op" (reduce: 0 sum 1 min 2 max 3 mean)
     std::string setting;
+    int FirstGeometryInput() const;
+    // A single geometry input on a node whose only result is geometry is passed by pipe or by name.
+    int PipeOnlyInput() const;
     int Input(const std::string& n) const;   // index or -1
     int Output(const std::string& n) const;  // index or -1
 };

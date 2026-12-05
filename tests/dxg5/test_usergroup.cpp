@@ -34,11 +34,11 @@ EvalContext Ctx()
 
 const char* kSpread =
     "group spread(geometry: geometry, k = 2) {\n"
-        "  h = set_position(geometry, position * k)\n"
+        "  h = geometry |> set_position(position * k)\n"
         "  return h\n"
         "}\n"
-        "g = grid(count: vec(3, 1, 1))\n"
-        "h = spread(g, k: 3)\n"
+        "g = grid(count_x: 3, count_y: 1)\n"
+        "h = g |> spread(k: 3)\n"
         "output(h)\n";
 
 }  // namespace
@@ -58,11 +58,11 @@ TEST(group_two_outputs)
 {
     Graph g;
     CHECK(ReadU("group lay(n: int = 3) {\n"
-        "  g = grid(count: vec(n, 1, 1))\n"
+        "  g = grid(count_x: n, count_y: 1)\n"
         "  return (geometry: g, center: bounds(g, position).max)\n"
         "}\n"
         "r = lay(n: 2)\n"
-        "h = set_position(r.geometry, position + r.center)\n"
+        "h = r.geometry |> set_position(position + r.center)\n"
         "output(h)\n",
                 &g));
     CHECK(g.groups.size() == 1 && g.groups[0].def.outputs.size() == 2 && g.groups[0].def.outputs[1].name == "center");
@@ -93,7 +93,7 @@ TEST(group_outer_variable_rejected)
 {
     Graph g;
     std::vector<Diag> errs;
-    CHECK(!ReadU("g0 = points(2)\ngroup bad() {\n  return set_position(g0, vec(1, 0, 0))\n}\nh = bad()\noutput(h)\n", &g, &errs));
+    CHECK(!ReadU("g0 = points(2)\ngroup bad() {\n  return g0 |> set_position(vec(1, 0, 0))\n}\nh = bad()\noutput(h)\n", &g, &errs));
     CHECK(!errs.empty() && errs[0].msg.find("g0") != std::string::npos);
 }
 
@@ -144,9 +144,9 @@ TEST(group_ids_from_caller_key)
 {
     // the same group called twice makes different ids (hash of the calling node's key and the inner key)
     Graph g;
-    CHECK(ReadU("group two() {\n  p = points(2)\n  return p\n}\na = two()\nb = two()\nc = set_position(a, vec(0, 0, 0))\noutput(c)\n", &g));
+    CHECK(ReadU("group two() {\n  p = points(2)\n  return p\n}\na = two()\nb = two()\nc = a |> set_position(vec(0, 0, 0))\noutput(c)\n", &g));
     Graph h;
-    CHECK(ReadU("group two() {\n  p = points(2)\n  return p\n}\na = two()\nb = two()\nc = set_position(b, vec(0, 0, 0))\noutput(c)\n", &h));
+    CHECK(ReadU("group two() {\n  p = points(2)\n  return p\n}\na = two()\nb = two()\nc = b |> set_position(vec(0, 0, 0))\noutput(c)\n", &h));
     const auto ra = Evaluate(g, Ctx()), rb = Evaluate(h, Ctx());
     CHECK(ra.elements.size() == 2 && rb.elements.size() == 2 && ra.elements[0].id != rb.elements[0].id);
 }

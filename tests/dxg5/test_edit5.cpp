@@ -80,8 +80,8 @@ TEST(copy_group_same_elements)
 TEST(group_selection_wires)
 {
     Graph g;
-    CHECK(ReadE("g = grid(count: vec(3, 2, 1))\n"
-        "h = set_position(g, position * 2)\n"
+    CHECK(ReadE("g = grid(count_x: 3, count_y: 2)\n"
+        "h = g |> set_position(position * 2)\n"
         "output(h)\n", &g));
     const auto before = Evaluate(g, Ctx5());
     const Node* h = g.FindKey("h");
@@ -104,8 +104,8 @@ TEST(group_selection_wires)
 TEST(ungroup_restores)
 {
     Graph g;
-    CHECK(ReadE("g = grid(count: vec(3, 2, 1))\n"
-        "h = set_position(g, position * 2)\n"
+    CHECK(ReadE("g = grid(count_x: 3, count_y: 2)\n"
+        "h = g |> set_position(position * 2)\n"
         "output(h)\n", &g));
     const Graph orig = g;
     std::vector<uint32_t> sel;
@@ -124,18 +124,18 @@ TEST(ungroup_remaps_vector_parts)
 {
     Graph g;
     const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
-    const uint32_t grid = AddNode(g, "grid", "grid", 220, 0);
-    for (const char* part : {"spacing.x", "spacing.y", "spacing.z"})
+    const uint32_t grid = AddNode(g, "set_position", "set_position", 220, 0);
+    for (const char* part : {"position.x", "position.y", "position.z"})
         CHECK(Connect(g, src, 1, grid, part, nullptr));
     uint32_t group = 0;
     CHECK(GroupSelection(g, {src, grid}, "", &group));
     CHECK(UngroupNode(g, group));
 
     const Node* restoredSource = g.FindKey("src");
-    const Node* restoredGrid = g.FindKey("grid");
+    const Node* restoredGrid = g.FindKey("set_position");
     CHECK(restoredSource && restoredSource->id != src && restoredGrid);
     if (!restoredSource || !restoredGrid) return;
-    const InputSlot& spacing = *restoredGrid->In("spacing");
+    const InputSlot& spacing = *restoredGrid->In("position");
     CHECK(!spacing.link.from);
     for (const Link& part : spacing.part) CHECK(part.from == restoredSource->id && part.output == 1);
 }
@@ -145,8 +145,8 @@ TEST(ungroup_rotation_part_keeps_rotation)
     for (const double tilt : {20.0, 120.0}) {
         Graph g;
         CHECK(ReadE("group turn(geometry: geometry, tilt: float = " + Num(tilt) + ", angle: float = 45) {\n"
-                    "  r = set_rotation(geometry, vec(10, tilt, angle))\n  return r\n}\n"
-                    "g = turn(points(1))\noutput(g)\n", &g));
+                    "  r = geometry |> set_rotation(vec(10, tilt, angle))\n  return r\n}\n"
+                    "g = turn(geometry: points(1))\noutput(g)\n", &g));
         const Node* output = g.OutputNode();
         const Node* group = output ? g.Find(output->In("geometry")->link.from) : nullptr;
         CHECK(group && group->type == "turn");
@@ -171,8 +171,8 @@ TEST(ungroup_rotation_part_keeps_wired_axis)
 {
     Graph g;
     CHECK(ReadE("group turn(geometry: geometry, a: float, angle: float = 45) {\n"
-                "  r = set_rotation(geometry, vec(a, 20, angle))\n  return r\n}\n"
-                "g = turn(points(1), a: m1)\noutput(g)\n", &g));
+                "  r = geometry |> set_rotation(vec(a, 20, angle))\n  return r\n}\n"
+                "g = turn(geometry: points(1), a: m1)\noutput(g)\n", &g));
     const Node* output = g.OutputNode();
     const Node* group = output ? g.Find(output->In("geometry")->link.from) : nullptr;
     CHECK(group && group->type == "turn");
@@ -214,8 +214,8 @@ TEST(ungroup_refuses_unrepresentable_rotation_parts)
     for (const Case& test : cases) {
         Graph g;
         CHECK(ReadE("group turn(geometry: geometry, a: float, angle: float = " + Num(test.angle) + ") {\n"
-                    "  r = set_rotation(geometry, " + test.vector + ")\n  return r\n}\n"
-                    "g = turn(points(1), a: m1)\noutput(g)\n", &g));
+                    "  r = geometry |> set_rotation(" + test.vector + ")\n  return r\n}\n"
+                    "g = turn(geometry: points(1), a: m1)\noutput(g)\n", &g));
         const Node* output = g.OutputNode();
         const Node* group = output ? g.Find(output->In("geometry")->link.from) : nullptr;
         CHECK(group && group->type == "turn");
@@ -243,11 +243,11 @@ TEST(ungroup_refuses_unrepresentable_rotation_parts)
     }
 }
 
-TEST(ungroup_int3_part_keeps_int3)
+TEST(ungroup_keeps_grid_counts)
 {
     Graph g;
     CHECK(ReadE("group layout(rows: int = 3) {\n"
-                "  grid_node = grid(count: int3(2, rows, 1))\n  return grid_node\n}\n"
+                "  grid_node = grid(count_x: 2, count_y: rows)\n  return grid_node\n}\n"
                 "g = layout()\noutput(g)\n", &g));
     const Node* group = g.FindKey("g");
     if (!group) return;
@@ -256,16 +256,15 @@ TEST(ungroup_int3_part_keeps_int3)
     const Node* grid = g.FindKey("grid_node");
     CHECK(grid != nullptr);
     if (!grid) return;
-    const InputSlot& count = *grid->In("count");
-    CHECK(count.value.type == Type::Int3 && !HasAdapter(count));
-    CHECK(count.value.v.x == 2 && count.value.v.y == 3 && count.value.v.z == 1);
+    CHECK(grid->In("count_x")->value.type == Type::Int && grid->In("count_x")->value.i == 2);
+    CHECK(grid->In("count_y")->value.type == Type::Int && grid->In("count_y")->value.i == 3);
     CHECK(before.elements.size() == 6 && SameElements(before, Evaluate(g, Ctx5()), false));
 }
 
 TEST(expression_to_group)
 {
     Graph g;
-    CHECK(ReadE("g = points(3)\nh = set_position(g, vec(index * 10 + m2, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadE("g = points(3)\nh = g |> set_position(vec(index * 10 + m2, 0, 0))\noutput(h)\n", &g));
     const auto before = Evaluate(g, Ctx5());
     const Node* e = g.FindKey("h.position");
     CHECK(e && e->type == "expr");
@@ -279,7 +278,7 @@ TEST(expression_to_group)
 TEST(collapse_multi_output)
 {
     Graph g;
-    CHECK(ReadE("g = points(3)\nh = set_position(g, combine_xyz(math_mul(index, 2), math_add(index, 1), 0))\noutput(h)\n", &g));
+    CHECK(ReadE("g = points(3)\nh = g |> set_position(combine_xyz(math_mul(index, 2), math_add(index, 1), 0))\noutput(h)\n", &g));
     const auto before = Evaluate(g, Ctx5());
     std::vector<uint32_t> sel;
     for (const Node& n : g.nodes)
@@ -352,14 +351,14 @@ TEST(script_new_commands)
     const std::string gk = grid->key;
     CHECK(RunScript(g, "copygroup " + gk + "\n", &w, &err));
     CHECK(g.FindKey(gk) && g.FindKey(gk)->type == "grid_copy");
-    CHECK(RunScript(g, "connectexpr " + gk + " spacing.x\n", &w, &err));
-    const InputSlot* sx = g.FindKey(gk)->In("spacing");
-    CHECK(sx && sx->part[0].from && g.Find(sx->part[0].from)->type == "expr");
+    CHECK(RunScript(g, "connectexpr " + gk + " spacing_x\n", &w, &err));
+    const InputSlot* sx = g.FindKey(gk)->In("spacing_x");
+    CHECK(sx && sx->link.from && g.Find(sx->link.from)->type == "expr");
 }
 
 TEST(used_macros_inside_groups)
 {
     Graph g;
-    CHECK(ReadE("group sp(geometry: geometry) {\n  h = set_position(geometry, position * m5)\n  return h\n}\ng = points(2)\nh = sp(g)\noutput(h)\n", &g));
+    CHECK(ReadE("group sp(geometry: geometry) {\n  h = geometry |> set_position(position * m5)\n  return h\n}\ng = points(2)\nh = g |> sp()\noutput(h)\n", &g));
     CHECK((UsedMacros(g) >> 4 & 1) == 1);
 }

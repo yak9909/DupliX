@@ -230,7 +230,7 @@ struct Parser {
                     }
                     e->named.emplace_back(name, std::move(v));
                 } else {
-                    if (!e->named.empty()) {
+                    if (!e->named.empty() && (e->named.size() != 1 || e->named.front().first != "geometry")) {
                         Fail("a positional argument after a named one");
                         return nullptr;
                     }

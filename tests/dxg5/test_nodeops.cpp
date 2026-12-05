@@ -77,10 +77,10 @@ TEST(link_search_types_and_socket_order)
     CHECK(!scalar.empty() && scalar.back().label == "Reroute");
 
     const auto geometry = LinkSearchItems(g, grid, true, 0);
-    CHECK(has(geometry, "Grid ▸ Element"));
+    CHECK(has(geometry, "Grid ▸ Geometry"));
     CHECK(has(geometry, "Set Position ▸ Geometry"));
     CHECK(!has(geometry, "Set Position ▸ Position"));
-    CHECK(!geometry.empty() && geometry.front().label == "Points ▸ Element");
+    CHECK(!geometry.empty() && geometry.front().label == "Points ▸ Geometry");
 
     g.macros[2].name = "Spacing";
     const auto reverse = LinkSearchItems(g, math, false, 0);
@@ -88,14 +88,13 @@ TEST(link_search_types_and_socket_order)
     CHECK(has(reverse, "Macro ▸ M3 (Spacing)"));
     CHECK(!has(reverse, "Grid ▸ Geometry"));
     g.float3Macros[7].name = "Wide";
-    const Node* gridNode = g.Find(grid);
-    const int spacing = static_cast<int>(gridNode->In("spacing") - gridNode->inputs.data());
-    const auto vector = LinkSearchItems(g, grid, false, spacing);
+    const uint32_t position = AddNode(g, "set_position", "pos", 220, 0);
+    const Node* posNode = g.Find(position);
+    const int spacing = static_cast<int>(posNode->In("position") - posNode->inputs.data());
+    const auto vector = LinkSearchItems(g, position, false, spacing);
     CHECK(has(vector, "Float3 Macro ▸ F3M8 (Wide)"));
-    CHECK(has(vector, "Int3 Macro ▸ I3M8"));
-    const auto component = LinkSearchItems(g, grid, false, spacing, false, false, 0);
+    const auto component = LinkSearchItems(g, position, false, spacing, false, false, 0);
     CHECK(!has(component, "Float3 Macro ▸ F3M8 (Wide)"));
-    CHECK(!has(component, "Int3 Macro ▸ I3M8"));
     const auto expression = LinkSearchItems(g, number, true, 0, true, true);
     CHECK(has(expression, "Math ▸ A"));
     CHECK(!has(expression, "Set Position ▸ Position"));
@@ -132,16 +131,16 @@ TEST(cut_direct_wire)
 
     Graph g;
     const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
-    const uint32_t dst = AddNode(g, "grid", "dst", 560, 0);
-    CHECK(Connect(g, src, 0, dst, "count.x", nullptr));
-    CHECK(Connect(g, src, 1, dst, "count.y", nullptr));
+    const uint32_t dst = AddNode(g, "set_position", "dst", 560, 0);
+    CHECK(Connect(g, src, 0, dst, "position.x", nullptr));
+    CHECK(Connect(g, src, 1, dst, "position.y", nullptr));
     const auto parts = BuildLegs(g, Layout(g));
     CHECK(parts.size() == 2);
     if (parts.size() != 2) return;
-    CHECK(parts[0].wire.input == "count" && parts[0].wire.axis == 0 && parts[1].wire.axis == 1);
+    CHECK(parts[0].wire.input == "position" && parts[0].wire.axis == 0 && parts[1].wire.axis == 1);
     const Pt middle = parts[0].points[12];
     CHECK(CutWires(g, parts, {{middle.x, middle.y - 1}, {middle.x, middle.y + 1}}) == 1);
-    const InputSlot& in = *g.Find(dst)->In("count");
+    const InputSlot& in = *g.Find(dst)->In("position");
     CHECK(!in.part[0].from && in.part[1].from == src);
 }
 
@@ -228,12 +227,12 @@ TEST(add_reroute_splits_by_source)
 
     Graph g;
     const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
-    const uint32_t dst = AddNode(g, "grid", "dst", 560, 0);
-    CHECK(Connect(g, src, 0, dst, "count.x", nullptr));
-    CHECK(Connect(g, src, 1, dst, "count.y", nullptr));
+    const uint32_t dst = AddNode(g, "set_position", "dst", 560, 0);
+    CHECK(Connect(g, src, 0, dst, "position.x", nullptr));
+    CHECK(Connect(g, src, 1, dst, "position.y", nullptr));
     const auto outputs = AddReroutes(g, BuildLegs(g, Layout(g)), Stroke(380), {});
     CHECK(outputs.size() == 2);
-    const InputSlot& in = *g.Find(dst)->In("count");
+    const InputSlot& in = *g.Find(dst)->In("position");
     const auto* x = g.FindReroute(in.part[0].via);
     const auto* y = g.FindReroute(in.part[1].via);
     CHECK(x && x->fromNode == src && x->fromOutput == 0);
@@ -308,17 +307,17 @@ TEST(connect_via_reroute)
 
     Graph g;
     const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
-    const uint32_t dst = AddNode(g, "grid", "dst", 560, 0);
-    CHECK(Connect(g, src, 1, dst, "count.x", nullptr));
+    const uint32_t dst = AddNode(g, "set_position", "dst", 560, 0);
+    CHECK(Connect(g, src, 1, dst, "position.x", nullptr));
     const uint32_t via = NewViewId(g);
     g.reroutes.push_back({via, 380, 40, src, 1, 0});
-    Link& part = g.Find(dst)->In("count")->part[0];
+    Link& part = g.Find(dst)->In("position")->part[0];
     part.via = via;
     Frame frame;
     frame.id = NewViewId(g);
     frame.reroutes = {via};
     g.frames.push_back(frame);
-    CHECK(ConnectVia(g, via, dst, "count.x", nullptr));
+    CHECK(ConnectVia(g, via, dst, "position.x", nullptr));
     CHECK(part.from == src && part.output == 1 && part.via == via);
     CHECK(g.FindReroute(via) && FrameOfReroute(g, via) == frame.id);
     std::string why;
@@ -330,14 +329,14 @@ TEST(connect_via_reroute_links_whole_vector)
 {
     Graph g;
     const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
-    const uint32_t dst = AddNode(g, "grid", "dst", 560, 0);
-    CHECK(Connect(g, src, 1, dst, "spacing.x", nullptr));
+    const uint32_t dst = AddNode(g, "set_position", "dst", 560, 0);
+    CHECK(Connect(g, src, 1, dst, "position.x", nullptr));
     const uint32_t via = NewViewId(g);
     g.reroutes.push_back({via, 380, 40, src, 1, 0});
-    InputLink(g, dst, "spacing.x")->via = via;
+    InputLink(g, dst, "position.x")->via = via;
 
-    CHECK(ConnectVia(g, via, dst, "spacing", nullptr));
-    const InputSlot& spacing = *g.Find(dst)->In("spacing");
+    CHECK(ConnectVia(g, via, dst, "position", nullptr));
+    const InputSlot& spacing = *g.Find(dst)->In("position");
     CHECK(spacing.link.from == src && spacing.link.output == 1 && spacing.link.via == via);
     CHECK(!HasAdapter(spacing));
     CHECK(g.FindReroute(via));
@@ -347,19 +346,19 @@ TEST(connect_via_reroute_component)
 {
     Graph g;
     const uint32_t src = AddNode(g, "separate_xyz", "src", 0, 0);
-    const uint32_t dst = AddNode(g, "grid", "dst", 560, 0);
-    CHECK(Connect(g, src, 1, dst, "spacing.y", nullptr));
+    const uint32_t dst = AddNode(g, "set_position", "dst", 560, 0);
+    CHECK(Connect(g, src, 1, dst, "position.y", nullptr));
     const uint32_t via = NewViewId(g);
     g.reroutes.push_back({via, 380, 40, src, 2, 0});
 
-    const InputSlot& spacing = *g.Find(dst)->In("spacing");
-    CHECK(InputLink(g, dst, "spacing.x") == &spacing.part[0]);
-    CHECK(ConnectVia(g, via, dst, "spacing.x", nullptr));
+    const InputSlot& spacing = *g.Find(dst)->In("position");
+    CHECK(InputLink(g, dst, "position.x") == &spacing.part[0]);
+    CHECK(ConnectVia(g, via, dst, "position.x", nullptr));
     CHECK(!spacing.link.from);
     CHECK(spacing.part[0].from == src && spacing.part[0].output == 2 && spacing.part[0].via == via);
     CHECK(spacing.part[1].from == src && spacing.part[1].output == 1 && !spacing.part[1].via);
 
-    CHECK(ConnectVia(g, via, dst, "spacing.z", nullptr));
+    CHECK(ConnectVia(g, via, dst, "position.z", nullptr));
     CHECK(spacing.part[2].from == src && spacing.part[2].output == 2 && spacing.part[2].via == via);
 }
 
@@ -410,7 +409,7 @@ TEST(insert_refuses_wired_old_node)
     Graph g;
     const uint32_t math = AddNode(g, "math", "math", 0, 0);
     const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
-    CHECK(Connect(g, math, 0, grid, "count.x", nullptr));
+    CHECK(Connect(g, math, 0, grid, "count_x", nullptr));
     CHECK(!CanInsertOnWire(g, math, false));
     CHECK(!CanInsertOnWire(g, grid, false));
     CHECK(CanInsertOnWire(g, math, true));
@@ -594,11 +593,11 @@ TEST(insert_scalar_on_whole_vector_wire)
     Graph g;
     const uint32_t source = AddNode(g, "int_macro", "source", 0, 0);
     const uint32_t math = AddNode(g, "math", "math", 220, 0);
-    const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
-    CHECK(Connect(g, source, 0, grid, "count", nullptr));
-    CHECK(InsertOnWire(g, math, {grid, "count"}, nullptr));
+    const uint32_t grid = AddNode(g, "set_position", "grid", 440, 0);
+    CHECK(Connect(g, source, 0, grid, "position", nullptr));
+    CHECK(InsertOnWire(g, math, {grid, "position"}, nullptr));
     CHECK(g.Find(math)->In("a")->link.from == source);
-    const InputSlot& count = *g.Find(grid)->In("count");
+    const InputSlot& count = *g.Find(grid)->In("position");
     CHECK(count.link.from == math && count.link.output == 0);
     CHECK(!HasAdapter(count));
 }
@@ -609,14 +608,14 @@ TEST(insert_component_rechecks_field_at_target)
     const uint32_t source = AddNode(g, "index", "index", 0, 0);
     const uint32_t math = AddNode(g, "math", "math", 220, 0);
     const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
-    CHECK(Connect(g, math, 0, grid, "count.x", nullptr));
+    CHECK(Connect(g, math, 0, grid, "count_x", nullptr));
     // This existing wire through Math makes inserting it into the field wire invalid.
     const uint32_t scale = AddNode(g, "set_scale", "scale", 440, 120);
     CHECK(Connect(g, source, 0, scale, "scale.x", nullptr));
     const std::string before = Serialize(g);
     std::string why;
     CHECK(!InsertOnWire(g, math, {scale, "scale", 0}, &why));
-    CHECK(why.find("count.x cannot vary per element") != std::string::npos);
+    CHECK(why.find("count_x cannot vary per element") != std::string::npos);
     CHECK(Serialize(g) == before);
 }
 
@@ -627,15 +626,15 @@ TEST(insert_rolls_back_when_second_connect_refuses)
     const uint32_t index = AddNode(g, "index", "index", 0, 110);
     const uint32_t math = AddNode(g, "math", "math", 220, 0);
     const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
-    CHECK(Connect(g, count, 0, grid, "count.x", nullptr));
+    CHECK(Connect(g, count, 0, grid, "count_x", nullptr));
     CHECK(Connect(g, index, 0, math, "b", nullptr));
     const uint32_t via = NewViewId(g);
     g.reroutes.push_back({via, 220, 40, count, 0, 0});
-    InputLink(g, grid, "count.x")->via = via;
+    InputLink(g, grid, "count_x")->via = via;
     const std::string before = Serialize(g);
     std::string why;
-    CHECK(!InsertOnWire(g, math, {grid, "count", 0}, &why));
-    CHECK(why == "count.x cannot vary per element");
+    CHECK(!InsertOnWire(g, math, {grid, "count_x"}, &why));
+    CHECK(why == "count_x cannot vary per element");
     CHECK(Serialize(g) == before);
 }
 
@@ -888,26 +887,27 @@ TEST(dissolve_vector_part_wire)
     Graph g;
     const uint32_t source = AddNode(g, "math", "source", 0, 0);
     const uint32_t math = AddNode(g, "math", "math", 220, 0);
-    const uint32_t grid = AddNode(g, "grid", "grid", 440, 0);
+    const uint32_t target = AddNode(g, "set_position", "target", 440, 0);
+    const uint32_t grid = AddNode(g, "grid", "grid", 440, 120);
     CHECK(Connect(g, source, 0, math, "a", nullptr));
-    CHECK(Connect(g, math, 0, grid, "spacing.x", nullptr));
-    CHECK(Connect(g, source, 0, grid, "spacing.y", nullptr));
+    CHECK(Connect(g, math, 0, target, "position.x", nullptr));
+    CHECK(Connect(g, source, 0, target, "position.y", nullptr));
 
     CHECK(DeleteKeepingLinks(g, {math}));
     CHECK(!g.Find(math));
-    const InputSlot& spacing = *g.Find(grid)->In("spacing");
+    const InputSlot& spacing = *g.Find(target)->In("position");
     CHECK(!spacing.link.from && spacing.part[0].from == source && spacing.part[1].from == source);
 
     const uint32_t index = AddNode(g, "index", "index", 0, 100);
     const uint32_t reduce = AddNode(g, "reduce", "reduce", 220, 100);
     CHECK(Connect(g, index, 0, reduce, "value", nullptr));
-    CHECK(SetConst(g, grid, "count.x", 9));
-    CHECK(Connect(g, reduce, 0, grid, "count.x", nullptr));
+    CHECK(SetConst(g, grid, "count_x", 9));
+    CHECK(Connect(g, reduce, 0, grid, "count_x", nullptr));
 
     CHECK(DeleteKeepingLinks(g, {reduce}));
-    const InputSlot& count = *g.Find(grid)->In("count");
-    CHECK(!count.link.from && !count.part[0].from);
-    CHECK_NEAR(count.value.v.x, 9, 1e-9);
+    const InputSlot& count = *g.Find(grid)->In("count_x");
+    CHECK(!count.link.from);
+    CHECK_NEAR(count.value.i, 9, 1e-9);
 }
 
 TEST(lazy_node_inside_one)
@@ -1049,14 +1049,14 @@ TEST(can_connect_probes_whole_vector)
     Graph g;
     const uint32_t field = AddNode(g, "opacity", "field", 0, 0);
     const uint32_t visible = AddNode(g, "visible", "visible", 0, 100);
-    const uint32_t grid = AddNode(g, "grid", "grid", 220, 0);
+    const uint32_t grid = AddNode(g, "set_position", "grid", 220, 0);
     const auto before = Serialize(g);
-    CHECK(CanConnect(g, field, 0, grid, "spacing"));
-    CHECK(!CanConnect(g, visible, 0, grid, "spacing"));
+    CHECK(CanConnect(g, field, 0, grid, "position"));
+    CHECK(!CanConnect(g, visible, 0, grid, "position"));
     CHECK(Serialize(g) == before);
-    CHECK(Connect(g, field, 0, grid, "spacing", nullptr));
-    CHECK(g.Find(grid)->In("spacing")->link.from == field);
-    CHECK(!HasAdapter(*g.Find(grid)->In("spacing")));
+    CHECK(Connect(g, field, 0, grid, "position", nullptr));
+    CHECK(g.Find(grid)->In("position")->link.from == field);
+    CHECK(!HasAdapter(*g.Find(grid)->In("position")));
 }
 
 TEST(lazy_scalar_links_whole_vector)
@@ -1065,24 +1065,15 @@ TEST(lazy_scalar_links_whole_vector)
     const uint32_t field = AddNode(g, "opacity", "field", 0, 0);
     const uint32_t grid = AddNode(g, "grid", "grid", 220, 0);
     const auto before = Serialize(g);
-    CHECK(!CanConnect(g, field, 0, grid, "count.x"));
-    CHECK(CanConnect(g, field, 0, grid, "spacing.x"));
+    CHECK(!CanConnect(g, field, 0, grid, "count_x"));
+    CHECK(CanConnect(g, field, 0, grid, "spacing_x"));
     CHECK(Serialize(g) == before);
 
-    CHECK(LazyConnect(g, field, grid, nullptr));
-    const InputSlot& spacing = *g.Find(grid)->In("spacing");
+    const uint32_t position = AddNode(g, "set_position", "pos", 440, 0);
+    CHECK(LazyConnect(g, field, position, nullptr));
+    const InputSlot& spacing = *g.Find(position)->In("position");
     CHECK(spacing.link.from == field && spacing.link.output == 0);
     CHECK(!HasAdapter(spacing));
-    const InputSlot& count = *g.Find(grid)->In("count");
+    const InputSlot& count = *g.Find(grid)->In("count_x");
     CHECK(!count.link.from && !HasAdapter(count));
-
-    const uint32_t scalar = AddNode(g, "macro", "scalar", 0, 120);
-    const uint32_t partial = AddNode(g, "grid", "partial", 220, 120);
-    CHECK(Connect(g, scalar, 0, partial, "count.y", nullptr));
-    CHECK(LazyConnect(g, scalar, partial, nullptr));
-    const InputSlot& partialCount = *g.Find(partial)->In("count");
-    CHECK(!partialCount.part[0].from && partialCount.part[1].from == scalar && !partialCount.part[2].from);
-    const InputSlot& partialSpacing = *g.Find(partial)->In("spacing");
-    CHECK(partialSpacing.link.from == scalar && partialSpacing.link.output == 0);
-    CHECK(!HasAdapter(partialSpacing));
 }

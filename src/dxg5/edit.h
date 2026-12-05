@@ -161,16 +161,15 @@ const std::vector<PresetInfo>& Presets();
 double MacroDefault(int k);
 int64_t IntMacroDefault(int k);
 Vec3 Float3MacroDefault(int k);
-Vec3 Int3MacroDefault(int k);
 
 // ---- scripts (tests, and the editor's test hook) ----
 // One command per line:
 //   clear | preset <name> | add <Type> <x> <y> [as <alias>] | remove <n> | move <n> <x> <y>
 //   wire <from> <to> | unwire <to> | set <n> <input> <value> | expr <n> <input> <formula>
 //   link <n> <input> <macro> | unlink <n> <input> | expose <n> <input>
-//   name <macro> <name> | range <macro> <lo> <hi> | value m<k>|i<k> <v> | value f3m<k>|i3m<k> <x> <y> <z>
+//   name <macro> <name> | range <macro> <lo> <hi> | value m<k>|i<k> <v> | value f3m<k> <x> <y> <z>
 //   code ... end (the lines between applied as code)
-// <macro> is m<k>, i<k>, f3m<k> or i3m<k>.
+// <macro> is m<k>, i<k>, or f3m<k>.
 // <n> is an alias, a key or a node id; inputs use current socket names. '#' starts a comment.
 bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error);
 
@@ -188,7 +187,7 @@ struct RackRow {
 // From the Output up its geometry inputs, upstream first; the Output is the last row. Empty when there is no Output.
 std::vector<RackRow> RackRows(const Graph& g);
 // The types "+ Add" offers: a geometry in its first geometry input, one output, a geometry (Set nodes, Delete,
-// Repeat, the built-in groups with an elm input, the user's such groups).
+// Repeat, the built-in groups with an geometry input, the user's such groups).
 std::vector<std::string> RackAddTypes(const Graph& g);
 // A node of `type` put into `input` of `consumer` (it takes what fed that input; its first geometry input is fed with
 // it). Its key follows the chain's head (design v5 14: <head>_<type>). Returns its id, or 0 (why).
@@ -223,7 +222,7 @@ struct RackChain {
 };
 std::vector<RackChain> RackChains(const Graph& g);
 // A part: a fixed pattern of nodes (Rack design 3.2), found top to bottom; nodes that match no pattern are one
-// "nodes" part. "layer" (the source) is first in a duplication: with nothing in the top arrangement's elm, This Layer.
+// "nodes" part. "layer" (the source) is first in a duplication: with nothing in the top arrangement's geometry, This Layer.
 struct RackPart {
     std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, assign, pick, nodes
     std::vector<uint32_t> nodes; // every node of the part (top to bottom; a Set part's Expression after it)
@@ -271,8 +270,8 @@ bool RackPickOf(const Graph& g, int chain, int part, RackPick* pick);
 std::string RackUnitNoun(const Graph& g, int chain, int part);
 
 // ---- the Layer part (Rack design 4.5): the source at the top of a duplication ----
-// Its nodes: Layer nodes (count 1) into a Choose (in0, in1, ... in order) in the top arrangement's elm, whose index
-// is an Index Table (index unwired: In sequence) or a Weighted Random (Random). Nothing in elm: This Layer.
+// Its nodes: Layer nodes (count 1) into a Choose (in0, in1, ... in order) in the top arrangement's geometry, whose index
+// is an Index Table (index unwired: In sequence) or a Weighted Random (Random). Nothing in geometry: This Layer.
 struct RackLayerRow {
     int layer = -1;  // -1 This Layer, 1..8
     double n = 1;    // In sequence: how many in a row (x); Random: Chance
@@ -283,7 +282,7 @@ struct RackLayerSpec {
     bool random = false;
     int start = 1;  // In sequence: the copy the order starts at (1-based; the table's offset + 1)
     int seed = 0;   // Random
-    std::vector<RackLayerRow> rows;  // empty, or one This Layer x 1: no nodes (the elm empty)
+    std::vector<RackLayerRow> rows;  // empty, or one This Layer x 1: no nodes (the geometry empty)
 };
 // False when the top is not a Layer part (other nodes there: a "nodes" part).
 bool RackLayer(const Graph& g, int chain, RackLayerSpec* out);

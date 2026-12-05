@@ -169,9 +169,9 @@ TEST(tree_invariant_invalid_rows)
     CHECK(merged->subs == (std::vector<GeoPtr>{child}));
     CHECK(FlattenLeaves(*merged, 6, nullptr).id == ids);
 
-    const auto elm = std::make_shared<Geometry>(MakePoints(2));
-    const auto placed = Place(root, elm);
+    const auto geometry = std::make_shared<Geometry>(MakePoints(2));
+    const auto placed = Place(root, geometry);
     CHECK(placed->child.size() == placed->count);
-    CHECK(placed->subs.back() == elm);
+    CHECK(placed->subs.back() == geometry);
     CHECK(LeafCount(*placed, 12) == 12);
 }

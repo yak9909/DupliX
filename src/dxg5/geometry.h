@@ -42,7 +42,7 @@ constexpr int64_t kSourceUnset = -2;
 constexpr int64_t kNoPick = INT64_MIN;
 // The attributes whose value set later along a path wins (design v5 20.3.2); the execution number that set one is
 // in the column "#ord:<name>" (0: not set there).
-bool IsOrderedAttr(const std::string& name);  // source, weight, q, s
+bool IsOrderedAttr(const std::string& name);  // source and weight
 struct Geometry;
 // A built-in attribute as a field reads it (an unset source reads -1).
 Column ReadBuiltin(const Geometry& g, const std::string& name);
@@ -69,7 +69,7 @@ struct Geometry {
     std::map<std::string, Column> attrs;  // the built-in ones always; named ones ("ix"), captures ("#capture:<key>")
     std::vector<int32_t> child;  // -1 is a leaf, otherwise an index into subs; empty means all leaves. The visible
                                  // content: after a pick, the chosen one (design v5 20.6.2)
-    // entry k's candidates (its elm as placed, an index into subs) once a pick was written on it; -1: no pick (or a
+    // entry k's candidates (its child as placed, an index into subs) once a pick was written on it; -1: no pick (or a
     // leaf). Empty: no entry has a pick.
     std::vector<int32_t> cand;
     // entry k as it was before the leaf candidate chosen last was layered onto it (an index into subs: one row);
@@ -90,8 +90,7 @@ struct Geometry {
     void Filter(const std::vector<char>& keep);
 };
 
-// n elements at the origin with the built-in attributes at their defaults; q and s are the Index order
-// (q = index / (n - 1), s = index). Ids are left 0 (the node that makes them sets them).
+// n elements at the origin with the built-in attributes at their defaults. The generating node sets their IDs.
 Geometry MakePoints(size_t n);
 
 // The entry's local transform, including any residual linear matrix.

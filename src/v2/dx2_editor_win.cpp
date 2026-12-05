@@ -59,7 +59,6 @@ COLORREF TypeColor(dx5::Type t)
 {
     switch (t) {
     case dx5::Type::Geometry: return RGB(90, 200, 140);
-    case dx5::Type::Int3:
     case dx5::Type::Int: return RGB(60, 140, 90);
     case dx5::Type::Bool: return RGB(200, 120, 160);
     case dx5::Type::Vector: return RGB(120, 110, 220);
@@ -622,7 +621,6 @@ std::string ConstText(const dx5::Node& n, const dx5::InputSlot& s)
     switch (v.type) {
     case dx5::Type::Int: return Num((double)v.i, true);
     case dx5::Type::Bool: return v.i ? "true" : "false";
-    case dx5::Type::Int3:
         return std::to_string(dx5::XYZComponent(v, 0).i) + ", " + std::to_string(dx5::XYZComponent(v, 1).i) +
                ", " + std::to_string(dx5::XYZComponent(v, 2).i);
     case dx5::Type::Vector: return FloatText(v.v.x) + ", " + FloatText(v.v.y) + ", " + FloatText(v.v.z);
@@ -651,10 +649,6 @@ dx5::Value CurrentMacroValue(MacroKind kind, int k)
     case MacroKind::Float: return dx5::Value::F(known ? v.At(kind, k)[0] : dx5::MacroDefault(k));
     case MacroKind::Int: return dx5::Value::I(known ? (int64_t)v.At(kind, k)[0] : dx5::IntMacroDefault(k));
     case MacroKind::Float3: return dx5::Value::V(known ? v.Triple(kind, k) : dx5::Float3MacroDefault(k));
-    case MacroKind::Int3: {
-        const auto p = known ? v.Triple(kind, k) : dx5::Int3MacroDefault(k);
-        return dx5::Value::I3((int64_t)p.x, (int64_t)p.y, (int64_t)p.z);
-    }
     }
     return {};
 }
@@ -926,7 +920,6 @@ dx5::EvalContext RackCtx()
     c.macro = [](int k, double) { return CurrentMacroValue(MacroKind::Float, k).f; };
     c.intMacro = [](int k, double) { return CurrentMacroValue(MacroKind::Int, k).i; };
     c.macro3 = [](int k, double) { return CurrentMacroValue(MacroKind::Float3, k).v; };
-    c.intMacro3 = [](int k, double) { return CurrentMacroValue(MacroKind::Int3, k).v; };
     c.layersSet = 0xff;
     return c;
 }
@@ -1296,7 +1289,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         DeleteObject(bp);
         for (int a = 0; a < dims; a++) {
             const bool hot = dims == 3 && aimed && snap.axis == a;
-            Port(dc, PartPort(n, i, a), hot ? kText : TypeColor(dx5::XYZComponentType(type)), hot || in.part[a].from != 0);
+            Port(dc, PartPort(n, i, a), hot ? kText : TypeColor(dx5::Type::Float), hot || in.part[a].from != 0);
         }
     }
     if (!adapter || dims == 3) {
@@ -1662,7 +1655,7 @@ void PaintPanel(HDC dc, const RECT& client)
     SelectObject(dc, g_win.font);
     g_win.macroRows.clear();
     // a macro with a node is listed even before it is wired (the user, 11/30: an added Macro was nowhere)
-    constexpr MacroKind order[] = {MacroKind::Int, MacroKind::Float, MacroKind::Float3, MacroKind::Int3};
+    constexpr MacroKind order[] = {MacroKind::Int, MacroKind::Float, MacroKind::Float3};
     std::vector<MacroRowInfo> unused;
     int nused = 0;
     for (MacroKind kind : order) {
@@ -1694,7 +1687,7 @@ void PaintPanel(HDC dc, const RECT& client)
                              std::to_string(unused.size()) + ")",
                      r, kDim, DT_LEFT);
             else
-                Text(dc, std::array{"M  Macros", "I  Int Macros", "F3  Float3 Macros", "I3  Int3 Macros"}[static_cast<int>(m.kind)],
+                Text(dc, std::array{"M  Macros", "I  Int Macros", "F3  Float3 Macros"}[static_cast<int>(m.kind)],
                      r, kDim, DT_LEFT);
             continue;
         }
@@ -3392,7 +3385,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
             a = b == std::string::npos ? b : b + 1;
         }
     } else {
-        const bool isInt = d && (d->type == dx5::Type::Int || d->type == dx5::Type::Int3 || d->structural);
+        const bool isInt = d && (d->type == dx5::Type::Int || d->structural);
         // Expose writes the macro's value with the graph: at the effect's graph only; without a free macro it says why
         if (!xyz || axis >= 0) {
             const std::string refusal = dx5::ExposeRefusal(s->graph, isInt);
@@ -3400,7 +3393,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
                 refusal.empty() && !slot.link.from && g_win.frames.empty());
         }
         if (xyz) {
-            const MacroKind kind = d->type == dx5::Type::Int3 ? MacroKind::Int3 : MacroKind::Float3;
+            const MacroKind kind = MacroKind::Float3;
             const bool wired = whole.link.from || std::any_of(std::begin(whole.part), std::end(whole.part),
                                                                [](const dx5::Link& link) { return link.from != 0; });
             const std::string refusal = dx5::ExposeRefusal(s->graph, kind);
@@ -3409,7 +3402,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
             if (!refusal.empty()) items.back().hint = "no free macro";
         }
         // the macros to link, each kind opening to the side; one that cannot go in says why (design v5 6.2)
-        constexpr MacroKind order[] = {MacroKind::Int, MacroKind::Float, MacroKind::Float3, MacroKind::Int3};
+        constexpr MacroKind order[] = {MacroKind::Int, MacroKind::Float, MacroKind::Float3};
         for (MacroKind kind : order) {
             const bool triple = dx5::IsMacro3(kind);
             if (triple && !xyz && (!d || d->type != dx5::Type::Rotation)) continue;
@@ -3772,7 +3765,7 @@ void FitAll()
 //   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value", "none", or "from KEY")
 //   expect-value KEY INPUT.x|y|z NUMBER
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
-//   expect-macro-listed M|I|F3|I3 N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
+//   expect-macro-listed M|I|F3 N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
 //   alt-down: send a fresh WM_SYSKEYDOWN for Alt.
 //   expect-alt-up-handled | expect-alt-up-passed: release Alt and check how the editor handles WM_SYSKEYUP.
@@ -3948,7 +3941,6 @@ bool TestMacroKind(const std::string& s, MacroKind* kind)
     if (s == "M") *kind = MacroKind::Float;
     else if (s == "I") *kind = MacroKind::Int;
     else if (s == "F3") *kind = MacroKind::Float3;
-    else if (s == "I3") *kind = MacroKind::Int3;
     else return false;
     return true;
 }
@@ -4079,7 +4071,7 @@ void TestStep(const std::string& line)
         g_test.cursor = {(found->r.left + found->r.right) / 2, (found->r.top + found->r.bottom) / 2};
         PostMouse(WM_MOUSEMOVE, g_test.cursor);
     } else if (c == "point" && w.size() >= 4 && w[1] == "macro") {
-        // point macro M|I|F3|I3 K: the Macros panel's row of that macro (as last painted)
+        // point macro M|I|F3 K: the Macros panel's row of that macro (as last painted)
         MacroKind kind;
         if (!TestMacroKind(w[2], &kind)) return Check(false, "no such point: " + line);
         const int k = (int)num(3) - 1;
@@ -4114,7 +4106,7 @@ void TestStep(const std::string& line)
         }
         Check(t == Rest(line, 2), line + " (it is " + t + ")");
     } else if (c == "expect-macro-value") {
-        // expect-macro-value M|I|F3|I3 K VALUE: the value last reported to the editor
+        // expect-macro-value M|I|F3 K VALUE: the value last reported to the editor
         MacroKind kind;
         const int k = w.size() > 2 ? (int)num(2) - 1 : -1;
         std::string t = "(no macro)";

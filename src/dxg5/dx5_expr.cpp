@@ -61,7 +61,6 @@ struct ExprEval {
         for (const Value& v : out)
             if (v.type != t) {
                 if (v.type == Type::Vector || t == Type::Vector) t = Type::Vector;
-                else if (v.type == Type::Int3 || t == Type::Int3) t = Type::Int3;
                 else t = Type::Float;
             }
         Column c = MakeColumn(t, size, Value::F(0));

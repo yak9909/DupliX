@@ -50,11 +50,11 @@ std::string Sources(const Graph& g, const EvalContext& c)
 TEST(choose_index_table)
 {
     Graph g;
-    CHECK(Code(&g, "c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\ng = grid(count: vec(4, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\ng = grid(count_x: 4, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Sources(g, Ctx8()) == "1 2 1 2");
     Graph h;
     CHECK(Code(&h, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 0 1 2 2 2\", offset: 1))\n"
-                   "g = grid(count: vec(7, 1, 1), elm: c)\noutput(g)\n"));
+                   "g = grid(count_x: 7, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Sources(h, Ctx8()) == "1 2 3 3 3 1 1");
     std::printf("  %s\n", Sources(h, Ctx8()).c_str());
 }
@@ -66,11 +66,11 @@ TEST(choose_empty_layer_field)
     EvalContext c = Ctx8();
     c.layersSet = 0x5;  // layers 1 and 3
     Graph g;
-    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 1 2\"))\ng = grid(count: vec(6, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 1 2\"))\ng = grid(count_x: 6, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Sources(g, c) == "1 0 3 1 0 3");
     std::printf("  sequence: %s\n", Sources(g, c).c_str());
     Graph r;
-    CHECK(Code(&r, "c = choose(layer(1), layer(2), layer(3), index: weighted_random(\"30 40 30\", seed: 2))\ng = grid(count: vec(60, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&r, "c = choose(layer(1), layer(2), layer(3), index: weighted_random(\"30 40 30\", seed: 2))\ng = grid(count_x: 60, count_y: 1, geometry: c)\noutput(g)\n"));
     const std::string all = Sources(r, Ctx8()), some = Sources(r, c);
     std::printf("  random: %s\n", some.substr(0, 40).c_str());
     CHECK(some.find('0') == std::string::npos && some.find('2') == std::string::npos);
@@ -86,17 +86,17 @@ TEST(choose_empty_layer_field)
 TEST(choose_ids_as_empty_elm)
 {
     Graph a, b;
-    CHECK(Code(&a, "g = grid(count: vec(3, 2, 1))\noutput(g)\n"));
-    CHECK(Code(&b, "c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\ng = grid(count: vec(3, 2, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&a, "g = grid(count_x: 3, count_y: 2)\noutput(g)\n"));
+    CHECK(Code(&b, "c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\ng = grid(count_x: 3, count_y: 2, geometry: c)\noutput(g)\n"));
     const auto ea = Evaluate(a, Ctx8()).elements, eb = Evaluate(b, Ctx8()).elements;
     CHECK(ea.size() == 6 && eb.size() == 6);
     for (size_t k = 0; k < ea.size() && k < eb.size(); k++) {
         CHECK(ea[k].id == eb[k].id);
         CHECK_NEAR(ea[k].pos[0], eb[k].pos[0], 1e-9);
     }
-    // a Layer alone in elm: the same ids too, every copy that layer
+    // a Layer alone in geometry: the same ids too, every copy that layer
     Graph l;
-    CHECK(Code(&l, "s = layer(2)\ng = grid(count: vec(3, 2, 1), elm: s)\noutput(g)\n"));
+    CHECK(Code(&l, "s = layer(2)\ng = grid(count_x: 3, count_y: 2, geometry: s)\noutput(g)\n"));
     const auto el = Evaluate(l, Ctx8()).elements;
     CHECK(el.size() == 6 && Sources(l, Ctx8()) == "2 2 2 2 2 2");
     for (size_t k = 0; k < ea.size() && k < el.size(); k++) CHECK(ea[k].id == el[k].id);
@@ -106,8 +106,8 @@ TEST(choose_shared_subtree)
 {
     // the ring is made once and placed in each cell; inside a ring the copies differ
     Graph g;
-    CHECK(Code(&g, "c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\nr = circle(count: 6, radius: 10, elm: c)\n"
-                   "g = grid(count: vec(3, 3, 1), elm: r)\noutput(g)\n"));
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\nr = circle(count: 6, radius: 10, geometry: c)\n"
+                   "g = grid(count_x: 3, count_y: 3, geometry: r)\noutput(g)\n"));
     const std::string s = Sources(g, Ctx8());
     CHECK(s.find('1') != std::string::npos && s.find('2') != std::string::npos);
     CHECK(Evaluate(g, Ctx8()).elements.size() == 54);
@@ -117,7 +117,7 @@ TEST(choose_weighted_random)
 {
     Graph g;
     CHECK(Code(&g, "c = choose(layer(1), layer(2), index: weighted_random(\"3 1\", seed: 7))\n"
-                   "g = grid(count: vec(80, 50, 1), elm: c)\noutput(g)\n"));
+                   "g = grid(count_x: 80, count_y: 50, geometry: c)\noutput(g)\n"));
     const auto e = Evaluate(g, Ctx8()).elements;
     CHECK(e.size() == 4000);
     size_t first = 0;
@@ -128,7 +128,7 @@ TEST(choose_weighted_random)
     // a third input (weight 1): a copy that changed went to it
     Graph h;
     CHECK(Code(&h, "c = choose(layer(1), layer(2), layer(3), index: weighted_random(\"3 1 1\", seed: 7))\n"
-                   "g = grid(count: vec(80, 50, 1), elm: c)\noutput(g)\n"));
+                   "g = grid(count_x: 80, count_y: 50, geometry: c)\noutput(g)\n"));
     const auto f = Evaluate(h, Ctx8()).elements;
     bool onlyToNew = f.size() == e.size();
     size_t moved = 0;
@@ -137,21 +137,21 @@ TEST(choose_weighted_random)
     CHECK(onlyToNew && moved > 0);
     // a weight of 0 is never taken
     Graph z;
-    CHECK(Code(&z, "c = choose(layer(1), layer(2), index: weighted_random(\"0 1\"))\ng = grid(count: vec(20, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&z, "c = choose(layer(1), layer(2), index: weighted_random(\"0 1\"))\ng = grid(count_x: 20, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Sources(z, Ctx8()).find('1') == std::string::npos);
 }
 
 TEST(choose_wrap_and_empty)
 {
     Graph g;
-    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"5 -1\"))\ng = grid(count: vec(2, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"5 -1\"))\ng = grid(count_x: 2, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Sources(g, Ctx8()) == "3 3");  // 5 mod 3 = 2, -1 -> 2
     Graph e;
-    CHECK(Code(&e, "c = choose(index: index_table(\"0 1\"))\ng = grid(count: vec(2, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&e, "c = choose(index: index_table(\"0 1\"))\ng = grid(count_x: 2, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Sources(e, Ctx8()) == "0 0");
     // layer(1, count: 3): three inputs; an empty field is skipped
     Graph m;
-    CHECK(Code(&m, "c = choose(layer(1, count: 3), index: index_table(\"0 1 2\"))\ng = grid(count: vec(3, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&m, "c = choose(layer(1, count: 3), index: index_table(\"0 1 2\"))\ng = grid(count_x: 3, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Sources(m, Ctx8()) == "1 2 3");
     EvalContext hole = Ctx8();
     hole.layersSet = 0b101;
@@ -162,7 +162,7 @@ TEST(choose_once_a_frame)
 {
     // the number changes with time; a motion blur sample (frameTime set) picks at the frame's time
     Graph g;
-    CHECK(Code(&g, "c = choose(layer(1), layer(2), index: floor(time) + index)\ng = grid(count: vec(4, 1, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), index: floor(time) + index)\ng = grid(count_x: 4, count_y: 1, geometry: c)\noutput(g)\n"));
     EvalContext frame = Ctx8();
     frame.time = 0;
     const std::string at0 = Sources(g, frame);
@@ -179,7 +179,7 @@ TEST(choose_inputs_shown_and_added)
 {
     // the node view shows the wired inputs and one more (as Merge's), index always
     Graph g;
-    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 1 2\"))\ng = grid(elm: c)\noutput(g)\n"));
+    CHECK(Code(&g, "c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 1 2\"))\ng = grid(geometry: c)\noutput(g)\n"));
     const Node* c = OfType(g, "choose");
     int shown = 0;
     for (int k = 0; k < (int)c->inputs.size(); k++) shown += InputVisible(g, *c, k);
@@ -195,8 +195,8 @@ TEST(choose_inputs_shown_and_added)
 TEST(reader_member_of_unknown_name)
 {
     // a name no statement makes, read as a value's owner (the printer once wrote such code): an error, not a crash
-    for (const char* code : {"a = grid()\nb = set_opacity(a, q.index)\noutput(b)\n",
-                             "c = choose(layer(1), index: q_choose.index)\ng = grid(elm: c)\noutput(g)\n"}) {
+    for (const char* code : {"a = grid()\nb = a |> set_opacity(q.index)\noutput(b)\n",
+                             "c = choose(layer(1), index: q_choose.index)\ng = grid(geometry: c)\noutput(g)\n"}) {
         Graph g;
         std::vector<Diag> errs, notes;
         const bool ok = ApplyCode(g, code, &errs, &notes);
@@ -209,8 +209,8 @@ TEST(random_over_every_copy_by_set_source)
 {
     // the whole: the rings built and placed first, then each copy's layer set on the leaves (every copy its own id)
     Graph g;
-    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\ng = grid(count: vec(3, 3, 1), elm: c)\n"
-                   "s = set_source(g, index_table(\"0 2\", index: weighted_random(\"70 30\", seed: 4)), level: leaves)\noutput(s)\n"));
+    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\ng = grid(count_x: 3, count_y: 3, geometry: c)\n"
+                   "s = g |> set_source(index_table(\"0 2\", index: weighted_random(\"70 30\", seed: 4)), level: leaves)\noutput(s)\n"));
     const std::string all = Sources(g, Ctx8());
     std::printf("  %s\n", all.c_str());
     // the rings differ (not one pattern nine times), and only Layer 1 and Layer 3 show
@@ -222,9 +222,9 @@ TEST(random_over_every_copy_by_set_source)
 TEST(random_inside_a_shared_g_repeats)
 {
     // design v5 20.2: x |> grid puts the same x in each copy; a random() worked out inside x (the ring) is the same
-    // in every cell, as a Choose in the ring's elm is (Rack design 4.3 as built)
+    // in every cell, as a Choose in the ring's geometry is (Rack design 4.3 as built)
     Graph g;
-    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\nr = set_opacity(c, random())\ng = grid(count: vec(3, 1, 1), elm: r)\noutput(g)\n"));
+    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\nr = c |> set_opacity(random())\ng = grid(count_x: 3, count_y: 1, geometry: r)\noutput(g)\n"));
     const auto e = Evaluate(g, Ctx8()).elements;
     CHECK(e.size() == 18);
     bool same = e.size() == 18;
@@ -238,7 +238,7 @@ TEST(choose_code_round_trip)
     Graph g;
     const char* code = "c = choose(layer(1, count: 2), layer(-1), index: index_table(\"0 0 1\", offset: 2))\n"
                        "w = choose(layer(3), c, index: weighted_random(\"3 1\", seed: 7))\n"
-                       "g = grid(count: vec(4, 3, 1), elm: w)\noutput(g)\n";
+                       "g = grid(count_x: 4, count_y: 3, geometry: w)\noutput(g)\n";
     CHECK(Code(&g, code));
     const std::string text = GraphToCode(g);
     Graph back;

@@ -14,7 +14,7 @@ namespace {
 
 // h: a circle of 6 (radius 20) in each point of a 2 x 1 grid (spacing 100)
 const char* kScene = "c = circle(count: 6, radius: 20)\n"
-        "h = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n";
+        "h = grid(geometry: c, count_x: 2, count_y: 1, spacing_x: 100, spacing_y: 100)\n";
 
 Graph Scene(const std::string& rest)
 {
@@ -83,7 +83,7 @@ int64_t IntAt(const Geometry& g, const std::string& name, size_t k)
 // index and count stored on the leaves of the scene, numbered with setting / level
 Geometry LeafNumbers(int setting, const std::string& level = "")
 {
-    Graph g = Scene("a = store(h, \"n\", index)\ns = store(a, \"c\", count)\noutput(s)\n");
+    Graph g = Scene("a = h |> store(\"n\", index)\ns = a |> store(\"c\", count)\noutput(s)\n");
     On(g, "a", "leaves");
     On(g, "s", "leaves");
     Numbered(g, "index", setting, level);
@@ -126,7 +126,7 @@ TEST(index_levels_range)
 
 TEST(rank_by_value)
 {
-    Graph g = Scene("a = store(h, \"x\", world.position.x)\ns = store(a, \"r\", rank(world.position.x))\noutput(s)\n");
+    Graph g = Scene("a = h |> store(\"x\", world.position.x)\ns = a |> store(\"r\", rank(world.position.x))\noutput(s)\n");
     On(g, "a", "leaves");
     On(g, "s", "leaves");
     CHECK(Evaluate(g, {}).warnings.empty());
@@ -151,7 +151,7 @@ TEST(one_level_numbering_same)
     for (const auto& [setting, level] : settings) {
         Graph g;
         std::vector<Diag> errors, notes;
-        CHECK(CodeToGraph("g = grid(count: vec(3, 2, 1))\na = store(g, \"n\", index)\ns = store(a, \"c\", count)\noutput(s)\n", Graph{}, &g,
+        CHECK(CodeToGraph("g = grid(count_x: 3, count_y: 2)\na = g |> store(\"n\", index)\ns = a |> store(\"c\", count)\noutput(s)\n", Graph{}, &g,
                           &errors, &notes));
         Numbered(g, "index", setting, level);
         Numbered(g, "count", setting, level);
@@ -164,7 +164,7 @@ TEST(one_level_numbering_same)
 
 TEST(accumulate_within_parent)
 {
-    Graph g = Scene("s = store(h, \"a\", accumulate(1))\noutput(s)\n");
+    Graph g = Scene("s = h |> store(\"a\", accumulate(1))\noutput(s)\n");
     On(g, "s", "leaves");
     Numbered(g, "accumulate", 1);
     const Geometry leaves = Leaves(g, "s");
@@ -175,7 +175,7 @@ TEST(set_rotation_outer_default)
 {
     const auto base = Evaluate(Scene("output(h)\n"), {});
     const auto circle = Evaluate(Scene("output(c)\n"), {});
-    const auto r = Evaluate(Scene("a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n"), {});
+    const auto r = Evaluate(Scene("a = h |> set_rotation(rot(0, 0, 90))\noutput(a)\n"), {});
     CHECK(r.warnings.empty() && r.elements.size() == 12 && base.elements.size() == 12 && circle.elements.size() == 6);
     if (r.elements.size() != 12 || base.elements.size() != 12 || circle.elements.size() != 6) return;
     const Vec3 c0 = ElementPos(circle.elements[0]);
@@ -189,7 +189,7 @@ TEST(set_rotation_outer_default)
 TEST(set_rotation_leaves)
 {
     const auto base = Evaluate(Scene("output(h)\n"), {});
-    Graph g = Scene("a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n");
+    Graph g = Scene("a = h |> set_rotation(rot(0, 0, 90))\noutput(a)\n");
     On(g, "a", "leaves");
     const auto r = Evaluate(g, {});
     CHECK(r.warnings.empty() && r.elements.size() == 12);
@@ -204,7 +204,7 @@ TEST(set_rotation_leaves)
 
 TEST(level_by_ref)
 {
-    const std::string code = "a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n";
+    const std::string code = "a = h |> set_rotation(rot(0, 0, 90))\noutput(a)\n";
     const auto outer = Evaluate(Scene(code), {});
     Graph leavesGraph = Scene(code);
     On(leavesGraph, "a", "leaves");
@@ -226,7 +226,7 @@ TEST(level_by_ref)
 TEST(level_missing_target_warns)
 {
     const auto base = Evaluate(Scene("output(h)\n"), {});
-    Graph g = Scene("a = set_rotation(h, rot(0, 0, 90))\noutput(a)\n");
+    Graph g = Scene("a = h |> set_rotation(rot(0, 0, 90))\noutput(a)\n");
     On(g, "a", "nosuch");
     const auto r = Evaluate(g, {});
     CHECK(HasWarning(r, "a: On: target not found"));
@@ -235,7 +235,7 @@ TEST(level_missing_target_warns)
 
 TEST(parent_attr_reads_outer)
 {
-    Graph g = Scene("o = store(h, \"ix\", index)\ns = store(o, \"px\", parent.ix)\noutput(s)\n");
+    Graph g = Scene("o = h |> store(\"ix\", index)\ns = o |> store(\"px\", parent.ix)\noutput(s)\n");
     On(g, "s", "leaves");
     const Geometry leaves = Leaves(g, "s");
     CHECK(leaves.count == 12);
@@ -249,14 +249,14 @@ TEST(parent_attr_reads_outer)
 
 TEST(parent_at_outermost_warns)
 {
-    const auto r = Evaluate(Scene("s = store(h, \"px\", parent.ix)\noutput(s)\n"), {});
+    const auto r = Evaluate(Scene("s = h |> store(\"px\", parent.ix)\noutput(s)\n"), {});
     CHECK(HasWarning(r, "no parent at the outermost level"));
 }
 
 TEST(world_position_read)
 {
     const auto base = Evaluate(Scene("output(h)\n"), {});
-    Graph g = Scene("s = store(h, \"wp\", world.position)\noutput(s)\n");
+    Graph g = Scene("s = h |> store(\"wp\", world.position)\noutput(s)\n");
     On(g, "s", "leaves");
     const Geometry leaves = Leaves(g, "s");
     auto wp = leaves.attrs.find("wp");
@@ -272,7 +272,7 @@ TEST(world_position_read)
 
 TEST(space_world_set)
 {
-    Graph g = Scene("s = set_position(h, vec(0, 0, 0))\noutput(s)\n");
+    Graph g = Scene("s = h |> set_position(vec(0, 0, 0))\noutput(s)\n");
     On(g, "s", "leaves", 1);
     const auto r = Evaluate(g, {});
     CHECK(r.warnings.empty() && r.elements.size() == 12);
@@ -282,7 +282,7 @@ TEST(space_world_set)
 
 TEST(leaves_random_differs_per_path)
 {
-    Graph g = Scene("s = store(h, \"r\", random())\noutput(s)\n");
+    Graph g = Scene("s = h |> store(\"r\", random())\noutput(s)\n");
     On(g, "s", "leaves");
     const Geometry leaves = Leaves(g, "s");
     auto r = leaves.attrs.find("r");
@@ -296,8 +296,8 @@ TEST(leaves_random_differs_per_path)
 TEST(level_outward_not_written_back)
 {
     // the leaves read ix from the grid; a later store on the grid wins over that read
-    Graph g = Scene("o = store(h, \"ix\", index)\ns = set_opacity(o, attr(\"ix\") * 0.5)\n"
-                    "t = store(s, \"ix\", 5)\noutput(t)\n");
+    Graph g = Scene("o = h |> store(\"ix\", index)\ns = o |> set_opacity(attr(\"ix\") * 0.5)\n"
+                    "t = s |> store(\"ix\", 5)\noutput(t)\n");
     On(g, "s", "leaves");
     const Geometry leaves = Leaves(g, "t");
     auto ix = leaves.attrs.find("ix");
@@ -311,7 +311,7 @@ TEST(level_outward_not_written_back)
 
 TEST(level_delete_leaves_keeps_empty_level)
 {
-    Graph g = Scene("d = delete(h, selection: position.x > -1000)\noutput(d)\n");
+    Graph g = Scene("d = h |> delete(selection: position.x > -1000)\noutput(d)\n");
     On(g, "d", "leaves");
     const auto r = Evaluate(g, {});
     CHECK(r.elements.empty());
@@ -322,8 +322,8 @@ TEST(level_group_call_key)
     // a group whose body makes one level is named by the call's key
     Graph g;
     std::vector<Diag> errors, notes;
-    CHECK(CodeToGraph("group two(elm: geometry) {\n  a = points(2, elm: elm)\n  b = points(3, elm: a)\n  return b\n}\n"
-                      "x = points(1)\ny = two(x)\ns = set_opacity(y, 0.5)\noutput(s)\n",
+    CHECK(CodeToGraph("group two(geometry: geometry) {\n  a = points(2, geometry: geometry)\n  b = points(3, geometry: a)\n  return b\n}\n"
+                      "x = points(1)\ny = x |> two()\ns = y |> set_opacity(0.5)\noutput(s)\n",
                       Graph{}, &g, &errors, &notes));
     dxg::EvalResult result;
     const EvalContext ctx;
@@ -365,51 +365,50 @@ TEST(later_source_wins_outer)
 {
     // the circle's own source is set first; the grid's, set later, wins (v5 20.3.2)
     CheckSources(EvalCode("c = circle(count: 3, radius: 10)\n"
-        "c2 = set_source(c, 2)\n"
-        "h = grid(elm: c2, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
-        "s = set_source(h, 3)\n"
+        "c2 = c |> set_source(2)\n"
+        "h = grid(geometry: c2, count_x: 2, count_y: 1, spacing_x: 100, spacing_y: 100)\n"
+        "s = h |> set_source(3)\n"
         "output(s)\n"),
                  6, 3);
 }
 
 TEST(later_source_wins_leaves)
 {
-    Graph g = Scene("a = set_source(h, 3)\nb = set_source(a, 4)\noutput(b)\n");
+    Graph g = Scene("a = h |> set_source(3)\nb = a |> set_source(4)\noutput(b)\n");
     On(g, "b", "leaves");
     CheckSources(Evaluate(g, {}), 12, 4);
-    Graph back = Scene("a = set_source(h, 4)\nb = set_source(a, 3)\noutput(b)\n");
+    Graph back = Scene("a = h |> set_source(4)\nb = a |> set_source(3)\noutput(b)\n");
     On(back, "a", "leaves");
     CheckSources(Evaluate(back, {}), 12, 3);  // the outer one, set later, wins over the leaves'
 }
 
 TEST(place_template_wins)
 {
-    CheckSources(EvalCode("x0 = points(2)\nx = set_source(x0, 4)\nt0 = points(3)\nt = set_source(t0, 3)\n"
-                          "p = place(elm: x, template: t)\noutput(p)\n"),
+    CheckSources(EvalCode("x0 = points(2)\nx = x0 |> set_source(4)\nt0 = points(3)\nt = t0 |> set_source(3)\n"
+                          "p = place(geometry: x, template: t)\noutput(p)\n"),
                  6, 3);
 }
 
 TEST(unset_source_is_own_layer)
 {
-    CheckSources(EvalCode("g = grid(count: vec(3, 2, 1))\noutput(g)\n"), 6, -1);
+    CheckSources(EvalCode("g = grid(count_x: 3, count_y: 2)\noutput(g)\n"), 6, -1);
     CheckSources(Evaluate(Scene("output(h)\n"), {}), 12, -1);
     // a field reads an unset source as -1
-    Graph g = Scene("s = set_opacity(h, source + 2)\noutput(s)\n");
+    Graph g = Scene("s = h |> set_opacity(source + 2)\noutput(s)\n");
     const auto r = Evaluate(g, {});
     CHECK(r.elements.size() == 12);
     for (const auto& e : r.elements) CHECK_NEAR(e.opacity, 1, 1e-12);
 }
 
-TEST(later_weight_wins_and_order_defaults)
+TEST(later_weight_wins)
 {
-    Graph g = Scene("a = set_weight(h, 0.25)\noutput(a)\n");
+    Graph g = Scene("a = h |> set_weight(0.25)\noutput(a)\n");
     On(g, "a", "leaves");
     const auto r = Evaluate(g, {});
     CHECK(r.elements.size() == 12);
     for (size_t k = 0; k < r.elements.size(); ++k) {
         CHECK_NEAR(r.elements[k].weight, 0.25, 1e-12);
-        CHECK(r.elements[k].s == (int)k);  // q and s: the leaves' own order (nobody set them)
-        CHECK_NEAR(r.elements[k].q, k / 11.0, 1e-12);
+        CHECK(r.elements[k].index == k);
     }
 }
 
@@ -420,7 +419,7 @@ TEST(level_leaves_big_tree_fast)
     // a level: leaves op on a tree past the cap (100000 x 1000 leaves): only the viewed rows are walked (C1, I1)
     Graph g;
     std::vector<Diag> errors, notes;
-    CHECK(CodeToGraph("i = points(1000)\nh = points(100000, elm: i)\ns = set_opacity(h, 0.5, level: leaves)\noutput(s)\n",
+    CHECK(CodeToGraph("i = points(1000)\nh = points(100000, geometry: i)\ns = h |> set_opacity(0.5, level: leaves)\noutput(s)\n",
                       Graph{}, &g, &errors, &notes));
     const auto t0 = std::chrono::steady_clock::now();
     const auto r = Evaluate(g, {});
@@ -437,15 +436,15 @@ TEST(level_after_merge_and_flatten)
     auto r = EvalCode("c = circle(count: 3, radius: 10)\n"
         "p = points(2)\n"
         "m = merge(c, p)\n"
-        "h = grid(elm: m, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
-        "s = set_opacity(h, 0.5, level: c)\n"
+        "h = grid(geometry: m, count_x: 2, count_y: 1, spacing_x: 100, spacing_y: 100)\n"
+        "s = h |> set_opacity(0.5, level: c)\n"
         "output(s)\n");
     CHECK(r.warnings.empty() && r.elements.size() == 10);
     for (size_t k = 0; k < r.elements.size(); ++k) CHECK_NEAR(r.elements[k].opacity, k % 5 < 3 ? 0.5 : 1.0, 1e-12);
     r = EvalCode("c = circle(count: 3, radius: 10)\n"
-        "h = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
-        "f = flatten(h)\n"
-        "s = set_opacity(f, 0.5, level: c)\n"
+        "h = grid(geometry: c, count_x: 2, count_y: 1, spacing_x: 100, spacing_y: 100)\n"
+        "f = h |> flatten()\n"
+        "s = f |> set_opacity(0.5, level: c)\n"
         "output(s)\n");
     CHECK(r.warnings.empty() && r.elements.size() == 6);
     for (const auto& e : r.elements) CHECK_NEAR(e.opacity, 0.5, 1e-12);
@@ -457,11 +456,11 @@ TEST(levels_numbering_ragged_unique)
     for (const char* level : {", level: leaves", ""}) {
         Graph g;
         const auto r = EvalCode(std::string("c = circle(count: 3, radius: 10)\n"
-        "g = grid(elm: c, count: vec(2, 1, 1))\n"
+        "g = grid(geometry: c, count_x: 2, count_y: 1)\n"
         "p = points(2)\n"
         "m = merge(g, p)\n"
-        "a = store(m, \"n\", index(levels: g..leaves)") + level +
-                                    ")\ns = store(a, \"k\", count(levels: g..leaves)" + level + ")\noutput(s)\n",
+        "a = m |> store(\"n\", index(levels: g..leaves)") + level +
+                                    ")\ns = a |> store(\"k\", count(levels: g..leaves)" + level + ")\noutput(s)\n",
                                 &g);
         CHECK(r.warnings.empty());
         dxg::EvalResult res;
@@ -483,11 +482,11 @@ TEST(level_store_same_value_written)
 {
     // the leaves store ix (equal to the grid's); a later store on the grid does not reach them (M1)
     const auto r = EvalCode("c = circle(count: 6, radius: 20)\n"
-        "h = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n"
-        "o = store(h, \"ix\", index)\n"
-        "a = store(o, \"ix\", attr(\"ix\"), level: leaves)\n"
-        "b = store(a, \"ix\", 7)\n"
-        "d = set_opacity(b, attr(\"ix\") * 0.1, level: leaves)\n"
+        "h = grid(geometry: c, count_x: 2, count_y: 1, spacing_x: 100, spacing_y: 100)\n"
+        "o = h |> store(\"ix\", index)\n"
+        "a = o |> store(\"ix\", attr(\"ix\"), level: leaves)\n"
+        "b = a |> store(\"ix\", 7)\n"
+        "d = b |> set_opacity(attr(\"ix\") * 0.1, level: leaves)\n"
         "output(d)\n");
     CHECK(r.elements.size() == 12);
     if (r.elements.size() == 12) CHECK_NEAR(r.elements[7].opacity, 0.1, 1e-12);
@@ -507,7 +506,7 @@ TEST(depth0_group_call_level)
         for (const auto& e : r.elements) p.push_back(ElementPos(e));
         return p;
     };
-    const std::string chain = "g = circle(count: 4) |> grid(count: int3(2, 1, 1))";
+    const std::string chain = "g = circle(count: 4) |> grid(count_x: 2, count_y: 1)";
     const auto base = run(chain + "\noutput(g)\n");
     const auto inner = run(chain + " |> orbit(rotation: vec(0, 0, 90), level: g_circle)\noutput(g)\n");
     const auto outer = run(chain + " |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n");

@@ -39,7 +39,7 @@ int Count(const Graph& g, const char* type)
 TEST(open_expression_shows_nodes)
 {
     Graph g;
-    CHECK(ReadI("g = points(3)\nw = expr(k: 3) { x = k * index + m2; y = sin(time) }\nh = set_position(g, vec(w.x, w.y, 0))\noutput(h)\n", &g));
+    CHECK(ReadI("g = points(3)\nw = expr(k: 3) { x = k * index + m2; y = sin(time) }\nh = g |> set_position(vec(w.x, w.y, 0))\noutput(h)\n", &g));
     const Node* w = g.FindKey("w");
     CHECK(w != nullptr);
     if (!w) return;
@@ -58,7 +58,7 @@ TEST(open_expression_shows_nodes)
 TEST(close_expression_round_trip)
 {
     Graph g;
-    CHECK(ReadI("g = points(3)\nw = expr(k: 3) { x = k * index + m2; y = sin(time) }\nh = set_position(g, vec(w.x, w.y, 0))\noutput(h)\n", &g));
+    CHECK(ReadI("g = points(3)\nw = expr(k: 3) { x = k * index + m2; y = sin(time) }\nh = g |> set_position(vec(w.x, w.y, 0))\noutput(h)\n", &g));
     const auto before = Evaluate(g, CtxI());
     const uint32_t w = g.FindKey("w")->id;
     Graph in;
@@ -76,7 +76,7 @@ TEST(close_expression_round_trip)
 TEST(close_expression_after_edit)
 {
     Graph g;
-    CHECK(ReadI("g = points(3)\nh = set_position(g, vec(index * 10, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadI("g = points(3)\nh = g |> set_position(vec(index * 10, 0, 0))\noutput(h)\n", &g));
     const uint32_t e = g.FindKey("h.position")->id;
     Graph in;
     CHECK(OpenExpression(g, e, &in));
@@ -94,11 +94,11 @@ TEST(set_group_body)
 {
     Graph g;
     CHECK(ReadI("group spread(geometry: geometry, k = 2) {\n"
-        "  h = set_position(geometry, position * k)\n"
+        "  h = geometry |> set_position(position * k)\n"
         "  return h\n"
         "}\n"
-        "g = grid(count: vec(3, 1, 1))\n"
-        "h = spread(g, k: 3)\n"
+        "g = grid(count_x: 3, count_y: 1)\n"
+        "h = g |> spread(k: 3)\n"
         "output(h)\n",
                 &g));
     const UserGroup* u = FindUserGroup(g, "spread");

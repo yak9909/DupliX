@@ -47,10 +47,7 @@ TEST(points_defaults)
     CHECK(vis.type == Type::Bool && vis.i.size() == 3 && vis.i[2] == 1);
     CHECK(g.attrs.at("source").i[0] == kSourceUnset);  // unset: read and drawn as -1 (v5 20.3.2)
     CHECK(ReadBuiltin(g, "source").i[0] == -1);
-    CHECK_NEAR(g.attrs.at("q").f[0], 0, 0);
-    CHECK_NEAR(g.attrs.at("q").f[1], 0.5, 0);
-    CHECK_NEAR(g.attrs.at("q").f[2], 1, 0);
-    CHECK(g.attrs.at("s").i[2] == 2);
+    CHECK(g.attrs.count("q") == 0 && g.attrs.count("s") == 0);
     CHECK(g.attrs.at("scale").v[1].x == 1);
     CHECK(g.attrs.at("rotation").r[0].m[4] == 1);
 }
@@ -62,7 +59,7 @@ TEST(defs_have_points_and_set_position)
     if (p) {
         CHECK(p->inputs.size() == 2);
         CHECK(p->inputs[0].name == "count" && p->inputs[0].structural && p->inputs[0].type == Type::Int);
-        CHECK(p->inputs[1].name == "elm" && p->inputs[1].type == Type::Geometry);
+        CHECK(p->inputs[1].name == "geometry" && p->inputs[1].type == Type::Geometry);
         CHECK(p->outputs.size() == 1 && p->outputs[0].type == Type::Geometry);
     }
     const NodeDef* s = FindDef("set_position");
@@ -78,40 +75,10 @@ TEST(defs_have_points_and_set_position)
     CHECK(FindDef("bounds") && FindDef("bounds")->outputs.size() == 3);
 }
 
-TEST(int3_converts)
-{
-    Value out;
-    CHECK(Convert(Value::V({2.5, -2.5, 1.4}), Type::Int3, &out));
-    CHECK(out.type == Type::Int3 && out.v.x == 3 && out.v.y == -3 && out.v.z == 1);
-    CHECK(Convert(Value::I(4), Type::Int3, &out));
-    CHECK(out.type == Type::Int3 && out.v.x == 4 && out.v.y == 4 && out.v.z == 4);
-    CHECK(Convert(Value::F(-2.5), Type::Int3, &out));
-    CHECK(out.type == Type::Int3 && out.v.x == -3 && out.v.y == -3 && out.v.z == -3);
-    CHECK(Convert(Value::B(true), Type::Int3, &out));
-    CHECK(out.type == Type::Int3 && out.v.x == 1 && out.v.y == 1 && out.v.z == 1);
-    CHECK(Convert(Value::I3(1, 2, 3), Type::Vector, &out));
-    CHECK(out.type == Type::Vector && out.v.x == 1 && out.v.y == 2 && out.v.z == 3);
-    CHECK(!Convert(Value::I3(1, 2, 3), Type::Int, &out));
-    CHECK(!Convert(Value::I3(1, 2, 3), Type::Float, &out));
-}
-
-TEST(int3_fits)
-{
-    CHECK(TypeFits(Type::Int3, Type::Vector));
-    CHECK(TypeFits(Type::Vector, Type::Int3));
-    CHECK(TypeFits(Type::Int, Type::Int3));
-    CHECK(TypeFits(Type::Float, Type::Int3));
-    CHECK(TypeFits(Type::Bool, Type::Int3));
-    CHECK(!TypeFits(Type::Int3, Type::Int));
-    CHECK(!TypeFits(Type::Int3, Type::Float));
-}
-
-TEST(type_words_float3_int3)
+TEST(type_words_float3)
 {
     CHECK(std::string(TypeWord(Type::Vector)) == "float3");
-    CHECK(std::string(TypeWord(Type::Int3)) == "int3");
     CHECK(WordType("float3") == Type::Vector);
-    CHECK(WordType("int3") == Type::Int3);
 }
 
 TEST(quat_matches_rotxyz)

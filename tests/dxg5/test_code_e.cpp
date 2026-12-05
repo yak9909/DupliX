@@ -63,14 +63,14 @@ TEST(parse_expr_block)
 {
     Program p;
     Diag d;
-    CHECK(ParseProgram("w = expr(k: 3) { x = k * index; y = sin(time) }\ng = points(2)\ng = set_position(g, vec(w.x, w.y, 0))\n", &p, &d));
+    CHECK(ParseProgram("w = expr(k: 3) { x = k * index; y = sin(time) }\ng = points(2)\ng = g |> set_position(vec(w.x, w.y, 0))\n", &p, &d));
     CHECK(ParseProgram("w = expr {\n  x = index\n  y = 2\n}\n", &p, &d));
 }
 
 TEST(lower_expr_block)
 {
     Graph g;
-    CHECK(ReadC("w = expr(k: 3) { x = k * index; y = sin(time) }\ng = points(4)\nh = set_position(g, vec(w.x, w.y, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("w = expr(k: 3) { x = k * index; y = sin(time) }\ng = points(4)\nh = g |> set_position(vec(w.x, w.y, 0))\noutput(h)\n", &g));
     const Node* w = g.FindKey("w");
     CHECK(w && w->type == "expr" && w->In("k") && AsFloat(w->In("k")->value) == 3 && !w->In("k")->link.from);
     CHECK(w && OutputsOf(g, *w).size() == 2);
@@ -90,9 +90,9 @@ TEST(lower_expr_block_reads_variables_and_attrs)
 {
     Graph g;
     CHECK(ReadC("a = m1 * 2\n"
-        "g = grid(count: vec(3, 1, 1))\n"
+        "g = grid(count_x: 3, count_y: 1)\n"
         "w = expr { value = a + ix }\n"
-        "h = set_position(g, vec(w, 0, 0))\n"
+        "h = g |> set_position(vec(w, 0, 0))\n"
         "output(h)\n", &g));
     const Node* w = g.FindKey("w");
     CHECK(w && w->In("a") && w->In("a")->link.from != 0);
@@ -104,8 +104,8 @@ TEST(lower_expr_block_reads_variables_and_attrs)
 TEST(lower_inline_named_attr_is_attr_call)
 {
     Graph g;
-    CHECK(ReadC("g = grid(count: vec(3, 1, 1))\n"
-        "h = set_position(g, vec(ix * 10, 0, 0))\n"
+    CHECK(ReadC("g = grid(count_x: 3, count_y: 1)\n"
+        "h = g |> set_position(vec(ix * 10, 0, 0))\n"
         "output(h)\n", &g));
     const Node* e = g.FindKey("h.position");
     CHECK(e && e->type == "expr" && e->text.find("attr(\"ix\")") != std::string::npos);
@@ -116,7 +116,7 @@ TEST(lower_inline_named_attr_is_attr_call)
 TEST(lower_inline_at_becomes_input)
 {
     Graph g;
-    CHECK(ReadC("g = points(3)\nh = set_position(g, at(g, index - 1).position + vec(0, 10, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("g = points(3)\nh = g |> set_position(at(g, index - 1).position + vec(0, 10, 0))\noutput(h)\n", &g));
     const Node* e = g.FindKey("h.position");
     CHECK(e && e->type == "expr" && e->inputs.size() == 1);
     const Node* at = e && !e->inputs.empty() ? g.Find(e->inputs[0].link.from) : nullptr;
@@ -126,7 +126,7 @@ TEST(lower_inline_at_becomes_input)
 TEST(print_math_op_call)
 {
     Graph g;
-    CHECK(ReadC("g = points(2)\nh = set_position(g, vec(math_add(index, 2), 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("g = points(2)\nh = g |> set_position(vec(math_add(index, 2), 0, 0))\noutput(h)\n", &g));
     const Node* m = FirstOf(g, "math");
     CHECK(m && m->text == "add");
     CHECK(GraphToCode(g).find("math_add(index, 2)") != std::string::npos);
@@ -135,7 +135,7 @@ TEST(print_math_op_call)
 TEST(print_disabled_arg_round_trip)
 {
     Graph g;
-    CHECK(ReadC("g = points(2)\nh = set_position(g, vec(math_add(index, time), 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("g = points(2)\nh = g |> set_position(vec(math_add(index, time), 0, 0))\noutput(h)\n", &g));
     Node* m = nullptr;
     for (Node& n : g.nodes)
         if (n.type == "math") m = &n;
@@ -155,7 +155,7 @@ TEST(print_disabled_arg_round_trip)
 TEST(print_expr_block_form)
 {
     Graph g;
-    CHECK(ReadC("g = points(4)\nh = set_position(g, vec(index, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("g = points(4)\nh = g |> set_position(vec(index, 0, 0))\noutput(h)\n", &g));
     const uint32_t e = AddNode(g, "expr", "w", 0, 0);
     std::string why;
     CHECK(SetFormula(g, e, "x = k * index\ny = 2", &why));
@@ -175,7 +175,7 @@ TEST(print_renames_value_key)
 {
     // an Expression node with an unwired input, keyed like an inline one (not an identifier)
     Graph g;
-    CHECK(ReadC("g = points(4)\nh = set_position(g, vec(index, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadC("g = points(4)\nh = g |> set_position(vec(index, 0, 0))\noutput(h)\n", &g));
     const Node* old = g.FindKey("h.position");
     CHECK(old != nullptr);
     if (!old) return;
@@ -190,8 +190,8 @@ TEST(print_renames_value_key)
 TEST(same_graph_folds_input_nodes)
 {
     Graph a, b;
-    CHECK(ReadC("g = points(2)\nh = set_position(g, vec(m1 * 2, 0, 0))\noutput(h)\n", &a));
-    CHECK(ReadC("g = points(2)\nh = set_position(g, vec(m1 * 2, 0, 0))\noutput(h)\n", &b));
+    CHECK(ReadC("g = points(2)\nh = g |> set_position(vec(m1 * 2, 0, 0))\noutput(h)\n", &a));
+    CHECK(ReadC("g = points(2)\nh = g |> set_position(vec(m1 * 2, 0, 0))\noutput(h)\n", &b));
     // in b, the macro comes into the formula through an input
     Node* e = b.FindKey("h.position");
     CHECK(e != nullptr);
@@ -210,26 +210,26 @@ TEST(same_graph_folds_input_nodes)
 TEST(same_graph_ignores_value_keys_compares_salt)
 {
     Graph a, b;
-    CHECK(ReadC("g = points(2)\nh = set_position(g, vec(math_add(index, 1), 0, 0))\noutput(h)\n", &a));
+    CHECK(ReadC("g = points(2)\nh = g |> set_position(vec(math_add(index, 1), 0, 0))\noutput(h)\n", &a));
     b = a;
     for (Node& n : b.nodes)
         if (n.type == "math") n.key = "renamed";
     std::string why;
     CHECK(SameGraph(a, b, &why));
     Graph c, d;
-    CHECK(ReadC("g = points(2)\nr = random(salt: 0x10)\ng = set_opacity(g, r)\noutput(g)\n", &c));
-    CHECK(ReadC("g = points(2)\nr = random(salt: 0x11)\ng = set_opacity(g, r)\noutput(g)\n", &d));
+    CHECK(ReadC("g = points(2)\nr = random(salt: 0x10)\ng = g |> set_opacity(r)\noutput(g)\n", &c));
+    CHECK(ReadC("g = points(2)\nr = random(salt: 0x11)\ng = g |> set_opacity(r)\noutput(g)\n", &d));
     CHECK(!SameGraph(c, d, &why));
 }
 
 TEST(round_trip_new_forms)
 {
     const char* codes[] = {
-        "w = expr(k: 3) {\n  x = k * index\n  y = sin(time)\n}\ng = points(4)\nh = set_position(g, vec(w.x, w.y, 0))\noutput(h)\n",
-        "g = grid(count: vec(3, 1, 1))\n"
-        "h = set_position(g, vec(ix * 10, compare_lt(index, 1), 0))\n"
+        "w = expr(k: 3) {\n  x = k * index\n  y = sin(time)\n}\ng = points(4)\nh = g |> set_position(vec(w.x, w.y, 0))\noutput(h)\n",
+        "g = grid(count_x: 3, count_y: 1)\n"
+        "h = g |> set_position(vec(ix * 10, compare_lt(index, 1), 0))\n"
         "output(h)\n",
-        "g = points(3)\nh = set_position(g, vec(math_mul(index, 2), 0, 0))\noutput(h)\n",
+        "g = points(3)\nh = g |> set_position(vec(math_mul(index, 2), 0, 0))\noutput(h)\n",
     };
     for (const char* c : codes) {
         Graph a;

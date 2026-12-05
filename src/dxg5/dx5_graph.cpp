@@ -20,7 +20,6 @@ constexpr MacroDef kMacroDefs[] = {
     {MacroKind::Float, Type::Float, kNumMacros, "macro", "m", "M", "Macro", "macro"},
     {MacroKind::Int, Type::Int, kNumIntMacros, "int_macro", "i", "I", "Int Macro", "imacro"},
     {MacroKind::Float3, Type::Vector, kNumFloat3Macros, "f3_macro", "f3m", "F3M", "Float3 Macro", "f3macro"},
-    {MacroKind::Int3, Type::Int3, kNumInt3Macros, "i3_macro", "i3m", "I3M", "Int3 Macro", "i3macro"},
 };
 
 const MacroDef* MacroDefBySettingWord(const std::string& word)
@@ -126,8 +125,6 @@ std::string ValueText(const Value& v)
     case Type::Float: return "f:" + Num(v.f);
     case Type::Int: return "i:" + std::to_string(v.i);
     case Type::Bool: return std::string("b:") + (v.i ? "1" : "0");
-    case Type::Int3: return "j:" + std::to_string(RoundHalfAway(v.v.x)) + "," +
-                             std::to_string(RoundHalfAway(v.v.y)) + "," + std::to_string(RoundHalfAway(v.v.z));
     case Type::Vector: return "v:" + Num(v.v.x) + "," + Num(v.v.y) + "," + Num(v.v.z);
     case Type::Rotation: return QuatText(v.q);
     case Type::Xform: {
@@ -181,14 +178,6 @@ bool ParseValue(const std::string& s, Value* v)
         if (b != "0" && b != "1") return false;
         *v = Value::B(b == "1");
         return true;
-    case 'j': {
-        const size_t c1 = b.find(','), c2 = c1 == std::string::npos ? c1 : b.find(',', c1 + 1);
-        int64_t x = 0, y = 0, z = 0;
-        if (c2 == std::string::npos || !ParseInt(b.substr(0, c1), &x) || !ParseInt(b.substr(c1 + 1, c2 - c1 - 1), &y) ||
-            !ParseInt(b.substr(c2 + 1), &z)) return false;
-        *v = Value::I3(x, y, z);
-        return true;
-    }
     case 'v': {
         const size_t c1 = b.find(','), c2 = c1 == std::string::npos ? c1 : b.find(',', c1 + 1);
         Vec3 x;
@@ -336,13 +325,6 @@ const NodeDef* DefFor(const Graph& g, const std::string& type)
 
 namespace {
 
-int FirstGeoInput(const NodeDef& d)
-{
-    for (size_t k = 0; k < d.inputs.size(); ++k)
-        if (d.inputs[k].type == Type::Geometry) return (int)k;
-    return -1;
-}
-
 // a user's group: from its output back to its first geometry input, each step through its node's first geometry input
 int GroupDepth(const UserGroup& u)
 {
@@ -372,7 +354,7 @@ int GroupDepth(const UserGroup& u)
         if (d == kNotGG) return kNotGG;
         sum += d;
         const NodeDef* def = DefFor(b, n->type);
-        const int k = def ? FirstGeoInput(*def) : -1;
+        const int k = def ? def->FirstGeometryInput() : -1;
         s = k >= 0 ? n->In(def->inputs[k].name) : nullptr;
     }
     return kNotGG;
@@ -384,7 +366,7 @@ int DepthChange(const Graph& g, const Node& n)
 {
     const std::string& t = n.type;
     const NodeDef* d = DefFor(g, t);
-    if (!d || FirstGeoInput(*d) < 0) return kNotGG;
+    if (!d || d->FirstGeometryInput() < 0) return kNotGG;
     if (t == "output" || t == "flatten") return -1;
     if (d->outputs.empty() || d->outputs[0].type != Type::Geometry) return kNotGG;
     if (const UserGroup* u = FindUserGroup(g, t)) return GroupDepth(*u);
@@ -450,11 +432,10 @@ Type OutputType(const Graph& g, const Node& n, int output)
     if (n.type == "separate_xyz") {
         const InputSlot* input = n.In("vector");
         if (input && !HasAdapter(*input)) {
-            if (!input->link.from) return XYZComponentType(input->value.type);
             const Node* from = g.Find(input->link.from);
             if (from && from->type != "separate_xyz") {
                 const Type type = OutputType(g, *from, input->link.output);
-                return type == Type::Any ? Type::Any : XYZComponentType(type);
+                return type == Type::Any ? Type::Any : Type::Float;
             }
         }
     }
@@ -574,7 +555,6 @@ const MacroSetting* MacroSettings(const Graph& g, MacroKind kind)
     switch (kind) {
     case MacroKind::Int: return g.intMacros;
     case MacroKind::Float3: return g.float3Macros;
-    case MacroKind::Int3: return g.int3Macros;
     case MacroKind::Float: return g.macros;
     }
     return nullptr;
@@ -604,12 +584,6 @@ std::string MacroTitle(MacroKind kind, int k, const std::string& name)
     return name.empty() ? tag : tag + " (" + name + ")";
 }
 
-Type InputValueType(const Node& n, Type declared, Type source)
-{
-    // Separate XYZ accepts float3 broadcasts and keeps int3 so its components stay Int.
-    return n.type == "separate_xyz" && declared == Type::Vector && source == Type::Int3 ? source : declared;
-}
-
 std::string TypeWord(Type t)
 {
     switch (t) {
@@ -617,7 +591,6 @@ std::string TypeWord(Type t)
     case Type::Int: return "int";
     case Type::Bool: return "bool";
     case Type::Vector: return "float3";
-    case Type::Int3: return "int3";
     case Type::Rotation: return "rotation";
     case Type::Xform: return "xform";
     case Type::Float: return "float";
@@ -630,7 +603,6 @@ Type WordType(const std::string& w)
     if (w == "int") return Type::Int;
     if (w == "bool") return Type::Bool;
     if (w == "float3") return Type::Vector;
-    if (w == "int3") return Type::Int3;
     if (w == "rotation") return Type::Rotation;
     if (w == "xform") return Type::Xform;
     if (w == "float") return Type::Float;
@@ -741,7 +713,10 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
         return false;
     }
     Graph graph;
-    if (!ParseBody(text, &graph)) return false;
+    if (!ParseBody(text, &graph)) {
+        if (error) *error = "invalid graph data";
+        return false;
+    }
     TidyViewParts(graph);
     *out = std::move(graph);
     return true;
@@ -791,6 +766,7 @@ bool ParseBody(const std::string& text, Graph* gp)
                     InputDef i;
                     i.name = lt[1], i.type = WordType(lt[2]), i.structural = lt[3] == "1", i.field = lt[4] == "1";
                     i.softMin = 0, i.softMax = 100;
+                    if (lt[5].compare(0, 2, "j:") == 0) return false;
                     if (lt[5] != "-") ParseValue(lt[5], &i.dflt);
                     if (i.type == Type::Geometry) i.context = "";
                     else if (i.field) i.context = "make";
@@ -847,8 +823,11 @@ bool ParseBody(const std::string& text, Graph* gp)
             InputSlot s;
             s.name = t[2];
             bool ok = n != nullptr;
-            if (ok && t[3] == "const") ok = ParseValue(t[4], &s.value);
-            else if (ok && t[3] == "link" && t.size() >= 6) {
+            if (ok && t[3] == "const") {
+                // A removed saved-value tag is an error. Keep other unreadable records as before.
+                if (t[4].compare(0, 2, "j:") == 0) return false;
+                ok = ParseValue(t[4], &s.value);
+            } else if (ok && t[3] == "link" && t.size() >= 6) {
                 ok = ParseInt(t[4], &s.link.from) && ParseInt(t[5], &s.link.output);
                 uint32_t via = 0;
                 if (t.size() >= 8 && t[6] == "via" && ParseInt(t[7], &via)) s.link.via = via;

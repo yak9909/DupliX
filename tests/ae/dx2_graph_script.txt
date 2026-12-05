@@ -12,16 +12,21 @@ expose c radius
 set m rotation.z 45
 set m opacity -50
 == seed 2 ==
-# comp C: the default grid (Int Macro 1, Macro 2-3 in use) with a second layer in z; Spacing Z exposed lands on Macro 1, a row
-# AE hides until the graph uses it (the user's first Expose on a new instance)
-set 1 count.z 2
-set 1 spacing.z 80
-expose 1 spacing.z
+# comp C: a planar grid at each of two centered Z positions. Exposing Line Length writes the hidden M1 row.
+code
+g = grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)
+s = g |> set_scale(scale: m3 / 100)
+p = line(2, length: 80)
+z = p |> orbit(rotation: vec(0, -90, 0))
+h = place(s, z)
+output(h)
+end
+expose p length
 # design v5 P1.5e: the grid copied for yourself (a group in the graph data), Spacing Y from an Expression node, a math
 # node with an operator (saved with op=); the render must still match dxg5_test's evaluation of this script
 copygroup g
-connectexpr g spacing.y
-formula g.spacing.y m2 / 2
+connectexpr g spacing_y
+formula g.spacing_y m2 / 2
 add math 0 0 as m
 op m sin
 == seed 3 ==
@@ -37,7 +42,7 @@ uipreset Circle
 # comp F (design v5 P1.5f, the tree): a circle of 6 in each point of a 2 x 1 grid, each copy turned on its own (level: leaves)
 code
 c = circle(count: 6, radius: 30)
-h = c |> grid(count: vec(2, 1, 1), spacing: vec(160, 100, 100))
-r = set_rotation(h, rot(0, 0, 45), level: leaves)
+h = c |> grid(count_x: 2, count_y: 1, spacing_x: 160, spacing_y: 100)
+r = h |> set_rotation(rot(0, 0, 45), level: leaves)
 output(r)
 end

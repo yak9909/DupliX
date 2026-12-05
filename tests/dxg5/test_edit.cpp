@@ -75,40 +75,34 @@ TEST(expose_vector_takes_f3m)
 {
     Graph g;
     g.float3Macros[0].name = "Reserved";
-    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t grid = AddNodeAt(g, "set_position", 0, 0);
     MacroWrite w;
-    CHECK(Expose(g, grid, "spacing", &w));
-    const Node* macro = g.Find(g.Find(grid)->In("spacing")->link.from);
+    CHECK(Expose(g, grid, "position", &w));
+    const Node* macro = g.Find(g.Find(grid)->In("position")->link.from);
     CHECK(macro && macro->type == "f3_macro" && macro->setting == 2);
     CHECK(w.kind == MacroKind::Float3 && w.k == 1);
-    CHECK(w.value3.x == 100 && w.value3.y == 100 && w.value3.z == 100);
+    CHECK(w.value3.x == 0 && w.value3.y == 0 && w.value3.z == 0);
     CHECK(g.float3Macros[0].name == "Reserved");
     const MacroSetting& spacing = g.float3Macros[1];
-    CHECK(spacing.name == "Spacing" && spacing.sliderMin == 0 && spacing.sliderMax == 400);
+    CHECK(spacing.name == "Position" && spacing.sliderMin == 0 && spacing.sliderMax == 100);
     CHECK(UsedMacrosK(g, MacroKind::Float3) == 2u);
 
-    CHECK(Expose(g, grid, "count", &w));
-    macro = g.Find(g.Find(grid)->In("count")->link.from);
-    CHECK(macro && macro->type == "i3_macro" && macro->setting == 1);
-    CHECK(w.kind == MacroKind::Int3 && w.k == 0 && UsedMacrosK(g, MacroKind::Int3) == 1u);
-    CHECK(w.value3.x == 5 && w.value3.y == 5 && w.value3.z == 1);
-    CHECK(g.int3Macros[0].sliderMin == 1 && g.int3Macros[0].sliderMax == 50);
-    CHECK(!LinkMacroK(g, grid, "spacing.x", MacroKind::Float3, 0));
+    CHECK(!LinkMacroK(g, grid, "position.x", MacroKind::Float3, 0));
 }
 
 TEST(expose_macro3_requires_unwired_components_and_extends_range)
 {
     Graph g;
-    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
-    CHECK(LinkMacro(g, grid, "spacing.x", false, 0));
+    const uint32_t grid = AddNodeAt(g, "transform", 0, 0);
+    CHECK(LinkMacro(g, grid, "scale.x", false, 0));
     const std::string wired = Serialize(g);
-    CHECK(!Expose(g, grid, "spacing", nullptr));
+    CHECK(!Expose(g, grid, "scale", nullptr));
     CHECK(Serialize(g) == wired);
 
-    CHECK(Disconnect(g, grid, "spacing.x"));
-    g.Find(grid)->In("spacing")->value = Value::V({-25, 60, 450});
+    CHECK(Disconnect(g, grid, "scale.x"));
+    g.Find(grid)->In("scale")->value = Value::V({-25, 60, 450});
     MacroWrite w;
-    CHECK(Expose(g, grid, "spacing", &w) && w.kind == MacroKind::Float3 && w.k == 0);
+    CHECK(Expose(g, grid, "scale", &w) && w.kind == MacroKind::Float3 && w.k == 0);
     CHECK(w.value3.x == -25 && w.value3.y == 60 && w.value3.z == 450);
     CHECK(g.float3Macros[0].sliderMin == -25 && g.float3Macros[0].sliderMax == 450);
 }
@@ -127,23 +121,20 @@ TEST(expr_reads_f3m1)
 TEST(script_writes_only_the_addressed_macro_family)
 {
     Graph g;
-    CHECK(AddNode(g, "grid", "g", 0, 0) != 0);
+    CHECK(AddNode(g, "set_position", "g", 0, 0) != 0);
     for (int k = 0; k < kNumMacros; ++k) g.macros[k] = {"Float " + std::to_string(k), -20.0 - k, 30.0 + k};
     for (int k = 0; k < kNumIntMacros; ++k) g.intMacros[k] = {"Int " + std::to_string(k), 1.0 + k, 12.0 + k};
     std::vector<MacroWrite> writes;
-    CHECK(RunScript(g, "value m1 18\nvalue i1 7\nset g spacing.x 80\nset g count.z 9\n"
-                       "expose g spacing\nexpose g count\nvalue f3m2 50.5 -60.5 70\nvalue i3m2 2.5 -3.5 4",
+    CHECK(RunScript(g, "value m1 18\nvalue i1 7\nset g position.x 80\n"
+                       "expose g position\nvalue f3m2 50.5 -60.5 70",
                     &writes, nullptr));
-    CHECK(writes.size() == 6);
-    if (writes.size() != 6) return;
+    CHECK(writes.size() == 4);
+    if (writes.size() != 4) return;
     CHECK(writes[0].kind == MacroKind::Float && writes[0].k == 0 && writes[0].value == 18);
     CHECK(writes[1].kind == MacroKind::Int && writes[1].k == 0 && writes[1].value == 7);
     CHECK(writes[2].kind == MacroKind::Float3 && writes[2].k == 0 && writes[2].value3.x == 80);
-    CHECK(writes[3].kind == MacroKind::Int3 && writes[3].k == 0 && writes[3].value3.z == 9);
-    CHECK(writes[4].kind == MacroKind::Float3 && writes[4].k == 1);
-    CHECK(writes[4].value3.x == 50.5 && writes[4].value3.y == -60.5 && writes[4].value3.z == 70);
-    CHECK(writes[5].kind == MacroKind::Int3 && writes[5].k == 1);
-    CHECK(writes[5].value3.x == 3 && writes[5].value3.y == -4 && writes[5].value3.z == 4);
+    CHECK(writes[3].kind == MacroKind::Float3 && writes[3].k == 1);
+    CHECK(writes[3].value3.x == 50.5 && writes[3].value3.y == -60.5 && writes[3].value3.z == 70);
     // every Float and Int macro's settings stay as they were (32 + 32)
     bool same = true;
     for (int k = 0; k < kNumMacros; ++k)
@@ -153,37 +144,30 @@ TEST(script_writes_only_the_addressed_macro_family)
         same = same && g.intMacros[k].name == "Int " + std::to_string(k) && g.intMacros[k].sliderMin == 1.0 + k &&
                g.intMacros[k].sliderMax == 12.0 + k;
     CHECK(same);
-    CHECK(!RunScript(g, "value f3m1 10", &writes, nullptr) && writes.size() == 6);
+    CHECK(!RunScript(g, "value f3m1 10", &writes, nullptr) && writes.size() == 4);
 }
 
 TEST(script_edits_macro3_without_value_writes)
 {
     Graph g;
-    const uint32_t grid = AddNode(g, "grid", "g", 0, 0);
+    const uint32_t grid = AddNode(g, "set_position", "g", 0, 0);
     std::vector<MacroWrite> writes;
-    CHECK(RunScript(g, "link g spacing f3m8", &writes, nullptr));
-    CHECK(RunScript(g, "link g count i3m3", &writes, nullptr));
+    CHECK(RunScript(g, "link g position f3m8", &writes, nullptr));
     CHECK(RunScript(g, "name f3m8 Wide spacing", &writes, nullptr));
-    CHECK(RunScript(g, "name i3m3 Copy counts", &writes, nullptr));
     CHECK(RunScript(g, "range f3m8 -12.5 42.5", &writes, nullptr));
-    CHECK(RunScript(g, "range i3m3 1 12", &writes, nullptr));
     CHECK(!RunScript(g, "range f3m8 42.5 -12.5", &writes, nullptr));
     CHECK(writes.empty());
-    const Node* spacing = g.Find(g.Find(grid)->In("spacing")->link.from);
-    const Node* count = g.Find(g.Find(grid)->In("count")->link.from);
+    const Node* spacing = g.Find(g.Find(grid)->In("position")->link.from);
     CHECK(spacing && spacing->type == "f3_macro" && spacing->setting == 8);
-    CHECK(count && count->type == "i3_macro" && count->setting == 3);
     const MacroSetting& f3 = g.float3Macros[7];
     CHECK(f3.name == "Wide spacing" && f3.sliderMin == -12.5 && f3.sliderMax == 42.5);
-    const MacroSetting& i3 = g.int3Macros[2];
-    CHECK(i3.name == "Copy counts" && i3.sliderMin == 1 && i3.sliderMax == 12);
 }
 
 TEST(expand_collapse)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(ApplyCode(g, "g = points(3)\ng = set_position(g, vec(index * 2 + 1, m2, 0))\noutput(g)\n", &errs, &notes));
+    CHECK(ApplyCode(g, "g = points(3)\ng = g |> set_position(vec(index * 2 + 1, m2, 0))\noutput(g)\n", &errs, &notes));
     const auto before = Evaluate(g, Ctx());
     const Node* e = g.FindKey("g_2.position");
     CHECK(e && e->type == "expr");
@@ -214,8 +198,8 @@ TEST(expand_separate_xyz_outputs)
     for (int axis = 0; axis < 3; ++axis) {
         const std::string outputName(1, "xyz"[axis]);
         const std::string code = "g = points(3)\n"
-                                 "h = set_position(g, vec(index * 0.1, index * 0.2, index * 0.3))\n"
-                                 "k = set_opacity(h, sep_" + outputName + "(position))\noutput(k)\n";
+                                 "h = g |> set_position(vec(index * 0.1, index * 0.2, index * 0.3))\n"
+                                 "k = h |> set_opacity(sep_" + outputName + "(position))\noutput(k)\n";
         Graph g;
         CHECK(ApplyCode(g, code, nullptr, nullptr));
         const Node* expr = g.FindKey("k.opacity");
@@ -271,10 +255,10 @@ TEST(field_through_math_refused_late)
     const uint32_t math = AddNodeAt(g, "math", 0, 0);
     const uint32_t index = AddNodeAt(g, "index", 0, 0);
     std::string why;
-    CHECK(Connect(g, math, 0, grid, "count.x", &why));
+    CHECK(Connect(g, math, 0, grid, "count_x", &why));
     const std::string before = Serialize(g);
     CHECK(!Connect(g, index, 0, math, "a", &why));
-    CHECK(why == "g.count.x cannot vary per element (through math1)");
+    CHECK(why == "g.count_x cannot vary per element (through math1)");
     CHECK(Serialize(g) == before);
 }
 
@@ -286,10 +270,10 @@ TEST(field_through_math_chain_refused)
     const uint32_t second = AddNodeAt(g, "math", 0, 0);
     const uint32_t index = AddNodeAt(g, "index", 0, 0);
     std::string why;
-    CHECK(Connect(g, second, 0, grid, "count.x", &why));
+    CHECK(Connect(g, second, 0, grid, "count_x", &why));
     CHECK(Connect(g, first, 0, second, "a", &why));
     CHECK(!Connect(g, index, 0, first, "a", &why));
-    CHECK(why == "g.count.x cannot vary per element (through math1)");
+    CHECK(why == "g.count_x cannot vary per element (through math1)");
 }
 
 TEST(field_through_combine_refused)
@@ -298,10 +282,12 @@ TEST(field_through_combine_refused)
     const uint32_t grid = g.FindKey("g")->id;
     const uint32_t combine = AddNodeAt(g, "combine_xyz", 0, 0);
     const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    const uint32_t axis = AddNodeAt(g, "separate_xyz", 0, 0);
     std::string why;
-    CHECK(Connect(g, combine, 0, grid, "count", &why));
+    CHECK(Connect(g, combine, 0, axis, "vector", &why));
+    CHECK(Connect(g, axis, 0, grid, "count_x", &why));
     CHECK(!Connect(g, index, 0, combine, "x", &why));
-    CHECK(why == "g.count cannot vary per element (through " + g.Find(combine)->key + ")");
+    CHECK(why.find("g.count_x cannot vary per element") == 0);
 }
 
 TEST(field_into_math_feeding_field_input_ok)
@@ -323,10 +309,10 @@ TEST(expr_formula_adds_field_refused)
     const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
     std::string why;
     CHECK(SetFormula(g, expr, "2", &why));
-    CHECK(Connect(g, expr, 0, grid, "count.x", &why));
+    CHECK(Connect(g, expr, 0, grid, "count_x", &why));
     const std::string before = Serialize(g);
     CHECK(!SetFormula(g, expr, "index + 1", &why));
-    CHECK(why.find("g.count.x cannot vary per element") != std::string::npos);
+    CHECK(why.find("g.count_x cannot vary per element") != std::string::npos);
     CHECK(g.Find(expr)->text == "2");
     CHECK(Serialize(g) == before);
 }
@@ -338,10 +324,10 @@ TEST(expr_formula_adds_field_after_removing_wired_output_ok)
     const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
     std::string why;
     CHECK(SetFormula(g, expr, "old = 2", &why));
-    CHECK(Connect(g, expr, 0, grid, "count.x", &why));
+    CHECK(Connect(g, expr, 0, grid, "count_x", &why));
     CHECK(SetFormula(g, expr, "value = index + 1", &why));
     CHECK(IsField(g, expr, 0));
-    CHECK(g.Find(grid)->In("count")->part[0].from == 0);
+    CHECK(g.Find(grid)->In("count_x")->link.from == 0);
 }
 
 TEST(float_refused_by_rotation)
@@ -359,11 +345,13 @@ TEST(field_through_whole_vector_refused)
     const uint32_t grid = g.FindKey("g")->id;
     const uint32_t math = AddNodeAt(g, "vmath", 0, 0);
     const uint32_t index = AddNodeAt(g, "index", 0, 0);
+    const uint32_t axis = AddNodeAt(g, "separate_xyz", 0, 0);
     std::string why;
-    CHECK(Connect(g, math, 0, grid, "count", &why));
+    CHECK(Connect(g, math, 0, axis, "vector", &why));
+    CHECK(Connect(g, axis, 0, grid, "count_x", &why));
     const std::string before = Serialize(g);
     CHECK(!Connect(g, index, 0, math, "a", &why));
-    CHECK(why == "g.count cannot vary per element (through " + g.Find(math)->key + ")");
+    CHECK(why.find("g.count_x cannot vary per element") == 0);
     CHECK(Serialize(g) == before);
 }
 
@@ -375,7 +363,7 @@ TEST(field_through_inactive_math_link_ok)
     const uint32_t second = AddNodeAt(g, "math", 0, 0);
     const uint32_t index = AddNodeAt(g, "index", 0, 0);
     std::string why;
-    CHECK(Connect(g, second, 0, grid, "count.x", &why));
+    CHECK(Connect(g, second, 0, grid, "count_x", &why));
     CHECK(Connect(g, first, 0, second, "b", &why));
     CHECK(SetMathOp(g, second, "sin", &why));
     CHECK(!LinkActive(g, *g.Find(second), 1));
@@ -385,7 +373,7 @@ TEST(field_through_inactive_math_link_ok)
 
     const std::string before = Serialize(g);
     CHECK(!SetMathOp(g, second, "add", &why));
-    CHECK(why == "g.count.x cannot vary per element (through math2)");
+    CHECK(why == "g.count_x cannot vary per element (through math2)");
     CHECK(Serialize(g) == before);
 }
 
@@ -397,7 +385,7 @@ TEST(field_connected_to_hidden_math_input_refused_on_activation)
     const uint32_t index = AddNodeAt(g, "index", 0, 0);
     std::string why;
     CHECK(SetMathOp(g, math, "sin", &why));
-    CHECK(Connect(g, math, 0, grid, "count.x", &why));
+    CHECK(Connect(g, math, 0, grid, "count_x", &why));
     CHECK(Connect(g, index, 0, math, "b", &why));
     CHECK(g.Find(math)->In("b")->link.from == index);
     CHECK(!LinkActive(g, *g.Find(math), 1));
@@ -405,7 +393,7 @@ TEST(field_connected_to_hidden_math_input_refused_on_activation)
 
     const std::string before = Serialize(g);
     CHECK(!SetMathOp(g, math, "add", &why));
-    CHECK(why == "g.count.x cannot vary per element (through math1)");
+    CHECK(why == "g.count_x cannot vary per element (through math1)");
     CHECK(Serialize(g) == before);
 }
 
@@ -418,10 +406,10 @@ TEST(field_through_expression_refused)
     const uint32_t index = AddNodeAt(g, "index", 0, 0);
     std::string why;
     CHECK(SetFormula(g, expr, "factor + 2", &why));
-    CHECK(Connect(g, expr, 0, grid, "count.x", &why));
+    CHECK(Connect(g, expr, 0, grid, "count_x", &why));
     CHECK(Connect(g, math, 0, expr, "factor", &why));
     CHECK(!Connect(g, index, 0, math, "a", &why));
-    CHECK(why == "g.count.x cannot vary per element (through math1)");
+    CHECK(why == "g.count_x cannot vary per element (through math1)");
 }
 
 TEST(copy_paste_keeps_inner_links)
@@ -515,7 +503,7 @@ TEST(expr_macro_new_when_none_free)
     const uint32_t grid = AddNodeAt(g, "grid", 250, 0);
     const uint32_t expr = AddNodeAt(g, "expr", 250, 100);
     std::string why;
-    CHECK(Connect(g, macro, 0, grid, "spacing.x", &why));
+    CHECK(Connect(g, macro, 0, grid, "spacing_x", &why));
     const size_t before = g.nodes.size();
 
     CHECK(SetFormula(g, expr, "m3 / 100", &why));
@@ -524,7 +512,7 @@ TEST(expr_macro_new_when_none_free)
     const InputSlot* input = g.Find(expr)->In("m3");
     const Node* created = input ? g.Find(input->link.from) : nullptr;
     CHECK(created && created->id != macro && created->type == "macro" && created->setting == 3);
-    CHECK(g.Find(grid)->In("spacing")->part[0].from == macro);
+    CHECK(g.Find(grid)->In("spacing_x")->link.from == macro);
 }
 
 TEST(expr_macro_picks_nearest_orphan_in_graph_order)
@@ -619,7 +607,7 @@ TEST(script_code_block)
     Graph g = DefaultPreset().graph;
     std::vector<MacroWrite> w;
     std::string err;
-    CHECK(RunScript(g, "code\nc = circle(count: 6, radius: 80)\ns = set_scale(c, scale: 0.5)\noutput(s)\nend\n", &w, &err));
+    CHECK(RunScript(g, "code\nc = circle(count: 6, radius: 80)\ns = c |> set_scale(scale: 0.5)\noutput(s)\nend\n", &w, &err));
     if (!err.empty()) std::printf("  %s\n", err.c_str());
     auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 6);
@@ -634,8 +622,10 @@ TEST(script_code_block)
     if (r.elements.size() == 6) CHECK_NEAR(r.elements[0].opacity, 0.5, 1e-12);
     Graph d = DefaultPreset().graph;
     w.clear();
-    CHECK(RunScript(d, "set 1 count.z 2\nset 1 spacing.z 80\nexpose 1 spacing.z\n", &w, &err));
+    CHECK(RunScript(d, "set g spacing_x 80\nexpose g spacing_x\n", &w, &err));
     if (!err.empty()) std::printf("  %s\n", err.c_str());
     CHECK(w.size() == 1 && w[0].kind == MacroKind::Float && w[0].k == 0 && w[0].value == 80);
-    CHECK(Evaluate(d, Ctx(w)).elements.size() == 50);
+    const auto copies = Evaluate(d, Ctx(w)).elements;
+    CHECK(copies.size() == 25);
+    if (copies.size() == 25) CHECK_NEAR(copies[1].pos[0] - copies[0].pos[0], 80, 1e-9);
 }

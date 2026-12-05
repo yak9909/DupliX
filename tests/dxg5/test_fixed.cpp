@@ -51,7 +51,7 @@ void Dump(const char* what, const std::vector<uint64_t>& v)
 
 TEST(fixed_ids_merge_second_input)
 {
-    const auto ids = Ids(Run("a = grid(count: int3(2, 1, 1))\nb = circle(count: 2)\nm = merge(a, b)\noutput(m)\n"));
+    const auto ids = Ids(Run("a = grid(count_x: 2, count_y: 1)\nb = circle(count: 2)\nm = merge(a, b)\noutput(m)\n"));
     const std::vector<uint64_t> want = {0x76CC519ED10F8B98ULL, 0x0D43297536E0F324ULL, 0x9D20E4FC8DF876CDULL,
                                         0xE660C5942379241AULL};
     if (ids != want) Dump("merge", ids);
@@ -60,8 +60,8 @@ TEST(fixed_ids_merge_second_input)
 
 TEST(fixed_ids_nested_and_flatten)
 {
-    const auto nested = Ids(Run("c = circle(count: 2)\ng = grid(count: int3(2, 1, 1), elm: c)\noutput(g)\n"));
-    const auto flat = Ids(Run("c = circle(count: 2)\ng = grid(count: int3(2, 1, 1), elm: c)\nf = flatten(g)\noutput(f)\n"));
+    const auto nested = Ids(Run("c = circle(count: 2)\ng = grid(count_x: 2, count_y: 1, geometry: c)\noutput(g)\n"));
+    const auto flat = Ids(Run("c = circle(count: 2)\ng = grid(count_x: 2, count_y: 1, geometry: c)\nf = g |> flatten()\noutput(f)\n"));
     const std::vector<uint64_t> want = {0x96C9BFF6BB739341ULL, 0x15B91608B96898A7ULL, 0x8FA6B4A3A12865C9ULL,
                                         0x0FCF885A14E5CB0FULL};
     if (nested != want) Dump("nested", nested);
@@ -71,7 +71,7 @@ TEST(fixed_ids_nested_and_flatten)
 
 TEST(fixed_random_values)
 {
-    const auto e = Run("p = points(4)\ns = set_position(p, vec(random() * 1000, random(salt: 0x10) * 1000, 0))\noutput(s)\n");
+    const auto e = Run("p = points(4)\ns = p |> set_position(vec(random() * 1000, random(salt: 0x10) * 1000, 0))\noutput(s)\n");
     const double want[4][2] = {{833.363362535, 125.714377032},
                                 {236.021498213, 335.714170465},
                                 {843.841700680, 784.448861336},
@@ -86,8 +86,8 @@ TEST(fixed_random_values)
 
 TEST(fixed_weighted_random_picks)
 {
-    const auto e = Run("m = merge(layer(1), layer(2), layer(3))\ng = grid(count: int3(12, 1, 1), elm: m)\n"
-                       "p = pick(g, weighted_random(\"3 1 2\", seed: 7))\noutput(p)\n");
+    const auto e = Run("m = merge(layer(1), layer(2), layer(3))\ng = grid(count_x: 12, count_y: 1, geometry: m)\n"
+                       "p = g |> pick(weighted_random(\"3 1 2\", seed: 7))\noutput(p)\n");
     std::string s;
     for (const auto& x : e) s += std::to_string(x.source + 1);
     if (s != "132311121111") std::printf("  weighted %s\n", s.c_str());

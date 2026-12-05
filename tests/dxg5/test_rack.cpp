@@ -64,7 +64,7 @@ TEST(rack_rows_default)
 TEST(rack_rows_branch_and_shared)
 {
     Graph g;
-    CHECK(Code(&g, "a = grid(count: vec(2, 2, 1), spacing: vec(10, 10, 100))\n"
+    CHECK(Code(&g, "a = grid(count_x: 2, count_y: 2, spacing_x: 10, spacing_y: 10)\n"
         "b = circle(count: 3, radius: 20)\n"
         "m = merge(a, b)\n"
         "output(m)\n"));
@@ -78,9 +78,9 @@ TEST(rack_rows_branch_and_shared)
     }
     // one output read twice: from there up is one row that opens the node view
     Graph h;
-    CHECK(Code(&h, "h = grid(count: vec(2, 2, 1), spacing: vec(10, 10, 100))\n"
-        "a = set_opacity(h, 0.5)\n"
-        "b = set_opacity(h, 1)\n"
+    CHECK(Code(&h, "h = grid(count_x: 2, count_y: 2, spacing_x: 10, spacing_y: 10)\n"
+        "a = h |> set_opacity(0.5)\n"
+        "b = h |> set_opacity(1)\n"
         "m = merge(a, b)\n"
         "output(m)\n"));
     std::printf("  shared: %s\n", Rows(h).c_str());
@@ -113,7 +113,7 @@ TEST(rack_insert_move_remove)
     const std::vector<RackRow> up = RackRows(g);
     CHECK(up.size() == 4 && up[1].node == r && up[2].node == s);
     CHECK(Evaluate(g, CtxS()).elements.size() == n0);
-    // the grid has no row above it to swap with (a generator with nothing in its elm)
+    // the grid has no row above it to swap with (a generator with nothing in its geometry)
     CHECK(!RackMove(g, g.FindKey("g")->id, -1, &why));
     // down again, then out: the code is what it was
     CHECK(RackMove(g, r, +1, &why));
@@ -136,8 +136,8 @@ TEST(rack_insert_move_remove)
 TEST(rack_levels)
 {
     Graph g;
-    CHECK(Code(&g, "h = circle(count: 6, radius: 20) |> grid(count: vec(2, 2, 1), spacing: vec(100, 100, 100))\n"
-        "s = set_opacity(h, 0.5)\n"
+    CHECK(Code(&g, "h = circle(count: 6, radius: 20) |> grid(count_x: 2, count_y: 2, spacing_x: 100, spacing_y: 100)\n"
+        "s = h |> set_opacity(0.5)\n"
         "output(s)\n"));
     const Node* s = g.FindKey("s");
     CHECK(s && TakesLevel(g, *s));
@@ -177,7 +177,7 @@ std::string Kinds(const Graph& g, int chain)
     for (const RackPart& p : RackParts(g, chain)) s += (s.empty() ? "" : " ") + p.kind;
     return s;
 }
-const char* kGrid = "g = grid(count: vec(3, 2, 1), spacing: vec(100, 100, 100))\noutput(g)\n";
+const char* kGrid = "g = grid(count_x: 3, count_y: 2, spacing_x: 100, spacing_y: 100)\noutput(g)\n";
 // the stored text without nextid (ids are never given back)
 std::string Stored(const Graph& g)
 {
@@ -259,7 +259,7 @@ TEST(rack_nodes_part)
 {
     // a Set Rotation that reads a formula of its own, one with no level, an output used twice: not parts
     Graph g;
-    CHECK(Code(&g, "g = grid(count: vec(3, 2, 1))\nr = set_rotation(g, rot(0, 0, index * 10))\noutput(r)\n"));
+    CHECK(Code(&g, "g = grid(count_x: 3, count_y: 2)\nr = g |> set_rotation(rot(0, 0, index * 10))\noutput(r)\n"));
     CHECK(Kinds(g, 0) == "layer grid nodes");
     std::string why;
     // a part added under the nodes leaves them as they were
@@ -289,7 +289,7 @@ TEST(rack_remove_restores)
 
 // ---- Turn and Pick (Rack design 2.4, 2.5) ----
 namespace {
-const char* kRings = "c = circle(count: 4, radius: 10)\ng = grid(count: vec(2, 1, 1), spacing: vec(100, 100, 100), elm: c)\noutput(g)\n";
+const char* kRings = "c = circle(count: 4, radius: 10)\ng = grid(count_x: 2, count_y: 1, spacing_x: 100, spacing_y: 100, geometry: c)\noutput(g)\n";
 }  // namespace
 
 namespace {
@@ -414,7 +414,7 @@ TEST(rack_pick_brackets)
 
 TEST(rack_nothing_set_above_the_arrangement)
 {
-    // a Set part above the first arrangement would sit in its elm (between the Layer part and it): refused, also by
+    // a Set part above the first arrangement would sit in its geometry (between the Layer part and it): refused, also by
     // moving (This Layer too)
     Graph g;
     CHECK(Code(&g, kGrid));
@@ -442,7 +442,7 @@ TEST(rack_nothing_set_above_the_arrangement)
 TEST(rack_value_of)
 {
     Graph g;
-    CHECK(Code(&g, "s = m3 / 100\nf = (e) => e.index * 15\ng = grid(count: vec(5, i1, 1), spacing: vec(s, f, 100))\noutput(g)\n"));
+    CHECK(Code(&g, "s = m3 / 100\nf = (e) => e.index * 15\ng = grid(count_x: 5, count_y: i1, spacing_x: s, spacing_y: f)\noutput(g)\n"));
     if (!g.FindKey("g")) {
         std::printf("  no g:\n%s", GraphToCode(g).c_str());
         return;
@@ -452,20 +452,20 @@ TEST(rack_value_of)
     c.macro = [](int k, double) { return k == 2 ? 50.0 : MacroDefault(k); };
     const uint32_t grid = g.FindKey("g")->id;
     // a constant
-    RackValue v = RackValueOf(g, grid, "count", 0, c);
+    RackValue v = RackValueOf(g, grid, "count_x", -1, c);
     CHECK(v.text == "5" && !v.macro && !v.formula && v.editable);
     // an Int Macro (I1, 5 by default): its value, its colour's number, its name (M-style when it has none)
-    v = RackValueOf(g, grid, "count", 1, c);
+    v = RackValueOf(g, grid, "count_y", -1, c);
     CHECK(v.text == "5" && v.macro == 101 && v.name == "I1" && !v.formula);
     // a formula of one macro: its value, the macro's colour, the formula with the macro's name
-    v = RackValueOf(g, grid, "spacing", 0, c);
+    v = RackValueOf(g, grid, "spacing_x", -1, c);
     CHECK(v.text == "0.5" && v.formula && !v.field && !v.editable && v.macro == 3 && v.name == "Spread");
-    const Node* f = g.Find(g.FindKey("g")->In("spacing")->part[0].from);
+    const Node* f = g.Find(g.FindKey("g")->In("spacing_x")->link.from);
     CHECK(f && f->type == "expr" && RackFormulaShown(g, f->id) == "Spread / 100");
     // a formula that differs per copy
-    v = RackValueOf(g, grid, "spacing", 1, c);
+    v = RackValueOf(g, grid, "spacing_y", -1, c);
     CHECK(v.field && v.text == "\xC6\x92 index * 15" && !v.macro);
-    std::printf("  %s | %s\n", RackValueOf(g, grid, "spacing", 0, c).text.c_str(), v.text.c_str());
+    std::printf("  %s | %s\n", RackValueOf(g, grid, "spacing_x", -1, c).text.c_str(), v.text.c_str());
     // the colours: fixed by number, 8 of them
     CHECK(MacroColour(1) == MacroColour(9) && MacroColour(1) != MacroColour(2) && MacroColour(101) == MacroColour(1));
 }
@@ -482,18 +482,18 @@ TEST(rack_value_typed)
     CHECK(RackFormulaTyped(g, "M3 * I2 + Spreads") == "m3 * i2 + Spreads");
     const uint32_t grid = g.FindKey("g")->id;
     std::string why;
-    CHECK(RackSetValueText(g, grid, "spacing.x", "360 / 12", &why));
-    CHECK(g.Find(grid)->In("spacing")->value.v.x == 30 && !g.Find(grid)->In("spacing")->part[0].from);
-    CHECK(RackSetValueText(g, grid, "spacing.x", "Spread / 100", &why));
-    const Node* ex = g.Find(g.Find(grid)->In("spacing")->part[0].from);
+    CHECK(RackSetValueText(g, grid, "spacing_x", "360 / 12", &why));
+    CHECK(g.Find(grid)->In("spacing_x")->value.f == 30 && !g.Find(grid)->In("spacing_x")->link.from);
+    CHECK(RackSetValueText(g, grid, "spacing_x", "Spread / 100", &why));
+    const Node* ex = g.Find(g.Find(grid)->In("spacing_x")->link.from);
     CHECK(ex && ex->type == "expr" && RackFormulaShown(g, ex->id) == "Spread / 100");
     EvalContext c = CtxS();
     c.macro = [](int k, double) { return k == 2 ? 5000.0 : MacroDefault(k); };
-    CHECK(RackValueOf(g, grid, "spacing", 0, c).text == "50");
-    CHECK(RackValueOf(g, grid, "spacing", 0, c).macro == 3);
+    CHECK(RackValueOf(g, grid, "spacing_x", -1, c).text == "50");
+    CHECK(RackValueOf(g, grid, "spacing_x", -1, c).macro == 3);
     // a name that is no macro: refused, the graph as it was
     const std::string before = Stored(g);
-    CHECK(!RackSetValueText(g, grid, "spacing.y", "Width * 2", &why) && why.find("Width") != std::string::npos);
+    CHECK(!RackSetValueText(g, grid, "spacing_y", "Width * 2", &why) && why.find("Width") != std::string::npos);
     CHECK(Stored(g) == before);
     std::printf("  refused: %s\n", why.c_str());
 }
@@ -501,18 +501,14 @@ TEST(rack_value_typed)
 TEST(rack_names_and_displays_macro3)
 {
     Graph g;
-    const uint32_t grid = AddNode(g, "grid", "g", 0, 0);
-    CHECK(LinkMacroK(g, grid, "spacing", MacroKind::Float3, 1));
-    CHECK(LinkMacroK(g, grid, "count", MacroKind::Int3, 2));
+    const uint32_t grid = AddNode(g, "set_position", "g", 0, 0);
+    CHECK(LinkMacroK(g, grid, "position", MacroKind::Float3, 1));
     CHECK(RenameMacroK(g, MacroKind::Float3, 1, "Grid Spacing"));
-    CHECK(RackFormulaTyped(g, "Grid Spacing.x + I3M3.y + F3M2.z") == "f3m2.x + i3m3.y + f3m2.z");
+    CHECK(RackFormulaTyped(g, "Grid Spacing.x + I3 + F3M2.z") == "f3m2.x + i3 + f3m2.z");
     EvalContext ctx = CtxS();
     ctx.macro3 = [](int k, double) -> Vec3 { return k == 1 ? Vec3{10, 20, 30} : Vec3{}; };
-    ctx.intMacro3 = [](int k, double) -> Vec3 { return k == 2 ? Vec3{2, 3, 4} : Vec3{}; };
-    const RackValue f = RackValueOf(g, grid, "spacing", 1, ctx);
-    const RackValue i = RackValueOf(g, grid, "count", -1, ctx);
+    const RackValue f = RackValueOf(g, grid, "position", 1, ctx);
     CHECK(f.name == "Grid Spacing" && f.text == "20" && f.macro == MacroColourCode(MacroKind::Float3, 2) && !f.formula);
-    CHECK(i.name == "I3M3" && i.text == "2, 3, 4" && i.macro == MacroColourCode(MacroKind::Int3, 3) && !i.formula);
 }
 
 TEST(rack_scale_xy_takes_macro_and_formula)
@@ -570,7 +566,7 @@ std::string RowsOf(const RackLayerSpec& s)
 TEST(rack_layer_sequence)
 {
     Graph g;
-    CHECK(Code(&g, "g = grid(count: vec(8, 1, 1), spacing: vec(10, 10, 10))\noutput(g)\n"));
+    CHECK(Code(&g, "g = grid(count_x: 8, count_y: 1, spacing_x: 10, spacing_y: 10)\noutput(g)\n"));
     const std::string before = Stored(g);
     RackLayerSpec s;
     CHECK(RackLayer(g, 0, &s) && RowsOf(s) == "seq -1x1");  // This Layer
@@ -603,7 +599,7 @@ TEST(rack_assign_layers)
 {
     // Rack design 4.5.1: the place decides: under the Grid every copy picks; between Circle and Grid each ring alike
     Graph g;
-    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\ng = grid(count: vec(3, 3, 1), elm: c)\noutput(g)\n"));
+    CHECK(Code(&g, "c = circle(count: 6, radius: 10)\ng = grid(count_x: 3, count_y: 3, geometry: c)\noutput(g)\n"));
     const std::string before = Stored(g);
     std::string why;
     CHECK(RackAddPart(g, 0, -1, "assign", &why));
@@ -648,7 +644,7 @@ TEST(rack_assign_layers)
 TEST(rack_layer_random_and_reset)
 {
     Graph g;
-    CHECK(Code(&g, "g = grid(count: vec(40, 1, 1))\noutput(g)\n"));
+    CHECK(Code(&g, "g = grid(count_x: 40, count_y: 1)\noutput(g)\n"));
     RackLayerSpec s;
     s.random = true, s.seed = 3;
     s.rows = {{1, 70}, {2, 30}};
@@ -662,7 +658,7 @@ TEST(rack_layer_random_and_reset)
     // a formula on the Index Table's index: not a Layer part any more (nodes); Reset to simple makes one again
     Graph h;
     CHECK(Code(&h, "c = choose(layer(1), layer(2), index: index_table(\"0 1\", index: index * 2))\n"
-                   "g = grid(count: vec(4, 1, 1), elm: c)\noutput(g)\n"));
+                   "g = grid(count_x: 4, count_y: 1, geometry: c)\noutput(g)\n"));
     CHECK(Kinds(h, 0) == "nodes grid");
     CHECK(!RackLayer(h, 0, &back));
     CHECK(RackResetToSimple(h, 0));
@@ -678,7 +674,7 @@ TEST(rack_shared_chain)
     // one node into two Merge inputs: no duplication of its own, a Nodes part (Rack design 3.1: its fields are not
     // shown, so a change in one duplication cannot change the other); it is not taken out or moved
     Graph g;
-    CHECK(Code(&g, "g = grid(count: vec(2, 1, 1))\nm = merge(g, g)\noutput(m)\n"));
+    CHECK(Code(&g, "g = grid(count_x: 2, count_y: 1)\nm = merge(g, g)\noutput(m)\n"));
     const std::string before = Stored(g);
     std::string why;
     CHECK(RackChains(g).size() == 2);
@@ -695,7 +691,7 @@ TEST(rack_shared_chain)
     CHECK(Evaluate(g, CtxS()).elements.size() == 4);
     // a node above two Set Opacities: the part holding it stays, the others do not change it
     Graph h;
-    CHECK(Code(&h, "h = grid(count: vec(2, 1, 1))\na = set_opacity(h, 0.5)\nb = set_opacity(h, 1)\nm = merge(a, b)\noutput(m)\n"));
+    CHECK(Code(&h, "h = grid(count_x: 2, count_y: 1)\na = h |> set_opacity(0.5)\nb = h |> set_opacity(1)\nm = merge(a, b)\noutput(m)\n"));
     std::printf("  above: [%s] [%s]\n", Kinds(h, 0).c_str(), Kinds(h, 1).c_str());
     CHECK(Kinds(h, 0).rfind("nodes", 0) == 0 && Kinds(h, 1).rfind("nodes", 0) == 0);
     const std::vector<RackPart> ps = RackParts(h, 0);
@@ -786,41 +782,37 @@ TEST(rack_remove_takes_its_macros)
     CHECK(macros() == 0 && Stored(g) == before);
     // a whole macro wire takes the rows' wires off
     Graph h;
-    CHECK(Code(&h, "g = grid(count: vec(3, 2, 1), spacing: vec(m3, 100, 100))\noutput(g)\n"));
+    CHECK(Code(&h, "p = grid(3, 2)\ng = p |> set_position(vec(m3, 100, 100))\noutput(g)\n"));
     const uint32_t grid = h.FindKey("g")->id;
-    CHECK(h.Find(grid)->In("spacing")->part[0].from != 0);
-    CHECK(LinkMacro(h, grid, "spacing", false, 4));
-    const InputSlot* sp = h.Find(grid)->In("spacing");
+    CHECK(h.Find(grid)->In("position")->part[0].from != 0);
+    CHECK(LinkMacro(h, grid, "position", false, 4));
+    const InputSlot* sp = h.Find(grid)->In("position");
     CHECK(sp->link.from && !sp->part[0].from && !sp->part[1].from && !sp->part[2].from);
 }
 
 TEST(rack_remove_reclaims_macro3_slots)
 {
-    for (const char* count : {"i3m1", "f3m1"}) {
-        Graph g;
-        const bool read = Code(&g, "a = grid(count: " + std::string(count) + ", spacing: f3m1)\n"
-                                  "b = grid(elm: a)\noutput(b)\n");
-        CHECK(read);
-        if (!read) continue;
-        const uint32_t a = g.FindKey("a")->id, b = g.FindKey("b")->id;
-        const auto parts = RackParts(g, 0);
-        const auto part = std::find_if(parts.begin(), parts.end(), [&](const RackPart& p) { return p.main == a; });
-        CHECK(part != parts.end());
-        if (part == parts.end()) continue;
-        CHECK(RackRemovePart(g, 0, (int)(part - parts.begin()), nullptr));
-        CHECK(!g.Find(a) && !OfType(g, "f3_macro") && !OfType(g, "i3_macro"));
-
-        MacroWrite w;
-        CHECK(Expose(g, b, "spacing", &w) && w.kind == MacroKind::Float3 && w.k == 0);
-        CHECK(Expose(g, b, "count", &w) && w.kind == MacroKind::Int3 && w.k == 0);
-    }
+    Graph g;
+    CHECK(Code(&g, "a = circle()\no = a |> orbit(rotation: f3m1)\nb = o |> grid()\noutput(b)\n"));
+    const Node* a = g.FindKey("a");
+    if (!a) return;
+    const uint32_t id = a->id;
+    const auto parts = RackParts(g, 0);
+    const auto part = std::find_if(parts.begin(), parts.end(), [&](const RackPart& p) { return p.main == id; });
+    CHECK(part != parts.end());
+    if (part == parts.end()) return;
+    CHECK(RackRemovePart(g, 0, static_cast<int>(part - parts.begin()), nullptr));
+    CHECK(!g.Find(id) && !OfType(g, "f3_macro"));
+    const uint32_t target = AddNode(g, "set_position", "position", 0, 0);
+    MacroWrite w;
+    CHECK(Expose(g, target, "position", &w) && w.kind == MacroKind::Float3 && w.k == 0);
 }
 
 TEST(rack_random_rows_keep_inputs)
 {
     // Rack design 4.4: a Random row keeps its Choose input; the other rows' copies stay when one goes or comes
     Graph g;
-    CHECK(Code(&g, "g = grid(count: vec(60, 1, 1))\noutput(g)\n"));
+    CHECK(Code(&g, "g = grid(count_x: 60, count_y: 1)\noutput(g)\n"));
     RackLayerSpec s;
     s.random = true, s.seed = 5;
     s.rows = {{1, 40}, {2, 30}, {3, 30}};
@@ -904,7 +896,7 @@ TEST(rack_pick)
     }
     // counting copies instead: a Pick under the Circle
     Graph h;
-    CHECK(Code(&h, "g = grid(count: vec(4, 1, 1))\noutput(g)\n"));
+    CHECK(Code(&h, "g = grid(count_x: 4, count_y: 1)\noutput(g)\n"));
     CHECK(RackAddPart(h, 0, -1, "fade", &why));
     CHECK(RackAddPart(h, 0, 2, "pick", &why));
     CHECK(RackUnitNoun(h, 0, 2) == "copy");

@@ -26,7 +26,7 @@ bool Num(const std::string& s, double* v)
 
 bool IsReaderName(const std::string& t)
 {
-    static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
+    static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight",
                               "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale",
                               "read_pick"};
     for (const char* x : r)
@@ -542,7 +542,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         // a wire into one component: the adapter (Rack design 6.6)
         if (output < 0 || output >= (int)OutputsOf(g, *a).size()) return no(a->key + " has no output " + std::to_string(output));
         const Type ot = OutputType(g, *a, output);
-        if (!TypeFits(ot, XYZComponentType(target.def->type)))
+        if (!TypeFits(ot, Type::Float))
             return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
         if (Feeds(g, from, output, to, input)) return no("that would make a loop");
         const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, target.def, input);
@@ -713,7 +713,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
             constants[pr.axis] = v;
             return SetRotationParts(*pr.slot, constants);
         }
-        SetXYZComponent(pr.slot->value, pr.axis, (pr.def->structural || pr.def->type == Type::Int3) ? (double)RoundHalfAway(v) : v);
+        SetXYZComponent(pr.slot->value, pr.axis, pr.def->structural ? (double)RoundHalfAway(v) : v);
         pr.slot->part[pr.axis] = {};
         return true;
     }
@@ -730,8 +730,6 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
         if (!d->choices.empty()) {
             const int64_t cnt = 1 + std::count(d->choices.begin(), d->choices.end(), '|');
             x = Value::I(std::clamp<int64_t>(RoundHalfAway(v), 0, cnt - 1));
-        } else if (d->type == Type::Int3) {
-            Convert(x, Type::Int3, &x);
         } else if (d->type == Type::Int || d->structural) {
             x = Value::I(RoundHalfAway(v));
         } else if (d->type == Type::Vector) {
@@ -769,7 +767,7 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
     if (IsXYZ(v.type) || v.type == Type::Xform || (def && def->type == Type::Rotation && v.type == Type::Rotation)) {
         InputSlot* s = n->In(input);
         Value c;
-        if (def && !Convert(v, InputValueType(*n, def->type, v.type), &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
+        if (def && !Convert(v, def->type, &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
         s->value = def ? c : v;
         if (s->value.type == Type::Vector)
             s->value.v = {CleanFloat(s->value.v.x), CleanFloat(s->value.v.y), CleanFloat(s->value.v.z)};
@@ -1105,7 +1103,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component (Rack design 6.6)
         if (pr.slot->part[pr.axis].from) return false;
-        const bool isInt = pr.def->structural || pr.def->type == Type::Int3;
+        const bool isInt = pr.def->structural;
         const int k = FreeMacro(g, isInt);
         if (k < 0) return false;
         const double v = AsFloat(XYZComponent(pr.slot->value, pr.axis));
@@ -1124,7 +1122,7 @@ bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write)
         return false;
     if (IsXYZ(d->type)) {
         if (std::any_of(std::begin(s->part), std::end(s->part), [](const Link& link) { return link.from != 0; })) return false;
-        const MacroKind kind = d->type == Type::Int3 ? MacroKind::Int3 : MacroKind::Float3;
+        const MacroKind kind = MacroKind::Float3;
         const int k = FreeMacroK(g, kind);
         Value value;
         if (k < 0 || !Convert(s->value, d->type, &value) || !LinkMacroK(g, id, input, kind, k)) return false;
@@ -1387,8 +1385,6 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
     slot = [&](const InputSlot& s) -> std::string {
         if (!s.link.from) {
             const Value& v = s.value;
-            if (v.type == Type::Int3) return "int3(" + std::to_string(XYZComponent(v, 0).i) + ", " +
-                std::to_string(XYZComponent(v, 1).i) + ", " + std::to_string(XYZComponent(v, 2).i) + ")";
             if (v.type == Type::Vector) return "vec(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
             if (v.type == Type::Bool) return v.i ? "true" : "false";
             if (v.type == Type::Int) return std::to_string(v.i);
@@ -1466,7 +1462,6 @@ double MacroDefault(int k)
 }
 int64_t IntMacroDefault(int k) { return k == 0 ? 5 : 0; }
 Vec3 Float3MacroDefault(int) { return {}; }
-Vec3 Int3MacroDefault(int) { return {}; }
 
 static Preset FromCode(const char* code)
 {
@@ -1487,7 +1482,7 @@ static Preset FromCode(const char* code)
 Preset DefaultPreset()
 {
     // the copies' size: a Set Scale in percent (Macro 3 = 100), not the Output's Copy Scale (removed 11/30)
-    Preset p = FromCode("g = grid(count: vec(i1, i1, 1), spacing: vec(m2, m2, 100))\ns = set_scale(g, scale: m3 / 100)\noutput(s)\n");
+    Preset p = FromCode("g = grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)\ns = g |> set_scale(scale: m3 / 100)\noutput(s)\n");
     p.graph.intMacros[0] = {"Count", 1, 50};
     p.graph.macros[1] = {"Spacing", 0, 400};
     p.graph.macros[2] = {"Scale", 0, 200};
@@ -1498,7 +1493,7 @@ Preset DefaultPreset()
 
 Preset CirclePreset()
 {
-    Preset p = FromCode("c = circle(count: i1, radius: m2)\ns = set_scale(c, scale: m3 / 100)\noutput(s)\n");
+    Preset p = FromCode("c = circle(count: i1, radius: m2)\ns = c |> set_scale(scale: m3 / 100)\noutput(s)\n");
     p.graph.intMacros[0] = {"Count", 1, 100};
     p.graph.macros[1] = {"Radius", 0, 1000};
     p.graph.macros[2] = {"Scale", 0, 200};
@@ -1659,8 +1654,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             if (IsMacro3(kind)) {
                 double z = 0;
                 if (t.size() != 5 || !Num(t[3], &y) || !Num(t[4], &z)) return fail("bad value: expected X Y Z");
-                w.value3 = kind == MacroKind::Int3 ? Value::I3(RoundHalfAway(x), RoundHalfAway(y), RoundHalfAway(z)).v
-                                                   : Vec3{x, y, z};
+                w.value3 = {x, y, z};
             } else {
                 w.value = x;
             }

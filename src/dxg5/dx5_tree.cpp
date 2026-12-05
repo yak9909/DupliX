@@ -162,8 +162,9 @@ bool SplitAxes(const Rot& linear, Rot& rotation, Vec3& scale)
     return true;
 }
 
-// source, weight, q, s: the value set last along the path wins (its execution number, "#ord:<name>")
-const char* const kOrdered[4] = {"source", "weight", "q", "s"};
+// source and weight: the value set last along the path wins (its execution number, "#ord:<name>")
+constexpr const char* kOrdered[] = {"source", "weight"};
+constexpr int kOrderedCount = sizeof(kOrdered) / sizeof(kOrdered[0]);
 
 struct PathState {
     Vec3 position;
@@ -172,8 +173,8 @@ struct PathState {
     double opacity = 1;
     bool visible = true;
     IdFn id;
-    int64_t ord[4] = {0, 0, 0, 0};  // 0: nobody set it on the path so far
-    Value ordered[4];
+    int64_t ord[kOrderedCount] = {};  // 0: nobody set it on the path so far
+    Value ordered[kOrderedCount];
 };
 
 bool IsOrdColumn(const std::string& name)
@@ -271,8 +272,8 @@ private:
             entry.visible = Read(g, "visible", k, Value::B(true)).b();
             entry.id = EntryIdFn(g, k);
             if (parent)
-                for (int a = 0; a < 4; ++a) entry.ord[a] = parent->ord[a], entry.ordered[a] = parent->ordered[a];
-            for (int a = 0; a < 4; ++a) {
+                for (int a = 0; a < kOrderedCount; ++a) entry.ord[a] = parent->ord[a], entry.ordered[a] = parent->ordered[a];
+            for (int a = 0; a < kOrderedCount; ++a) {
                 const Column* ord = FindColumn(g, (std::string("#ord:") + kOrdered[a]).c_str());
                 const int64_t o = ord ? AsInt(ord->Get(k)) : 0;
                 if (o > entry.ord[a]) entry.ord[a] = o, entry.ordered[a] = Read(g, kOrdered[a], k, Value{});
@@ -328,11 +329,8 @@ private:
         attrs.at("opacity").f[row_] = entry.opacity;
         attrs.at("visible").i[row_] = entry.visible;
         (void)g, (void)k;
-        // set later wins; unset: source unset, weight 1, q and s the leaves' own order (design v5 20.3.2)
-        const double last = flat_.count > 1 ? static_cast<double>(flat_.count - 1) : 1.0;
-        const Value unset[4] = {Value::I(kSourceUnset), Value::F(1), Value::F(static_cast<double>(row_) / last),
-                                Value::I(static_cast<int64_t>(row_))};
-        for (int a = 0; a < 4; ++a) {
+        const Value unset[kOrderedCount] = {Value::I(kSourceUnset), Value::F(1)};
+        for (int a = 0; a < kOrderedCount; ++a) {
             attrs.at(kOrdered[a]).Set(row_, entry.ord[a] ? entry.ordered[a] : unset[a]);
             if (!entry.ord[a]) continue;
             const std::string name = std::string("#ord:") + kOrdered[a];
@@ -986,7 +984,7 @@ public:
             c = k < out.child.size() ? out.child[k] : -1;
             if (c < 0 || static_cast<size_t>(c) >= out.subs.size() || !out.subs[c]) return;  // a leaf: the attribute only
             if (out.cand.size() < out.count) out.cand.resize(out.count, -1);
-            out.cand[k] = c;  // the first pick: its elm as it is now (what was written inside so far stays)
+            out.cand[k] = c;  // the first pick: its child as it is now (what was written inside so far stays)
         }
         const GeoPtr& cands = out.subs[c];
         Chosen& ch = Choose(cands, p);

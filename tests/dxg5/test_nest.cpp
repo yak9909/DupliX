@@ -21,7 +21,7 @@ Graph ReadNest(const std::string& code)
 }
 
 const char* kNested = "c = circle(count: 3, radius: 10)\n"
-        "g = grid(elm: c, count: vec(2, 1, 1), spacing: vec(100, 100, 100))\n";
+        "g = grid(geometry: c, count_x: 2, count_y: 1, spacing_x: 100, spacing_y: 100)\n";
 
 }  // namespace
 
@@ -50,9 +50,9 @@ TEST(circle_in_grid)
     }
 }
 
-TEST(elm_unwired_same)
+TEST(geometry_unwired_same)
 {
-    const auto r = Evaluate(ReadNest("g = grid(count: vec(3, 2, 1))\noutput(g)\n"), {});
+    const auto r = Evaluate(ReadNest("g = grid(count_x: 3, count_y: 2)\noutput(g)\n"), {});
     CHECK(r.warnings.empty() && r.elements.size() == 6);
     for (size_t i = 0; i < r.elements.size(); ++i) {
         CHECK(r.elements[i].id == dxg::MixId(HashStr("g/pts"), i));
@@ -60,7 +60,7 @@ TEST(elm_unwired_same)
         CHECK_NEAR(r.elements[i].pos[1], (static_cast<double>(i / 3) - 0.5) * 100, 1e-9);
         CHECK_NEAR(r.elements[i].pos[2], 0, 1e-9);
     }
-    const auto empty = Evaluate(ReadNest("e = points(0)\ng = grid(count: vec(3, 2, 1), elm: e)\noutput(g)\n"), {});
+    const auto empty = Evaluate(ReadNest("e = points(0)\ng = grid(count_x: 3, count_y: 2, geometry: e)\noutput(g)\n"), {});
     CHECK(empty.warnings.empty() && empty.elements.empty());
 }
 
@@ -77,7 +77,7 @@ TEST(place_is_instance)
 
 TEST(merge_first_keeps_ids)
 {
-    const auto r = Evaluate(ReadNest("g = grid(count: vec(2, 1, 1))\np = points(3)\nm = merge(g, p)\noutput(m)\n"), {});
+    const auto r = Evaluate(ReadNest("g = grid(count_x: 2, count_y: 1)\np = points(3)\nm = merge(g, p)\noutput(m)\n"), {});
     CHECK(r.warnings.empty() && r.elements.size() == 5);
     for (size_t i = 0; i < r.elements.size(); ++i) {
         if (i < 2) {
@@ -93,7 +93,7 @@ TEST(merge_first_keeps_ids)
 TEST(flatten_keeps_ids)
 {
     const auto direct = Evaluate(ReadNest(std::string(kNested) + "output(g)\n"), {});
-    const auto flat = Evaluate(ReadNest(std::string(kNested) + "f = flatten(g)\noutput(f)\n"), {});
+    const auto flat = Evaluate(ReadNest(std::string(kNested) + "f = g |> flatten()\noutput(f)\n"), {});
     CHECK(flat.warnings.empty() && flat.elements.size() == 6);
     CHECK(dxg::FormatElements(flat) == dxg::FormatElements(direct));
 }
@@ -122,7 +122,7 @@ TEST(nest_merge_keeps_shared_children)
 TEST(nest_flatten_span)
 {
     const Graph g = ReadNest(std::string(kNested) +
-                            "l = line(count: 2, length: 20, elm: g)\np = points(2, elm: l)\noutput(p)\n");
+                            "l = line(count: 2, length: 20, geometry: g)\np = points(2, geometry: l)\noutput(p)\n");
     dxg::EvalResult result;
     const EvalContext ctx;
     Evaluator ev(g, ctx, result);
@@ -145,14 +145,20 @@ TEST(nest_flatten_span)
     }
 }
 
-TEST(nest_group_elm)
+TEST(nest_group_explicit_geometry)
 {
-    const Graph g = ReadNest("group implicit(elm: geometry) {\n  p = points(2)\n  return p\n}\n"
-                             "group explicit(elm: geometry) {\n  p = points(2, elm: elm)\n  return p\n}\n"
-                             "x = line(3)\na = implicit(x)\nb = explicit(x)\nc = explicit()\n"
+    const Graph g = ReadNest("group first_wrap(geometry: geometry) {\n  p = geometry |> points(2)\n  return p\n}\n"
+                             "group second_wrap(geometry: geometry) {\n  p = geometry |> points(2)\n  return p\n}\n"
+                             "x = line(3)\na = x |> first_wrap()\nb = x |> second_wrap()\nc = second_wrap()\n"
                              "ab = merge(a, b)\nall = merge(ab, c)\noutput(all)\n");
     const auto r = Evaluate(g, {});
     CHECK(r.warnings.empty() && r.elements.size() == 14);
+    const double x[] = {-400, 0, 400, -400, 0, 400, -400, 0, 400, -400, 0, 400, 0, 0};
+    for (size_t k = 0; k < r.elements.size() && k < 14; ++k) {
+        CHECK_NEAR(r.elements[k].pos[0], x[k], 1e-9);
+        CHECK_NEAR(r.elements[k].pos[1], 0, 1e-9);
+        CHECK_NEAR(r.elements[k].pos[2], 0, 1e-9);
+    }
     const Graph back = ReadNest(GraphToCode(g));
     CHECK(dxg::FormatElements(Evaluate(back, {})) == dxg::FormatElements(r));
     Graph saved;
@@ -160,10 +166,18 @@ TEST(nest_group_elm)
     CHECK(dxg::FormatElements(Evaluate(saved, {})) == dxg::FormatElements(r));
 }
 
+TEST(nest_group_ignores_unused_geometry)
+{
+    const Graph g = ReadNest("group loose(geometry: geometry) {\n  return points(2)\n}\n"
+                             "x = line(3)\ny = x |> loose()\noutput(y)\n");
+    const auto result = Evaluate(g, {});
+    CHECK(result.warnings.empty() && result.elements.size() == 2);
+}
+
 TEST(nest_group_skips_invalid_child_references)
 {
-    const Graph g = ReadNest("group wrapper(elm: geometry) {\n  p = points(1, elm: elm)\n  return p\n}\n"
-                             "x = points(3)\ny = wrapper(x)\noutput(y)\n");
+    const Graph g = ReadNest("group wrapper(geometry: geometry) {\n  p = points(1, geometry: geometry)\n  return p\n}\n"
+                             "x = points(3)\ny = x |> wrapper()\noutput(y)\n");
     const Node* x = g.FindKey("x");
     const Node* y = g.FindKey("y");
     if (!x || !y) return;
@@ -171,9 +185,9 @@ TEST(nest_group_skips_invalid_child_references)
     const EvalContext ctx;
     Evaluator ev(g, ctx, result);
     // Inject malformed child references into the evaluator's cached points.
-    const auto elm = std::const_pointer_cast<Geometry>(ev.Geo(x->id, 0));
-    elm->child = {0, 4};
-    elm->subs = {nullptr};
+    const auto geometry = std::const_pointer_cast<Geometry>(ev.Geo(x->id, 0));
+    geometry->child = {0, 4};
+    geometry->subs = {nullptr};
 
     const auto out = ev.Geo(y->id, 0);
     CHECK(out->level == "y");
@@ -182,8 +196,8 @@ TEST(nest_group_skips_invalid_child_references)
 
 TEST(huge_nesting_cut)
 {
-    const std::string nested = "a = grid(count: vec(1000, 1000, 1))\nb = grid(count: vec(1000, 1000, 1), elm: a)\n";
-    for (const char* tail : {"output(b)\n", "f = flatten(b)\noutput(f)\n"}) {
+    const std::string nested = "a = grid(count_x: 1000, count_y: 1000)\nb = grid(count_x: 1000, count_y: 1000, geometry: a)\n";
+    for (const char* tail : {"output(b)\n", "f = b |> flatten()\noutput(f)\n"}) {
         const Graph g = ReadNest(nested + tail);
         const auto start = std::chrono::steady_clock::now();
         const auto r = Evaluate(g, {});
@@ -196,7 +210,7 @@ TEST(huge_nesting_cut)
 // a Merge of three or more (Rack design 6.5 1): input k (a = 0, b = 1, c = 2 ...) is salted by k
 TEST(merge_three_inputs)
 {
-    const Graph g = ReadNest("g = grid(count: vec(2, 1, 1))\np = points(3)\nq = points(2)\nm = merge(g, p, q)\noutput(m)\n");
+    const Graph g = ReadNest("g = grid(count_x: 2, count_y: 1)\np = points(3)\nq = points(2)\nm = merge(g, p, q)\noutput(m)\n");
     const auto r = Evaluate(g, {});
     CHECK(r.warnings.empty() && r.elements.size() == 7);
     for (size_t i = 5; i < r.elements.size(); ++i) {

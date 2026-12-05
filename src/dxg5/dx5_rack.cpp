@@ -471,8 +471,8 @@ struct LayerNodes {
 };
 bool FindLayerPart(const Graph& g, const Node& top, LayerNodes* ln)
 {
-    const InputSlot* elm = top.In("elm");
-    const Node* c = elm && elm->link.from && elm->link.output == 0 ? g.Find(elm->link.from) : nullptr;
+    const InputSlot* geometry = top.In("geometry");
+    const Node* c = geometry && geometry->link.from && geometry->link.output == 0 ? g.Find(geometry->link.from) : nullptr;
     if (!c || c->type != "choose" || ValueUses(g, c->id) != 1) return false;
     const InputSlot* is = c->In("index");
     const Node* x = is && is->link.from && is->link.output == 0 && !HasAdapter(*is) ? g.Find(is->link.from) : nullptr;
@@ -590,14 +590,14 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
     std::vector<RackPart> parts;
     size_t from = 0;
     if (layer && !seg.empty() && !shared) {
-        // the source (Rack design 4.5): nothing in the top arrangement's elm is This Layer; Layer nodes into a
+        // the source (Rack design 4.5): nothing in the top arrangement's geometry is This Layer; Layer nodes into a
         // Choose there are the Layer part (the chain walks up into them: they are taken out of the rest)
         size_t pi = 0;
         while (pi < seg.size() && !IsPlacement(g.Find(seg[pi])->type)) pi++;
         if (pi < seg.size()) {
             const Node* top = g.Find(seg[pi]);
             LayerNodes ln;
-            if (pi == 0 && !top->In("elm")->link.from) {
+            if (pi == 0 && !top->In("geometry")->link.from) {
                 parts.push_back({"layer", {}, 0, 0, 0});
             } else if (FindLayerPart(g, *top, &ln)) {
                 RackPart p;
@@ -877,7 +877,7 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
     const Node* cn = g.Find(consumer);
     const double x = up ? (up->x + cn->x) / 2 : cn->x - 240, y = (up ? std::max(up->y, cn->y) : cn->y) + 90;
     const std::set<uint32_t> picks = PicksIn(parts);
-    // above the first arrangement only an arrangement goes (a Set there would sit in its elm)
+    // above the first arrangement only an arrangement goes (a Set there would sit in its geometry)
     int firstArr = -1;
     for (int k = 0; k < (int)parts.size() && firstArr < 0; k++)
         if (IsPlacement(parts[k].kind)) firstArr = k;
@@ -885,7 +885,7 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
     if (chain >= 0 && !IsPlacement(kind) && firstArr >= 0 && at <= firstArr) return fail("put it under an arrangement");
     if (IsPlacement(kind)) {
         const uint32_t id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
-        g.Find(id)->In("elm")->link = before;
+        g.Find(id)->In("geometry")->link = before;
         g.Find(consumer)->In(input)->link = {id, 0};
         Tidy(g, chain, picks);  // put inside a bracket: the bracket ends above it
         return id;
@@ -1024,7 +1024,7 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why)
         Tidy(g, chain, picks);
         return true;
     }
-    // no Set part may end above the first arrangement (it would sit in its elm); the Merge's parts may
+    // no Set part may end above the first arrangement (it would sit in its geometry); the Merge's parts may
     if (chain >= 0) {
         std::vector<std::string> kinds;
         for (const RackPart& p : parts) kinds.push_back(p.kind);
@@ -1317,7 +1317,7 @@ bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec)
         inputs = in2, slots = s2, numbers = n2;
     }
     for (uint32_t id : parts[0].nodes) RemoveNode(g, id);
-    g.Find(top)->In("elm")->link = {};
+    g.Find(top)->In("geometry")->link = {};
     const bool simple = spec.rows.empty() || (spec.rows.size() == 1 && spec.rows[0].layer == -1 && (spec.random || numbers.size() == 1));
     if (simple) return true;
     const Node* p = g.Find(top);
@@ -1337,7 +1337,7 @@ bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec)
     if (spec.random) xn->In("seed")->value = Value::I(spec.seed);
     else xn->In("offset")->value = Value::I(spec.start - 1);
     g.Find(ch)->In("index")->link = {ix, 0};
-    g.Find(top)->In("elm")->link = {ch, 0};
+    g.Find(top)->In("geometry")->link = {ch, 0};
     return true;
 }
 
@@ -1430,7 +1430,6 @@ std::string ValueText(const Value& v)
     case Type::Int: std::snprintf(b, sizeof(b), "%lld", (long long)v.i); return b;
     case Type::Bool: return v.b() ? "On" : "Off";
     case Type::Float: std::snprintf(b, sizeof(b), "%.6g", std::fabs(v.f) < 1e-12 ? 0.0 : v.f); return b;
-    case Type::Int3:
     case Type::Vector: std::snprintf(b, sizeof(b), "%.6g, %.6g, %.6g", v.v.x, v.v.y, v.v.z); return b;
     default: return "\xE2\x80\xA6";  // …
     }
@@ -1621,11 +1620,11 @@ bool RackResetToSimple(Graph& g, int chain)
     if (chain < 0 || !ChainAt(g, chain, &c, &parts, nullptr) || parts.empty() || parts[0].kind != "nodes") return false;
     const uint32_t top = TopArrangement(parts);
     const Node* p = g.Find(top);
-    const InputSlot* elm = p ? p->In("elm") : nullptr;
-    if (!elm || !elm->link.from) return false;
-    // what the elm reads, through every wire
+    const InputSlot* geometry = p ? p->In("geometry") : nullptr;
+    if (!geometry || !geometry->link.from) return false;
+    // what the geometry reads, through every wire
     std::set<uint32_t> up;
-    std::vector<uint32_t> todo = {elm->link.from};
+    std::vector<uint32_t> todo = {geometry->link.from};
     while (!todo.empty()) {
         const uint32_t id = todo.back();
         todo.pop_back();
@@ -1644,7 +1643,7 @@ bool RackResetToSimple(Graph& g, int chain)
         const int64_t first = AsInt(l->In("layer")->value), count = std::max<int64_t>(1, AsInt(l->In("count")->value));
         for (int64_t k = 0; k < (first < 1 ? 1 : count); k++) spec.rows.push_back({first < 1 ? -1 : (int)(first + k), 1});
     };
-    const Node* src = g.Find(elm->link.from);
+    const Node* src = g.Find(geometry->link.from);
     if (src && src->type == "choose") {
         for (int k = 0; k < 16; k++)
             if (const InputSlot* s = src->In("in" + std::to_string(k)); s && s->link.from) add(g.Find(s->link.from));
@@ -1668,7 +1667,7 @@ bool RackResetToSimple(Graph& g, int chain)
         }
     }
     for (uint32_t id : gone) RemoveNode(g, id);
-    g.Find(top)->In("elm")->link = {};
+    g.Find(top)->In("geometry")->link = {};
     return RackSetLayer(g, chain, spec);
 }
 

@@ -40,19 +40,19 @@ TEST(set_const_is_clean)
     if (!grid) return;
     const uint32_t id = grid->id;
     // a drag in 0.1 steps from 1.0, 9 pixels left: 1.0 - 9 * 0.1
-    CHECK(SetConst(g, id, "spacing.z", 1.0 + -9 * 0.1));
-    CHECK(g.Find(id)->In("spacing")->value.v.z == 0.1);
+    CHECK(SetConst(g, id, "spacing_x", 1.0 + -9 * 0.1));
+    CHECK(g.Find(id)->In("spacing_x")->value.f == 0.1);
     // back to zero in 0.1 steps from 0.3
-    CHECK(SetConst(g, id, "spacing.z", 0.3 + -3 * 0.1));
-    CHECK(g.Find(id)->In("spacing")->value.v.z == 0);
+    CHECK(SetConst(g, id, "spacing_x", 0.3 + -3 * 0.1));
+    CHECK(g.Find(id)->In("spacing_x")->value.f == 0);
     std::string why;
-    CHECK(SetConstText(g, id, "spacing.z", "0.1 + 0.2", &why));
-    CHECK(g.Find(id)->In("spacing")->value.v.z == 0.3);
+    CHECK(SetConstText(g, id, "spacing_x", "0.1 + 0.2", &why));
+    CHECK(g.Find(id)->In("spacing_x")->value.f == 0.3);
     const std::string code = GraphToCode(g);
-    CHECK(code.find(", 0.3)") != std::string::npos);
+    CHECK(code.find("spacing_x: 0.3") != std::string::npos);
     CHECK(code.find("0000000") == std::string::npos && code.find("e-") == std::string::npos);
-    CHECK(SetConstText(g, id, "spacing.z", "0.00001", &why));
-    CHECK(GraphToCode(g).find(", 0.00001)") != std::string::npos);
+    CHECK(SetConstText(g, id, "spacing_x", "0.00001", &why));
+    CHECK(GraphToCode(g).find("spacing_x: 0.00001") != std::string::npos);
 }
 
 TEST(add_macro_node_takes_a_macro)

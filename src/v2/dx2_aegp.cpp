@@ -363,19 +363,18 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
     group(P_MACRO_TOPIC, P_MACRO_TOPIC_END, P_MACRO, kMacros, [&](int k) { return (usedM >> k & 1) || st.Animated(MacroParam(k)); });
     group(P_INT_TOPIC, P_INT_TOPIC_END, P_INT, kIntMacros, [&](int k) { return (usedI >> k & 1) || st.Animated(IntParam(k)); });
     const uint32_t usedF3 = dx5::UsedMacrosK(*g, dx5::MacroKind::Float3);
-    const uint32_t usedI3 = dx5::UsedMacrosK(*g, dx5::MacroKind::Int3);
-    for (dx5::MacroKind kind : kMacro3Kinds) {
-        const uint32_t used = kind == dx5::MacroKind::Int3 ? usedI3 : usedF3;
+    {
+        constexpr dx5::MacroKind kind = dx5::MacroKind::Float3;
         bool any = false;
         for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k) {
-            bool on = all || (used >> k & 1);
+            bool on = all || (usedF3 >> k & 1);
             for (int axis = 0; axis < 3 && !on; ++axis)
                 on = st.Animated(MacroValueParam(kind, k, axis));
-            const int first = Macro3Group(kind, k);
+            const int first = Float3Group(k);
             std::fill_n(want.begin() + first, kMacro3SlotSize, on ? 0 : 1);
             any |= on;
         }
-        want[Macro3Topic(kind)] = want[Macro3TopicEnd(kind)] = any ? 0 : 1;
+        want[P_F3_TOPIC] = want[P_F3_TOPIC_END] = any ? 0 : 1;
         if (any) want[P_MACRO_TOPIC] = want[P_MACRO_TOPIC_END] = 0;
     }
     group(P_COLOR_TOPIC, P_COLOR_TOPIC_END, P_COLOR, kColorMacros, [&](int k) { return st.Animated(P_COLOR + k); });
@@ -436,8 +435,8 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
         }
     }
     changed |= ranges > 0 || names;
-    Log("params ui: macros used %08x, int macros used %08x, float3 %02x, int3 %02x, layers used %02x, %d range(s) set, %.1f ms (instance %llu)",
-        usedM, usedI, usedF3, usedI3, usedL, ranges,
+    Log("params ui: macros used %08x, int macros used %08x, float3 %02x, layers used %02x, %d range(s) set, %.1f ms (instance %llu)",
+        usedM, usedI, usedF3, usedL, ranges,
         std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(),
         (unsigned long long)InstanceId(in_data));
     return changed;

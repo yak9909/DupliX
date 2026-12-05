@@ -69,9 +69,9 @@ void Same(const std::string& code, uint32_t layers = 0, int seed = 0)
 TEST(group_matches_native)
 {
     Same("g = grid()\noutput(g)\n");
-    Same("g = grid(count: vec(4, 3, 2), spacing: vec(30, 45.5, 7))\n"
+    Same("g = grid(4, 3, 30, 45.5) |> repeat(2, step: affine(position: vec(0, 0, 7))) |> set_position(position - vec(0, 0, 3.5))\n"
         "output(g)\n");
-    Same("g = grid(count: vec(i1, 1, 1), spacing: vec(m2, 100, 100))\n"
+    Same("g = grid(count_x: i1, count_y: 1, spacing_x: m2, spacing_y: 100)\n"
         "output(g)\n");
     Same("c = circle()\noutput(c)\n");
     Same("c = circle(count: 7, radius: 90, start_angle: 30, sweep: 180, align: 1)\noutput(c)\n");
@@ -80,7 +80,7 @@ TEST(group_matches_native)
     Same("p = polar(rings: 4, count: 7, radius: 35.5, step: 60)\noutput(p)\n");
     Same("p = polar(rings: 1, count: 1, radius: 0)\noutput(p)\n");
     Same("p = point()\noutput(p)\n");
-    Same("c = circle(count: 3)\np = point(count: 4, elm: c)\noutput(p)\n");
+    Same("c = circle(count: 3)\np = point(count: 4, geometry: c)\noutput(p)\n");
     Same("s = sphere()\noutput(s)\n");
     Same("s = sphere(rows: 3, cols: 5, radius: 77)\noutput(s)\n");
     Same("f = fibonacci()\noutput(f)\n");
@@ -89,16 +89,16 @@ TEST(group_matches_native)
     Same("l = line()\noutput(l)\n");
     Same("l = line(count: 5, length: 300, angle: 33)\noutput(l)\n");
     Same("l = line(count: 1)\noutput(l)\n");
-    Same("g = grid(count: vec(3, 2, 1))\n"
-        "t = transform(g, position: vec(10, -20, 5), scale: 150, rotation: vec(10, 20, 30))\n"
+    Same("g = grid(count_x: 3, count_y: 2)\n"
+        "t = g |> transform(position: vec(10, -20, 5), scale: 150, rotation: vec(10, 20, 30))\n"
         "output(t)\n");
-    Same("g = grid(count: vec(3, 2, 1))\n"
-        "t = transform(g, position: vec(1, 2, 3), scale: 50, pivot: 1, rotation: vec(0, 0, 45))\n"
+    Same("g = grid(count_x: 3, count_y: 2)\n"
+        "t = g |> transform(position: vec(1, 2, 3), scale: 50, pivot: 1, rotation: vec(0, 0, 45))\n"
         "output(t)\n");
     Same("c = circle(count: 5, align: 1)\n"
-        "m = modify(c, position: vec(0, 5, 0), scale: -50, opacity: -30, rotation: vec(0, 0, 20))\n"
+        "m = c |> modify(position: vec(0, 5, 0), scale: -50, opacity: -30, rotation: vec(0, 0, 20))\n"
         "output(m)\n");
-    Same("c = circle(count: 5)\nc = set_weight(c, index / 4)\nm = modify(c, position: vec(10, 0, 0), scale: 100, opacity: 50)\noutput(m)\n");
+    Same("c = circle(count: 5)\nc = c |> set_weight(index / 4)\nm = c |> modify(position: vec(10, 0, 0), scale: 100, opacity: 50)\noutput(m)\n");
     // (Source is gone: Layer + Choose, tests/dxg5/test_choose.cpp)
 }
 
@@ -120,7 +120,7 @@ TEST(transform_scale_xy)
     };
     for (const auto& [arg, x, y, z, linked] : cases) {
         Graph g;
-        CHECK(Read(std::string("g = points(1)\nt = transform(g, scale: ") + arg + ")\noutput(t)\n", &g));
+        CHECK(Read(std::string("g = points(1)\nt = g |> transform(scale: ") + arg + ")\noutput(t)\n", &g));
         Graph saved;
         CHECK(Parse(Serialize(g), &saved));
         const Node* t = saved.FindKey("t");
@@ -143,10 +143,10 @@ TEST(transform_scale_xy)
 
 TEST(transform_group_matches_native)
 {
-    Same("g = grid(count: vec(3, 2, 2))\n"
-        "t = transform(g, position: vec(10, -20, 5), scale: vec(200, 50, 25), rotation: vec(10, 20, 30))\n"
+    Same("g = grid(3, 2) |> repeat(2, step: affine(position: vec(0, 0, 100))) |> set_position(position - vec(0, 0, 50)) |> flatten()\n"
+        "t = g |> transform(position: vec(10, -20, 5), scale: vec(200, 50, 25), rotation: vec(10, 20, 30))\n"
         "output(t)\n");
-    Same("g = points(1)\nt = transform(g, scale: m2)\noutput(t)\n");
+    Same("g = points(1)\nt = g |> transform(scale: m2)\noutput(t)\n");
 }
 
 // P2 Task 1: Polar's places (ring r at radius + r * step, 12 o'clock first, clockwise)
@@ -178,8 +178,8 @@ TEST(group_field_input)
     }
     // the attributes the groups keep can be read after them
     Graph h;
-    CHECK(Read("g = grid(count: vec(3, 2, 1))\n"
-        "g = set_position(g, vec(ix * 10, iy * 100, u))\n"
+    CHECK(Read("g = grid(count_x: 3, count_y: 2)\n"
+        "g = g |> set_position(vec(ix * 10, iy * 100, u))\n"
         "output(g)\n", &h));
     const auto s = Evaluate(h, Ctx(false));
     CHECK(s.elements.size() == 6);
@@ -190,34 +190,19 @@ TEST(group_field_input)
     }
 }
 
-TEST(grid_count_int3_rounds)
+TEST(grid_counts_round_per_axis)
 {
     Graph g;
-    CHECK(Read("counts = combine_xyz(2.6, 2.4, 1)\na = grid(count: counts)\noutput(a)\n", &g));
+    CHECK(Read("counts = combine_xyz(2.6, 2.4, 1)\na = grid(counts.x, counts.y)\noutput(a)\n", &g));
     const Node* a = g.FindKey("a");
-    const InputSlot* count = a ? a->In("count") : nullptr;
-    CHECK(count && count->value.type == Type::Int3);
-    if (!count) return;
-    const Node* source = g.Find(count->link.from);
-    CHECK(source && OutputType(g, *source, count->link.output) == Type::Vector);
+    if (!a) return;
+    for (const char* axis : {"count_x", "count_y"}) {
+        const InputSlot* count = a->In(axis);
+        CHECK(count && count->value.type == Type::Int && count->link.from && !HasAdapter(*count));
+    }
     for (bool byDefinition : {false, true}) {
         const auto result = Evaluate(g, Ctx(byDefinition));
         CHECK(result.warnings.empty() && result.elements.size() == 6);
-    }
-
-    const uint32_t grid = a->id;
-    const uint32_t macro = AddNode(g, "macro", "size", 0, 0);
-    g.Find(macro)->setting = 1;
-    CHECK(Connect(g, macro, 0, grid, "count.x", nullptr));
-    count = g.Find(grid)->In("count");
-    CHECK(HasAdapter(*count));
-    CHECK(Connect(g, macro, 0, grid, "count", nullptr));
-    CHECK(count->link.from == macro && !HasAdapter(*count));
-    for (bool byDefinition : {false, true}) {
-        EvalContext context = Ctx(byDefinition);
-        context.macro = [](int, double) { return 2.5; };
-        const auto result = Evaluate(g, context);
-        CHECK(result.warnings.empty() && result.elements.size() == 27);
     }
 }
 
@@ -276,28 +261,28 @@ bool TurnedInRuns(const Elems& with, const Elems& without, size_t run, const Rot
 
 TEST(orbit_moves_positions_only)
 {
-    const Elems a = Run("g = grid(count: int3(3, 1, 1), spacing: vec(100, 100, 100)) |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n");
-    const Elems b = Run("g = grid(count: int3(3, 1, 1), spacing: vec(100, 100, 100))\noutput(g)\n");
+    const Elems a = Run("g = grid(count_x: 3, count_y: 1, spacing_x: 100, spacing_y: 100) |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n");
+    const Elems b = Run("g = grid(count_x: 3, count_y: 1, spacing_x: 100, spacing_y: 100)\noutput(g)\n");
     CHECK(a.pos.size() == 3);
     CHECK(TurnedInRuns(a, b, 3, RotXYZ(0, 0, 90)));
     // all three axes: rot(x, y, z), After Effects' order
-    const Elems c = Run("g = grid(count: int3(3, 2, 2)) |> orbit(rotation: vec(20, 35, 50))\noutput(g)\n");
-    const Elems d = Run("g = grid(count: int3(3, 2, 2))\noutput(g)\n");
+    const Elems c = Run("g = grid(3, 2) |> repeat(2, step: affine(position: vec(0, 0, 100))) |> set_position(position - vec(0, 0, 50)) |> flatten() |> orbit(rotation: vec(20, 35, 50))\noutput(g)\n");
+    const Elems d = Run("g = grid(3, 2) |> repeat(2, step: affine(position: vec(0, 0, 100))) |> set_position(position - vec(0, 0, 50)) |> flatten()\noutput(g)\n");
     CHECK(TurnedInRuns(c, d, 12, RotXYZ(20, 35, 50)));
 }
 
 TEST(orbit_turns_each_ring)
 {
-    const Elems a = Run("g = circle(count: 4) |> orbit(rotation: vec(0, 0, 30)) |> grid(count: int3(2, 1, 1))\noutput(g)\n");
-    const Elems b = Run("g = circle(count: 4) |> grid(count: int3(2, 1, 1))\noutput(g)\n");
+    const Elems a = Run("g = circle(count: 4) |> orbit(rotation: vec(0, 0, 30)) |> grid(count_x: 2, count_y: 1)\noutput(g)\n");
+    const Elems b = Run("g = circle(count: 4) |> grid(count_x: 2, count_y: 1)\noutput(g)\n");
     CHECK(a.pos.size() == 8);
     CHECK(TurnedInRuns(a, b, 4, RotXYZ(0, 0, 30)));
 }
 
 TEST(orbit_after_user_group_placement)
 {
-    const std::string group = "group ring2(elm: geometry) {\n  p = points(4, elm: elm)\n"
-                              "  q = set_position(p, vec(100 * index, 0, 0))\n  return q\n}\n";
+    const std::string group = "group ring2(geometry: geometry) {\n  p = points(4, geometry: geometry)\n"
+                              "  q = p |> set_position(vec(100 * index, 0, 0))\n  return q\n}\n";
     const Elems a = Run(group + "g = ring2() |> orbit(rotation: vec(0, 0, 30))\noutput(g)\n");
     const Elems b = Run(group + "g = ring2()\noutput(g)\n");
     CHECK(a.pos.size() == 4);
@@ -309,8 +294,8 @@ TEST(orbit_after_user_group_placement)
 
 TEST(orbit_selection)
 {
-    const Elems a = Run("g = grid(count: int3(3, 1, 1)) |> orbit(rotation: vec(0, 0, 90), selection: index == 0)\noutput(g)\n");
-    const Elems b = Run("g = grid(count: int3(3, 1, 1))\noutput(g)\n");
+    const Elems a = Run("g = grid(count_x: 3, count_y: 1) |> orbit(rotation: vec(0, 0, 90), selection: index == 0)\noutput(g)\n");
+    const Elems b = Run("g = grid(count_x: 3, count_y: 1)\noutput(g)\n");
     CHECK(a.pos.size() == 3 && b.pos.size() == 3);
     if (a.pos.size() != 3 || b.pos.size() != 3) return;
     CHECK(Near(a.pos[0], RotXYZ(0, 0, 90) * b.pos[0]));
@@ -321,16 +306,16 @@ TEST(level_refused_on_placement_group)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(!CodeToGraph("a = points(2)\ng = grid(elm: a, level: a)\noutput(g)\n", Graph(), &g, &errs, &notes));
+    CHECK(!CodeToGraph("a = points(2)\ng = grid(geometry: a, level: a)\noutput(g)\n", Graph(), &g, &errs, &notes));
     CHECK(!errs.empty() && errs[0].msg.find("level:") != std::string::npos);
     // a depth-0 group takes it
-    CHECK(Read("g = circle(count: 4) |> grid(count: int3(2, 1, 1)) |> orbit(rotation: vec(0, 0, 90), level: g_circle)\noutput(g)\n", &g));
+    CHECK(Read("g = circle(count: 4) |> grid(count_x: 2, count_y: 1) |> orbit(rotation: vec(0, 0, 90), level: g_circle)\noutput(g)\n", &g));
 }
 
 TEST(orbit_code_round_trip)
 {
-    for (const char* code : {"g = grid(count: int3(3, 1, 1)) |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n",
-                             "g = circle(count: 4) |> grid(count: int3(2, 1, 1)) |> orbit(rotation: vec(0, 0, 30), level: g_circle)\noutput(g)\n"}) {
+    for (const char* code : {"g = grid(count_x: 3, count_y: 1) |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n",
+                             "g = circle(count: 4) |> grid(count_x: 2, count_y: 1) |> orbit(rotation: vec(0, 0, 30), level: g_circle)\noutput(g)\n"}) {
         Graph g;
         CHECK(Read(code, &g));
         const std::string printed = GraphToCode(g);

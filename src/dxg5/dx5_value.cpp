@@ -42,7 +42,6 @@ const char* TypeName(Type t)
     case Type::Int: return "Int";
     case Type::Bool: return "Bool";
     case Type::Vector: return "float3";
-    case Type::Int3: return "int3";
     case Type::Rotation: return "Rotation";
     case Type::Color: return "Color";
     case Type::Xform: return "Xform";
@@ -225,7 +224,7 @@ Value XYZComponent(const Value& v, int axis)
 {
     const Vec3 xyz = XYZComponents(v);
     const double x = axis == 0 ? xyz.x : axis == 1 ? xyz.y : xyz.z;
-    return v.type == Type::Int3 ? Value::I(RoundHalfAway(x)) : Value::F(x);
+    return Value::F(x);
 }
 
 Vec3 XYZComponents(const Value& v)
@@ -248,7 +247,7 @@ void SetXYZComponent(Value& v, int axis, double component)
 {
     Vec3 xyz = XYZComponents(v);
     (axis == 0 ? xyz.x : axis == 1 ? xyz.y : xyz.z) = component;
-    const Type type = v.type == Type::Rotation || v.type == Type::Int3 ? v.type : Type::Vector;
+    const Type type = v.type == Type::Rotation ? v.type : Type::Vector;
     Convert(Value::V(xyz), type, &v);
 }
 
@@ -277,22 +276,7 @@ bool Convert(const Value& in, Type to, Value* out)
         if (in.type != Type::Vector) return false;
         *out = Value::R(QuatXYZ(in.v.x, in.v.y, in.v.z));
         return true;
-    case Type::Int3:
-        if (in.type == Type::Vector) {
-            *out = Value::I3(RoundHalfAway(in.v.x), RoundHalfAway(in.v.y), RoundHalfAway(in.v.z));
-            return true;
-        }
-        if (!scalar) return false;
-        {
-            const int64_t x = AsInt(in);
-            *out = Value::I3(x, x, x);
-        }
-        return true;
     case Type::Vector:
-        if (in.type == Type::Int3) {
-            *out = Value::V(in.v);
-            return true;
-        }
         if (!scalar) return false;
         {
             const double x = AsFloat(in);

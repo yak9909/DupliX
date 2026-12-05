@@ -20,8 +20,6 @@ struct Element {
     int source = -1;       // 0..7 = Layer 1..8, -1 = the effect's own layer
     double weight = 1;     // how much Modify acts on it (0..1)
     bool visible = true;
-    double q = 0;          // the Order value (0..1): Index for now
-    int s = 0;             // the step (the place in the list)
 };
 
 struct EvalResult {

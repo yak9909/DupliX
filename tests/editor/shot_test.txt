@@ -61,25 +61,25 @@ menu-click Set Position
 click
 expect-node set_position1
 fit
-expect-socket-y g in elm above in count
-expect-socket-y points1 in elm above in count
-expect-socket-y circle1 in elm above in count
+expect-socket-y g in geometry above in count_x
+expect-socket-y points1 in geometry above in count
+expect-socket-y circle1 in geometry above in count
 expect-socket-y set_position1 in geometry same out 0
 expect-socket-y set_position1 in geometry above in selection
 
-# The displayed Element sockets accept wires at their new positions.
+# The displayed Geometry sockets accept wires at their new positions.
 point circle1 out 0
 down
 move 12 0 3
-point points1 in elm
+point points1 in geometry
 up
-expect-link points1 elm from circle1
+expect-link points1 geometry from circle1
 point points1 out 0
 down
 move 12 0 3
-point g in elm
+point g in geometry
 up
-expect-link g elm from points1
+expect-link g geometry from points1
 
 point g title
 click

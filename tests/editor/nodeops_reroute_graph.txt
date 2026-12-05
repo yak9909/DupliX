@@ -1,10 +1,12 @@
-DupliX graph 6
+DupliX graph 7
 revision 1
 nextid 15
 node 1 grid 30 90 g
-in 1 count const j:5,5,1
-in 1 spacing const v:100,100,100
-in 1 elm const f:0
+in 1 count_x const i:5
+in 1 count_y const i:5
+in 1 spacing_x const f:100
+in 1 spacing_y const f:100
+in 1 geometry const f:0
 node 2 set_scale 425 65 s
 in 2 geometry link 1 0 via 5
 in 2 scale const v:1,1,1

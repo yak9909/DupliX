@@ -4,7 +4,7 @@ size 960 600
 wait 300
 # Dragging Grid Count X in Nodes preserves I1 and its wire.
 mark
-point g value count.x
+point g value count_x
 down
 move -30 0 3
 wait 100
@@ -12,7 +12,7 @@ expect-macro-value I 1 5
 up
 wait 200
 expect-macro-value I 1 5
-expect-link g count.x I1 Count | 5
+expect-link g count_x I1 Count | 5
 expect-saves 0
 
 # the Rack tab
@@ -24,7 +24,7 @@ expect-parts layer grid nodes
 
 # Dragging Grid Count X in the rack preserves I1 and its wire.
 mark
-point rack part 1 value count.x
+point rack part 1 value count_x
 down
 move 30 0 3
 wait 100
@@ -32,8 +32,8 @@ expect-macro-value I 1 5
 up
 wait 200
 expect-macro-value I 1 5
-expect-link g count.x I1 Count | 5
-point rack part 1 value count.x
+expect-link g count_x I1 Count | 5
+point rack part 1 value count_x
 down
 move -30 0 3
 wait 100
@@ -41,27 +41,27 @@ expect-macro-value I 1 5
 up
 wait 200
 expect-macro-value I 1 5
-expect-link g count.x I1 Count | 5
+expect-link g count_x I1 Count | 5
 expect-saves 0
 
 # a grid's field: M2 Spacing X typed over with 150 (the macro's wire comes off)
-point rack part 1 value spacing.x
+point rack part 1 value spacing_x
 click
 wait 150
 edit 150
 wait 200
-expect-const g spacing.x 150.0
-expect-code-has spacing: vec(150, m2
+expect-const g spacing_x 150.0
+expect-code-has spacing_x: 150, spacing_y: m2
 # a constant dragged right by 30 px: +30 (written while dragged, one undo step)
-point rack part 1 value spacing.x
+point rack part 1 value spacing_x
 down
 move 30 0 3
 wait 100
 up
 wait 200
-expect-const g spacing.x 180.0
+expect-const g spacing_x 180.0
 # Ctrl: 0.1 a pixel
-point rack part 1 value spacing.x
+point rack part 1 value spacing_x
 hold ctrl
 down
 move 30 0 3
@@ -69,39 +69,39 @@ wait 100
 up
 release ctrl
 wait 200
-expect-const g spacing.x 183.0
+expect-const g spacing_x 183.0
 
 # a vector's row, right-clicked: the menu acts on the row (Rack design 6.6). Count Y: Disconnect Macro keeps 5
-point rack part 1 value count.y
+point rack part 1 value count_y
 rclick
 wait 200
 menu-click Disconnect Macro
 wait 200
-expect-const g count.y 5
-expect-link g count.x I1 Count | 5
+expect-const g count_y 5
+expect-link g count_x I1 Count | 5
 # Spacing X: Reset (the default), its wire and the other rows as they were
-point rack part 1 value spacing.x
+point rack part 1 value spacing_x
 rclick
 wait 200
 menu-click Reset
 wait 200
-expect-const g spacing.x 100.0
-expect-link g spacing.y M2 Spacing | 100.0
+expect-const g spacing_x 100.0
+expect-link g spacing_y M2 Spacing | 100.0
 # a formula of macros typed into a field: an Expression (Spacing Y: M2 * 2)
-point rack part 1 value spacing.y
+point rack part 1 value spacing_y
 click
 wait 150
 edit Spacing * 2
 wait 200
 expect-code-has m2 * 2
-# a macro dragged from the Macros panel onto a field: wired there (Spacing Z: M3)
+# a macro dragged from the Macros panel onto Spacing X
 point macro M 3
 down
-point rack part 1 value spacing.z
+point rack part 1 value spacing_x
 wait 100
 up
 wait 200
-expect-link g spacing.z M3 Scale | 100.0
+expect-link g spacing_x M3 Scale | 100.0
 
 # the grid's Rotation Z (its orbit, made at the first value): typed, then dragged (Shift: 10 a pixel)
 point rack part 1 orbit Z

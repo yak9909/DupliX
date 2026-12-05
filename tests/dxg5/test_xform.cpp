@@ -157,9 +157,9 @@ TEST(xform_set_conv_then_read)
 {
     const std::string code =
         "a = affine(position: vec(1, 2, 3), rotation: rot(0, 0, 45))\n"
-        "s = set_conv(points(1), conv: a)\n"
+        "s = set_conv(geometry: points(1), conv: a)\n"
         "p = xform_apply(conv(), vec(2, 0, 0))\n"
-        "g = set_position(s, position: p)\n"
+        "g = s |> set_position(position: p)\n"
         "output(g)\n";
     Graph graph;
     std::vector<Diag> errors, notes;
@@ -206,11 +206,11 @@ TEST(xform_shear_reaches_output)
         "b = affine(rotation: rot(0, 0, -30))\n"
         "m = xform_mul(a, b)\n"
         "d = decompose(m)\n"
-        "p = points(1, elm: points(1))\n"
-        "s = set_conv(p, conv: m)\n"
-        "t = set_rotation(s, rotation: d.rotation)\n"
+        "p = points(1, geometry: points(1))\n"
+        "s = p |> set_conv(conv: m)\n"
+        "t = s |> set_rotation(rotation: d.rotation)\n"
         "trs = affine(position: d.position, rotation: d.rotation, scale: d.scale)\n"
-        "u = set_conv(points(1), conv: xform_mul(trs, d.L))\n"
+        "u = set_conv(geometry: points(1), conv: xform_mul(trs, d.L))\n"
         "output(merge(t, u))\n";
     std::vector<Diag> errors, notes;
     CHECK(CodeToGraph(code, Graph{}, &g, &errors, &notes));
@@ -237,7 +237,7 @@ TEST(xform_one_level_shear_to_output)
         "a = affine(position: vec(1, 2, 3), rotation: rot(0, 0, 30), scale: vec(2, 1, 1))\n"
         "b = affine(rotation: rot(0, 0, -30))\n"
         "m = xform_mul(a, b)\n"
-        "s = set_conv(points(1), conv: m)\n"
+        "s = set_conv(geometry: points(1), conv: m)\n"
         "output(s)\n";
     Graph graph;
     std::vector<Diag> errors, notes;
@@ -340,10 +340,10 @@ TEST(xform_group_default_round_trip)
 {
     const std::string code =
         "group move(geometry: geometry, transform: xform) {\n"
-        "  g = set_conv(geometry, conv: transform)\n"
+        "  g = geometry |> set_conv(conv: transform)\n"
         "  return g\n"
         "}\n"
-        "g = move(points(1))\n"
+        "g = move(geometry: points(1))\n"
         "output(g)\n";
     Graph graph, printed;
     std::vector<Diag> errors, notes;

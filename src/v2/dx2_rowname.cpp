@@ -132,7 +132,7 @@ bool ReadRow(void* row, RowInfo* r)
         const char* topic = *(const char* const*)(node + 0x70);
         if (!topic || *(const uint64_t*)(topic + 0x20) != kTag || !ReadWStr(topic + 0x38, r->topic, 16)) return false;
         const char* effect = *(const char* const*)(topic + 0x70);
-        if (!wcscmp(r->topic, L"Float3 Macros") || !wcscmp(r->topic, L"Int3 Macros")) {
+        if (!wcscmp(r->topic, L"Float3 Macros")) {
             // The slot's topic is itself inside Macros. Follow that parent to the effect row.
             wchar_t outer[16];
             if (!effect || *(const uint64_t*)(effect + 0x20) != kTag ||
@@ -156,7 +156,6 @@ int MacroOf(const RowInfo& r, dx5::MacroKind* kind)
     if (r.name[0] == L'M' && !wcscmp(r.topic, L"Macros")) digits = r.name + 1, *kind = dx5::MacroKind::Float;
     else if (r.name[0] == L'I' && !wcscmp(r.topic, L"Int Macros")) digits = r.name + 1, *kind = dx5::MacroKind::Int;
     else if (!wcsncmp(r.name, L"F3M", 3) && !wcscmp(r.topic, L"Float3 Macros")) digits = r.name + 3, *kind = dx5::MacroKind::Float3;
-    else if (!wcsncmp(r.name, L"I3M", 3) && !wcscmp(r.topic, L"Int3 Macros")) digits = r.name + 3, *kind = dx5::MacroKind::Int3;
     if (!digits || !*digits || (digits[0] == L'0') || wcslen(digits) > 2) return -1;
     int n = 0;
     for (const wchar_t* p = digits; *p; p++) {

@@ -27,26 +27,17 @@ Set-Content -Encoding utf8NoBOM $script @'
 == seed 42 ==
 clear
 code
-g = grid()
+g = grid(2, 3, f3m1.x, f3m1.y)
 output(g)
 end
-link g spacing f3m1
-link g count i3m1
 name f3m1 Probe Spacing
-name i3m1 Probe Count
 value f3m2 12.5 -6.25 30
-value i3m2 -2 7 9
 name f3m2 Direct Spacing
-name i3m2 Direct Counts
-add grid 0 300 as p
-set p spacing.x 11
-set p spacing.y 21
-set p spacing.z 31
-set p count.x 2
-set p count.y 3
-set p count.z 4
-expose p spacing
-expose p count
+add set_position 0 300 as p
+set p position.x 11
+set p position.y 21
+set p position.z 31
+expose p position
 == seed 43 ==
 uipreset Circle
 '@

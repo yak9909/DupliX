@@ -12,7 +12,6 @@ size_t Column::size() const
     case Type::Float: return f.size();
     case Type::Int:
     case Type::Bool: return i.size();
-    case Type::Int3:
     case Type::Vector: return v.size();
     case Type::Rotation: return r.size();
     case Type::Xform: return x.size();
@@ -38,7 +37,6 @@ Value Column::Get(size_t k) const
     case Type::Float: return Value::F(f[k]);
     case Type::Int: return Value::I(i[k]);
     case Type::Bool: return Value::B(i[k] != 0);
-    case Type::Int3: return Value::I3(RoundHalfAway(v[k].x), RoundHalfAway(v[k].y), RoundHalfAway(v[k].z));
     case Type::Vector: return Value::V(v[k]);
     case Type::Rotation: return Value::R(ToQuat(r[k]));
     case Type::Xform: return Value::X(x[k].data());
@@ -54,7 +52,6 @@ void Column::Set(size_t k, const Value& value)
     case Type::Float: f[k] = c.f; break;
     case Type::Int:
     case Type::Bool: i[k] = type == Type::Bool ? (c.i != 0) : c.i; break;
-    case Type::Int3:
     case Type::Vector: v[k] = c.v; break;
     case Type::Rotation: r[k] = ToRot(c.q); break;
     case Type::Xform: std::copy_n(c.x, 16, x[k].begin()); break;
@@ -70,7 +67,6 @@ void Column::Resize(size_t n, const Value& fill)
     case Type::Float: f.resize(n, c.f); break;
     case Type::Int:
     case Type::Bool: i.resize(n, c.i); break;
-    case Type::Int3:
     case Type::Vector: v.resize(n, c.v); break;
     case Type::Rotation: r.resize(n, ToRot(c.q)); break;
     case Type::Xform: {
@@ -101,15 +97,13 @@ const std::vector<BuiltinAttr>& BuiltinAttrs()
         {"source", Type::Int, Value::I(kSourceUnset)},  // read and drawn as -1 (design v5 20.3.2)
         {"visible", Type::Bool, Value::B(true)},
         {"weight", Type::Float, Value::F(1)},
-        {"q", Type::Float, Value::F(0)},
-        {"s", Type::Int, Value::I(0)},
     };
     return a;
 }
 
 bool IsOrderedAttr(const std::string& name)
 {
-    return name == "source" || name == "weight" || name == "q" || name == "s";
+    return name == "source" || name == "weight";
 }
 
 Column ReadBuiltin(const Geometry& g, const std::string& name)
@@ -166,7 +160,6 @@ void Geometry::Filter(const std::vector<char>& keep)
         case Type::Float: pick(c.f); break;
         case Type::Int:
         case Type::Bool: pick(c.i); break;
-        case Type::Int3:
         case Type::Vector: pick(c.v); break;
         case Type::Rotation: pick(c.r); break;
         case Type::Xform: pick(c.x); break;
@@ -182,12 +175,6 @@ Geometry MakePoints(size_t n)
     g.count = n;
     g.id.assign(n, 0);
     for (const BuiltinAttr& b : BuiltinAttrs()) g.attrs[b.name] = MakeColumn(b.type, n, b.dflt);
-    Column& q = g.attrs["q"];
-    Column& s = g.attrs["s"];
-    for (size_t k = 0; k < n; k++) {
-        q.f[k] = n > 1 ? (double)k / (double)(n - 1) : 0;
-        s.i[k] = (int64_t)k;
-    }
     return g;
 }
 

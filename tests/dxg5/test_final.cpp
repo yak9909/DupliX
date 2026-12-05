@@ -35,7 +35,7 @@ bool ReadF(const std::string& code, Graph* g, std::vector<Diag>* errsOut = nullp
 TEST(final_c1_multiline_formula_saved)
 {
     Graph g;
-    CHECK(ReadF("g = points(3)\nw = expr { x = index * 2\n end1 = 3\n y = sin(time) }\nh = set_position(g, vec(w.x, w.y, w.end1))\noutput(h)\n", &g));
+    CHECK(ReadF("g = points(3)\nw = expr { x = index * 2\n end1 = 3\n y = sin(time) }\nh = g |> set_position(vec(w.x, w.y, w.end1))\noutput(h)\n", &g));
     const std::string s = Serialize(g);
     Graph back;
     CHECK(Parse(s, &back));
@@ -46,8 +46,8 @@ TEST(final_c1_multiline_formula_saved)
     const auto r = Evaluate(back, CtxF());
     CHECK(r.elements.size() == 3 && r.elements[2].pos[0] == 4 && r.elements[2].pos[2] == 3);
     Graph gg;
-    CHECK(ReadF("group two(geometry: geometry) {\n  w = expr { x = index\n end = 2 }\n  h = set_position(geometry, vec(w.x, w.end, 0))\n  return h\n}\n"
-                "g = points(2)\nh = two(g)\noutput(h)\n",
+    CHECK(ReadF("group two(geometry: geometry) {\n  w = expr { x = index\n end = 2 }\n  h = geometry |> set_position(vec(w.x, w.end, 0))\n  return h\n}\n"
+                "g = points(2)\nh = g |> two()\noutput(h)\n",
                 &gg));
     Graph gb;
     CHECK(Parse(Serialize(gg), &gb));
@@ -60,15 +60,15 @@ TEST(final_c2_nested_group_edit_kept)
 {
     Graph g;
     CHECK(ReadF("group inner(geometry: geometry) {\n"
-        "  h = set_position(geometry, position * 2)\n"
+        "  h = geometry |> set_position(position * 2)\n"
         "  return h\n"
         "}\n"
         "group outer(geometry: geometry) {\n"
-        "  h = inner(geometry)\n"
+        "  h = geometry |> inner()\n"
         "  return h\n"
         "}\n"
-        "g = grid(count: vec(3, 1, 1))\n"
-        "h = outer(g)\n"
+        "g = grid(count_x: 3, count_y: 1)\n"
+        "h = g |> outer()\n"
         "output(h)\n",
                 &g));
     // open outer, then inner inside it; edit inner (position * 3) and write back outward as the editor does
@@ -111,7 +111,7 @@ TEST(final_i3_ungroup_zone)
 {
     Graph g;
     CHECK(ReadF("group z(geometry: geometry) {\n  h = each geometry {\n    position += vec(1, 0, 0)\n  }\n  return h\n}\n"
-                "g = points(2)\nk = z(g)\noutput(k)\n",
+                "g = points(2)\nk = g |> z()\noutput(k)\n",
                 &g));
     const auto before = Evaluate(g, CtxF());
     CHECK(UngroupNode(g, g.FindKey("k")->id));
@@ -137,7 +137,7 @@ TEST(final_i4_expr_block_error_line)
 TEST(final_i5_close_unchanged_keeps_text)
 {
     Graph g;
-    CHECK(ReadF("g = points(2)\nw = expr {\n  _d = index + 1\n  x = _d * _d\n}\nh = set_position(g, vec(w.x, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadF("g = points(2)\nw = expr {\n  _d = index + 1\n  x = _d * _d\n}\nh = g |> set_position(vec(w.x, 0, 0))\noutput(h)\n", &g));
     const uint32_t w = g.FindKey("w")->id;
     const std::string text = g.Find(w)->text;
     Graph in;
@@ -152,7 +152,7 @@ TEST(final_i5_close_unchanged_keeps_text)
 TEST(final_m1_macro_output_kept)
 {
     Graph g;
-    CHECK(ReadF("g = points(2)\nw = expr { x = m3 }\nh = set_position(g, vec(w.x, 0, 0))\noutput(h)\n", &g));
+    CHECK(ReadF("g = points(2)\nw = expr { x = m3 }\nh = g |> set_position(vec(w.x, 0, 0))\noutput(h)\n", &g));
     const uint32_t w = g.FindKey("w")->id;
     Graph in;
     CHECK(OpenExpression(g, w, &in));

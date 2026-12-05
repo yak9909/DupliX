@@ -111,7 +111,7 @@ TEST(formula_named_attr_bare_is_input)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(ApplyCode(g, "g = grid(count: vec(3, 1, 1))\n"
+    CHECK(ApplyCode(g, "g = grid(count_x: 3, count_y: 1)\n"
         "output(g)\n", &errs, &notes));
     const uint32_t e = AddNode(g, "expr", "e", 0, 0);
     std::string why;
@@ -123,8 +123,8 @@ TEST(formula_attr_reads_named_attribute)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(ApplyCode(g, "g = grid(count: vec(3, 1, 1), spacing: vec(1, 100, 100))\n"
-        "h = set_position(g, vec(0, 5, 0))\n"
+    CHECK(ApplyCode(g, "g = grid(count_x: 3, count_y: 1, spacing_x: 1, spacing_y: 100)\n"
+        "h = g |> set_position(vec(0, 5, 0))\n"
         "output(h)\n", &errs, &notes));
     Node* h = g.FindKey("h");
     CHECK(h != nullptr);
@@ -254,7 +254,7 @@ TEST(formula_macro_socket_code_round_trip)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(CodeToGraph("g = points(3)\nh = set_position(g, position + vec(0, m1 * 2, 0))\noutput(h)\n", Graph(), &g, &errs, &notes));
+    CHECK(CodeToGraph("g = points(3)\nh = g |> set_position(position + vec(0, m1 * 2, 0))\noutput(h)\n", Graph(), &g, &errs, &notes));
     const std::string code = GraphToCode(g);
     CHECK(code.find("m1 * 2") != std::string::npos);
     CHECK(code.find("m1: m1") == std::string::npos && code.find("expr(") == std::string::npos);
@@ -272,7 +272,7 @@ TEST(formula_macro_socket_block_round_trip)
 {
     Graph g;
     std::vector<Diag> errs, notes;
-    CHECK(CodeToGraph("g = points(3)\nw = expr(k: 3) {\n  value = k * m1\n}\nh = set_position(g, vec(w, 0, 0))\noutput(h)\n", Graph(), &g,
+    CHECK(CodeToGraph("g = points(3)\nw = expr(k: 3) {\n  value = k * m1\n}\nh = g |> set_position(vec(w, 0, 0))\noutput(h)\n", Graph(), &g,
                       &errs, &notes));
     const std::string code = GraphToCode(g);
     CHECK(code.find("expr(k: 3)") != std::string::npos);

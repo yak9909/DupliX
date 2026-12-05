@@ -1,10 +1,12 @@
-DupliX graph 6
+DupliX graph 7
 revision 1
 nextid 7
 node 1 grid 20 410 grid
-in 1 count const j:5,5,1
-in 1 spacing const v:100,100,100
-in 1 elm const f:0
+in 1 count_x const i:5
+in 1 count_y const i:5
+in 1 spacing_x const f:100
+in 1 spacing_y const f:100
+in 1 geometry const f:0
 node 2 each 50 65 each
 in 2 geometry link 1 0
 in 2 body link 3 0 via 6

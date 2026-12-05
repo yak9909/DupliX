@@ -1,20 +1,16 @@
-DupliX graph 6
+DupliX graph 7
 revision 1
 nextid 8
 macro 2 0 400 Spacing
 node 1 macro 20 40 m2 setting=2
-node 2 grid 290 35 g
-in 2 count const j:5,5,1
-in 2 spacing const v:100,100,100
-in 2 spacing.x link 1 0
-in 2 spacing.y link 1 0
-in 2 elm const f:0
-node 3 grid 290 405 g2
-in 3 count const j:5,5,1
-in 3 count.x link 1 0
-in 3 count.y link 1 0
-in 3 spacing const v:100,100,100
-in 3 elm const f:0
+node 2 transform 290 35 g
+in 2 position const v:0,0,0
+in 2 position.x link 1 0
+in 2 position.y link 1 0
+node 3 transform 290 405 g2
+in 3 rotation const v:0,0,0
+in 3 rotation.x link 1 0
+in 3 rotation.y link 1 0
 node 4 vmath 20 360 v op=add
 in 4 a const v:0,0,0
 in 4 b const v:0,0,0

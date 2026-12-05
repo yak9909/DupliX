@@ -66,7 +66,6 @@ void Evaluate()
     ctx.macro = [](int k, double) { return g_macros.At(dx5::MacroKind::Float, k)[0]; };
     ctx.intMacro = [](int k, double) { return (int64_t)g_macros.At(dx5::MacroKind::Int, k)[0]; };
     ctx.macro3 = [](int k, double) { return g_macros.Triple(dx5::MacroKind::Float3, k); };
-    ctx.intMacro3 = [](int k, double) { return g_macros.Triple(dx5::MacroKind::Int3, k); };
     ctx.layersSet = 0xff;  // the preview: every layer has something to show
     const dxg::EvalResult r = dx5::Evaluate(g_session.graph, ctx);
     g_problems = r.warnings;

@@ -3,44 +3,36 @@
 size 960 600
 wait 300
 
-# a macro wired in shows its number, name and value; a Macro node's title starts with its number
-expect-link g count.x I1 Count | 5
-expect-link g spacing.x M2 Spacing | 100.0
-expect-adapter g count yes
-
-# X / Y / Z are one vector input, a row each (Rack design 6.6): Count Z typed over, a wire dropped on a row
-point g value count.z
+# Grid has separate numeric inputs on each axis.
+expect-link g count_x I1 Count | 5
+expect-link g count_y I1 Count | 5
+expect-link g spacing_x M2 Spacing | 100.0
+point g value count_x
 click
 wait 150
-edit 2
+edit 4
 wait 200
-expect-const g count.z 2
-expect-link g count.x I1 Count | 5
+expect-const g count_x 4
+expect-link g count_y I1 Count | 5
 point i1 out 0
 down
 move 10 0 2
-point g value count.z
+point g value count_x
 up
 wait 200
-expect-link g count.z I1 Count | 5
-# typed over, the rows lose their wires one by one; with none left there is no adapter
-point g value count.x
+expect-link g count_x I1 Count | 5
+point g value count_x
 click
 wait 150
 edit 4
 wait 200
-point g value count.y
+point g value count_y
 click
 wait 150
 edit 4
 wait 200
-point g value count.z
-click
-wait 150
-edit 1
-wait 200
-expect-adapter g count no
-expect-const g count.x 4
+expect-const g count_x 4
+expect-const g count_y 4
 expect-macro-listed M 3
 expect-title i1 I1 (Count)
 
@@ -57,7 +49,6 @@ expect-menu-item Position no
 expect-menu-item Macro yes
 expect-menu-item Int Macro yes
 expect-menu-item Float3 Macro yes
-expect-menu-item Int3 Macro yes
 expect-menu-item Layer Set yes
 expect-menu-item Time yes
 expect-menu-item Seed yes
@@ -241,10 +232,10 @@ expect-title m3 M3 (Scale)
 point math1 out 0
 down
 move 10 0 2
-point g in count.x
+point g in count_x
 up
 wait 200
-expect-part g count x math1
+expect-link g count_x from math1
 point 120 430
 hold ctrl
 key a
@@ -265,9 +256,9 @@ move 10 0 2
 point math1 value a
 up
 wait 200
-expect-status g.count.x cannot vary per element (through math1)
+expect-status g.count_x cannot vary per element (through math1)
 expect-saves 0
-expect-part g count x math1
+expect-link g count_x from math1
 
 # zoomed out, a node moves wherever it is grabbed, also on the second press of a quick double click
 zoom 0.4
@@ -288,7 +279,7 @@ up
 wait 100
 expect-moved m2
 
-# A separate Grid's component menus expose whole inputs to three-component macros.
+# The numeric rows offer scalar macros and keep their own wires.
 fit
 point 650 350
 hold ctrl
@@ -301,34 +292,26 @@ click
 release alt
 expect-title last Grid
 fit
-point last value spacing.x
+point last value spacing_x
 rclick
 expect-menu-item Expose to Macro yes
-expect-menu-item Expose to Float3 Macro yes
-menu-click Expose to Float3 Macro
-expect-node f3m1
-expect-link last spacing from f3m1
-point macro F3 1
+menu-click Expose to Macro
+expect-link last spacing_x from m4
+point macro M 4
 wait 350
-expect-macro-value F3 1 100, 100, 100
-point last value count.z
+expect-macro-value M 4 100
+point last value count_y
 rclick
 expect-menu-item Expose to Int Macro yes
-expect-menu-item Expose to Int3 Macro yes
-menu-click Expose to Int3 Macro
-expect-node i3m1
-expect-link last count from i3m1
-point macro I3 1
+menu-click Expose to Int Macro
+expect-link last count_y from i2
+point macro I 2
 wait 350
-expect-macro-value I3 1 5, 5, 1
-expect-macro-value M 1 5
-expect-macro-value I 1 5
-expect-title f3m1 F3M1 (Spacing)
-expect-title i3m1 I3M1 (Count)
-point last value spacing
+expect-macro-value I 2 5
+point last value spacing_x
 rclick
 expect-menu-item Disconnect Macro yes
 menu-click Disconnect Macro
-expect-link last spacing none
-expect-const last spacing 100.0, 100.0, 100.0
+expect-link last spacing_x none
+expect-const last spacing_x 100.0
 end

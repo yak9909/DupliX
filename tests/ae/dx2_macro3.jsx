@@ -99,31 +99,26 @@
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         } else if (step === "setup") {
             var scene = fixture("Macro3", 23, 27);
-            check(field(scene.fx, 70).propertyIndex, 154, "I1 after the move");
+            check(field(scene.fx, 70).propertyIndex, 112, "I1 parameter index");
             var axes = ["X", "Y", "Z"];
             for (var k = 0; k < 8; ++k) {
                 for (var a = 0; a < 3; ++a) {
-                    var f = field(scene.fx, 110 + 5 * k + a), n = field(scene.fx, 152 + 5 * k + a);
+                    var f = field(scene.fx, 110 + 5 * k + a);
                     check(f.name, "F3M" + (k + 1) + " " + axes[a], f.matchName);
-                    check(n.name, "I3M" + (k + 1) + " " + axes[a], n.matchName);
                     check(f.value, 0, f.matchName);
-                    check(n.value, 0, n.matchName);
                 }
             }
+            check(scene.fx.property("DupliX2-0152"), null, "removed macro stream");
             scalarFixtures(scene.fx, "set");
             setTriplet(scene.fx, 110, [50, 60, 70]);
-            setTriplet(scene.fx, 152, [2, 3, 1]);
             effectControls(scene.comp);
             field(scene.fx, 3).setValue(42);  // runs the editor script and writes on the idle hook
             app.scheduleTask("app.project.numItems", 2250, false);  // wake AE after the delayed test write is due
         } else if (step === "verify") {
             var scene = current();
             triplet(scene.fx, 110, [50, 60, 70]);
-            triplet(scene.fx, 152, [2, 3, 1]);
             triplet(scene.fx, 115, [12.5, -6.25, 30]);
-            triplet(scene.fx, 157, [-2, 7, 9]);
             triplet(scene.fx, 120, [11, 21, 31]);
-            triplet(scene.fx, 162, [2, 3, 4]);
             scalarFixtures(scene.fx, "unchanged");
             render(scene.comp, 0);
             app.project.save(new File(out + "/macro3.aep"));
@@ -137,21 +132,18 @@
             log("open returned");
             var reopened = current();
             triplet(reopened.fx, 110, [50, 60, 70]);
-            triplet(reopened.fx, 152, [2, 3, 1]);
             triplet(reopened.fx, 120, [11, 21, 31]);
-            triplet(reopened.fx, 162, [2, 3, 4]);
             scalarFixtures(reopened.fx, "unchanged");
             effectControls(reopened.comp);
         } else if (step === "reopened_render") {
             var reopened = current();
             triplet(reopened.fx, 120, [11, 21, 31]);
-            triplet(reopened.fx, 162, [2, 3, 4]);
             render(reopened.comp, reopened.comp.frameDuration);
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         } else if (step === "previous") {
             // This instance opened a copy of the fixture recorded with the previous layout.
             var previous = current();
-            check(field(previous.fx, 70).propertyIndex, 154, "saved I1 after the move");
+            check(field(previous.fx, 70).propertyIndex, 112, "saved I1 parameter index");
             scalarFixtures(previous.fx, "saved");
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         } else {

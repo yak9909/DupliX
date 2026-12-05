@@ -28,7 +28,7 @@ struct Ref {
     bool geo() const { return type == Type::Geometry; }
 };
 
-const char* kReaders[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s", "pick",
+const char* kReaders[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "pick",
                           "index",    "id",       "count", "time",    "seed", "conv",
                           "world_position", "world_rotation", "world_scale"};
 bool IsReader(const std::string& s)
@@ -53,7 +53,6 @@ Value Dummy(Type t)
     switch (t) {
     case Type::Int: return Value::I(1);
     case Type::Bool: return Value::B(true);
-    case Type::Int3: return Value::I3(1, 1, 1);
     case Type::Vector: return Value::V({1, 1, 1});
     case Type::Rotation: return Value::R(Quat{});
     case Type::Xform: return Value::X(Mat4{});
@@ -89,7 +88,7 @@ using Attrs = std::map<std::string, Type>;
 const Attrs& GroupAttrs(const std::string& type)
 {
     static const std::map<std::string, Attrs> m = {
-        {"grid", {{"ix", Type::Int}, {"iy", Type::Int}, {"iz", Type::Int}, {"u", Type::Float}, {"v", Type::Float}, {"w", Type::Float}}},
+        {"grid", {{"ix", Type::Int}, {"iy", Type::Int}, {"u", Type::Float}, {"v", Type::Float}}},
         {"circle", {{"angle", Type::Float}, {"t", Type::Float}, {"normal", Type::Vector}}},
         {"line", {{"t", Type::Float}, {"normal", Type::Vector}}},
     };
@@ -173,7 +172,9 @@ public:
         std::map<std::string, uint32_t> paramNode;
         std::string geoParam;
         for (const Param& prm : s.params) {
-            Type t = WordType(prm.type.empty() ? "any" : prm.type);
+            Type t = WordType(prm.type);
+            if (t == Type::Any && !prm.type.empty() && prm.type != "any")
+                return Err(prm.pos, "unknown type '" + prm.type + "'");
             Value dflt = t == Type::Xform ? Value::X(Mat4{}) : Value::F(0);
             if (prm.dflt) {
                 Value v;
@@ -190,7 +191,7 @@ public:
             in.name = prm.name, in.type = t, in.dflt = t == Type::Geometry ? Value{} : dflt, in.structural = prm.structural;
             in.softMin = 0, in.softMax = 100;
             ins.push_back(in);
-            if (t == Type::Geometry && prm.name != "elm" && geoParam.empty()) geoParam = prm.name;
+            if (t == Type::Geometry && geoParam.empty()) geoParam = prm.name;
             const bool geo = t == Type::Geometry;
             const uint32_t id = NewNode(geo ? "param_geo" : "param", prm.name);
             g_.Find(id)->text = prm.name;
@@ -526,8 +527,8 @@ private:
             std::unique_ptr<Expr> a;
             Type at;
             if (!Rewrite(b, env, key, f, &a, &at)) return false;
-            if (!IsXYZ(at) && at != Type::Any) return Err(e.pos, "." + e.text + " needs a float3 or int3");
-            *type = XYZComponentType(at);
+            if (!IsXYZ(at) && at != Type::Any) return Err(e.pos, "." + e.text + " needs a float3");
+            *type = Type::Float;
             c->args.push_back(std::move(a));
             *out = std::move(c);
             return true;
@@ -914,7 +915,8 @@ private:
         const Expr* piped = nullptr;
         for (const auto& a : e.named)
             if (a.first == "|>") piped = a.second.get();
-        const int pipeInput = FirstGeoInput(*d);
+        const int pipeInput = d->FirstGeometryInput();
+        const int excluded = piped ? pipeInput : d->PipeOnlyInput();
         if (piped && (pipeInput < 0 || d->name == "capture"))
             return Err(e.pos, "this function takes no geometry: " + e.text + "() cannot follow |>");
         // the key: kind#key, else the one chosen for the chain's stage (AssignKeys), else the caller's
@@ -933,7 +935,7 @@ private:
                 g_.Find(id)->text = a->text;
                 continue;
             }
-            if (piped && (int)pos == pipeInput) pos++;  // the piped geometry is not counted
+            if (static_cast<int>(pos) == excluded) ++pos;
             if (pos >= d->inputs.size()) return Err(a->pos, e.text + "() takes " + std::to_string(d->inputs.size()) + " arguments");
             args.push_back({(int)pos++, a.get()});
         }
@@ -972,7 +974,8 @@ private:
                 continue;
             }
             const std::string& name = a.first;
-            const int k = d->Input(name);
+            int k = d->Input(name);
+            if (k < 0 && name == "geometry") k = d->PipeOnlyInput();
             if (k < 0) return Err(a.second->pos, e.text + "() has no input '" + a.first + "'");
             for (const auto& x : args)
                 if (x.first == k) return Err(a.second->pos, "'" + a.first + "' is given twice");
@@ -1012,7 +1015,7 @@ private:
             if (!in.context.empty()) sub.lambda.clear();
             // A nonconstant XYZ constructor can form an adapter on a three-component input.
             if (in.HasXYZComponents() && in.dims == 3 && x.second->kind == Expr::Call &&
-                (x.second->text == "vec" || (in.type == Type::Int3 && x.second->text == "int3")) &&
+                x.second->text == "vec" &&
                 x.second->args.size() == 3 && x.second->named.empty()) {
                 // each component a number, a macro or a variable (Rack design 6.6); other formulas stay an Expression
                 auto simple = [&](const Expr& c) {
@@ -1051,13 +1054,12 @@ private:
             InputSlot* s = g_.Find(id)->In(in.name);
             if (v.constant) {
                 Value c;
-                if (!Convert(v.value, InputValueType(*g_.Find(id), in.type, v.type), &c)) c = v.value;
+                if (!Convert(v.value, in.type, &c)) c = v.value;
                 s->value = c;
             } else {
                 s->link = {v.node, v.output};
             }
             if (in.name == "value") storedType = v.type;
-            if (d->name == "separate_xyz" && in.name == "vector") outType = XYZComponentType(v.type);
             if (in.type == Type::Any && (d->name == "at" || d->name == "accumulate" || d->name == "capture" || d->name == "reduce") &&
                 in.name == "value")
                 outType = v.type;
@@ -1082,7 +1084,7 @@ private:
             if (!in.context.empty()) sub.lambda.clear();
             Ref v;
             if (!Value_(*x.second, nkey + "." + x.first, sub, &v)) return false;
-            if (!TypeFits(v.type, XYZComponentType(in.type)))
+            if (!TypeFits(v.type, Type::Float))
                 return Err(x.second->pos, "type mismatch: " + x.first + " wants a number, got " + TypeName(v.type));
             if (v.field && (in.structural || !in.field)) return Err(x.second->pos, x.first + " cannot vary per element");
             argField |= v.field;
@@ -1170,13 +1172,6 @@ private:
     // ---- chains (design v5 20.5.2, 20.5.3) ----
     std::map<const Expr*, std::string> keys_;  // the key each chain stage gets (AssignKeys)
 
-    static int FirstGeoInput(const NodeDef& d)
-    {
-        for (size_t k = 0; k < d.inputs.size(); ++k)
-            if (d.inputs[k].type == Type::Geometry) return static_cast<int>(k);
-        return -1;
-    }
-
     bool IsGeoCall(const Expr& e) const
     {
         if (e.kind != Expr::Call || IsMathFunction(e.text) || e.text == "expr") return false;
@@ -1188,10 +1183,13 @@ private:
     const Expr* FirstGeoArg(const Expr& e) const
     {
         const NodeDef* d = Def(e.text);
-        const int gi = d ? FirstGeoInput(*d) : -1;
+        const int gi = d ? d->FirstGeometryInput() : -1;
         if (gi < 0) return nullptr;
         for (const auto& a : e.named)
-            if (a.first == "|>" || a.first == d->inputs[gi].name) return a.second.get();
+            if (a.first == "|>" || a.first == d->inputs[gi].name ||
+                (a.first == "geometry" && d->PipeOnlyInput() == gi && d->Input(a.first) < 0))
+                return a.second.get();
+        if (d->PipeOnlyInput() == gi) return nullptr;
         int pos = 0;
         for (const auto& a : e.args) {
             if (a->kind == Expr::Str && d->text == "name") continue;
@@ -1695,7 +1693,6 @@ private:
         for (int k = 0; k < kNumMacros; k++) g_.macros[k] = prev_.macros[k];
         for (int k = 0; k < kNumIntMacros; k++) g_.intMacros[k] = prev_.intMacros[k];
         for (int k = 0; k < kNumFloat3Macros; k++) g_.float3Macros[k] = prev_.float3Macros[k];
-        for (int k = 0; k < kNumInt3Macros; k++) g_.int3Macros[k] = prev_.int3Macros[k];
         // new nodes: columns by depth (sources on the left)
         std::map<uint32_t, int> depth;
         std::function<int(uint32_t)> D = [&](uint32_t id) -> int {

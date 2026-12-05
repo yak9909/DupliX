@@ -33,11 +33,10 @@ public:
     // The geometry wired into an input (empty if none).
     GeoPtr InputGeo(const Node& n, const std::string& input);
     // Placement inputs distinguish an unwired socket from a wired empty geometry.
-    GeoPtr InputElm(const Node& n);
-    // g with n's elm put in each entry (Place), or, when elm is a Layer or a Choose (Rack design 4.3), each entry of g
+    GeoPtr PlacementInput(const Node& n);
+    // g with n's geometry put in each entry (Place), or, when geometry is a Layer or a Choose (Rack design 4.3), each entry of g
     // made that layer (its source; no level added) or the G its Choose takes for it
-    GeoPtr PlaceElm(const Node& n, const GeoPtr& g);
-    bool UsedElm() const { return usedElm_; }
+    GeoPtr PlaceInput(const Node& n, const GeoPtr& g);
     std::string KeyPath(const Node& n) const;
 
     void Warn(const std::string& w);
@@ -93,7 +92,6 @@ private:
     const Node* outerNode_ = nullptr;
     std::string idPrefix_;         // the group node's key path
     uint64_t exec_ = 0;            // the last execution number given (NextExec)
-    bool usedElm_ = false;
 };
 
 // A built-in group's definition evaluated (dx5_groups.cpp). False if it has none.

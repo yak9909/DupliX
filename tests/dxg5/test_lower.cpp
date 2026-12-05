@@ -37,7 +37,7 @@ bool Has(const std::string& s, const char* part) { return s.find(part) != std::s
 TEST(lower_basic)
 {
     Graph g;
-    CHECK(Build("g = points(5)\ng = set_position(g, position + vec(0, sin(index * 0.3) * 20, 0))\noutput(g)\n", &g));
+    CHECK(Build("g = points(5)\ng = g |> set_position(position + vec(0, sin(index * 0.3) * 20, 0))\noutput(g)\n", &g));
     const auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 5 && r.warnings.empty());
     if (r.elements.size() == 5) CHECK_NEAR(r.elements[3].pos[1], std::sin(0.9) * 20, 1e-12);
@@ -46,7 +46,7 @@ TEST(lower_basic)
 
 TEST(selection_code_round_trip)
 {
-    const std::string code = "a = set_scale(points(3), vec(2,2,2), selection: index == 1)\noutput(a)";
+    const std::string code = "a = set_scale(geometry: points(3), vec(2,2,2), selection: index == 1)\noutput(a)";
     Graph g;
     const bool built = Build(code, &g);
     CHECK(built);
@@ -62,14 +62,14 @@ TEST(selection_rejects_old_argument)
 {
     Graph g;
     std::string error;
-    CHECK(!Build("a = set_scale(points(3), vec(2,2,2), where: index == 1)\noutput(a)", &g, &error));
+    CHECK(!Build("a = set_scale(geometry: points(3), vec(2,2,2), where: index == 1)\noutput(a)", &g, &error));
     CHECK(Has(error, "set_scale() has no input 'where'"));
 }
 
 TEST(lower_macros_and_constants)
 {
     Graph g;
-    CHECK(Build("g = points(i1)\ng = set_position(g, vec(index * m2, 6 * 2, 0))\ng = set_scale(g, 0.5)\noutput(g)\n", &g));
+    CHECK(Build("g = points(i1)\ng = g |> set_position(vec(index * m2, 6 * 2, 0))\ng = g |> set_scale(0.5)\noutput(g)\n", &g));
     const auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 3);
     if (r.elements.size() == 3) {
@@ -86,10 +86,10 @@ TEST(lower_rejects_unknown_name)
 {
     Graph g;
     std::string e;
-    CHECK(!Build("g = points(3)\ng2 = set_position(g, vec(ix, 0, 0))\noutput(g2)\n", &g, &e));
+    CHECK(!Build("g = points(3)\ng2 = g |> set_position(vec(ix, 0, 0))\noutput(g2)\n", &g, &e));
     CHECK(Has(e, "2: ") && Has(e, "unknown name 'ix'"));
     // a group that keeps ix makes it known (Task 7); a store does now
-    CHECK(Build("g = points(3)\ng = store(g, \"ix\", index)\ng2 = set_position(g, vec(ix, 0, 0))\noutput(g2)\n", &g, &e));
+    CHECK(Build("g = points(3)\ng = g |> store(\"ix\", index)\ng2 = g |> set_position(vec(ix, 0, 0))\noutput(g2)\n", &g, &e));
 }
 
 TEST(lower_rejects_field_in_variable)
@@ -114,9 +114,9 @@ TEST(lower_rejects_type)
 {
     Graph g;
     std::string e;
-    CHECK(!Build("g = points(3)\nh = set_position(g, true)\n", &g, &e));
+    CHECK(!Build("g = points(3)\nh = g |> set_position(true)\n", &g, &e));
     CHECK(Has(e, "type mismatch"));
-    CHECK(!Build("g = points(3)\nh = set_position(points(2), g)\n", &g, &e));
+    CHECK(!Build("g = points(3)\nh = set_position(geometry: points(2), g)\n", &g, &e));
     CHECK(!Build("output(5)\n", &g, &e));
 }
 
@@ -124,14 +124,14 @@ TEST(lower_rejects_loop)
 {
     Graph g;
     std::string e;
-    CHECK(!Build("a = set_position(b, vec(1, 0, 0))\nb = set_position(a, vec(1, 0, 0))\n", &g, &e));
+    CHECK(!Build("a = b |> set_position(vec(1, 0, 0))\nb = a |> set_position(vec(1, 0, 0))\n", &g, &e));
     CHECK(Has(e, "unknown name 'b'"));
     CHECK(!Build("output(points(1))\noutput(points(2))\n", &g, &e) && Has(e, "Output"));
 }
 
 TEST(reapply_keeps_keys)
 {
-    const std::string code = "s = points(4)\ns = set_scale(s, vec(2, 2, 2))\noutput(s)\n";
+    const std::string code = "s = points(4)\ns = s |> set_scale(vec(2, 2, 2))\noutput(s)\n";
     Graph a, b;
     std::vector<Diag> notes;
     CHECK(Build(code, &a, nullptr, &notes));
@@ -154,14 +154,14 @@ TEST(reapply_keeps_keys)
 TEST(capture_syntax)
 {
     Graph g;
-    CHECK(Build("g = points(3)\ng = set_position(g, vec(index, 0, 0))\nb = g.position\ng = set_position(g, vec(0, 0, 0))\n"
-                "g = store(g, \"old\", b)\ng = set_position(g, old)\noutput(g)\n",
+    CHECK(Build("g = points(3)\ng = g |> set_position(vec(index, 0, 0))\nb = g.position\ng = g |> set_position(vec(0, 0, 0))\n"
+                "g = g |> store(\"old\", b)\ng = g |> set_position(old)\noutput(g)\n",
                 &g));
     const auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 3);
     if (r.elements.size() == 3) CHECK_NEAR(r.elements[2].pos[0], 2, 0);
     Graph h;
-    CHECK(Build("g = points(2)\ng_b, b = capture(g, index * 3)\nh = set_position(g_b, vec(b, 0, 0))\noutput(h)\n", &h));
+    CHECK(Build("g = points(2)\ng_b, b = capture(g, index * 3)\nh = g_b |> set_position(vec(b, 0, 0))\noutput(h)\n", &h));
     const auto s = Evaluate(h, Ctx());
     CHECK(s.elements.size() == 2 && s.elements[1].pos[0] == 3);
 }
@@ -169,8 +169,8 @@ TEST(capture_syntax)
 TEST(lambda_and_at)
 {
     Graph g;
-    CHECK(Build("p = (e) => e.index * 10\ng = points(3)\ng = set_position(g, vec(p, 0, 0))\n"
-                "h = set_position(g, vec(position.x, at(g, index - 1).position.x, 0))\noutput(h)\n",
+    CHECK(Build("p = (e) => e.index * 10\ng = points(3)\ng = g |> set_position(vec(p, 0, 0))\n"
+                "h = g |> set_position(vec(position.x, at(g, index - 1).position.x, 0))\noutput(h)\n",
                 &g));
     const auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 3);
@@ -186,9 +186,9 @@ TEST(lambda_and_at)
 TEST(each_if_once)
 {
     Graph g;
-    CHECK(Build("g = points(3)\ng = set_scale(g, vec(0.8, 0.8, 0.8), selection: index == 0)\nh = each g {\n"
+    CHECK(Build("g = points(3)\ng = g |> set_scale(vec(0.8, 0.8, 0.8), selection: index == 0)\nh = each g {\n"
                 "  if scale.x < 1 {\n    scale *= 2\n    position += vec(1, 0, 0)\n  }\n  old = position\n"
-                "  position = vec(9, 0, 0)\n  store(\"was\", old)\n}\nk = set_position(h, was)\noutput(k)\n",
+                "  position = vec(9, 0, 0)\n  store(\"was\", old)\n}\nk = h |> set_position(was)\noutput(k)\n",
                 &g));
     const auto r = Evaluate(g, Ctx());
     CHECK(r.elements.size() == 3);

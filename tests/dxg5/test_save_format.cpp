@@ -14,7 +14,7 @@ TEST(save_format_requires_current_version)
     Graph parsed;
     CHECK(Parse(saved, &parsed));
     CHECK(Serialize(parsed) == saved);
-    for (int version : {-1, 0, 1, 2, 3, 4, 5, 7, 999}) {
+    for (int version : {-1, 0, 1, 2, 3, 4, 5, 6, 8, 999}) {
         Graph untouched = original;
         std::string error;
         const std::string header = "DupliX graph " + std::to_string(version);

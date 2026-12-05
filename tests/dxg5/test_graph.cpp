@@ -88,7 +88,7 @@ TEST(graph_level_and_space_round_trip)
     const uint32_t i = AddNode(g, "index", "i", 0, 200);
     const uint32_t s = AddNode(g, "set_position", "s", 200, 100);
     const uint32_t o = AddNode(g, "output", "out", 400, 100);
-    g.Find(h)->In("elm")->link = {c, 0};
+    g.Find(h)->In("geometry")->link = {c, 0};
     g.Find(i)->setting = 3;
     g.Find(i)->level = "h..c";
     g.Find(s)->In("geometry")->link = {h, 0};
@@ -144,7 +144,7 @@ TEST(graph_keeps_unknown_node)
 TEST(serialized_quat_from_tiny_components_reads)
 {
     Graph g;
-    const std::string code = "p = points(1)\nturn = set_rotation(p, quat(5e-324,5e-324,0,0))\noutput(turn)\n";
+    const std::string code = "p = points(1)\nturn = p |> set_rotation(quat(5e-324,5e-324,0,0))\noutput(turn)\n";
     const bool lowered = CodeToGraph(code, Graph{}, &g, nullptr, nullptr);
     CHECK(lowered);
     if (!lowered) return;
@@ -202,13 +202,13 @@ TEST(depth_change_kinds)
     Graph g;
     std::vector<Diag> errs, notes;
     const std::string code =
-        "group ring2(elm: geometry) {\n  p = points(4, elm: elm)\n  q = set_position(p, vec(100 * index, 0, 0))\n  return q\n}\n"
-        "group lift(geometry: geometry) {\n  a = grid(elm: geometry)\n  return a\n}\n"
-        "group keep(geometry: geometry) {\n  a = set_opacity(geometry, 0.5)\n  b = orbit(a, rotation: vec(0, 0, 10))\n  return b\n}\n"
-        "group squash(geometry: geometry) {\n  a = grid(elm: geometry)\n  b = flatten(a)\n  return b\n}\n"
-        "a = points(2)\nb = grid(elm: a)\nc = circle()\nd = place(elm: c, template: b)\ne = set_position(d, vec(0, 0, 0))\n"
-        "f = store(e, \"n\", 1)\ng = delete(f, selection: false)\nh = orbit(g)\ni = flatten(h)\nj = merge(i, a)\n"
-        "k = ring2()\nl = lift(j)\nm = keep(l)\nn = squash(m)\no = merge(n, k)\noutput(o)\n";
+        "group ring2(geometry: geometry) {\n  p = points(4, geometry: geometry)\n  q = p |> set_position(vec(100 * index, 0, 0))\n  return q\n}\n"
+        "group lift(geometry: geometry) {\n  a = grid(geometry: geometry)\n  return a\n}\n"
+        "group keep(geometry: geometry) {\n  a = geometry |> set_opacity(0.5)\n  b = a |> orbit(rotation: vec(0, 0, 10))\n  return b\n}\n"
+        "group squash(geometry: geometry) {\n  a = grid(geometry: geometry)\n  b = a |> flatten()\n  return b\n}\n"
+        "a = points(2)\nb = grid(geometry: a)\nc = circle()\nd = place(geometry: c, template: b)\ne = d |> set_position(vec(0, 0, 0))\n"
+        "f = e |> store(\"n\", 1)\ng = f |> delete(selection: false)\nh = g |> orbit()\ni = h |> flatten()\nj = merge(i, a)\n"
+        "k = ring2()\nl = j |> lift()\nm = l |> keep()\nn = m |> squash()\no = merge(n, k)\noutput(o)\n";
     CHECK(CodeToGraph(code, Graph(), &g, &errs, &notes));
     for (const auto& e : errs) std::printf("  line %d: %s\n", e.pos.line, e.msg.c_str());
     auto depth = [&](const char* key) {

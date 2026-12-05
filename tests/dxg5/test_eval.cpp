@@ -60,8 +60,12 @@ TEST(float3_macro_drives_spacing)
 {
     B b;
     const uint32_t grid = b.Add("grid"), out = b.Add("output");
-    b.Set(grid, "count", Value::I3(2, 2, 1));
-    CHECK(LinkMacroK(b.g, grid, "spacing", MacroKind::Float3, 2));
+    b.Set(grid, "count_x", Value::I(2));
+    b.Set(grid, "count_y", Value::I(2));
+    const uint32_t axes = b.Add("separate_xyz");
+    CHECK(LinkMacroK(b.g, axes, "vector", MacroKind::Float3, 2));
+    b.Wire(axes, grid, "spacing_x", 0);
+    b.Wire(axes, grid, "spacing_y", 1);
     b.Wire(grid, out, "geometry");
     EvalContext ctx;
     ctx.macro3 = [](int k, double) { return k == 2 ? Vec3{50, 60, 70} : Vec3{}; };
@@ -73,16 +77,17 @@ TEST(float3_macro_drives_spacing)
     }
 }
 
-TEST(int3_macro_drives_count)
+TEST(int_macros_drive_grid_counts)
 {
     B b;
     const uint32_t grid = b.Add("grid"), out = b.Add("output");
-    CHECK(LinkMacroK(b.g, grid, "count", MacroKind::Int3, 2));
+    CHECK(LinkMacro(b.g, grid, "count_x", true, 2));
+    CHECK(LinkMacro(b.g, grid, "count_y", true, 3));
     b.Wire(grid, out, "geometry");
     EvalContext ctx;
-    ctx.intMacro3 = [](int k, double) { return k == 2 ? Vec3{2.5, 2.6, 0.6} : Vec3{}; };
+    ctx.intMacro = [](int k, double) { return k == 2 ? 3 : 2; };
     const auto r = Evaluate(b.g, ctx);
-    CHECK(r.elements.size() == 9 && r.warnings.empty());
+    CHECK(r.elements.size() == 6 && r.warnings.empty());
 }
 
 TEST(float3_macro_drives_rotation)
@@ -92,7 +97,7 @@ TEST(float3_macro_drives_rotation)
     b.Wire(points, rotate, "geometry");
     b.Wire(rotate, out, "geometry");
     CHECK(LinkMacroK(b.g, rotate, "rotation", MacroKind::Float3, 0));
-    CHECK(!LinkMacroK(b.g, rotate, "rotation", MacroKind::Int3, 0));
+    CHECK(!LinkMacroK(b.g, rotate, "rotation", MacroKind::Int, 0));
     EvalContext ctx;
     ctx.macro3 = [](int k, double) { return k == 0 ? Vec3{0, 90, 0} : Vec3{}; };
     const auto r = Evaluate(b.g, ctx);
@@ -106,7 +111,7 @@ TEST(vector_into_rotation)
 {
     Graph g;
     std::vector<Diag> errors, notes;
-    CHECK(CodeToGraph("r = set_rotation(points(1), vec(0, 0, 90))\noutput(r)\n", Graph(), &g, &errors, &notes));
+    CHECK(CodeToGraph("r = set_rotation(geometry: points(1), vec(0, 0, 90))\noutput(r)\n", Graph(), &g, &errors, &notes));
     const Node* rotation = g.FindKey("r");
     if (!rotation) return;
     const auto result = Evaluate(g, Ctx());
@@ -200,7 +205,7 @@ TEST(rotation_noncanonical_vec_keeps_whole_wire)
     ctx.macro = [](int, double) { return 10.0; };
     for (const Vec3 angles : {Vec3{10, 120, 0}, Vec3{10, 90, 30}}) {
         Graph g;
-        const std::string code = "r = set_rotation(points(1), vec(m1, " + Num(angles.y) + ", " + Num(angles.z) + "))\noutput(r)\n";
+        const std::string code = "r = set_rotation(geometry: points(1), vec(m1, " + Num(angles.y) + ", " + Num(angles.z) + "))\noutput(r)\n";
         CHECK(CodeToGraph(code, Graph(), &g, nullptr, nullptr));
         const Node* output = g.OutputNode();
         const Node* node = output ? g.Find(output->In("geometry")->link.from) : nullptr;
@@ -222,7 +227,7 @@ TEST(rotation_rejects_named_axis_arguments)
 {
     Graph g;
     std::vector<Diag> errors;
-    CHECK(!CodeToGraph("r = set_rotation(points(1), rotation.x: m1)\noutput(r)\n",
+    CHECK(!CodeToGraph("r = set_rotation(geometry: points(1), rotation.x: m1)\noutput(r)\n",
                        Graph(), &g, &errors, nullptr));
     CHECK(!errors.empty() && errors[0].msg.find("found ':'") != std::string::npos);
 }
@@ -230,7 +235,7 @@ TEST(rotation_rejects_named_axis_arguments)
 TEST(rotation_vec_parts_at_gimbal_lock)
 {
     Graph g;
-    CHECK(CodeToGraph("r = set_rotation(points(1), vec(10, 90, m1))\noutput(r)\n",
+    CHECK(CodeToGraph("r = set_rotation(geometry: points(1), vec(10, 90, m1))\noutput(r)\n",
                       Graph(), &g, nullptr, nullptr));
     const Node* output = g.OutputNode();
     const Node* r = output ? g.Find(output->In("geometry")->link.from) : nullptr;

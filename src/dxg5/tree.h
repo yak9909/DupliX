@@ -65,11 +65,11 @@ GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified,
 // ---- pick (design v5 20.6.2) ----
 // The visible content candidate floormod(pick, n) of `cands` gives: its entry c's visible content with c's transform and
 // attributes (not pick) layered inside, c's own ID and a merge's function left out of the path; `leaf` true when c is
-// a leaf (then `asLeaf` holds c's row, to layer onto the entry itself). Ordered attributes (source, weight, q, s) c
+// a leaf (then `asLeaf` holds c's row, to layer onto the entry itself). Ordered attributes (source and weight) c
 // set carry `exec`. n = 0: an empty G.
 GeoPtr PickContent(const GeoPtr& cands, int64_t pick, uint64_t exec, bool* leaf, Geometry* asLeaf);
 // Writes pick on the view's selected rows and remakes their visible content from their candidates (once per
-// candidate, shared). A row with no elm (a leaf) only takes the attribute.
+// candidate, shared). A row with no child (a leaf) only takes the attribute.
 GeoPtr WritePick(const GeoPtr& g, const LevelView& v, const std::vector<int64_t>& pick, const std::vector<char>& sel,
                  uint64_t exec);
 

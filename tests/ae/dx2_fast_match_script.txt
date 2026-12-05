@@ -3,41 +3,41 @@
 == seed 11 ==
 code
 p = points(count: 1)
-r = set_rotation(p, rot(25, -30, 10))
-q = set_position(r, vec(0, -10, 0))
+r = p |> set_rotation(rot(25, -30, 10))
+q = r |> set_position(vec(0, -10, 0))
 output(q)
 end
 == seed 12 ==
 code
 p = points(count: 1)
-r = set_rotation(p, rot(0, 60, 0))
-q = set_position(r, vec(40, 20, -150))
+r = p |> set_rotation(rot(0, 60, 0))
+q = r |> set_position(vec(40, 20, -150))
 output(q)
 end
 == seed 13 ==
 code
 p = points(count: 1)
-r = set_rotation(p, rot(-40, 0, 0))
-q = set_position(r, vec(-60, 30, 300))
+r = p |> set_rotation(rot(-40, 0, 0))
+q = r |> set_position(vec(-60, 30, 300))
 output(q)
 end
 == seed 15 ==
 # case 4's reference: one element from Layer 1 (one Source: drawn from its own pixels). Picked by a Choose of a
-# Layer in the elm (Rack design 4, 12/01): the layer must be checked out from the Layer node alone
+# Layer in the geometry (Rack design 4, 12/01): the layer must be checked out from the Layer node alone
 code
 c = choose(layer(1), layer(), index: index_table("0"))
-p = points(count: 1, elm: c)
-r = set_rotation(p, rot(20, -25, 5))
+p = points(count: 1, geometry: c)
+r = p |> set_rotation(rot(20, -25, 5))
 output(r)
 end
 == seed 16 ==
 # case 4: the same and one of this layer's far outside the picture (two Sources: side by side in one image)
 code
 p = points(count: 1)
-a = set_source(p, 0)
-r = set_rotation(a, rot(20, -25, 5))
+a = p |> set_source(0)
+r = a |> set_rotation(rot(20, -25, 5))
 o = points(count: 1)
-f = set_position(o, vec(5000, 0, 0))
+f = o |> set_position(vec(5000, 0, 0))
 m = merge(r, f)
 output(m)
 end
@@ -45,16 +45,16 @@ end
 # case 5 (Canvas: Fit Copies): outside the comp-sized frame
 code
 p = points(count: 1)
-r = set_rotation(p, rot(0, 0, 20))
-q = set_position(r, vec(330, 40, 0))
+r = p |> set_rotation(rot(0, 0, 20))
+q = r |> set_position(vec(330, 40, 0))
 output(q)
 end
 == seed 18 ==
 # case 6 (motion blur): X from M1 (keyed by the test)
 code
 p = points(count: 1)
-r = set_rotation(p, rot(0, 0, 15))
-q = set_position(r, vec(m1, 0, 0))
+r = p |> set_rotation(rot(0, 0, 15))
+q = r |> set_position(vec(m1, 0, 0))
 output(q)
 end
 == seed 19 ==
@@ -66,7 +66,7 @@ end
 == seed 14 ==
 code
 p = points(count: 1)
-r = set_rotation(p, rot(10, 20, 30))
-q = set_position(r, vec(0, 0, 0))
+r = p |> set_rotation(rot(10, 20, 30))
+q = r |> set_position(vec(0, 0, 0))
 output(q)
 end

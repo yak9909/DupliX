@@ -80,7 +80,7 @@ bool IsMathFunction(const std::string& n)
 {
     static const char* fns[] = {"sin",  "cos",   "tan", "asin",  "acos",   "atan2",     "sqrt",     "abs",     "floor",
                                 "ceil", "round", "min", "max",   "clamp",  "mix",       "smoothstep", "len",   "normalize",
-                                "dot",  "cross", "vec", "int3", "rot",   "inverse", "floordiv", "rot_mul",  "rot_apply", "sep_x",
+                                "dot",  "cross", "vec", "rot",   "inverse", "floordiv", "rot_mul",  "rot_apply", "sep_x",
                                 "sep_y", "sep_z", "quat"};
     for (const char* f : fns)
         if (n == f) return true;

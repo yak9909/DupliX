@@ -3,8 +3,8 @@ fit
 wait 200
 
 # The loaded fixture has an adapter on each of these two inputs.
-expect-adapter g spacing yes
-expect-adapter g2 count yes
+expect-adapter g position yes
+expect-adapter g2 rotation yes
 shot nodes build/test/editor/shots/b2_grid_count.png
 expect-file build/test/editor/shots/b2_grid_count.png
 
@@ -12,39 +12,40 @@ expect-file build/test/editor/shots/b2_grid_count.png
 point v out 0
 down
 move 10 0 2
-point g2 in count
+point g2 in rotation
 up
-expect-adapter g2 count no
-expect-code-has g2 = grid(count: v
+expect-adapter g2 rotation no
+expect-code-has g2 = transform(rotation: v
 
 # The whole socket connects a scalar and keeps the adapter in.
 point m out 0
 down
 move 10 0 2
-point g2 in spacing
-expect-popout g2 spacing no
+point g2 in position
+expect-popout g2 position no
 up
-expect-adapter g2 spacing no
-expect-code-has spacing: m)
-expect-part g2 spacing x none
-expect-part g2 spacing y none
-expect-part g2 spacing z none
+expect-adapter g2 position no
+expect-link g2 position from m
+expect-code-has position: m
+expect-part g2 position x none
+expect-part g2 position y none
+expect-part g2 position z none
 shot nodes build/test/editor/shots/b1f_whole.png
 
 # A linked whole socket hides the component rows.
 point m2 out 0
 down
 move 10 0 2
-point g2 in spacing.z
-expect-popout g2 spacing no
+point g2 in position.z
+expect-popout g2 position no
 point 900 800
 up
 expect-menu-levels 1
 key esc
-expect-adapter g2 spacing no
+expect-adapter g2 position no
 
 # Lift the whole wire so the component rows are available again.
-point g2 in spacing
+point g2 in position
 down
 point 900 800
 up
@@ -54,68 +55,68 @@ point m out 0
 down
 move 10 0 2
 point 900 800
-expect-popout g2 spacing no
-point g2 in spacing.x
-expect-popout g2 spacing yes
-expect-popout g spacing no
+expect-popout g2 position no
+point g2 in position.x
+expect-popout g2 position yes
+expect-popout g position no
 shot nodes build/test/editor/shots/b1f_popout.png
-point g2 in spacing
-expect-popout g2 spacing no
-point g2 in spacing.x
-expect-popout g2 spacing yes
+point g2 in position
+expect-popout g2 position no
+point g2 in position.x
+expect-popout g2 position yes
 up
-expect-popout g2 spacing no
-expect-adapter g2 spacing yes
-expect-part g2 spacing x m
-expect-part g2 spacing y none
-expect-part g2 spacing z none
+expect-popout g2 position no
+expect-adapter g2 position yes
+expect-part g2 position x m
+expect-part g2 position y none
+expect-part g2 position z none
 
 # An existing adapter exposes one socket per part.
 point m2 out 0
 down
 move 10 0 2
-point g2 in spacing.y
+point g2 in position.y
 up
-expect-part g2 spacing x m
-expect-part g2 spacing y m2
-expect-part g2 spacing z none
+expect-part g2 position x m
+expect-part g2 position y m2
+expect-part g2 position z none
 
 # At 3x, the top of the loaded adapter is outside both socket snap radii.
 point m out 0
 down
 move 10 0 2
 zoom 3
-point g adapter-top spacing
+point g adapter-top position
 up
 expect-no-menu
-expect-part g spacing x m2
-expect-part g spacing y m2
-expect-part g spacing z none
+expect-part g position x m2
+expect-part g position y m2
+expect-part g position z none
 fit
 
-# A vector dropped on the other Grid's Count remains one wire.
-expect-adapter g count no
+# A vector dropped on the other Transform's Rotation remains one wire.
+expect-adapter g rotation no
 point v out 0
 down
 move 10 0 2
-point g in count
-expect-popout g count no
+point g in rotation
+expect-popout g rotation no
 up
-expect-adapter g count no
-expect-code-has g = grid(count: v,
+expect-adapter g rotation no
+expect-link g rotation from v
 
 # Only the name socket replaces a whole vector wire.
 point m out 0
 down
 move 10 0 2
-point g in count
-expect-popout g count no
+point g in rotation
+expect-popout g rotation no
 up
-expect-adapter g count no
-expect-code-has g = grid(count: m,
-expect-part g count x none
-expect-part g count y none
-expect-part g count z none
+expect-adapter g rotation no
+expect-link g rotation from m
+expect-part g rotation x none
+expect-part g rotation y none
+expect-part g rotation z none
 
 # A two-dimensional input has no popout.
 point m out 0
@@ -156,7 +157,7 @@ down
 point 900 800
 up
 expect-adapter t scale no
-expect-code-lacks t = transform(g, scale:
+expect-code-lacks t = g |> transform(scale:
 
 # The value box of an unwired 2D input also uses the whole input.
 point m out 0
@@ -165,34 +166,34 @@ move 10 0 2
 point t value scale.y
 up
 expect-adapter t scale no
-expect-code-has t = transform(g, scale: m)
+expect-code-has t = g |> transform(scale: m)
 expect-file build/test/editor/shots/b1f_popout.png
 expect-file build/test/editor/shots/b1f_whole.png
 
-# The Count name socket takes over from the temporary Spacing adapter.
-point g2 in spacing.x
+# The Rotation name socket takes over from the temporary Position adapter.
+point g2 in position.x
 down
 point 900 800
 up
-point g2 in spacing.y
+point g2 in position.y
 down
 point 900 800
 up
-expect-adapter g2 spacing no
+expect-adapter g2 position no
 
 point m2 out 0
 down
 move 10 0 2
-point g2 in spacing.x
-expect-popout g2 spacing yes
-point g2 in count
-expect-popout g2 spacing no
+point g2 in position.x
+expect-popout g2 position yes
+point g2 in rotation
+expect-popout g2 position no
 up
-expect-adapter g2 count no
-expect-code-has g2 = grid(count: m2
-expect-adapter g2 spacing no
+expect-adapter g2 rotation no
+expect-link g2 rotation from m2
+expect-adapter g2 position no
 
-# Move Math A just below Grid's open Spacing adapter.
+# Move Math A just below Transform's open Position adapter.
 zoom 1
 point m title
 down
@@ -202,13 +203,13 @@ up
 point m2 out 0
 down
 move 10 0 2
-point g2 in spacing.z
-expect-popout g2 spacing yes
+point g2 in position.z
+expect-popout g2 position yes
 point m in a
-expect-popout g2 spacing no
+expect-popout g2 position no
 up
 expect-link m a M2 Spacing | 100.0
-expect-adapter g2 spacing no
+expect-adapter g2 position no
 
 # The value box of an unwired 3D input uses the whole input.
 expect-adapter t position no

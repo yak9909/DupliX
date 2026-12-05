@@ -94,7 +94,6 @@ int SocketPriority(Type type)
     switch (type) {
     case Type::Geometry: return 6;
     case Type::Color: return 5;
-    case Type::Int3:
     case Type::Vector:
     case Type::Rotation: return 4;
     case Type::Float: return 3;
@@ -106,7 +105,7 @@ int SocketPriority(Type type)
 
 bool WireTypesFit(Type from, Type declared, Type mathType, int axis)
 {
-    if (axis >= 0) return TypeFits(from, XYZComponentType(declared));
+    if (axis >= 0) return TypeFits(from, Type::Float);
     return TypeFits(from, declared) && (declared == Type::Geometry || TypeFits(from, mathType, true));
 }
 

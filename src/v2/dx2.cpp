@@ -175,23 +175,22 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
         // the default graph's Count, Spacing and Scale (design v4 1.2): it draws without a write
         b.Float(MacroParam(k), nm, -1000000, 1000000, 0, 100, dx5::MacroDefault(k));
     }
-    for (dx5::MacroKind kind : kMacro3Kinds) {
-        const bool integer = kind == dx5::MacroKind::Int3;
+    {
+        constexpr dx5::MacroKind kind = dx5::MacroKind::Float3;
         const dx5::MacroDef& def = dx5::MacroDefFor(kind);
-        b.Topic(Macro3Topic(kind), integer ? "Int3 Macros" : "Float3 Macros", false);
+        b.Topic(P_F3_TOPIC, "Float3 Macros", false);
         for (int k = 0; k < def.count; ++k) {
-            const int slot = Macro3Group(kind, k);
+            const int slot = Float3Group(k);
             snprintf(nm, sizeof(nm), "%s%d", def.titlePrefix, k + 1);
             b.Topic(slot, nm, false);
             for (int axis = 0; axis < 3; ++axis) {
                 snprintf(nm, sizeof(nm), "%s%d %c", def.titlePrefix, k + 1, 'X' + axis);
                 const int at = MacroValueParam(kind, k, axis);
-                if (integer) b.Slider(at, nm, -1000000, 1000000, 0, 100, 0);
-                else b.Float(at, nm, -1000000, 1000000, -100, 100, 0);
+                b.Float(at, nm, -1000000, 1000000, -100, 100, 0);
             }
             b.End(slot + kMacro3SlotSize - 1);
         }
-        b.End(Macro3TopicEnd(kind));
+        b.End(P_F3_TOPIC_END);
     }
     b.End(P_MACRO_TOPIC_END);
 
