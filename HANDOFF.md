@@ -4,7 +4,7 @@
 
 ### 今どこまで
 
-- **12/05 夜の依頼（いま進めている）: 設計書と助言者の思想の照合。** 助言者の会話記録は利用者の手元にあり、GitHub に入れない。まとめは `.superpowers/design-merge/jogensha-shisou.md`、照合の結果は同じフォルダーの `jogensha-check.md`（どちらも git の対象外）。照合の結果は利用者に報告済みで、設計書と decisions はまだ変えていない。利用者の補足（12/05 夜）: pick・level・Iterate は助言者の案出しの段階で、よりよい案を採る。それを受けて `jogensha-check.md` の「案出しの段階のもの」に勧めを書いた。次の 1 手: 勧め（K の参照を merge に広げる、B のレーンかまとめる案か、C は Zone のまま）と、残りの食い違い（D・F・L・G・G2・H・I・J）への利用者の回答を待つ。承認まで設計書・decisions・計画は変えない。計画 B の Task 9 はその後。
+- **12/05 夜の依頼（いま進めている）: 設計書と助言者の思想の照合。** 助言者の会話記録は利用者の手元にあり、GitHub に入れない。まとめは `.superpowers/design-merge/jogensha-shisou.md`、照合の結果は同じフォルダーの `jogensha-check.md`（どちらも git の対象外）。照合の結果は利用者に報告済みで、設計書と decisions はまだ変えていない。利用者の補足（12/05 夜）: pick・level・Iterate は助言者の案出しの段階で、よりよい案を採る。それを受けて `jogensha-check.md` の「案出しの段階のもの」に勧めを書いた。そのあと、利用者の図との照らし合わせと、設計書の細かい機能の調査（M・N・R・S・U・V）も同じファイルに書いて報告済み。次の 1 手: 勧め（K の参照を merge に広げる、B のレーンかまとめる案か、C は Zone のまま、Q は設計書のまま）と、食い違い（D・F・L・G・G2・H・I・J・M・N・R・S・U・V）への利用者の回答を待つ。承認まで設計書・decisions・計画は変えない。計画 B の Task 9 はその後。
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
 - 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
