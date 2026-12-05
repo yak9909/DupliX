@@ -155,11 +155,16 @@ std::string Evaluator::LevelRef(const Node& n) const
     return one(n.level.substr(0, dots)) + ".." + one(n.level.substr(dots + 2));
 }
 
-bool Evaluator::ViewFor(const Node& n, const GeoPtr& g, LevelView* view)
+std::string Evaluator::CallLevelRef() const
+{
+    return outer_ && outerNode_ && !outerNode_->level.empty() ? outer_->LevelRef(*outerNode_) : std::string();
+}
+
+bool Evaluator::ViewFor(const Node& n, const GeoPtr& g, LevelView* view, bool callLevel)
 {
     view->flat = g;
-    if (n.level.empty()) return true;
-    const std::string ref = LevelRef(n);
+    const std::string ref = !n.level.empty() ? LevelRef(n) : callLevel ? CallLevelRef() : std::string();
+    if (ref.empty()) return true;
     std::string why;
     if (!ResolveLevel(*g, ref, &why)) {
         Warn(n.key + ": " + why);
@@ -567,7 +572,7 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         // the level the node works on (design v5 20.4.1): its entries as one level, written back after
         const GeoPtr input = InputGeo(n, "geometry");
         LevelView view;
-        if (!ViewFor(n, input, &view)) return input;
+        if (!ViewFor(n, input, &view, true)) return input;
         const GeoPtr base = view.flat;
         auto g = std::make_shared<Geometry>(*base);
         const size_t cnt = g->count;

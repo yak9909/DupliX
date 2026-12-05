@@ -3,6 +3,7 @@
 // only kFormatVersion is accepted.
 #pragma once
 
+#include <climits>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -150,6 +151,13 @@ std::string TypeWord(Type t);
 Type WordType(const std::string& w);
 // The table entry of a node type in this graph: a basic node or built-in group (FindDef), else the user's group.
 const NodeDef* DefFor(const Graph& g, const std::string& type);
+
+constexpr int kNotGG = INT_MIN;  // not a G -> G call (no geometry input, or geometry out of other kinds)
+// How a G -> G call changes the tree's depth (design v5 20.6.1): +1 Generator (points, repeat, place, placements and
+// groups made of them), 0 Set (Set nodes, store, capture, delete, sort, shuffle, the pick Set, orbit, each), -1 Flatten
+// (flatten; Output and flatten(levels:) count -1 here, the representative value). merge is 0. A group: the sum along
+// its body from the first geometry input to the output; kNotGG when that path does not exist. Morph, Pair, iterate: kNotGG.
+int DepthChange(const Graph& g, const Node& n);
 
 // `want` if no node has it, else want_2, want_3, ...
 std::string UniqueKey(const Graph& g, const std::string& want);

@@ -334,6 +334,68 @@ const NodeDef* DefFor(const Graph& g, const std::string& type)
     return u ? &u->def : nullptr;
 }
 
+namespace {
+
+int FirstGeoInput(const NodeDef& d)
+{
+    for (size_t k = 0; k < d.inputs.size(); ++k)
+        if (d.inputs[k].type == Type::Geometry) return (int)k;
+    return -1;
+}
+
+// a user's group: from its output back to its first geometry input, each step through its node's first geometry input
+int GroupDepth(const UserGroup& u)
+{
+    thread_local int nested = 0;  // groups call only those before them; a limit all the same
+    if (!u.body || nested > 64) return kNotGG;
+    struct Guard {
+        Guard() { ++nested; }
+        ~Guard() { --nested; }
+    } guard;
+    const Graph& b = *u.body;
+    const Node* out = nullptr;
+    for (const Node& x : b.nodes)
+        if (x.type == "group_output") out = &x;
+    const InputSlot* s = nullptr;
+    if (out)
+        for (const OutputDef& o : u.def.outputs)
+            if (o.type == Type::Geometry) {
+                s = out->In(o.name);
+                break;
+            }
+    int sum = 0;
+    for (size_t steps = 0; s && s->link.from && steps <= b.nodes.size(); ++steps) {
+        const Node* n = b.Find(s->link.from);
+        if (!n) return kNotGG;
+        if (n->type == "param_geo") return sum;
+        const int d = DepthChange(b, *n);
+        if (d == kNotGG) return kNotGG;
+        sum += d;
+        const NodeDef* def = DefFor(b, n->type);
+        const int k = def ? FirstGeoInput(*def) : -1;
+        s = k >= 0 ? n->In(def->inputs[k].name) : nullptr;
+    }
+    return kNotGG;
+}
+
+}  // namespace
+
+int DepthChange(const Graph& g, const Node& n)
+{
+    const std::string& t = n.type;
+    const NodeDef* d = DefFor(g, t);
+    if (!d || FirstGeoInput(*d) < 0) return kNotGG;
+    if (t == "output" || t == "flatten") return -1;
+    if (d->outputs.empty() || d->outputs[0].type != Type::Geometry) return kNotGG;
+    if (const UserGroup* u = FindUserGroup(g, t)) return GroupDepth(*u);
+    if (d->group) return d->category == "Generate" ? 1 : d->category == "Set" ? 0 : kNotGG;
+    if (t == "points" || t == "repeat" || t == "place") return 1;
+    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "each" || t == "merge" ||
+        t == "choose")
+        return 0;
+    return kNotGG;
+}
+
 const MathOpDef* MathOpOf(const Node& n) { return IsMathFamily(n.type) ? FindMathOp(n.type, n.text) : nullptr; }
 
 Type OutputType(const Graph& g, const Node& n, int output)

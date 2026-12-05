@@ -115,7 +115,7 @@ enum class SHit {
     Value, Expr, OpenNodes,                     // a node's input (a part's field), a formula, the node view there
     Chain, NewChain, MergeChain,                // the list at the left
     PartTitle, PartAdd, AddEnd,                 // a part's title (right-click: its menu), "+" under it, "+ Add" at the end
-    Turn, Order, LayerStart, LayerRowLayer, LayerRowN, LayerAddRow,  // an arrangement's Turn; the Layer / Assign rows
+    Orbit, Order, LayerStart, LayerRowLayer, LayerRowN, LayerAddRow,  // an arrangement's Rotation X / Y / Z (its folded orbit); the Layer / Assign rows
     PickMode, PickA, PickB, ResetSimple
 };
 struct RackHit {
@@ -128,7 +128,17 @@ struct RackHit {
     int row = -1;   // a Layer / Assign row
 };
 // what the edit box edits in the rack beside a node's input (EndEdit)
-enum class RackEdit { None, Turn, LayerStart, LayerRowN, PickA, PickB, ChainName };
+enum class RackEdit { None, Orbit, LayerStart, LayerRowN, PickA, PickB, ChainName };
+
+// an arrangement's Rotation row: its folded orbit's rotation on `axis` (0 when there is none)
+double OrbitAt(const dx5::Graph& g, uint32_t placement, int axis)
+{
+    const uint32_t o = dx5::FoldedOrbit(g, placement);
+    const dx5::InputSlot* r = o ? g.Find(o)->In("rotation") : nullptr;
+    if (!r) return 0;
+    const dx5::Vec3 v = r->value.v;
+    return axis == 0 ? v.x : axis == 1 ? v.y : v.z;
+}
 
 struct Win {
     Session* s = nullptr;
@@ -215,7 +225,8 @@ struct Win {
     RECT rackEditRect{};  // the rack row's value being dragged (its edit box opens there on a click)
     RackEdit rackEdit = RackEdit::None;  // the edit box's rack field
     int rackEditPart = -1, rackEditRow = -1;
-    bool dragTurn = false;  // the Scrub drags an arrangement's Turn (dragNode: the arrangement)
+    bool dragOrbit = false;  // the Scrub drags an arrangement's Rotation row (dragNode: the arrangement; orbitAxis)
+    int orbitAxis = 2;       // the axis of the Rotation row dragged or typed
 } g_win;
 
 // Keys and mouse buttons held by a test script.
@@ -1143,7 +1154,7 @@ void PaintRack(HDC dc)
                 y += kSInH;
             }
         } else if (main && p.kind != "assign") {
-            // an arrangement: its inputs (a vector a row each), then its Turn
+            // an arrangement: its inputs (a vector a row each), then its folded orbit's Rotation X / Y / Z
             for (int k : RackInputs(*main)) {
                 const bool vec = VecRows(*main, k);
                 for (int ax = vec ? 0 : -1; ax < (vec ? VecDims(*main, k) : 0); ax++) {
@@ -1154,9 +1165,12 @@ void PaintRack(HDC dc)
                     y += kSInH;
                 }
             }
-            const RECT r = field("Turn", plain(NumText(dx5::RackTurn(g, main->id)) + "\xC2\xB0"));  // °
-            hit(r, SHit::Turn, main->id, -1, -1, i);
-            y += kSInH;
+            for (int ax = 0; ax < 3; ax++) {
+                const RECT r = field(std::string("Rotation ") + char('X' + ax),
+                                     plain(NumText(OrbitAt(g, main->id, ax)) + "\xC2\xB0"));  // °
+                hit(r, SHit::Orbit, main->id, -1, ax, i);
+                y += kSInH;
+            }
         }
         y += 6;
         // a Pick's bracket: a line at the left from the Pick down its parts
@@ -3161,9 +3175,9 @@ void RackEditDone(RackEdit e, const std::string& text)
     dx5::Value val;
     if (!dx5::ParseExpr(text, &x, &d) || !dx5::EvalConst(*x, &val)) return Refused("a number goes here");
     const double v = dx5::AsFloat(val);
-    if (e == RackEdit::Turn) {
-        if (!dx5::RackSetTurn(g, g_win.editNode, v)) return Refused("cannot turn this");
-        Save("turn");
+    if (e == RackEdit::Orbit) {
+        if (!dx5::RackSetOrbit(g, g_win.editNode, g_win.orbitAxis, v)) return Refused("cannot turn this");
+        Save("orbit");
         return Redraw();
     }
     if (e == RackEdit::LayerStart || e == RackEdit::LayerRowN) {
@@ -3243,7 +3257,7 @@ void RackClick(POINT p)
         }
         return ShowInNodes(at);
     }
-    case SHit::Turn: return beginRack(RackEdit::Turn, NumText(dx5::RackTurn(g, hit.node)));
+    case SHit::Orbit: g_win.orbitAxis = hit.axis; return beginRack(RackEdit::Orbit, NumText(OrbitAt(g, hit.node, hit.axis)));
     case SHit::Order: {
         MenuItem a, b;
         a.text = "In sequence", a.id = 1, b.text = "Random", b.id = 2;
@@ -4021,11 +4035,11 @@ void TestStep(const std::string& line)
         TestEnd();
     } else if (c == "point" && w.size() >= 3 && w[1] == "rack") {
         // point rack chain N | newchain | merge | addend
-        // point rack part I title|add|turn|order|start|addrow|pickmode|picka|pickb|reset|open
-        // point rack part I value|expr INPUT[.x] | row R layer|n          (as last painted)
+        // point rack part I title|add|order|start|addrow|pickmode|picka|pickb|reset|open
+        // point rack part I value|expr INPUT[.x] | row R layer|n | orbit X|Y|Z    (as last painted)
         static const std::map<std::string, SHit> kinds = {
             {"chain", SHit::Chain},       {"newchain", SHit::NewChain}, {"merge", SHit::MergeChain}, {"addend", SHit::AddEnd},
-            {"title", SHit::PartTitle},   {"add", SHit::PartAdd},       {"turn", SHit::Turn},        {"order", SHit::Order},
+            {"title", SHit::PartTitle},   {"add", SHit::PartAdd},       {"orbit", SHit::Orbit},      {"order", SHit::Order},
             {"start", SHit::LayerStart},  {"addrow", SHit::LayerAddRow}, {"pickmode", SHit::PickMode}, {"picka", SHit::PickA},
             {"pickb", SHit::PickB},       {"reset", SHit::ResetSimple}, {"open", SHit::OpenNodes},   {"value", SHit::Value},
             {"expr", SHit::Expr}};
@@ -4046,9 +4060,15 @@ void TestStep(const std::string& line)
         }
         int axis = -1;
         if (dx5::PartName(input, nullptr, &axis)) input = input.substr(0, input.size() - 2);  // a vector's row
+        if (kind == SHit::Orbit) {
+            const std::string a = w.size() > 5 ? w[5] : "";
+            if (a.size() != 1 || a[0] < 'X' || a[0] > 'Z') return Check(false, "no such point: " + line);
+            axis = a[0] - 'X';
+        }
         const RackHit* found = nullptr;
         for (const RackHit& sh : g_win.rackHits) {
             if (sh.what != kind || (index >= 0 && kind != SHit::AddEnd && sh.part != index) || (row >= 0 && sh.row != row)) continue;
+            if (kind == SHit::Orbit && sh.axis != axis) continue;
             if (!input.empty()) {
                 const dx5::Node* n = G().Find(sh.node);
                 if (!n || sh.input < 0 || n->inputs[sh.input].name != input || sh.axis != axis) continue;
@@ -4104,10 +4124,6 @@ void TestStep(const std::string& line)
             if (dx5::IsMacro3(kind)) t += ", " + NumText(a[1]) + ", " + NumText(a[2]);
         }
         Check(t == Rest(line, 3), line + " (it is " + t + ")");
-    } else if (c == "expect-turn") {
-        const dx5::Node* n = w.size() > 1 ? NodeByKey(w[1]) : nullptr;
-        const std::string t = n ? NumText(dx5::RackTurn(G(), n->id)) : "(no node)";
-        Check(t == Rest(line, 2), line + " (it is " + t + ")");
     } else if (c == "expect-pick") {
         // expect-pick PART MODE A B
         dx5::RackPick pk;
@@ -4501,15 +4517,15 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 }
                 return 0;
             }
-            // an arrangement's Turn: dragged as a number (its nodes are made and removed by the arrangement's id, so a
-            // drag across 0 is fine: the advisor, 12/01), a click types it
-            if (const RackHit* sh = RackHitAt(p); sh && sh->what == SHit::Turn) {
+            // an arrangement's Rotation row: dragged as a number (the orbit is found by the arrangement's id each time),
+            // a click types it
+            if (const RackHit* sh = RackHitAt(p); sh && sh->what == SHit::Orbit) {
                 g_win.dragNode = sh->node, g_win.dragIndex = -1, g_win.dragAxis = -1, g_win.rackEditRect = sh->r;
-                g_win.drag = Drag::Scrub, g_win.dragTurn = true;
+                g_win.drag = Drag::Scrub, g_win.dragOrbit = true, g_win.orbitAxis = sh->axis;
                 g_win.rackEditPart = sh->part;
-                g_win.startValue = dx5::RackTurn(G(), sh->node);
-                static uint64_t turnDrags = 0;
-                g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++turnDrags + 0x4000;
+                g_win.startValue = OrbitAt(G(), sh->node, sh->axis);
+                static uint64_t orbitDrags = 0;
+                g_win.dragSerial = ((uint64_t)GetTickCount64() << 16) + ++orbitDrags + 0x4000;
                 g_win.liveWrites = 0;
                 SetCapture(h);
                 return 0;
@@ -4524,7 +4540,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                         RackClick(p);
                         return 0;
                     }
-                    g_win.dragTurn = false;
+                    g_win.dragOrbit = false;
                     g_win.dragNode = n->id, g_win.dragIndex = sh->input, g_win.dragAxis = sh->axis, g_win.rackEditRect = sh->r;
                     g_win.drag = Drag::Scrub;
                     g_win.startValue = sh->axis >= 0 ? Component(n->inputs[sh->input], sh->axis) : dx5::AsFloat(n->inputs[sh->input].value);
@@ -4729,11 +4745,11 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             UpdateWireSnap(p);
         } else if (g_win.drag == Drag::Pan) {
             g_win.panX = g_win.startX + dx, g_win.panY = g_win.startY + dy;
-        } else if (g_win.drag == Drag::Scrub && g_win.moved && g_win.dragTurn) {
+        } else if (g_win.drag == Drag::Scrub && g_win.moved && g_win.dragOrbit) {
             double step = Held(VK_SHIFT) ? 10.0 : Held(VK_CONTROL) ? 0.1 : 1.0;
             const double v = std::round((g_win.startValue + dx * step) * 1000) / 1000;
-            if (v != dx5::RackTurn(G(), g_win.dragNode) && dx5::RackSetTurn(G(), g_win.dragNode, v)) {
-                Save("drag turn", g_win.dragSerial, true);
+            if (v != OrbitAt(G(), g_win.dragNode, g_win.orbitAxis) && dx5::RackSetOrbit(G(), g_win.dragNode, g_win.orbitAxis, v)) {
+                Save("drag orbit", g_win.dragSerial, true);
                 g_win.liveWrites++;
             }
         } else if (g_win.drag == Drag::Scrub && g_win.moved) {
@@ -4897,13 +4913,13 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 }
             }
             g_win.macroDragK = -1;
-        } else if (d == Drag::Scrub && g_win.dragTurn) {
-            g_win.dragTurn = false;
+        } else if (d == Drag::Scrub && g_win.dragOrbit) {
+            g_win.dragOrbit = false;
             if (g_win.moved) {
-                if (g_win.liveWrites) Save("drag turn", g_win.dragSerial, false);
+                if (g_win.liveWrites) Save("drag orbit", g_win.dragSerial, false);
             } else {
-                BeginEdit(g_win.rackEditRect, NumText(dx5::RackTurn(G(), g_win.dragNode)), g_win.font);
-                g_win.rackEdit = RackEdit::Turn, g_win.editNode = g_win.dragNode;
+                BeginEdit(g_win.rackEditRect, NumText(OrbitAt(G(), g_win.dragNode, g_win.orbitAxis)), g_win.font);
+                g_win.rackEdit = RackEdit::Orbit, g_win.editNode = g_win.dragNode;
             }
         } else if (d == Drag::Scrub) {
             dx5::Node* n = G().Find(g_win.dragNode);
@@ -4974,8 +4990,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 ClearMove();
             }
             if (g_win.drag == Drag::Scrub && g_win.liveWrites)
-                Save(g_win.dragTurn ? "drag turn" : "drag value", g_win.dragSerial, false);
-            g_win.dragTurn = false;
+                Save(g_win.dragOrbit ? "drag orbit" : "drag value", g_win.dragSerial, false);
+            g_win.dragOrbit = false;
             if (g_win.drag == Drag::Wire && g_win.lifted && s) G() = g_win.liftBefore;  // the lifted wire goes back
             g_win.lifted = false, g_win.macroDragK = -1;
             g_win.snap = {};

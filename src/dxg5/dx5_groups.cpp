@@ -112,6 +112,10 @@ const std::map<std::string, std::string>& Sources()
     g = set_opacity(c, clamp(eo * max(0, 1 + opacity / 100 * w), 0, 1))
     return g
 })"},
+        // Rack design 3: the copies' positions turned about the parent's origin; their facing stays (replaces Turn)
+        {"orbit", R"(group orbit(geometry: geometry, rotation: float3 = vec(0, 0, 0), selection: bool = true) {
+    return set_position(geometry, rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)
+})"},
     };
     return s;
 }
@@ -582,6 +586,11 @@ std::vector<NodeDef> GroupDefs()
     d.push_back(Group("modify", "Modify", "Set",
                       {G(), V("position", "geometry"), VD("rotation", {0, 0, 0}, -180, 180, "geometry"),
                        F("scale", 0, -100, 200, "geometry"), F("opacity", 0, -100, 100, "geometry")}));
+    {
+        InputDef sel;
+        sel.name = "selection", sel.type = Type::Bool, sel.dflt = Value::B(true), sel.field = true, sel.context = "geometry";
+        d.push_back(Group("orbit", "Orbit", "Set", {G(), VD("rotation", {0, 0, 0}, -180, 180, "geometry"), sel}));
+    }
     // no Source: a Layer (count) and a Choose in the arrangement's elm (Rack design 4.2)
     return d;
 }

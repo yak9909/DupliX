@@ -103,14 +103,14 @@ up
 wait 200
 expect-link g spacing.z M3 Scale | 100.0
 
-# the grid's Turn: typed, then dragged (Shift: 10 a pixel)
-point rack part 1 turn
+# the grid's Rotation Z (its orbit, made at the first value): typed, then dragged (Shift: 10 a pixel)
+point rack part 1 orbit Z
 click
 wait 150
 edit 45
 wait 200
-expect-turn g 45
-point rack part 1 turn
+expect-value g_orbit rotation.z 45
+point rack part 1 orbit Z
 hold shift
 down
 move 5 0 5
@@ -118,7 +118,7 @@ wait 100
 up
 release shift
 wait 200
-expect-turn g 95
+expect-value g_orbit rotation.z 95
 expect-parts layer grid nodes
 
 # "+" under the grid: a Rotate (an Expression's fields: Rotation X / Y / Z)

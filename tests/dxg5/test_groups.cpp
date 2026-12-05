@@ -220,3 +220,125 @@ TEST(grid_count_int3_rounds)
         CHECK(result.warnings.empty() && result.elements.size() == 27);
     }
 }
+
+// ---- Orbit (Rack design 3): a Set group that turns the positions about the parent's origin ----
+namespace {
+
+struct Elems {
+    std::vector<Vec3> pos;
+    std::vector<bool> plainBasis;  // the element's own rotation is none (identity basis)
+};
+
+Elems Run(const std::string& code)
+{
+    Elems e;
+    Graph g;
+    if (!Read(code, &g)) {
+        CHECK(false);
+        return e;
+    }
+    const auto r = Evaluate(g, Ctx(false));
+    for (const auto& w : r.warnings) std::printf("  warning: %s\n", w.c_str());
+    CHECK(r.warnings.empty());
+    for (const auto& x : r.elements) {
+        e.pos.push_back({x.pos[0], x.pos[1], x.pos[2]});
+        bool id = true;
+        for (int i = 0; i < 9; i++) id &= std::fabs(x.basis[i] - ((i % 4 == 0) ? 1.0 : 0.0)) <= 1e-9;
+        e.plainBasis.push_back(id);
+    }
+    return e;
+}
+
+bool Near(Vec3 a, Vec3 b) { return std::fabs(a.x - b.x) <= 1e-6 && std::fabs(a.y - b.y) <= 1e-6 && std::fabs(a.z - b.z) <= 1e-6; }
+
+// each element of `with` is `without` turned by r about the center of its run of `run` elements
+bool TurnedInRuns(const Elems& with, const Elems& without, size_t run, const Rot& r)
+{
+    if (with.pos.size() != without.pos.size() || with.pos.empty() || with.pos.size() % run) return false;
+    bool ok = true;
+    for (size_t s = 0; s < with.pos.size(); s += run) {
+        Vec3 c{0, 0, 0};
+        for (size_t k = s; k < s + run; k++) c = c + without.pos[k] * (1.0 / run);
+        for (size_t k = s; k < s + run; k++) {
+            const Vec3 want = c + r * (without.pos[k] - c);
+            if (!Near(with.pos[k], want)) {
+                std::printf("  element %zu: %.6g %.6g %.6g, want %.6g %.6g %.6g\n", k, with.pos[k].x, with.pos[k].y,
+                            with.pos[k].z, want.x, want.y, want.z);
+                ok = false;
+            }
+            ok &= with.plainBasis[k];
+        }
+    }
+    return ok;
+}
+
+}  // namespace
+
+TEST(orbit_moves_positions_only)
+{
+    const Elems a = Run("g = grid(count: int3(3, 1, 1), spacing: vec(100, 100, 100)) |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n");
+    const Elems b = Run("g = grid(count: int3(3, 1, 1), spacing: vec(100, 100, 100))\noutput(g)\n");
+    CHECK(a.pos.size() == 3);
+    CHECK(TurnedInRuns(a, b, 3, RotXYZ(0, 0, 90)));
+    // all three axes: rot(x, y, z), After Effects' order
+    const Elems c = Run("g = grid(count: int3(3, 2, 2)) |> orbit(rotation: vec(20, 35, 50))\noutput(g)\n");
+    const Elems d = Run("g = grid(count: int3(3, 2, 2))\noutput(g)\n");
+    CHECK(TurnedInRuns(c, d, 12, RotXYZ(20, 35, 50)));
+}
+
+TEST(orbit_turns_each_ring)
+{
+    const Elems a = Run("g = circle(count: 4) |> orbit(rotation: vec(0, 0, 30)) |> grid(count: int3(2, 1, 1))\noutput(g)\n");
+    const Elems b = Run("g = circle(count: 4) |> grid(count: int3(2, 1, 1))\noutput(g)\n");
+    CHECK(a.pos.size() == 8);
+    CHECK(TurnedInRuns(a, b, 4, RotXYZ(0, 0, 30)));
+}
+
+TEST(orbit_after_user_group_placement)
+{
+    const std::string group = "group ring2(elm: geometry) {\n  p = points(4, elm: elm)\n"
+                              "  q = set_position(p, vec(100 * index, 0, 0))\n  return q\n}\n";
+    const Elems a = Run(group + "g = ring2() |> orbit(rotation: vec(0, 0, 30))\noutput(g)\n");
+    const Elems b = Run(group + "g = ring2()\noutput(g)\n");
+    CHECK(a.pos.size() == 4);
+    // about the parent's origin (not the center): the run's center is not used here
+    bool ok = a.pos.size() == b.pos.size();
+    for (size_t k = 0; ok && k < a.pos.size(); k++) ok = Near(a.pos[k], RotXYZ(0, 0, 30) * b.pos[k]) && a.plainBasis[k];
+    CHECK(ok);
+}
+
+TEST(orbit_selection)
+{
+    const Elems a = Run("g = grid(count: int3(3, 1, 1)) |> orbit(rotation: vec(0, 0, 90), selection: index == 0)\noutput(g)\n");
+    const Elems b = Run("g = grid(count: int3(3, 1, 1))\noutput(g)\n");
+    CHECK(a.pos.size() == 3 && b.pos.size() == 3);
+    if (a.pos.size() != 3 || b.pos.size() != 3) return;
+    CHECK(Near(a.pos[0], RotXYZ(0, 0, 90) * b.pos[0]));
+    CHECK(Near(a.pos[1], b.pos[1]) && Near(a.pos[2], b.pos[2]));
+}
+
+TEST(level_refused_on_placement_group)
+{
+    Graph g;
+    std::vector<Diag> errs, notes;
+    CHECK(!CodeToGraph("a = points(2)\ng = grid(elm: a, level: a)\noutput(g)\n", Graph(), &g, &errs, &notes));
+    CHECK(!errs.empty() && errs[0].msg.find("level:") != std::string::npos);
+    // a depth-0 group takes it
+    CHECK(Read("g = circle(count: 4) |> grid(count: int3(2, 1, 1)) |> orbit(rotation: vec(0, 0, 90), level: g_circle)\noutput(g)\n", &g));
+}
+
+TEST(orbit_code_round_trip)
+{
+    for (const char* code : {"g = grid(count: int3(3, 1, 1)) |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n",
+                             "g = circle(count: 4) |> grid(count: int3(2, 1, 1)) |> orbit(rotation: vec(0, 0, 30), level: g_circle)\noutput(g)\n"}) {
+        Graph g;
+        CHECK(Read(code, &g));
+        const std::string printed = GraphToCode(g);
+        CHECK(printed == code);
+        if (printed != code) std::printf("  printed:\n%s", printed.c_str());
+        Graph back;
+        CHECK(Read(printed, &back));
+        std::string why;
+        CHECK(SameGraph(g, back, &why));
+    }
+}

@@ -1337,6 +1337,9 @@ private:
             if (numbering) n->setting = 3;
             return true;
         }
+        // a group's call takes level: only when it keeps the depth (design v5 12): its Set nodes work there
+        if (d.group && DepthChange(g_, *n) != 0)
+            return Err(x.pos, d.name + "() does not take level: (only a group that keeps the depth does)");
         if (!word(x, &w)) return Err(x.pos, "write level: <key> or level: leaves");
         if (w != "leaves" && !LevelUpstream(id, w, numbering)) return Err(x.pos, "On: " + w + " is not a level upstream");
         n->level = w;

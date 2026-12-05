@@ -492,3 +492,38 @@ TEST(level_store_same_value_written)
     CHECK(r.elements.size() == 12);
     if (r.elements.size() == 12) CHECK_NEAR(r.elements[7].opacity, 0.1, 1e-12);
 }
+
+// design v5 12: a depth-0 group's call takes level:, and the Set nodes in its body with no level of their own use it
+TEST(depth0_group_call_level)
+{
+    auto run = [](const std::string& code) {
+        Graph g;
+        std::vector<Diag> errors, notes;
+        CHECK(CodeToGraph(code, Graph{}, &g, &errors, &notes));
+        for (const auto& e : errors) std::printf("  line %d: %s\n", e.pos.line, e.msg.c_str());
+        const auto r = Evaluate(g, EvalContext{});
+        CHECK(r.warnings.empty());
+        std::vector<Vec3> p;
+        for (const auto& e : r.elements) p.push_back(ElementPos(e));
+        return p;
+    };
+    const std::string chain = "g = circle(count: 4) |> grid(count: int3(2, 1, 1))";
+    const auto base = run(chain + "\noutput(g)\n");
+    const auto inner = run(chain + " |> orbit(rotation: vec(0, 0, 90), level: g_circle)\noutput(g)\n");
+    const auto outer = run(chain + " |> orbit(rotation: vec(0, 0, 90))\noutput(g)\n");
+    CHECK(base.size() == 8 && inner.size() == 8 && outer.size() == 8);
+    if (base.size() != 8 || inner.size() != 8 || outer.size() != 8) return;
+    const Rot r = RotXYZ(0, 0, 90);
+    bool ringsTurned = true, gridTurned = true;
+    for (size_t s = 0; s < 8; s += 4) {
+        Vec3 c{0, 0, 0};
+        for (size_t k = s; k < s + 4; k++) c = c + base[k] * 0.25;
+        for (size_t k = s; k < s + 4; k++) {
+            const Vec3 a = c + r * (base[k] - c), b = r * c + (base[k] - c);
+            ringsTurned &= std::fabs(inner[k].x - a.x) < 1e-6 && std::fabs(inner[k].y - a.y) < 1e-6;
+            gridTurned &= std::fabs(outer[k].x - b.x) < 1e-6 && std::fabs(outer[k].y - b.y) < 1e-6;
+        }
+    }
+    CHECK(ringsTurned);  // level: g_circle: inside each ring
+    CHECK(gridTurned);   // no level: the grid (the outermost level) turns, the rings move with it
+}

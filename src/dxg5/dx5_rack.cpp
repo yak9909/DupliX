@@ -389,45 +389,10 @@ bool HasOnly(const Node& n, std::initializer_list<const char*> names)
     return true;
 }
 
-int OutputIndex(const Graph& g, const Node& n, const std::string& name)
-{
-    const std::vector<OutputDef> outs = OutputsOf(g, n);
-    for (int k = 0; k < (int)outs.size(); k++)
-        if (outs[k].name == name) return k;
-    return -1;
-}
-
 bool SelectionOpen(const Node& n)
 {
     const InputSlot* w = n.In("selection");
     return w && !w->link.from && !HasAdapter(*w) && w->value.b();
-}
-
-// ---- Turn (Rack design 2.4): placement -> Set Position -> Set Rotation, on the placement's level ----
-const char* const kTurnFormula = "p = rot(0, 0, turn) * position\nr = rot(0, 0, turn) * rotation";
-struct TurnNodes {
-    uint32_t pos = 0, rot = 0, expr = 0;
-};
-bool FindTurn(const Graph& g, const Node& p, TurnNodes* t)
-{
-    auto setOn = [&](uint32_t from, const char* type) -> const Node* {
-        const auto u = Users(g, from);
-        if (u.size() != 1 || u[0].second != "geometry") return nullptr;
-        const Node* s = g.Find(u[0].first);
-        return s && s->type == type && s->level == p.key && s->space == 0 && SelectionOpen(*s) ? s : nullptr;
-    };
-    const Node* sp = setOn(p.id, "set_position");
-    const Node* sr = sp ? setOn(sp->id, "set_rotation") : nullptr;
-    if (!sr) return false;
-    const InputSlot* a = sp->In("position");
-    const InputSlot* b = sr->In("rotation");
-    if (!a || !b || !a->link.from || a->link.from != b->link.from || HasAdapter(*a) || HasAdapter(*b)) return false;
-    const Node* e = g.Find(a->link.from);
-    if (!e || e->type != "expr" || !HasOnly(*e, {"turn"}) || ValueUses(g, e->id) != 2) return false;
-    if (NormalLines(e->text) != NormalLines(kTurnFormula)) return false;
-    if (a->link.output != OutputIndex(g, *e, "p") || b->link.output != OutputIndex(g, *e, "r")) return false;
-    *t = {sp->id, sr->id, e->id};
-    return true;
 }
 
 // ---- Pick (Rack design 2.5): Index -> Expression (Bool) -> the bracket's Set nodes' selection inputs ----
@@ -651,13 +616,12 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
         const bool free = !(shared && i == 0);
         uint32_t e = 0, pick = 0;
         RackPart p;
-        TurnNodes t;
         if (free && IsPlacement(n->type)) {
             p.kind = n->type, p.nodes = {n->id}, p.main = p.bottom = n->id;
-            // its Turn nodes, when they come right after it on the chain
-            if (FindTurn(g, *n, &t) && i + 2 < seg.size() && seg[i + 1] == t.pos && seg[i + 2] == t.rot) {
-                p.nodes = {n->id, t.pos, t.rot, t.expr}, p.bottom = t.rot;
-                i += 2;
+            // its folded orbit, when it comes right after it on the chain
+            if (const uint32_t o = FoldedOrbit(g, n->id); o && i + 1 < seg.size() && seg[i + 1] == o) {
+                p.nodes = {n->id, o}, p.bottom = o;
+                i += 1;
             }
         } else if (AssignNodes an; free && AssignOf(g, *n, &an, &pick)) {
             p.kind = "assign", p.nodes = {n->id, an.table}, p.main = p.bottom = n->id, p.pick = pick;
@@ -1135,52 +1099,37 @@ bool RackSetChainName(Graph& g, int chain, const std::string& name)
     return true;
 }
 
-// ---- Turn and Pick (Rack design 2.4, 2.5) ----
-double RackTurn(const Graph& g, uint32_t placement)
+// ---- Orbit and Pick (Rack design 3, 2.5) ----
+uint32_t FoldedOrbit(const Graph& g, uint32_t placement)
 {
     const Node* p = g.Find(placement);
-    TurnNodes t;
-    if (!p || !FindTurn(g, *p, &t)) return 0;
-    return AsFloat(g.Find(t.expr)->In("turn")->value);
+    if (!p || !IsPlacement(p->type)) return 0;
+    const auto users = Users(g, placement);
+    if (users.size() != 1 || users[0].second != "geometry") return 0;
+    const Node* o = g.Find(users[0].first);
+    if (!o || o->type != "orbit" || !SelectionOpen(*o)) return 0;
+    return o->level.empty() || o->level == p->key ? o->id : 0;
 }
 
-bool RackSetTurn(Graph& g, uint32_t placement, double degrees)
+bool RackSetOrbit(Graph& g, uint32_t placement, int axis, double degrees)
 {
     const Node* p = g.Find(placement);
-    if (!p || !IsPlacement(p->type) || !std::isfinite(degrees)) return false;
-    TurnNodes t;
-    if (FindTurn(g, *p, &t)) {
-        if (degrees != 0) return SetConst(g, t.expr, "turn", degrees);
-        // back to 0: the nodes go, the arrangement feeds what they fed
-        for (const auto& [c, in] : Users(g, t.rot)) g.Find(c)->In(in)->link = {placement, 0};
-        RemoveNode(g, t.rot), RemoveNode(g, t.pos), RemoveNode(g, t.expr);
-        return true;
+    if (!p || !IsPlacement(p->type) || axis < 0 || axis > 2 || !std::isfinite(degrees)) return false;
+    uint32_t o = FoldedOrbit(g, placement);
+    if (!o) {
+        const auto users = Users(g, placement);
+        if (users.size() != 1) return false;
+        std::string head = ChainHead(*p);
+        if (head.empty()) head = p->key;
+        const double px = p->x, py = p->y;
+        o = AddNode(g, "orbit", UniqueKey(g, head + "_orbit"), px + 120, py + 60);
+        g.Find(o)->In("geometry")->link = {placement, 0};
+        g.Find(users[0].first)->In(users[0].second)->link = {o, 0};
     }
-    if (degrees == 0) return true;
-    const auto users = Users(g, placement);
-    if (users.size() != 1) return false;
-    const std::string key = p->key;
-    std::string head = ChainHead(*p);
-    if (head.empty()) head = key;
-    const double px = p->x, py = p->y;
-    const uint32_t sp = AddNode(g, "set_position", UniqueKey(g, head + "_set_position"), px + 120, py + 60);
-    const uint32_t sr = AddNode(g, "set_rotation", UniqueKey(g, head + "_set_rotation"), px + 240, py + 60);
-    const uint32_t e = AddNode(g, "expr", UniqueKey(g, g.Find(sp)->key + ".turn"), px + 60, py + 160);
-    std::string w;
-    if (!SetFormula(g, e, kTurnFormula, &w) || !SetConst(g, e, "turn", degrees)) {
-        RemoveNode(g, sp), RemoveNode(g, sr), RemoveNode(g, e);
-        return false;
-    }
-    const int po = OutputIndex(g, *g.Find(e), "p"), ro = OutputIndex(g, *g.Find(e), "r");
-    Node* a = g.Find(sp);
-    a->level = key;
-    a->In("geometry")->link = {placement, 0};
-    a->In("position")->link = {e, po};
-    Node* b = g.Find(sr);
-    b->level = key;
-    b->In("geometry")->link = {sp, 0};
-    b->In("rotation")->link = {e, ro};
-    g.Find(users[0].first)->In(users[0].second)->link = {sr, 0};
+    InputSlot* r = g.Find(o)->In("rotation");
+    if (!r || r->link.from || r->part[axis].from) return false;  // wired: its value is not this field's
+    Vec3& v = r->value.v;
+    (axis == 0 ? v.x : axis == 1 ? v.y : v.z) = degrees;
     return true;
 }
 

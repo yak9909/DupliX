@@ -292,38 +292,50 @@ namespace {
 const char* kRings = "c = circle(count: 4, radius: 10)\ng = grid(count: vec(2, 1, 1), spacing: vec(100, 100, 100), elm: c)\noutput(g)\n";
 }  // namespace
 
-TEST(rack_turn_grid)
+namespace {
+// the folded orbit's rotation (0, 0, 0 when there is none)
+Vec3 OrbitOf(const Graph& g, const std::string& placement)
+{
+    const uint32_t o = FoldedOrbit(g, g.FindKey(placement)->id);
+    return o ? g.Find(o)->In("rotation")->value.v : Vec3{0, 0, 0};
+}
+}  // namespace
+
+TEST(rack_v1_folds_orbit)
 {
     Graph g;
     CHECK(Code(&g, kRings));
     const uint32_t grid = g.FindKey("g")->id;
     const auto before = Evaluate(g, CtxS());
-    CHECK(RackTurn(g, grid) == 0);
-    const std::string stored = Stored(g);
-    CHECK(RackSetTurn(g, grid, 90));
-    CHECK(RackTurn(g, grid) == 90);
-    CHECK(Kinds(g, 0) == "layer circle grid");  // the Turn is the grid's own field
+    CHECK(FoldedOrbit(g, grid) == 0);
+    CHECK(RackSetOrbit(g, grid, 2, 90));
+    const uint32_t orbit = FoldedOrbit(g, grid);
+    CHECK(orbit != 0 && g.Find(orbit)->type == "orbit" && OrbitOf(g, "g").z == 90);
+    CHECK(Kinds(g, 0) == "layer circle grid");  // the orbit is the grid's own rows
     const auto after = Evaluate(g, CtxS());
     CHECK(after.elements.size() == 8 && before.elements.size() == 8);
-    // the whole turns about the origin: (x, y) -> (-y, x); each copy's facing turns with it
+    // the rings move about the origin: (x, y) -> (-y, x) for their centers; each copy's facing stays
     for (size_t k = 0; k < after.elements.size() && k < before.elements.size(); k++) {
-        CHECK_NEAR(after.elements[k].pos[0], -before.elements[k].pos[1], 1e-9);
-        CHECK_NEAR(after.elements[k].pos[1], before.elements[k].pos[0], 1e-9);
+        const double cx = before.elements[k].pos[0] < 0 ? -50 : 50;  // the ring's center
+        CHECK_NEAR(after.elements[k].pos[0], before.elements[k].pos[0] - cx, 1e-9);
+        CHECK_NEAR(after.elements[k].pos[1], before.elements[k].pos[1] + cx, 1e-9);
+        for (int i = 0; i < 9; i++) CHECK_NEAR(after.elements[k].basis[i], before.elements[k].basis[i], 1e-9);
     }
-    // each copy's facing turned 90 too: its x axis is now +y
-    if (!after.elements.empty()) {
-        CHECK_NEAR(after.elements[0].basis[0], 0, 1e-9);
-        CHECK_NEAR(after.elements[0].basis[4], 0, 1e-9);
-        CHECK_NEAR(std::fabs(after.elements[0].basis[1]), 1, 1e-9);
-    }
-    // a changed value keeps the nodes; the stored graph reads back with the same Turn
-    CHECK(RackSetTurn(g, grid, 45) && RackTurn(g, grid) == 45);
+    // another axis keeps the others; the stored graph reads back folded
+    CHECK(RackSetOrbit(g, grid, 0, 15) && OrbitOf(g, "g").x == 15 && OrbitOf(g, "g").z == 90);
     Graph back;
     std::string err;
     CHECK(Parse(Serialize(g), &back, &err));
-    CHECK(RackTurn(back, back.FindKey("g")->id) == 45 && Kinds(back, 0) == "layer circle grid");
-    CHECK(RackSetTurn(g, grid, 0));
-    CHECK(Stored(g) == stored);  // back to 0: the nodes go
+    CHECK(OrbitOf(back, "g").z == 90 && Kinds(back, 0) == "layer circle grid");
+    // never removed here, also at 0
+    CHECK(RackSetOrbit(g, grid, 2, 0) && RackSetOrbit(g, grid, 0, 0) && FoldedOrbit(g, grid) == orbit);
+    // an orbit with a Selection is not folded
+    g.Find(orbit)->In("selection")->value = Value::B(false);
+    CHECK(FoldedOrbit(g, grid) == 0 && Kinds(g, 0) == "layer circle grid nodes");
+    // grid |> orbit in code: one part
+    Graph c;
+    CHECK(Code(&c, "g = grid() |> orbit(rotation: vec(0, 0, 45))\noutput(g)\n"));
+    CHECK(Kinds(c, 0) == "layer grid");
 }
 
 TEST(rack_pick_brackets)
@@ -388,12 +400,12 @@ TEST(rack_pick_brackets)
     std::string err;
     CHECK(Parse(Serialize(g), &stored, &err));
     CHECK(Kinds(stored, 0) == "layer circle grid pick rotate pick scale");
-    // ... and so does the code (the editor's code view), with a Turn on the grid
-    CHECK(RackSetTurn(stored, stored.FindKey("g")->id, 30));
+    // ... and so does the code (the editor's code view), with an orbit on the grid
+    CHECK(RackSetOrbit(stored, stored.FindKey("g")->id, 2, 30));
     Graph code;
     CHECK(Code(&code, GraphToCode(stored)));
     CHECK(Kinds(code, 0) == "layer circle grid pick rotate pick scale");
-    CHECK(RackTurn(code, code.FindKey("g")->id) == 30);
+    CHECK(OrbitOf(code, "g").z == 30);
     if (Kinds(code, 0) != "layer circle grid pick rotate pick scale") std::printf("%s", GraphToCode(stored).c_str());
     // taking a Pick out frees its parts
     CHECK(RackRemovePart(g, 0, 5, &why));
@@ -847,13 +859,13 @@ TEST(rack_random_rows_keep_inputs)
     CHECK(Parse(Serialize(g), &stored, &err) && Shown(stored) == after);
 }
 
-TEST(rack_turn_circle)
+TEST(rack_orbit_circle)
 {
     Graph g;
     CHECK(Code(&g, kRings));
     const uint32_t circle = g.FindKey("c")->id;
     const auto before = Evaluate(g, CtxS());
-    CHECK(RackSetTurn(g, circle, 90));
+    CHECK(RackSetOrbit(g, circle, 2, 90));
     CHECK(Kinds(g, 0) == "layer circle grid");
     const auto after = Evaluate(g, CtxS());
     // each ring turns about its own grid point: the cell centre stays

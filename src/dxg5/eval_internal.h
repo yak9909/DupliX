@@ -58,8 +58,12 @@ public:
     const UserGroup* UserGroupOf(const std::string& type) const;
 
 private:
-    // n's level of g (design v5 20.4.1); false (with the warning) when n.level names no level of g
-    bool ViewFor(const Node& n, const GeoPtr& g, LevelView* view);
+    // n's level of g (design v5 20.4.1); false (with the warning) when n.level names no level of g. `callLevel`: a Set
+    // node with no level of its own, in a group's body, works on the call's level (design v5 12: a depth-0 group's
+    // level:); only the call's own body, not the groups it calls in turn
+    bool ViewFor(const Node& n, const GeoPtr& g, LevelView* view, bool callLevel = false);
+    // the level of the group call this evaluator runs the body of, as the trees carry it ("" = none)
+    std::string CallLevelRef() const;
     // n.level as the key path the trees carry (inside a group's body: prefixed with the call's); "K1..K2" kept
     std::string LevelRef(const Node& n) const;
     // the entries a reading node (at, bounds, reduce) reads: n's level of g as one level (g itself if unresolved)

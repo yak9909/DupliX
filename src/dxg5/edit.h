@@ -231,7 +231,7 @@ struct RackPart {
     uint32_t expr = 0;           // a Set part's Expression (its inputs are the fields)
     int bracket = 0;             // inside a Pick's bracket: 1 first, 2 inside, 3 last, 4 the only one
     uint32_t pick = 0;           // a Set part in a bracket: the Pick's Expression (feeds its selection input); a "pick" part: 0
-    uint32_t bottom = 0;         // the part's last node on the chain (an arrangement's Turn nodes; 0: a pick or the layer)
+    uint32_t bottom = 0;         // the part's last node on the chain (an arrangement's folded orbit; 0: a pick or the layer)
 };
 // The parts of duplication `chain` (index into RackChains), or of the Merge (-1: what acts on them all).
 std::vector<RackPart> RackParts(const Graph& g, int chain);
@@ -248,12 +248,13 @@ bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why);
 int RackAddChain(Graph& g);
 bool RackSetChainName(Graph& g, int chain, const std::string& name);
 
-// ---- Turn and Pick (Rack design 2.4, 2.5) ----
-// An arrangement's Turn (degrees about Z, about the arrangement's origin): right after it a Set Position and a Set
-// Rotation on its level, both fed by one Expression (p = rot(0, 0, turn) * position, r = ... * rotation). The nodes
-// are made at the first non-zero value and go at 0; they belong to the arrangement's part.
-double RackTurn(const Graph& g, uint32_t placement);
-bool RackSetTurn(Graph& g, uint32_t placement, double degrees);
+// ---- Orbit and Pick (Rack design 3, 2.5) ----
+// The orbit folded into a placement (Rack design 3): right after it, no Selection, its level default or the
+// placement's. 0: none. (Plan C's rack uses it too.)
+uint32_t FoldedOrbit(const Graph& g, uint32_t placement);
+// Sets one axis (0..2) of the folded orbit's rotation; adds the orbit right after the placement when there is none
+// (key <head>_orbit). Never removes it here (plan C: on release, when all three are constant 0).
+bool RackSetOrbit(Graph& g, uint32_t placement, int axis, double degrees);
 // A Pick: an Index (level: the nearest arrangement above) into an Expression whose Bool feeds the selection input of the Set
 // parts under it, up to the next arrangement, Pick or other part (the bracket). "+ Pick" with no Set part under it
 // is refused; a Pick does not move; taking it out frees its parts. Moving a Set part across the Pick takes it in or

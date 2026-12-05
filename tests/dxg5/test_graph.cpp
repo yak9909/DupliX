@@ -195,3 +195,43 @@ TEST(quat_negative_same)
     b.Find(s)->In("rotation")->value = Value::R(QuatXYZ(42, -17, 62));
     CHECK(!SameGraph(a, b, nullptr));
 }
+
+// design v5 20.6.1: how a G -> G call changes the depth: +1 Generator, 0 Set, -1 Flatten
+TEST(depth_change_kinds)
+{
+    Graph g;
+    std::vector<Diag> errs, notes;
+    const std::string code =
+        "group ring2(elm: geometry) {\n  p = points(4, elm: elm)\n  q = set_position(p, vec(100 * index, 0, 0))\n  return q\n}\n"
+        "group lift(geometry: geometry) {\n  a = grid(elm: geometry)\n  return a\n}\n"
+        "group keep(geometry: geometry) {\n  a = set_opacity(geometry, 0.5)\n  b = orbit(a, rotation: vec(0, 0, 10))\n  return b\n}\n"
+        "group squash(geometry: geometry) {\n  a = grid(elm: geometry)\n  b = flatten(a)\n  return b\n}\n"
+        "a = points(2)\nb = grid(elm: a)\nc = circle()\nd = place(elm: c, template: b)\ne = set_position(d, vec(0, 0, 0))\n"
+        "f = store(e, \"n\", 1)\ng = delete(f, selection: false)\nh = orbit(g)\ni = flatten(h)\nj = merge(i, a)\n"
+        "k = ring2()\nl = lift(j)\nm = keep(l)\nn = squash(m)\no = merge(n, k)\noutput(o)\n";
+    CHECK(CodeToGraph(code, Graph(), &g, &errs, &notes));
+    for (const auto& e : errs) std::printf("  line %d: %s\n", e.pos.line, e.msg.c_str());
+    auto depth = [&](const char* key) {
+        const Node* n = g.FindKey(key);
+        CHECK(n != nullptr);
+        return n ? DepthChange(g, *n) : 99;
+    };
+    CHECK(depth("a") == 1);   // points
+    CHECK(depth("b") == 1);   // grid
+    CHECK(depth("c") == 1);   // circle
+    CHECK(depth("d") == 1);   // place
+    CHECK(depth("e") == 0);   // set_position
+    CHECK(depth("f") == 0);   // store
+    CHECK(depth("g") == 0);   // delete
+    CHECK(depth("h") == 0);   // orbit
+    CHECK(depth("i") == -1);  // flatten
+    CHECK(depth("j") == 0);   // merge
+    CHECK(depth("k") == 1);   // the user's placement group
+    CHECK(depth("l") == 1);   // a group with a grid inside
+    CHECK(depth("m") == 0);   // a group of Set nodes
+    CHECK(depth("n") == 0);   // grid then flatten inside
+    const uint32_t morph = AddNode(g, "morph", "mo", 0, 0);
+    CHECK(DepthChange(g, *g.Find(morph)) == kNotGG);
+    const uint32_t mac = AddNode(g, "macro", "mc", 0, 0);
+    CHECK(DepthChange(g, *g.Find(mac)) == kNotGG);
+}
