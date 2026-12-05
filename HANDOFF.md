@@ -17,7 +17,9 @@
   - **12/05: Task 3・1g・4・5 は完了（〜`7db4c32`、どれもレビュー Approved）。** 経緯は台帳。
   - **Task 6（Float3 / Int3 Macro を Effect Controls とエディターに出す）は実装済み `896f01a`（核 5,336・台本 9 本 735 件・AE 3 本 PASS）。レビューは Needs fixes（`task-6-review.md`）。**
     - I-1: 保存直後に同じ AE で aep を開き直すと AE が終了する。**原因は確定（Claude の切り分け、14:21）: Task 6 の前からある不具合。エディターを開いたままプロジェクトを閉じると、そのインスタンスの SEQUENCE_SETDOWN が来ず、エディターが死んだエフェクトの参照で AEGP を呼んで AE が abort する。** 詳細は `task-6-fix-report.md` と dev-log。
-    - **直しは Codex `t20261205-142315-78`（新しい会話、gpt-6.2-sol）が作業中（`task-6-fix-brief.md`: エディターの直し、"graph was not committed" の調べ、Minor 1・2・4・5・6）。** 次の 1 手: 終わったら差分を確かめ → Opus で再レビュー → Task 7。Codex のターンは理由なく failed になることがある（12/05 に 4 回）。そのときは `continue_task_id` で続けさせる。`dev_plugins/DupliX2.aex` は `896f01a` の版（`43ED773A…`）に戻した。A: の空きは 3 GB。
+    - **直しは Codex `t20261205-142315-78`（gpt-6.2-sol）が使用量の上限で中断（18:06 から再開できる）。直しのコードは作業ツリーにある（commit 前: `src/v2/dx2.cpp`・`dx2.h`・`dx2_editor.cpp`・`dx2_editor.h`、`tests/ae/dx2_macro3.jsx`・`run_dx2_macro3.ps1`。消さない）。**
+      - Claude が直しの版で 5 回流した: AE の終了は 0 回。ただし直しで入った不具合がある。エディターが写しのインスタンスの ID で開くと、引き直しで見つからず書き込みを捨てる（`task-6-fix-report.md` の「Claude の確かめ」）。
+      - 次の 1 手: 18:06 以降に `send_task` の `continue_task_id: t20261205-142315-78` で「`task-6-fix-report.md` の Claude の確かめを読んで、インスタンスの照合を直し、5 回続けて PASS を示す → "graph was not committed" → Minor」と送る → 差分を確かめ → Opus で再レビュー → Task 7。Codex のターンは理由なく failed になることがある（12/05 に 4 回）。そのときは `continue_task_id` で続けさせる。`dev_plugins/DupliX2.aex` は `896f01a` の版（`43ED773A…`、14:44）。A: の空きは 3 GB。
     - その後 7 → 8 → 9。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
