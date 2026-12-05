@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-05 23 時台、計画 B の Task 9 まで完了、全体のレビュー中）
+# 引き継ぎメモ（最新: 2026-12-06 0 時台、計画 B は完了。次は計画 C の書き直し）
 
 ## 再開の手順
 
@@ -6,7 +6,8 @@
 
 - **12/05 夜の依頼（いま進めている）: 設計書と助言者の思想の照合。** 助言者の会話記録は利用者の手元にあり、GitHub に入れない。まとめは `.superpowers/design-merge/jogensha-shisou.md`、照合の結果は同じフォルダーの `jogensha-check.md`（どちらも git の対象外）。照合の結果は利用者に報告済みで、設計書と decisions はまだ変えていない。利用者の補足（12/05 夜）: pick・level・Iterate は助言者の案出しの段階で、よりよい案を採る。それを受けて `jogensha-check.md` の「案出しの段階のもの」に勧めを書いた。利用者の回答（12/05 夜）: 「全部おすすめで。助言者が決めていない所は今のまま。AI が決めた所は承認と扱わない」。→ 設計書 01〜06・08・09・マスターと decisions D28〜D35 に入れた（`2c563b8..a1827f9`、どれも「筆者の判断」）。承認と扱わない一覧は `.superpowers/design-merge/new-concepts-2026-12-05.md` の 4 節（今のままにした所も含む）。勧めの一覧と他のソフトの調べは `jogensha-check.md` の「勧めの一覧」。計画 C の冒頭に「12/05 夜の設計の変更」の節（新しい Task 0 ＝ 核の直し、Pick Layer、畳まない、レーン）を足した（`6145342`）。後の候補（パスと分割・Grid の数える順・Random の `id:`）は計画に入れていない。続けて int3 をなくし（D36、利用者）、配置の引数を形だけにした（D37、筆者。レビュー役に相談済み）（`06ec522`・`f43f671`）。計画 C の Task 0 の 5・6 に入れた。さらに Transform をなくし、Rotate・Scale に Pivot を足した（D38、利用者）。Task 0 の 7。flatten の範囲とラックの Flatten の行を補った（D39、筆者。Task 0 の 8）。
   - **12/05 23 時: 計画 B の Task 9 は完了（`fbe05b3..0509a8a`）。** 固定の値の試験 `tests/dxg5/test_fixed.cpp`（経路の ID・Random・Weighted Random）。3 ビルド、核 5,705 件、台本 9 本、AE 5 本（graph 8 bpc・live・fast_match・macro3・rownames）PASS。最終の絵 `build/test/editor/shots/b_final_nodes.png`・`b_final_rack.png`。全体のレビュー（Opus、範囲 `7db4c32..0509a8a`）を頼んだ。
-  - 次の 1 手: レビューの結果を仕分けて直す（executing-plans の Final Review）→ finishing-a-development-branch → 計画 C（Task 0 から）。計画 C の本文の Task 5〜8 は冒頭の節で読み替える（本文の書き直しはまだ）。計画 B の Task 9 はその後。
+  - **計画 B は完了。** 全体のレビュー（Opus、`7db4c32..0509a8a`）は With fixes → Important 2 つを直した（`97ea524` ドラッグの書き込みを origin どうしで比べる、`ad4403b` 葉の候補を選び直すと前の重ねを外す。どちらも試験を赤→緑）。3 ビルド・単体・核 5,712 件・台本 9 本・AE 5 本 PASS。判断と後回しの Minor は台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の `Final:` の行。`feat/mvp` はマージしない（12/03 の指示）。
+  - 次の 1 手: 計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）の本文を、冒頭の「12/05 夜の設計の変更」と D28〜D39 に合わせて書き直す（writing-plans。Task 0 は項目だけで手順と試験がまだ）→ そのまま executing-plans で実行（Claude が実装、最後に全体のレビュー 1 回）。
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
 - 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
