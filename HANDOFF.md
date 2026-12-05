@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-06 4 時台、計画 C の Task 0b を Codex で実行中）
+# 引き継ぎメモ（最新: 2026-12-06 5 時台、計画 C の Task 0b 完了、0c を Codex で実行中）
 
 ## 再開の手順
 
@@ -10,7 +10,8 @@
   - **12/06: 計画 C を Codex で進める（利用者の指示「Codex Bridge を使って進めてください」）。** 作業場所 `.superpowers/sdd/2026-12-02-rack-c/`（台帳 `progress.md`、決まり `implementer-contract.md`、brief）。Task 0 を 0a（コードの形・int3・q/s）・0b（merge を指す `level:`・`from:`・Transform の削除）・0c（Line・Circle・Align Outward・プリセット・図の例）に分けた。**0a は完了（`09b9a6f`）。0b を Codex `t20261206-012955-81` に送った。** 結果は get_result と共有フォルダーで確かめる。mycodex の週間枠は 87%（12/10 16:46 リセット）。
   - **12/06 1 時: Task 0b の Codex `t20261206-012955-81` は週間枠の上限で中断（変更なし）。再開できるのは 2026-12-10 16:46。** 再開は send_task の `continue_task_id: t20261206-012955-81`（同じ mycodex）。taiyo は未接続。ほかの人へ回すかは利用者が決める。
   - **12/06 4 時: mycodex の週間枠が予定より早く戻った（0%、次のリセットは 12/13）。0b を続きとして `t20261206-043103-82` に送った。**
-  - 次の 1 手: 0b（`t20261206-043103-82`）の結果を get_result と差分で確かめる → 0c（brief 書き済み）→ Task 1（brief 書き済み）以降。計画 C の本文は書き直さず、タスクごとの brief に冒頭の節と D28〜D39 を織り込む（台帳の Ruling）。
+  - **12/06 5 時: 0b は完了（`69c6022`）。** Claude が確かめた: 核 5,761 件 ALL PASS、src に transform の残りなし、試験は 02 の素通しの規則どおり。Codex の報告: 3 ビルド・台本 9 本 717 件・AE graph 8 bpc・fast_match PASS（報告書 `task-0b-report.md`）。**0c を `t20261206-050753-83`（0b の続き）に送った。**
+  - 次の 1 手: 0c（`t20261206-050753-83`）の結果を確かめる → Task 1（brief 書き済み）以降。計画 C の本文は書き直さず、タスクごとの brief に冒頭の節と D28〜D39 を織り込む（台帳の Ruling）。
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
 - 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
