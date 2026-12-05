@@ -4,6 +4,7 @@
 
 ### 今どこまで
 
+- **12/05 夜の依頼（いま進めている）: 設計書と助言者の思想の照合。** 助言者の会話記録は利用者の手元にあり、GitHub に入れない。Claude が 1 つにまとめた `.superpowers/design-merge/jogensha-shisou.md`（git の対象外）を利用者が確かめている。次の 1 手: 利用者の確認のあと、このまとめと `docs/design/DupliX2.md`・`docs/design/DupliX2/` を照合する。計画 B の Task 9 はその後。
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
 - 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
