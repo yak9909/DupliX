@@ -18,7 +18,7 @@
   - **Task 6（Float3 / Int3 Macro を Effect Controls とエディターに出す）は実装済み `896f01a`（核 5,336・台本 9 本 735 件・AE 3 本 PASS）。レビューは Needs fixes（`task-6-review.md`）。**
     - I-1: 保存直後に同じ AE で aep を開き直すと AE が終了する（`ucrtbase.dll`、`0xc0000409`）。`app.open()` の中で AE が `effect param_index out of range` を出したあと `ucrtbase!abort`。試験は別の AE で開く手順に変えてある。dev-log の表に記録。
     - Codex の調べ（`t20261205-134314-73`・`-135102-74`）は 2 回とも理由なく failed。新しい会話でも同じく failed になったので、会話の長さは原因ではない（未確定）。
-    - 取り残された試行の 3 回目で、開き直しの始め（`begin open`）で AE が終了した（再現した）。**Codex `t20261205-140759-77`（新しい会話 `-135550-76` の続き。それも理由なく failed）が `task-6-fix-brief.md`（原因の切り分けと Minor 1〜6）を作業中。** 次の 1 手: 終わったら差分を確かめ → Opus で再レビュー → Task 7。新しい会話を始めるときは `model: gpt-6.2-sol`・`effort: xhigh` を必ず渡す（省くと既定の別のモデルになる）。
+    - 取り残された試行の 3 回目で、開き直しの始め（`begin open`）で AE が終了した（再現した）。**Codex は 4 回続けて理由なく failed（`-134314-73`・`-135102-74`・`-135550-76`・`-140759-77`）。助言に従い、原因の切り分けは Claude が自分で `build/test/task6_fix_probe.ps1` で流す（-Revision base=7db4c32 / after=896f01a、-Mode common / original、-NoRowNames、-NoEditorScript。結果は `build/test/task6_ae_exit_20261205-134607/fix-runs.tsv`）。直しだけを Codex に頼む。** 途中の記録は `task-6-fix-report.md`。A: ドライブの空きが 3 GB しかない（調べのファイル 288 MB）。 次の 1 手: 終わったら差分を確かめ → Opus で再レビュー → Task 7。新しい会話を始めるときは `model: gpt-6.2-sol`・`effort: xhigh` を必ず渡す（省くと既定の別のモデルになる）。
     - `dev_plugins/DupliX2.aex` は調べ用の Release の版に差し替わったまま。直しの作業で HEAD のビルドに戻させる（brief に書いた）。Codex の週間枠は 82%（13:40）。
     - その後 7 → 8 → 9。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
