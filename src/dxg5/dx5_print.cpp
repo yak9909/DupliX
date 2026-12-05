@@ -329,7 +329,7 @@ private:
             if (n->type == "store" && !n->text.empty()) a.insert(n->text);
             if (n->type == "grid") a.insert({"ix", "iy", "u", "v"});
             if (n->type == "circle") a.insert({"angle", "t", "normal"});
-            if (n->type == "line") a.insert({"t", "normal"});
+            if (n->type == "line") a.insert("t");
             const char* in = n->type == "each" ? (o.second == 1 ? "geometry" : "body") : "geometry";
             if (const InputSlot* s = n->In(in))
                 if (s->link.from) walk({s->link.from, s->link.output});

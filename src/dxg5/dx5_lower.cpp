@@ -90,7 +90,7 @@ const Attrs& GroupAttrs(const std::string& type)
     static const std::map<std::string, Attrs> m = {
         {"grid", {{"ix", Type::Int}, {"iy", Type::Int}, {"u", Type::Float}, {"v", Type::Float}}},
         {"circle", {{"angle", Type::Float}, {"t", Type::Float}, {"normal", Type::Vector}}},
-        {"line", {{"t", Type::Float}, {"normal", Type::Vector}}},
+        {"line", {{"t", Type::Float}}},
     };
     static const Attrs none;
     auto it = m.find(type);

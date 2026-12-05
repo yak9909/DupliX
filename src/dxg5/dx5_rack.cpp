@@ -359,7 +359,7 @@ int ValueUses(const Graph& g, uint32_t id)
 
 bool IsSetKind(const std::string& kind)
 {
-    if (kind == "assign") return true;  // Assign Layers (Rack design 4.5.1): a Set part too
+    if (kind == "assign" || kind == "align_outward") return true;
     for (const SetTemplate& t : SetTemplates())
         if (kind == t.kind) return true;
     return false;
@@ -618,6 +618,11 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
                 p.nodes = {n->id, o}, p.bottom = o;
                 i += 1;
             }
+        } else if (free && n->type == "align_outward") {
+            p.kind = n->type, p.nodes = {n->id}, p.main = p.bottom = n->id;
+            const InputSlot* sel = n->In("selection");
+            PickNodes pn;
+            if (sel && sel->link.output == 0 && FindPick(g, sel->link.from, &pn)) p.pick = pn.expr;
         } else if (AssignNodes an; free && AssignOf(g, *n, &an, &pick)) {
             p.kind = "assign", p.nodes = {n->id, an.table}, p.main = p.bottom = n->id, p.pick = pick;
             if (an.weights) p.nodes.push_back(an.weights);
@@ -755,6 +760,7 @@ std::vector<std::string> RackAddKinds()
 {
     std::vector<std::string> r(std::begin(kPlacements), std::end(kPlacements));
     for (const SetTemplate& t : SetTemplates()) r.push_back(t.kind);
+    r.push_back("align_outward");
     r.push_back("assign");
     return r;
 }
@@ -912,6 +918,15 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
         if (above.pick && at < (int)parts.size() && parts[at].pick == above.pick) into = above.pick;
         if (into) g.Find(set)->In("selection")->link = {into, 0};
     };
+    if (kind == "align_outward") {
+        if (!before.from) return fail("put it under an arrangement");
+        const uint32_t id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
+        g.Find(id)->In("geometry")->link = before;
+        g.Find(consumer)->In(input)->link = {id, 0};
+        joinBracket(id);
+        Tidy(g, chain, picks);
+        return id;
+    }
     if (kind == "assign") {
         // Assign Layers (Rack design 4.5.1): Layer 1 for every copy to start with
         if (!before.from) return fail("put it under an arrangement");

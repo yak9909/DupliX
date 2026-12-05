@@ -1150,7 +1150,7 @@ void PaintRack(HDC dc)
                 y += kSInH;
             }
         } else if (main && p.kind != "assign") {
-            // an arrangement: its inputs (a vector a row each), then its folded orbit's Rotation X / Y / Z
+            // A group's inputs (a row per vector component), followed by an arrangement's rotation.
             for (int k : RackInputs(*main)) {
                 const bool vec = VecRows(*main, k);
                 for (int ax = vec ? 0 : -1; ax < (vec ? VecDims(*main, k) : 0); ax++) {
@@ -1161,11 +1161,13 @@ void PaintRack(HDC dc)
                     y += kSInH;
                 }
             }
-            for (int ax = 0; ax < 3; ax++) {
-                const RECT r = field(std::string("Rotation ") + char('X' + ax),
-                                     plain(NumText(OrbitAt(g, main->id, ax)) + "\xC2\xB0"));  // °
-                hit(r, SHit::Orbit, main->id, -1, ax, i);
-                y += kSInH;
+            if (const dx5::NodeDef* d = dx5::DefFor(g, main->type); d && d->category == "Generate") {
+                for (int ax = 0; ax < 3; ax++) {
+                    const RECT r = field(std::string("Rotation ") + char('X' + ax),
+                                         plain(NumText(OrbitAt(g, main->id, ax)) + "\xC2\xB0"));  // °
+                    hit(r, SHit::Orbit, main->id, -1, ax, i);
+                    y += kSInH;
+                }
             }
         }
         y += 6;

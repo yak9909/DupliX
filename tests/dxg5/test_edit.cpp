@@ -66,8 +66,9 @@ TEST(expose_int_for_count)
     CHECK(Expose(g, c, "radius", &w));
     CHECK(w.kind == MacroKind::Float && w.k == 0 && w.value == 300);
     CHECK(g.macros[0].name == "Radius" && g.macros[0].sliderMax >= 1000);
-    CHECK(Expose(g, c, "start_angle", &w) && w.k == 1 && g.macros[1].name == "Start Angle");
-    CHECK(!Expose(g, c, "align", &w));  // a choice
+    CHECK(Expose(g, c, "sweep", &w) && w.k == 1 && g.macros[1].name == "Sweep");
+    const uint32_t fib = AddNodeAt(g, "fibonacci", 0, 100);
+    CHECK(!Expose(g, fib, "shape", &w));  // a choice
     CHECK(UsedMacros(g) == 3u && UsedIntMacros(g) == 1u);
 }
 

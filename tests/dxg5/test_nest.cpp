@@ -44,7 +44,7 @@ TEST(circle_in_grid)
         CHECK(r.elements.size() == 6);
         if (r.elements.size() != 6) continue;
         CHECK_NEAR(r.elements[0].pos[0], -50, 1e-9);
-        CHECK_NEAR(r.elements[0].pos[1], -10, 1e-9);
+        CHECK_NEAR(r.elements[0].pos[1], 10, 1e-9);  // the closed sweep starts at -180 degrees
         CHECK_NEAR(r.elements[0].pos[2], 0, 1e-9);
         CHECK_NEAR(r.elements[3].pos[0], 50, 1e-9);
     }
@@ -122,7 +122,7 @@ TEST(nest_merge_keeps_shared_children)
 TEST(nest_flatten_span)
 {
     const Graph g = ReadNest(std::string(kNested) +
-                            "l = line(count: 2, length: 20, geometry: g)\np = points(2, geometry: l)\noutput(p)\n");
+                            "l = line(count: 2, offset: vec(20, 0, 0), geometry: g)\np = points(2, geometry: l)\noutput(p)\n");
     dxg::EvalResult result;
     const EvalContext ctx;
     Evaluator ev(g, ctx, result);
@@ -149,7 +149,7 @@ TEST(nest_group_explicit_geometry)
 {
     const Graph g = ReadNest("group first_wrap(geometry: geometry) {\n  p = geometry |> points(2)\n  return p\n}\n"
                              "group second_wrap(geometry: geometry) {\n  p = geometry |> points(2)\n  return p\n}\n"
-                             "x = line(3)\na = x |> first_wrap()\nb = x |> second_wrap()\nc = second_wrap()\n"
+                             "x = line(3, offset: vec(400, 0, 0))\na = x |> first_wrap()\nb = x |> second_wrap()\nc = second_wrap()\n"
                              "ab = merge(a, b)\nall = merge(ab, c)\noutput(all)\n");
     const auto r = Evaluate(g, {});
     CHECK(r.warnings.empty() && r.elements.size() == 14);

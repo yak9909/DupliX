@@ -74,8 +74,8 @@ TEST(group_matches_native)
     Same("g = grid(count_x: i1, count_y: 1, spacing_x: m2, spacing_y: 100)\n"
         "output(g)\n");
     Same("c = circle()\noutput(c)\n");
-    Same("c = circle(count: 7, radius: 90, start_angle: 30, sweep: 180, align: 1)\noutput(c)\n");
-    Same("c = circle(count: 1, sweep: -400, align: 1)\noutput(c)\n");
+    Same("c = circle(count: 7, radius: 90, sweep: 180) |> orbit(rotation: vec(0, 0, 120)) |> align_outward()\noutput(c)\n");
+    Same("c = circle(count: 1, sweep: -400) |> align_outward()\noutput(c)\n");
     Same("p = polar()\noutput(p)\n");
     Same("p = polar(rings: 4, count: 7, radius: 35.5, step: 60)\noutput(p)\n");
     Same("p = polar(rings: 1, count: 1, radius: 0)\noutput(p)\n");
@@ -87,9 +87,9 @@ TEST(group_matches_native)
     Same("f = fibonacci(count: 57, radius: 120, shape: 1)\noutput(f)\n");
     Same("f = fibonacci(count: 1, shape: 1)\noutput(f)\n");
     Same("l = line()\noutput(l)\n");
-    Same("l = line(count: 5, length: 300, angle: 33)\noutput(l)\n");
+    Same("l = line(count: 5, offset: vec(65, 40, -10))\noutput(l)\n");
     Same("l = line(count: 1)\noutput(l)\n");
-    Same("c = circle(count: 5, align: 1)\n"
+    Same("c = circle(count: 5) |> align_outward()\n"
         "m = c |> modify(position: vec(0, 5, 0), scale: -50, opacity: -30, rotation: vec(0, 0, 20))\n"
         "output(m)\n");
     Same("c = circle(count: 5)\nc = c |> set_weight(index / 4)\nm = c |> modify(position: vec(10, 0, 0), scale: 100, opacity: 50)\noutput(m)\n");
@@ -283,4 +283,105 @@ TEST(transform_refused)
                        Graph{}, &g, &errors, &notes));
     CHECK(!errors.empty() && errors.front().msg.find("transform()") != std::string::npos);
     CHECK(!CodeToGraph("h = transform()\noutput(h)\n", Graph{}, &g, &errors, &notes));
+}
+
+TEST(line_offset)
+{
+    const std::string code = "g = line(count: 3, offset: vec(0, 0, 50))\noutput(g)\n";
+    Graph g;
+    const bool read = Read(code, &g);
+    CHECK(read);
+    if (!read) return;
+    Same(code);
+    const auto scene = Evaluate(g, Ctx(false));
+    CHECK(scene.elements.size() == 3);
+    if (scene.elements.size() != 3) return;
+    for (size_t i = 0; i < 3; ++i) {
+        CHECK_NEAR(scene.elements[i].pos[0], 0, 1e-9);
+        CHECK_NEAR(scene.elements[i].pos[1], 0, 1e-9);
+        CHECK_NEAR(scene.elements[i].pos[2], (static_cast<double>(i) - 1) * 50, 1e-9);
+    }
+}
+
+TEST(line_depth_grid)
+{
+    const std::string cases[] = {
+        "g = line(count: 3, offset: vec(0, 0, 50)) |> grid(2, 2)\noutput(g)\n",
+        "g = grid(2, 2) |> line(count: 3, offset: vec(0, 0, 50))\noutput(g)\n",
+    };
+    for (int order = 0; order < 2; ++order) {
+        Graph g;
+        const bool read = Read(cases[order], &g);
+        CHECK(read);
+        if (!read) continue;
+        const auto scene = Evaluate(g, Ctx(false));
+        CHECK(scene.elements.size() == 12);
+        if (scene.elements.size() != 12) continue;
+        for (int i = 0; i < 12; ++i) {
+            const int xy = order == 0 ? i / 3 : i % 4;
+            const int z = order == 0 ? i % 3 : i / 4;
+            CHECK_NEAR(scene.elements[i].pos[0], xy % 2 * 100 - 50, 1e-9);
+            CHECK_NEAR(scene.elements[i].pos[1], xy / 2 * 100 - 50, 1e-9);
+            CHECK_NEAR(scene.elements[i].pos[2], (z - 1) * 50, 1e-9);
+        }
+    }
+}
+
+TEST(circle_sweep_symmetric)
+{
+    const std::string code = "g = circle(count: 3, radius: 100, sweep: 180)\noutput(g)\n";
+    Graph g;
+    const bool read = Read(code, &g);
+    CHECK(read);
+    if (!read) return;
+    Same(code);
+    const auto scene = Evaluate(g, Ctx(false));
+    CHECK(scene.elements.size() == 3);
+    if (scene.elements.size() != 3) return;
+    for (int i = 0; i < 3; ++i) {
+        CHECK_NEAR(scene.elements[i].pos[0], (i - 1) * 100, 1e-9);
+        CHECK_NEAR(scene.elements[i].pos[1], i == 1 ? -100 : 0, 1e-9);
+        CHECK_NEAR(scene.elements[i].basis[0], 1, 1e-9);
+        CHECK_NEAR(scene.elements[i].basis[4], 1, 1e-9);
+    }
+}
+
+TEST(align_outward_after_orbit)
+{
+    Graph g;
+    const bool read = Read(
+        "g = circle(count: 4, radius: 100) |> orbit(rotation: vec(0, 0, 45)) |> align_outward()\noutput(g)\n", &g);
+    CHECK(read);
+    if (!read) return;
+    const auto scene = Evaluate(g, Ctx(false));
+    CHECK(scene.warnings.empty() && scene.elements.size() == 4);
+    for (const auto& e : scene.elements) {
+        CHECK_NEAR(std::abs(e.pos[0]), std::sqrt(0.5) * 100, 1e-9);
+        CHECK_NEAR(-e.basis[1], e.pos[0] / 100, 1e-9);
+        CHECK_NEAR(-e.basis[4], e.pos[1] / 100, 1e-9);
+        CHECK_NEAR(-e.basis[7], 0, 1e-9);
+    }
+
+    const bool selected = Read(
+        "g = points(3) |> set_position(vec(index == 1 ? 100 : 0, 0, index == 2 ? 100 : 0)) "
+        "|> set_rotation(rot(0, 0, 30)) |> align_outward(selection: index != 1)\noutput(g)\n", &g);
+    CHECK(selected);
+    if (!selected) return;
+    const auto rows = Evaluate(g, Ctx(false));
+    CHECK(rows.warnings.empty() && rows.elements.size() == 3);
+    if (rows.elements.size() != 3) return;
+    CHECK_NEAR(-rows.elements[0].basis[1], 0.5, 1e-9);  // origin
+    CHECK_NEAR(-rows.elements[1].basis[1], 0.5, 1e-9);  // selection off
+    CHECK_NEAR(-rows.elements[2].basis[7], 1, 1e-9);
+}
+
+TEST(circle_start_angle_refused)
+{
+    for (const char* arg : {"start_angle: 10", "align: 1"}) {
+        Graph g;
+        std::vector<Diag> errors, notes;
+        CHECK(!CodeToGraph(std::string("c = circle(count: 3, ") + arg + ")\noutput(c)\n",
+                           Graph{}, &g, &errors, &notes));
+        CHECK(!errors.empty() && errors.front().msg.find("no input") != std::string::npos);
+    }
 }

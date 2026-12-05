@@ -10,7 +10,7 @@ using namespace dx5;
 TEST(socket_label_capitalised)
 {
     CHECK(SocketLabel("geometry") == "Geometry");
-    CHECK(SocketLabel("start_angle") == "Start Angle");
+    CHECK(SocketLabel("offset_z") == "Offset Z");
     CHECK(SocketLabel("L") == "L");
 }
 

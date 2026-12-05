@@ -44,9 +44,6 @@ const InputDef* DefOf(const Graph& g, uint32_t id, const std::string& input)
 
 std::string Label(const std::string& input)
 {
-    static const std::map<std::string, std::string> l = {{"start_angle", "Start Angle"}};
-    auto it = l.find(input);
-    if (it != l.end()) return it->second;
     std::string s;
     bool up = true;
     for (char c : input) {

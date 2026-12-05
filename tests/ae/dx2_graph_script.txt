@@ -12,16 +12,15 @@ expose c radius
 set m rotation.z 45
 set m opacity -50
 == seed 2 ==
-# comp C: a planar grid at each of two centered Z positions. Exposing Line Length writes the hidden M1 row.
+# comp C: a planar grid at each of two centered Z positions. Exposing the Z component of Line Offset writes the hidden M1 row.
 code
 g = grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)
 s = g |> set_scale(scale: m3 / 100)
-p = line(2, length: 80)
-z = p |> orbit(rotation: vec(0, -90, 0))
-h = place(s, z)
+p = line(2, offset: vec(0, 0, 80))
+h = place(s, p)
 output(h)
 end
-expose p length
+expose p offset.z
 # design v5 P1.5e: the grid copied for yourself (a group in the graph data), Spacing Y from an Expression node, a math
 # node with an operator (saved with op=); the render must still match dxg5_test's evaluation of this script
 copygroup g

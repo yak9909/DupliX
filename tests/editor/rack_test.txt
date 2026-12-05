@@ -236,4 +236,34 @@ click
 wait 200
 expect-chains *Stars | Grid of This Layer
 expect-saves-min 0
+
+# Align Outward is a Set part with Selection.
+size 960 820
+point rack part 1 add
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Align Outward
+wait 200
+expect-parts layer grid align_outward nodes
+expect-title g_align_outward Align Outward
+point rack part 2 value selection
+click
+wait 150
+edit false
+wait 200
+expect-code-has selection: false
+
+# Nodes also offers Align Outward in its Add menu.
+point 44 12
+click
+point 625 650
+hold shift
+key a
+release shift
+type align outward
+menu-click Align Outward
+click
+expect-title last Align Outward
 end

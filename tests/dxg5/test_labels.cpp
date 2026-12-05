@@ -25,7 +25,7 @@ TEST(labels_inputs)
     CHECK(LabelOf("grid", "spacing_x") == "Spacing X");
     CHECK(LabelOf("grid", "spacing_y") == "Spacing Y");
     CHECK(LabelOf("set_rotation", "selection") == "Selection");
-    CHECK(LabelOf("circle", "start_angle") == "Start Angle");
+    CHECK(LabelOf("line", "offset") == "Offset");
     CHECK(LabelOf("set_position", "position") == "Position");
     CHECK(LabelOf("modify", "rotation") == "Rotation");
 }

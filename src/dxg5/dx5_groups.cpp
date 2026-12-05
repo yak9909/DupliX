@@ -33,15 +33,13 @@ const std::map<std::string, std::string>& Sources()
     g = d |> set_position(vec((ix - (cx - 1) / 2) * spacing_x, (iy - (cy - 1) / 2) * spacing_y, 0))
     return g
 })"},
-        {"circle", R"(group circle(count: int structural = 12, radius = 300, start_angle = 0, sweep = 360, align: int structural = 0, geometry: geometry) {
+        {"circle", R"(group circle(count: int structural = 12, radius = 300, sweep = 360, geometry: geometry) {
     pts = geometry |> points(count)
-    step = (e) => count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? sweep / count : sweep / (count - 1))
-    a = pts |> store("angle", start_angle + step * index)
-    b = a |> store("t", count <= 1 ? 0 : (abs(sweep) >= 360 - 1e-9 ? index / count : index / (count - 1)))
+    closed = (e) => abs(sweep) >= 360 - 1e-9
+    a = pts |> store("t", count <= 1 ? 0 : (closed ? index / count : index / (count - 1)))
+    b = a |> store("angle", count <= 1 ? 0 : sweep * (t - 0.5))
     c = b |> store("normal", vec(sin(angle * 0.017453292519943295), -cos(angle * 0.017453292519943295), 0))
-    d = c |> set_position(vec(radius * sin(angle * 0.017453292519943295), -radius * cos(angle * 0.017453292519943295), 0))
-    g = d |> set_rotation(rot(0, 0, angle), selection: align == 1)
-    return g
+    return c |> set_position(normal * radius)
 })"},
         // P2 (v4 1.1: concentric and radial): rings of `count`, the first at `radius`, `step` apart; 12 o'clock first,
         // clockwise (as Circle)
@@ -77,12 +75,10 @@ const std::map<std::string, std::string>& Sources()
     pts = geometry |> points(count)
     return pts
 })"},
-        {"line", R"(group line(count: int structural = 10, length = 800, angle = 0, geometry: geometry) {
+        {"line", R"(group line(count: int structural = 10, offset: float3 = vec(100, 0, 0), geometry: geometry) {
     pts = geometry |> points(count)
     a = pts |> store("t", count <= 1 ? 0.5 : index / (count - 1))
-    b = a |> store("normal", vec(-sin(angle * 0.017453292519943295), cos(angle * 0.017453292519943295), 0))
-    g = b |> set_position(vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
-    return g
+    return a |> set_position((index - (count - 1) / 2) * offset)
 })"},
         {"modify", R"(group modify(geometry: geometry, position: float3 = vec(0, 0, 0), rotation: float3 = vec(0, 0, 0), scale = 0, opacity = 0) {
     w = (e) => e.weight
@@ -106,6 +102,17 @@ const std::map<std::string, std::string>& Sources()
         // Rack design 3: the copies' positions turned about the parent's origin; their facing stays (replaces Turn)
         {"orbit", R"(group orbit(geometry: geometry, rotation: float3 = vec(0, 0, 0), selection: bool = true) {
     return geometry |> set_position(rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)
+})"},
+        // Aim the copy's -Y axis outwards: pitch from the XY plane, then turn around Z.
+        {"align_outward", R"(group align_outward(geometry: geometry, selection: bool = true) {
+    x = (e) => sep_x(e.position)
+    y = (e) => sep_y(e.position)
+    z = (e) => sep_z(e.position)
+    planar = (e) => len(vec(x, y, 0))
+    yaw = (e) => planar == 0 ? 0 : atan2(x, -y) * 57.29577951308232
+    pitch = (e) => atan2(-z, planar) * 57.29577951308232
+    return geometry |> set_rotation(rot(0, 0, yaw) * rot(pitch, 0, 0),
+                                    selection: selection && (x != 0 || y != 0 || z != 0))
 })"},
     };
     return s;
@@ -186,23 +193,22 @@ bool Circle(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
     const int64_t cnt0 = in.I("count", 0, (int64_t)std::min<size_t>(ev.Ctx().maxElements + 1, 1000000));
-    const double r = in.F("radius"), a0 = in.F("start_angle"), sweep = in.F("sweep");
-    const bool align = in.I("align", 0, 1) == 1;
+    const double r = in.F("radius"), sweep = in.F("sweep");
     if (!in.ok) return false;
     const size_t cnt = ev.Cap((size_t)cnt0);
     const bool closed = std::fabs(sweep) >= 360 - 1e-9;
-    const double step = cnt0 <= 1 ? 0 : (closed ? sweep / (double)cnt0 : sweep / (double)(cnt0 - 1));
+    const double steps = static_cast<double>(closed ? cnt0 : cnt0 - 1);
     Geometry g = MakePoints(cnt);
     Attr(g, "angle", Type::Float), Attr(g, "t", Type::Float), Attr(g, "normal", Type::Vector);
-    Column &pos = g.attrs["position"], &rot = g.attrs["rotation"], &ang = g.attrs["angle"], &t = g.attrs["t"], &nrm = g.attrs["normal"];
+    Column &pos = g.attrs["position"], &ang = g.attrs["angle"], &t = g.attrs["t"], &nrm = g.attrs["normal"];
     for (size_t i = 0; i < cnt; i++) {
-        const double a = a0 + step * (double)i;
+        const double tt = cnt0 <= 1 ? 0 : static_cast<double>(i) / steps;
+        const double a = cnt0 <= 1 ? 0 : sweep * (tt - 0.5);
         g.id[i] = ev.ElementId(n, i, "pts");
-        pos.v[i] = {r * std::sin(a * kDeg), -r * std::cos(a * kDeg), 0};
-        if (align) rot.r[i] = RotXYZ(0, 0, a);
         ang.f[i] = a;
-        t.f[i] = cnt0 <= 1 ? 0 : (closed ? (double)i / (double)cnt0 : (double)i / (double)(cnt0 - 1));
+        t.f[i] = tt;
         nrm.v[i] = {std::sin(a * kDeg), -std::cos(a * kDeg), 0};
+        pos.v[i] = nrm.v[i] * r;
     }
     *out = std::move(g);
     return true;
@@ -299,20 +305,17 @@ bool Line(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
     const int64_t cnt0 = in.I("count", 0, (int64_t)std::min<size_t>(ev.Ctx().maxElements + 1, 1000000));
-    const double len = in.F("length"), angDeg = in.F("angle");
+    const Vec3 offset = in.V("offset");
     if (!in.ok) return false;
-    const double ang = angDeg * kDeg;
     const size_t cnt = ev.Cap((size_t)cnt0);
     Geometry g = MakePoints(cnt);
-    Attr(g, "t", Type::Float), Attr(g, "normal", Type::Vector);
-    Column &pos = g.attrs["position"], &t = g.attrs["t"], &nrm = g.attrs["normal"];
+    Attr(g, "t", Type::Float);
+    Column &pos = g.attrs["position"], &t = g.attrs["t"];
+    const double centre = static_cast<double>(cnt0 - 1) / 2;
     for (size_t i = 0; i < cnt; i++) {
-        const double tt = cnt0 <= 1 ? 0.5 : (double)i / (double)(cnt0 - 1);
-        const double u = cnt0 <= 1 ? 0 : tt - 0.5;
         g.id[i] = ev.ElementId(n, i, "pts");
-        pos.v[i] = {u * len * std::cos(ang), u * len * std::sin(ang), 0};
-        t.f[i] = tt;
-        nrm.v[i] = {-std::sin(ang), std::cos(ang), 0};
+        pos.v[i] = offset * (static_cast<double>(i) - centre);
+        t.f[i] = cnt0 <= 1 ? 0.5 : static_cast<double>(i) / static_cast<double>(cnt0 - 1);
     }
     *out = std::move(g);
     return true;
@@ -501,8 +504,7 @@ std::vector<NodeDef> GroupDefs()
                       {I("count_x", 5, 1, 50), I("count_y", 5, 1, 50),
                        F("spacing_x", 100, 0, 400, "make"), F("spacing_y", 100, 0, 400, "make"), G()}));
     d.push_back(Group("circle", "Circle", "Generate",
-                      {I("count", 12, 1, 100), F("radius", 300, 0, 1000, "make"), F("start_angle", 0, -180, 180, "make"),
-                       F("sweep", 360, 0, 360, "make"), I("align", 0, 0, 1, "Off|Outward"), G()}));
+                      {I("count", 12, 1, 100), F("radius", 300, 0, 1000, "make"), F("sweep", 360, 0, 360, "make"), G()}));
     d.push_back(Group("polar", "Polar", "Generate",
                       {I("rings", 3, 1, 50), I("count", 12, 1, 100), F("radius", 100, 0, 1000, "make"), F("step", 100, 0, 1000, "make"),
                        G()}));
@@ -512,7 +514,7 @@ std::vector<NodeDef> GroupDefs()
     d.push_back(Group("fibonacci", "Fibonacci", "Generate",
                       {I("count", 100, 1, 1000), F("radius", 300, 0, 1000, "make"), I("shape", 0, 0, 1, "Disc|Sphere"), G()}));
     d.push_back(Group("line", "Line", "Generate",
-                      {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make"), G()}));
+                      {I("count", 10, 1, 100), VD("offset", {100, 0, 0}, -2000, 2000, "make"), G()}));
     d.push_back(Group("modify", "Modify", "Set",
                       {G(), V("position", "geometry"), VD("rotation", {0, 0, 0}, -180, 180, "geometry"),
                        F("scale", 0, -100, 200, "geometry"), F("opacity", 0, -100, 100, "geometry")}));
@@ -520,6 +522,7 @@ std::vector<NodeDef> GroupDefs()
         InputDef sel;
         sel.name = "selection", sel.type = Type::Bool, sel.dflt = Value::B(true), sel.field = true, sel.context = "geometry";
         d.push_back(Group("orbit", "Orbit", "Set", {G(), VD("rotation", {0, 0, 0}, -180, 180, "geometry"), sel}));
+        d.push_back(Group("align_outward", "Align Outward", "Set", {G(), sel}));
     }
     // a Layer: still read by the Choose and an arrangement's geometry (Evaluator::Chosen, PlaceInput) until plan C
     d.push_back(Group("layer", "Layer", "Geometry", {I("layer", -1, -1, 8), I("count", 1, 1, 8)}));
