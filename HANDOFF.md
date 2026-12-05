@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-05 17 時台）
+# 引き継ぎメモ（最新: 2026-12-05 17 時台、Task 8 まで完了）
 
 ## 再開の手順
 
@@ -17,7 +17,10 @@
   - **12/05: Task 3・1g・4・5 は完了（〜`7db4c32`、どれもレビュー Approved）。** 経緯は台帳。
   - **12/05 夕: 実行の仕方を変えた（利用者の指示）。Task 6 の直しから、Claude が自分で実装する（superpowers:executing-plans、Native）。Codex・サブエージェントには渡さない。タスクごとのレビューはせず、計画の最後にブランチ全体を 1 回レビューする。** Codex `t20261205-142315-78` は続けない。
   - **Task 6 は完了（`7db4c32..4124621`）。** AE の終了（I-1、Task 6 の前からの不具合）は `bcb8030` で直した: エディターはエフェクトの参照を持たず、使うたびに今のプロジェクトから引き直す（鍵は origin）。台本の実行中はプロジェクトを読めないので待つ。aep から読んだシーケンスデータには新しい origin を振る。Minor は `4124621`（3 は Task 9）。結果と測った事実は `task-6-fix-report.md` の「Claude が直しを仕上げた」と dev-log。`run_dx2_macro3` 12 回で AE の終了 0、PASS 8、残り 4 回は前からの「{no current context}」の警告（AE 自身の idle から出ている。DupliX の関数はスタックにない。記録だけ）。`dev_plugins/DupliX2.aex` は HEAD のビルド（`b822091c…`）。
-    - 次の 1 手: Task 7（`scripts/task-start` の brief を読む）→ 8 → 9 → ブランチ全体のレビュー。1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
+  - **Task 7（Orbit・DepthChange・深さ 0 の呼び出しの `level:`）は完了（`9258dac..5e2c8fb`）。Task 8（属性 `pick`・`pick` の Set・木の中の解決・`layer` のグループ・`weighted_random` の `rows:`・`keys:`（D24））は完了（`5e2c8fb..fbe05b3`）。** 判断は台帳の `Task 7: Ruling` / `Task 8: Ruling` の行。核 5,700 件・エディターの台本 9 本・`run_dx2_graph -Bpc 8` は PASS。
+    - **12/05 17 時台、5 時間枠が 90% に達して止めた（リセット 18:00）。** 次の 1 手: Task 9 を始める。`scripts/task-start … 9` は実行済みで、brief は `.superpowers/sdd/2026-12-02-types-b/task-9-brief.md`、BASE は `fbe05b3`。brief を読むところから。そのあとブランチ全体のレビュー（requesting-code-review の code-reviewer、いちばん能力の高いモデル）→ finishing-a-development-branch。
+    - Task 8 は「予定になかった仕組み」（`new-concepts-2026-12-05.md` の 1-1）。最後の報告で、例で動きを見せる（`test_pick.cpp` の場面: `merge(layer(1), layer(2))` を grid に入れて `pick(g, index_table("0 1"))` → コピーが 1 2 1 2。行を並べ替えても `keys:` で各コピーのレイヤーが変わらない）。
+    - 1g の残り: Alt を離したとき AE のメニューに入らないかは AE の上での試用で確かめる。
   - エディターの台本は 9 本: keys・editor・rack・shot・nodeops・link_search、vec・nodeops_reroute・nodeops_each（`-Graph`）。`implementer-contract.md` の一覧も直した。
 - **設計書の統合（12/04 の依頼）:** 決まりと進め方は `docs/superpowers/specs/2026-12-04-design-merge.md`（利用者が承認）。作業ファイルは `.superpowers/design-merge/`（git の対象外。消さない。README に一覧）。
   - 済み: 台帳 E1〜E8、塊 `blocks.tsv`、置き換えの地図と節の行き先 `routing.md`、質問の貯め場 `questions.md`、分割設計書の下書き **`docs/design/DupliX2/01-types.md`・`02-tree.md`・`03-evaluation.md`・`04-nodes.md`・`05-code.md`・`06-save.md`・`07-ae.md`・`08-rack.md`・`09-node-editor.md`**（まだ照合していない）。覆った決定の候補は `questions.md` の「decisions.md に入れるもの」に貯めている。04 で見つけた食い違い（Morph の ID、Modulator の深さ、Flow など）は `questions.md` に足した。05 の未決にグループの版（実装は版を持たない）。06・07 は実装の形で書いたところがある（保存の文の名前、Canvas、マクロの名前。違いは `questions.md`）。
