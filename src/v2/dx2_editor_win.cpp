@@ -3448,6 +3448,8 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
             if (dx5::Convert(v, d->type, &constant) && dx5::Disconnect(G(), node, slot.name)) {
                 G().Find(node)->In(slot.name)->value = constant;
                 Save("disconnect macro");
+            } else {
+                Refused("cannot disconnect this macro");
             }
         } else {
             dx5::Disconnect(G(), node, slot.name);

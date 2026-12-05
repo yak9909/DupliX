@@ -4,9 +4,9 @@
 // Use the parameter index for PF and AEGP calls, and the fixed Disk ID (uu.id) for persistence.
 // AE matches saved values and keys by Disk ID, and names a parameter's match name after it ("DupliX2-0005" is M1).
 // The macros are named "M1".."M32" and "I1".."I32" (the user, 11/30 night; before: "Macro 1", "Int Macro 1"); the
-// Effect Controls show the graph's name for each beside it (dx2_rowname.cpp). Never change a Disk ID; new parameters
-// take new Disk IDs after Rendering (0104..0107). The 11/30 name rows and legends used 0104..0169 in unreleased
-// experiments and were removed before Rendering was added.
+// Effect Controls show the graph's name for each beside it (dx2_rowname.cpp). Never change a Disk ID; the next new
+// parameter takes 0192 (0108..0191 are the Float3 / Int3 macros; 0192..0194 were used only by Task 1's test plug-in,
+// never released).
 #pragma once
 
 #include "dxg5/graph.h"
@@ -97,6 +97,10 @@ static_assert(DiskId(IntParam(0)) == 70 && DiskId(IntParam(31)) == 101 && DiskId
                   DiskId(P_REVISION) == 103,
               "I1..I32 keep DupliX2-0070..0101 (design v5 4.4)");
 static_assert(DiskId(P_CANVAS) == 105 && DiskId(P_OCCLUDE) == 106 && P_NUM == 192, "Rendering: DupliX2-0104..0107");
+static_assert(DiskId(P_RENDER_TOPIC) == 104 && DiskId(P_RENDER_TOPIC_END) == 107, "Rendering: DupliX2-0104..0107");
+static_assert(DiskId(P_COLOR_TOPIC) == 38 && DiskId(P_COLOR_TOPIC_END) == 47, "Color: DupliX2-0038..0047");
+static_assert(DiskId(P_POINT_TOPIC) == 48 && DiskId(P_POINT_TOPIC_END) == 57, "Point: DupliX2-0048..0057");
+static_assert(DiskId(P_LAYER_TOPIC) == 58 && DiskId(P_LAYER_TOPIC_END) == 67, "Layer: DupliX2-0058..0067");
 
 enum RenderMode { RM_3D_LAYERS = 1, RM_FAST = 2 };
 constexpr const char* kRenderModeItems = "3D Layers|Fast (2D)";

@@ -128,8 +128,8 @@ TEST(script_writes_only_the_addressed_macro_family)
 {
     Graph g;
     CHECK(AddNode(g, "grid", "g", 0, 0) != 0);
-    g.macros[0] = {"Float", -20, 30};
-    g.intMacros[0] = {"Int", 1, 12};
+    for (int k = 0; k < kNumMacros; ++k) g.macros[k] = {"Float " + std::to_string(k), -20.0 - k, 30.0 + k};
+    for (int k = 0; k < kNumIntMacros; ++k) g.intMacros[k] = {"Int " + std::to_string(k), 1.0 + k, 12.0 + k};
     std::vector<MacroWrite> writes;
     CHECK(RunScript(g, "value m1 18\nvalue i1 7\nset g spacing.x 80\nset g count.z 9\n"
                        "expose g spacing\nexpose g count\nvalue f3m2 50.5 -60.5 70\nvalue i3m2 2.5 -3.5 4",
@@ -144,8 +144,15 @@ TEST(script_writes_only_the_addressed_macro_family)
     CHECK(writes[4].value3.x == 50.5 && writes[4].value3.y == -60.5 && writes[4].value3.z == 70);
     CHECK(writes[5].kind == MacroKind::Int3 && writes[5].k == 1);
     CHECK(writes[5].value3.x == 3 && writes[5].value3.y == -4 && writes[5].value3.z == 4);
-    CHECK(g.macros[0].name == "Float" && g.macros[0].sliderMin == -20 && g.macros[0].sliderMax == 30);
-    CHECK(g.intMacros[0].name == "Int" && g.intMacros[0].sliderMin == 1 && g.intMacros[0].sliderMax == 12);
+    // every Float and Int macro's settings stay as they were (32 + 32)
+    bool same = true;
+    for (int k = 0; k < kNumMacros; ++k)
+        same = same && g.macros[k].name == "Float " + std::to_string(k) && g.macros[k].sliderMin == -20.0 - k &&
+               g.macros[k].sliderMax == 30.0 + k;
+    for (int k = 0; k < kNumIntMacros; ++k)
+        same = same && g.intMacros[k].name == "Int " + std::to_string(k) && g.intMacros[k].sliderMin == 1.0 + k &&
+               g.intMacros[k].sliderMax == 12.0 + k;
+    CHECK(same);
     CHECK(!RunScript(g, "value f3m1 10", &writes, nullptr) && writes.size() == 6);
 }
 

@@ -1,6 +1,10 @@
 # DupliX 2: three-component macro streams, editor writes, and Disk IDs across the layout change.
 # On the old layout, -RecordPreviousLayout creates the test fixture before the macro3 checks (RED).
 # On the new layout, -CheckPreviousLayout also opens a copy of that generated fixture.
+# The fixture (build/test/dx2_macro3/previous-layout.aep) is not tracked. To make it again: export 7db4c32 (the layout
+# before Task 6) with git archive, build its src/v2/duplix2.vcxproj (Release x64, AE_PLUGIN_BUILD_DIR set to a scratch
+# folder), copy that DupliX2.aex over dev_plugins/DupliX2.aex, run this script with -RecordPreviousLayout, then
+# rebuild v2 from this tree (tools/build.ps1 -Target v2) to put the current DupliX2.aex back.
 param([switch]$RecordPreviousLayout, [switch]$CheckPreviousLayout)
 $ErrorActionPreference = "Stop"
 if ($RecordPreviousLayout -and $CheckPreviousLayout) { throw "Choose one layout phase" }

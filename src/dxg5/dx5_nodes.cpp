@@ -152,7 +152,6 @@ std::vector<NodeDef> Base()
         NodeDef i = Def("int_macro", "Int Macro", "Input", {}, {Out("value", Type::Int)});
         i.setting = "int_macro";
         d.push_back(i);
-        // Task 6 adds the numbered menu entries for the three-component macros.
         NodeDef f3 = Def("f3_macro", "Float3 Macro", "Input", {}, {Out("value", Type::Vector)});
         f3.setting = "f3_macro";
         d.push_back(f3);
