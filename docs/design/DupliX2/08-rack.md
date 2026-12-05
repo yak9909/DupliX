@@ -9,6 +9,7 @@
 ## 作り（コードの鎖から作る）
 
 - ラックはコードの `|>` の鎖を縦にしたもの。1 行（**ユニット**）＝ 1 つの関数呼び出し、欄 ＝ 引数、行と行の間 ＝ `|>`。上が内側（上流）、下が外側（02 の「`|>` と合成」）。
+- 1 行は鎖の 1 段だけを表す。ほかの段を 1 行に畳まない。同じユニットは、どのラックに置いても同じコードになる。**筆者の判断**
 - ユニットは 1 つ以上のノードからなる。ユニットの間はアプリがつなぐ（前の段の G を次の段の最初のジオメトリの入力へ）。凝ったつなぎはノード表示で。
 - ラックはコードの構文から作る。
 - **ラックにできる段（筆者の判断）:** 次の 2 つを満たす段。
@@ -16,18 +17,43 @@
   - 引数が、定数・マクロ・マクロを使う式・Selection のリストのどれか。
 - 満たさない段は、その段だけを**文字のユニット**にする（その段のコードを文字で見せる。クリックで編集、右クリックで Show in Nodes）。鎖の残りはユニットのまま。
 - 利用者のグループや文字のユニットの中で Layers の候補を書き換える形は、ラックでは見せない（文字のユニット）。
-- 1 つの途中の結果を何か所でも使い、分かれては合流する形（一般の DAG）は、ラックでは見せない。左の鎖の一覧と Merge で表せる所までで、それ以外は文字のユニット。
+- 1 つの途中の結果を何か所でも使い、分かれては合流する形（一般の DAG）は、ラックでは見せない。見せるのは、下の「Merge（レーン）」の形だけで、それ以外は文字のユニット。
 - ユニットの種類は、深さ（02 の「3 つの種類」）で決める（ノードの分類では決めない）。
 
-## 左の鎖の一覧と Merge
+## 並べてつなぐ（Merge・レーン）
+
+**筆者の判断**
+
+並べてつなぐ所は、どれも「レーン（小さな鎖）を並べ、結果を merge でつなぐ」1 つの仕組みで見せる。レーンは上から順に merge の入力 1、2、… になる。
+
+| 置き場所 | レーンの入力 | 見せ方 | コード |
+|---|---|---|---|
+| 鎖の途中の Merge のユニット | すぐ前の段の結果（どのレーンも同じものを受ける） | ユニットの中に、レーンを字下げのラックで並べる | `x = …`、`y = merge(x \|> points(1), x \|> circle(count: 3))` |
+| Layers（鎖の一番上） | なし | 1 レーン 1 行の候補の一覧（下の「Layers」） | `layers = merge(layer(1), a \|> points(1))` |
+| 左の鎖の一覧 | なし | 左のリスト（下の「左の鎖の一覧」） | `output(merge(a, b))` |
+
+- 鎖の途中の Merge は、すぐ前の段の結果を、各レーンの最初の段に渡す形だけを見せる。前の段の結果をほかで使っているとき、レーンが別の所から始まるときは、文字のユニット。
+- 例（図の「中央に 1 つ ＋ 円に 3 つ」を、さらに円に並べる）:
+
+```
+ [Layers]   Layer 1, Layer 2, Layer 3
+ [Merge]    ├ Point  (Count 1)
+            └ Circle (Count 3)
+ [Circle]   Count 4
+ [Pick Layer]  …
+```
+
+- レーンの中には、ふつうのユニット（Merge のユニットも）を置ける。レーンは「＋ Lane」で足し、X で消す。
+
+## 左の鎖の一覧と、Merge のラック
 
 ```
  ┌ Copies ─────────────┐  ┌ Grid of Layer 1 ─────────────────────────────┐
- │ ▸ Grid of Layer 1   │  │ Layers   Order [Random ▾]  Seed [ 1 ]        │
+ │ ▸ Grid of Layer 1   │  │ Layers   Layer 1, Layer 2                    │
  │   Circle of Layer 3 │  │ [  6 ]  Count            Circle              │
  │ ＋ New copies        │  │ [ 50 ]  Radius                               │
- │━━━━━━━━━━━━━━━━━━━━━│  │ [  0 ]  Rotation Z                           │
- │ ⇣ Merge             │  │ [  5 ]  Count X          Grid                │
+ │━━━━━━━━━━━━━━━━━━━━━│  │ [  5 ]  Count X          Grid                │
+ │ ⇣ Merge             │  │ Order [Random ▾]  Seed [ 1 ]   Pick Layer    │
  └─────────────────────┘  │ [ 30 ]  Rotation Z       Rotate              │
                           │ ▸ Selection   Index of grid = 1, 3, 5        │
                           │ ＋                                           │
@@ -41,49 +67,34 @@
 - **Merge** はリストの一番下に固定し、太い区切りの下に別の色・印（⇣）で出す。鎖が 1 本だけのときも出す（全体に掛けるユニットの置き場所がいつも同じになるため）。
 - **Merge のラック:** Merge の行を選ぶと、右に「合流の後」のラック（Merge から Output までの `|>` の鎖）を出す。グラフに Merge のノードがなければ、Merge のラックにユニットを足した時点で作る。
   - Layers はない（そこで候補を受け取る配置がないため）。
-  - 置けるのは、深さ 0 の Set のユニット（Rotate・Scale・Move・Fade・Orbit・Set Block・深さ 0 の利用者のグループ・Set Layer）、Flatten、配置（「合流した結果の全体を並べる」）。Reassign は置けない。
-  - 配置より上の Set のユニットは、扱う階層と Selection を全部のコピー（`level: leaves`）で数え、名詞は「of copy」。書き出しはいつも `level: leaves` を書く。
-  - Merge のラックに置いた配置より下のユニットは、その配置が「すぐ上の配置」になる（`level:` は既定）。**筆者の判断**
+  - 置けるのは、深さ 0 の Set のユニット（Rotate・Scale・Move・Fade・Orbit・Set Block・深さ 0 の利用者のグループ・Set Layer）、Flatten、配置（「合流した結果の全体を並べる」）。Pick Layer は置けない（候補がないため）。
+  - ユニットの意味は鎖のラックと同じ（既定はいちばん外の階層。02）。合流したコピーを 1 枚ずつ扱いたいときは、上に Flatten の行を置く。例: 鎖が「円 3 つを格子 4 か所」なら、Merge のラックの Rotate は格子の 4 か所（各組）を回す。Flatten の後の Rotate は 12 枚それぞれを回す。**筆者の判断**
 
 ## ユニットの一覧
 
 | ユニット | 欄 | コード（例） |
 |---|---|---|
-| **Layers**（いつも一番上） | 候補の行（レイヤーか左の鎖）、Order（In sequence / Random）、行ごとの × 回数か Chance、Start at copy / Seed | `merge(layer(1), a \|> points(1)) \|> grid(…) \|> pick(…, level: g_grid)` |
-| **配置**（Grid・Circle・Line ほか。深さ ＋1 以上の利用者のグループも） | 配置の引数、Rotation X / Y / Z（すぐ後ろの Orbit を畳んだもの） | `grid(count: …, spacing: …) \|> orbit(rotation: …)` |
-| **Orbit**（畳めないとき） | Rotation X / Y / Z、Selection | `orbit(rotation: …, selection: …)` |
+| **Layers**（いつも一番上） | 候補の行（レイヤーか左の鎖） | `layers = merge(layer(1), a \|> points(1))` |
+| **配置**（Grid・Circle・Line ほか。深さ ＋1 以上の利用者のグループも） | 配置の引数 | `grid(count: …, spacing: …)` |
+| **Merge** | レーン（上の「並べてつなぐ」） | `merge(x \|> points(1), x \|> circle(count: 3))` |
+| **Pick Layer** | Order、候補の行（Layers の行を写したもの）、Start at copy / Seed、Selection | `pick(…, from: layers)` |
+| **Orbit** | Rotation X / Y / Z、Selection | `orbit(rotation: …, selection: …)` |
 | **Rotate** | Rotation X / Y / Z、Local Space、Selection | `rotate(rotation: …, local: true, selection: …)` |
 | **Scale** | Scale X / Y / Z（%）、Local Space、Selection | `scale(…)` |
 | **Move** | Position X / Y / Z、Selection | `move(…)` |
 | **Fade** | Opacity（%）、Selection | `fade(…)` |
-| **Reassign** | Order、候補の行（Layers の候補から選ぶ）、Selection | `pick(…, level: g_grid)` |
-| **Set Layer**（Merge のラックだけ） | 候補の行（レイヤーだけ）、Order、× 回数 / Chance、Start at copy / Seed、Selection | `set_source(index_table("0 1"), level: leaves)` |
+| **Set Layer**（Merge のラックだけ） | 候補の行（レイヤーだけ）、Order、× 回数 / Chance、Start at copy / Seed、Selection | `set_source(index_table("0 1"))` |
 | **Set Block** | なし。▸ で中身をコードの文字で見せる（✎ でコード表示を開く）。中の文をユニットに対応させない（**筆者の判断**） | `g \|> each { … }` |
 | 利用者のグループ | グループの引数（表示名・既定値・範囲は作った人が付ける） | `ring(…)` |
 
 - 各ユニットの中身（組み込みのグループ）は 04。
 - **ユニットの中身を見る:** ▸ で開くと、中身が `|>` の鎖なら字下げのラックで出す（Set Block は除く。上の表）。組み込みは読むだけ。利用者のグループの中を直すと、同じグループを使う所がすべて変わる。右クリックの「Make Local Copy」で、その場所だけのコピーにする（05 の「グループ」）。
 
-## 配置の Rotation（Orbit を畳む）
-
-**筆者の判断**（配置の行に Rotation を出す見せ方）
-
-- 配置（深さ ＋1 のユニット。組み込みも利用者のグループも）の行には、いつも Rotation X / Y / Z の欄を出す。深さ ＋2 以上のグループの行にも出し、その Orbit はいちばん外の階層を回す。
-- その配置のすぐ後ろに Selection なしの Orbit があれば、その値をこの欄に出し、Orbit は別のユニットとして出さない（1 つのユニットに畳む）。なければ欄は 0 で、0 でない値を打つと、すぐ後ろに Orbit を足す。
-- Selection のある Orbit や、配置のすぐ後ろでない Orbit は、ふつうのユニット「Orbit」として出す。
-- **畳む規則の細部:**
-  - 畳むのは、Orbit の `level:` が既定か、その配置の階層を明示したものだけ。
-  - 書き出しの順は「配置 → `orbit` → `pick`」。これはラックが段を作る・直すときに書く順で、利用者がコードで別の順に書いたものは、そのまま読み、並べ替えない。
-  - 「すぐ後ろ」は、すでに畳んだ行（Layers に畳んだ `pick` など）を飛ばして数える。
-  - 欄から新しく足す Orbit は、配置のすぐ後ろ（Selection のある Orbit があれば、その前）に入れる。
-  - 畳んだ Orbit は配置と一緒に動き、配置を消すと一緒に消える（取り消しは 1 回分）。
-  - 欄を 0 にしても、Orbit を消すのはマウスを離したときで、値が全部「定数の 0」のときだけ。マクロや式がつながっていれば消さない。
-
 ## Selection
 
 ### 見せ方
 
-- Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・Reassign・Set Layer）には、いつも Selection の行を出す。Layers に畳んだ `pick` は下の「Layers」。
+- Set 系のユニット（Rotate・Scale・Move・Fade・Orbit・Pick Layer・Set Layer）には、いつも Selection の行を出す。
 - 閉じた状態は 1 行の要約、▸ で条件のリスト。
 
 ```
@@ -98,17 +109,15 @@
 ```
 
 - **要約（筆者の判断）:** 空なら「All」。2 件まで書き、残りは「… ほか N 件」。モードは「and」（Intersect）・「or」（Add）・「except」（Subtract）、Invert は「not」。
-- **数える単位:** 条件は、その行のすぐ上の配置のコピーの番号で数え、名詞（「of circle」「of grid」。すぐ上がなければ「of copy」）を行に出す。選択肢の増える欄ではなく、決まった規則。外の配置の番号で選ぶのは、ノード表示で `index(level: …)` を使う。
-  - 例外: Reassign の Selection は、その Reassign が書く階層（`level:`）のコピーの番号で数え、名詞もその配置の名前を出す。
-  - Merge のラックは上の「Merge のラック」。
+- **数える単位:** 条件は、そのユニットが書く階層のコピーの番号で数え、その階層を作った配置の名詞（「of circle」「of grid」。配置がなければ「of copy」）を行に出す。選択肢の増える欄ではなく、決まった規則。外の配置の番号で選ぶのは、ノード表示で `index(level: …)` を使う。**筆者の判断**（書く階層で数える、の 1 つの規則にしたこと）
 
 ### 条件の行
 
 | 条件 | 欄 | ノード（決まった形） |
 |---|---|---|
-| Index | 番号の指定（`3`、`1, 3, 5`、`10-20`） | Index（level ＝ すぐ上の配置）→ Compare（Equal、または範囲は Greater Equal と Less Equal）。複数の番号は Boolean Math (OR) |
+| Index | 番号の指定（`3`、`1, 3, 5`、`10-20`） | Index（そのユニットが書く階層）→ Compare（Equal、または範囲は Greater Equal と Less Equal）。複数の番号は Boolean Math (OR) |
 | Every | N 個おき、開始 | Index → Math (Modulo) → Compare (Equal) |
-| Random | 割合 %、Seed | Random（その配置のコピーの ID）→ Compare (Less Than) |
+| Random | 割合 %、Seed | Random（そのコピーの ID）→ Compare (Less Than) |
 | Position | 軸、最小、最大 | Position → Separate XYZ → Compare ×2 → Boolean Math (AND) |
 
 - **行の結び方:** 上から順に評価し、行ごとにモードを持つ。最初の行のモードは使わない。
@@ -129,54 +138,54 @@
 ## Layers
 
 ```
+ Layers   [Layer 1]
+          [Layer 2]
+          [Layer 3]
+          ＋
+```
+
+- 候補の一覧。行はレイヤー（This Layer・Layer 1〜8）か左の鎖。中身は候補の merge だけで、どのコピーにどれを描くかは Pick Layer で決める。候補の持ち方（1 行は 1 エントリ、空のレイヤーの行）は 04 の「何を描くか」。
+- 行が This Layer の 1 つだけのときは「This Layer」の 1 行。これは `geometry` が null と同じ。ラックで行を全部消すと、この形になる。
+- Layers は消せない（右クリックの Remove も X も効かない）。理由: 何を並べているかがいつも分かるようにする。
+- 同じレイヤーを何行置いてもよい。
+- **2 行目を足したとき:** その鎖に `from: layers` の Pick Layer がなければ、最初の配置のすぐ後ろに Pick Layer（In sequence、各行 × 1）を 1 つ足す。足した行は見えて、動かせて、消せる（消すと、候補が全部重なって描かれる）。取り消しは行を足すのと一緒に 1 回。**筆者の判断**
+
+## Pick Layer
+
+- どのコピーに、Layers のどの候補を描くかを決める（`pick(…, from: layers)`。04）。鎖のどこに置いても Layers の候補から選ぶ。何個でも置ける。下にあるものが勝つ（選び直し）。
+- 置く場所で結果が変わる例: Grid と Circle の間に置くと「選んだ格子を円に並べる」（どの円の中も同じ並び）。最後に置くと「全部のコピーがばらばら」。
+- 最初の配置より上に置くと効かず、問題の一覧に出す（04）。
+- 選び直しと下流の決まり（選び直すと中への変更が消える）は 02 の「`pick`」。
+
+```
  Order [In sequence ▾]          Start at copy [ 1 ]
  [Layer 1] × [ 2 ]
  [Layer 2] × [ 1 ]
  [Layer 3] × [ 3 ]
- ＋
  1 1 2 3 3 3 │ 1 1 2 …   (row by row →)
 
  Order [Random ▾]               Seed [ 1 ]
  [Layer 1] Chance [ 70 ]  70%
  [Layer 2] Chance [ 30 ]  30%
- ＋
+ [Layer 3] Chance [  0 ]   0%
 ```
 
-- 候補の一覧。行はレイヤー（This Layer・Layer 1〜8）か左の鎖。Order で最初の選び方を決める。候補の持ち方（1 行は 1 エントリ、空のレイヤーの行）は 04 の「何を描くか」。
-- 行が This Layer の 1 つだけのときは「This Layer」の 1 行（Order は出さない）。これは `elm` が null と同じ。ラックで行を全部消すと、この形になる。
-- Layers は消せない（右クリックの Remove も X も効かない）。理由: 何を並べているかがいつも分かるようにする。
-- **In sequence:** 行は「レイヤー × 何個続けるか」。同じレイヤーを何行置いてもよい。Start at copy は画面では 1 から数える。
+- **候補の行:** Layers の行をいつも全部写して並べ、× 回数 / Chance だけを入れる（選ぶ欄は使わない。思想 13）。Layers に行を足すと、Pick Layer には × 0（Chance 0）の行が増える（初めに自動で足す Pick Layer は × 1）。Layers の行の並べ替え・削除にはついていく。× 0・Chance 0 の行は、その Pick Layer では選ばれない。
+- **In sequence:** 行は「レイヤー × 何個続けるか」。Start at copy は画面では 1 から数える。
 - **見本の 1 行:** 並びの最初の 1 周と次の周の頭を、レイヤーの番号（1 から）で出す。数える順（「row by row →」など、配置の種類ごとに決まった言葉）も添える。
 - **Random:** 行は「レイヤー Chance [数]」、右に割合（%）を自動で出す。言葉は Seed。
 - **Order を切り替えたとき:** 前の値を持ち越さない。Random にしたときは同じ割合から始め、戻したときは × 1 から始める。
 - 画面に出さないもの: 0 から数える番号、表の生の列、Index Table・Weighted Random というノードの名前、Index の入力。
-- **中身:** 候補の Merge と、一番上の配置のすぐ後ろの `pick` の Set（Order の欄はこの `pick` の値）。この `pick` は Layers に畳み、別のユニットとして出さない。**筆者の判断**（以下の規則）
-  - Layers の `pick` は Selection を持たず、`level:` を明示する（候補を受け取った配置の階層）。書き出しでは `level:` をいつも書く。
-  - 畳むのは、候補を受け取る配置の後ろで最初の `pick` のうち、Selection がなく、`level:` が既定かその配置のもの（「すぐ後ろ」を探すときは、畳んだ Orbit の行を飛ばす）。
-  - ラックの差し込み・移動・削除で候補を受け取る配置が変わったときは、Layers の `pick` の `level:` を付け替える。
+- **上書きの見せ方:** 下の Pick Layer が Selection なしでコピー全部を選び直すとき、上の Pick Layer の Order の欄に「ⓘ Pick Layer below re-picks every copy」と出し、Order の欄だけを薄くする。注記を押すとその行へ飛ぶ。**筆者の判断**
 - リングの単位で選ぶ（入れ子の配置の外の段で数える）のは、ラックでは扱わない。ノード表示で Index に式をつなぐ。
-
-## Reassign（選び直し）
-
-- 書く階層（`level:`）のコピーごとに、Layers の候補から番号を選び直す。新しい候補は足さない。
-- 欄: Order（In sequence / Random）、候補の行、Start at copy / Seed、Selection（選ばれたコピーだけ選び直す）。
-- 候補の行は、Layers の行をいつも全部写して並べ、× 回数 / Chance だけを入れる（選ぶ欄は使わない。思想 13）。Layers に行を足すと Reassign には × 0（Chance 0）の行が増え、Layers の行の並べ替え・削除にはついていく。Layers の × 0・Chance 0 の行（Reassign の候補にだけ使う行）も許す。
-- 意味はどこに置いても同じで、結果だけが置き場所で変わる。Grid と Circle の間なら「選び直した同じ格子を円に並べる」、最後なら「全部のコピーがばらばら」。
-- 中身は `pick` の Set で、`level:` は候補を持つ階層（Layers を受け取った配置が作った階層）。ラックはこの `level:` を明示して作る。
-
-```
-layers |> grid(…) |> pick(…, level: g_grid) |> circle(…) |> pick(random(…), level: g_grid)
-```
-
-- 選び直しと下流の決まり（選び直すと中への変更が消える）は 02 の「`pick`」。
-- **上書きの見せ方:** 下の Reassign が Selection なしでコピー全部を選び直すとき、Layers の Order の欄に「ⓘ Reassign below re-picks every copy」と出し、Order の欄だけを薄くする。候補の行は薄くしない（候補としては使われているため）。注記を押すとその行へ飛ぶ。**筆者の判断**
-- **名前:** Reassign。**筆者の判断**
+- **名前:** Pick Layer。**筆者の判断**
 
 ## Set Layer（Merge のラック）
 
 - 合流したコピーに、候補のレイヤーを順に・乱数で割り当てる。新しいノードではなく、決まった形のノードの並び（04 の「Set Layer」）をラックが 1 つのユニットに畳んで見せる。
-- 鎖のラックには出さない（鎖では Layers と Reassign が同じ役をするため）。**筆者の判断**
-- Selection なしで全部のコピーに書くとき、各鎖の Layers の Order の欄に「ⓘ Set Layer in Merge sets every copy」と出す（Reassign の注記と同じ見せ方）。鎖の一覧の「used in」の印は変えない。
+- 鎖のラックには出さない（鎖では Layers と Pick Layer が同じ役をするため）。**筆者の判断**
+- 書くのは、ほかのユニットと同じくいちばん外の階層。コピー 1 枚ずつに割り当てるときは、上に Flatten を置く（上の「Merge のラック」）。
+- Selection なしで全部のコピーに書くとき、各鎖の Pick Layer の Order の欄に「ⓘ Set Layer in Merge sets every copy」と出す（上の「上書きの見せ方」と同じ見せ方）。鎖の一覧の「used in」の印は変えない。
 
 ## 値の欄
 
@@ -198,7 +207,7 @@ layers |> grid(…) |> pick(…, level: g_grid) |> circle(…) |> pick(random(�
 ## 操作
 
 - ユニットはクリックで選べる。X で消す（取り消しで戻せる）。
-- **ドラッグで並べ替え:** ユニットの見出しをつかんで上下に動かす。置ける所に線を出す。置けない所（Layers より上など）には出さない。
+- **ドラッグで並べ替え:** ユニットの見出しをつかんで上下に動かす。置ける所に線を出す。置けない所（Layers より上など）には出さない。動かしても、どのユニットの引数も変えない（**筆者の判断**）。
 - **偶数行の色:** パラメータの行を 1 行おきにわずかに明るくする（ユニットの区切りでは数え直さない）。
 - **値のドラッグ:** 左右のドラッグで値を変える。ドラッグの間は AE にすぐ反映する。マクロにつながった欄はドラッグしない（マクロの値は変えない。07）。式の欄はクリックで式を開く。
 - **Macros からドラッグ:** 欄に落とすと、そのマクロをつなぐ。
@@ -208,24 +217,24 @@ layers |> grid(…) |> pick(…, level: g_grid) |> circle(…) |> pick(random(�
 
 ## やらないこと
 
-- 一般の DAG をラックで見せること。
+- 一般の DAG をラックで見せること（「並べてつなぐ」の形を除く）。
 - ラックで外の配置の番号で数えること（ノード表示で `index(level: …)`）。
 - 指定した点を中心に回すこと（ノード表示の Set Position ＋ Set Rotation）。**筆者の判断**
 - 要素ごとに 2 つの結果から選ぶ Switch（構造の違う結果のエントリの対応が決められないため）。**筆者の判断**
 - Selection の重み（0〜1）。
-- 入れ子の Merge をラックで開くこと。
 - コンポ画面での強調表示・中心のハンドル（後の候補）。
 
 ## 作る人に任せること
 
-- 画面の細部（色、行の高さ、区切り、ユニットの名前の置き場所）。値の列がそろうことだけは必須。
+- 画面の細部（色、行の高さ、区切り、ユニットの名前の置き場所、レーンの字下げ）。値の列がそろうことだけは必須。
 - 表示名の表、Selection の名詞の表。
 - ユニットの中のノードの key の付け方（02 の key の規則と ID の決まりを守る）。
 
 ## 確かめ方
 
 - コード → ラック → コードで同じ文字。表せない段は文字のユニットになり、鎖の残りはユニットのまま。
+- 1 行 ＝ 1 段: どのユニットも、置き場所によらず同じコードを書き出す。ユニットを動かしても、ほかのユニットの引数が変わらない。
 - Selection: 4 つの条件 × 3 つのモード × Invert が、決まったノードの形とラックの行の間で往復する。形を崩すと欄だけが式になる。共有と Make Separate。
-- Layers と Reassign: 行 ↔ 表の往復（同じレイヤーの行を含む）、見本の 1 行、Order の切り替え。Reassign を Grid と Circle の間と最後に置いたときの絵。
-- 配置の Rotation: 位置だけが回り、コピーの向きは 0° のまま。欄を 0 でなくすると Orbit が足され、マウスを離したときに値が全部定数の 0 なら消える。
-- Merge のラック: Set Layer の In sequence・Random・Selection、上書きの注記。
+- Layers と Pick Layer: 2 行目を足すと Pick Layer が 1 つ足される。行 ↔ 表の往復（同じレイヤーの行を含む）、見本の 1 行、Order の切り替え。Pick Layer を Grid と Circle の間と最後に置いたときの絵。最初の配置より上に置くと問題の一覧に出る。
+- Merge（レーン）: 「中央に 1 つ ＋ 円に 3 つ」をラックで作り、コードが `merge(x |> points(1), x |> circle(count: 3))` になる。レーンを足す・消す。
+- Merge のラック: Set Layer の In sequence・Random・Selection、上書きの注記。Flatten の有無で Rotate の効き方が変わる。
