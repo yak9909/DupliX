@@ -72,6 +72,9 @@ struct Geometry {
     // entry k's candidates (its elm as placed, an index into subs) once a pick was written on it; -1: no pick (or a
     // leaf). Empty: no entry has a pick.
     std::vector<int32_t> cand;
+    // entry k as it was before the leaf candidate chosen last was layered onto it (an index into subs: one row);
+    // -1: none. A pick that chooses again takes that layer off first. Empty: no entry has one.
+    std::vector<int32_t> candRow;
     std::vector<GeoPtr> subs;
     std::vector<IdFn> idfn;      // empty means all entries use their own IDs
     std::string level;          // key path of the placement that made this level

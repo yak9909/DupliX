@@ -248,6 +248,25 @@ TEST(repick_drops_inner_writes)
     for (size_t k = 0; k < f.size(); k++) CHECK_NEAR(f[k].scale[0], k < 3 ? 2 : 1, 1e-12);
 }
 
+// a leaf candidate is layered onto the copy's own row; choosing again takes that layer off first
+TEST(repick_leaf_candidate_takes_its_layer_off)
+{
+    const std::string a = "a = set_opacity(points(1), 0.5)\nb = set_visible(a, false)\nc = set_position(b, vec(10, 0, 0))\n"
+                          "m = merge(c, layer(2))\ng = grid(count: int3(2, 1, 1), elm: m)\n";
+    const auto once = Elems(a + "p = pick(g, 0)\noutput(p)\n");
+    const auto twice = Elems(a + "p = pick(g, 0)\nq = pick(p, 0)\noutput(q)\n");
+    CHECK(once.size() == 2 && twice.size() == 2);
+    CHECK(Same(once, twice));
+    for (size_t k = 0; k < twice.size() && k < once.size(); k++) {
+        CHECK_NEAR(twice[k].opacity, once[k].opacity, 1e-12);
+        CHECK(twice[k].visible == once[k].visible);
+    }
+    // a layer row chosen first, then a ring: the ring does not draw the layer the first choice set
+    const std::string r = std::string("m = merge(points(1, elm: ") + "circle(count: 3, radius: 10)), layer(2))\n"
+                          "g = grid(count: int3(2, 1, 1), elm: m)\n";
+    CHECK(Same(Elems(r + "p = pick(g, 0)\noutput(p)\n"), Elems(r + "p = pick(g, 1)\nq = pick(p, 0)\noutput(q)\n")));
+}
+
 TEST(write_before_first_pick_stays)
 {
     const auto e = Elems(std::string("m = ") + kRings + "\ng = grid(count: int3(2, 1, 1), elm: m)\n"

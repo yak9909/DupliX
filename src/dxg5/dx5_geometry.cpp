@@ -149,6 +149,7 @@ void Geometry::Filter(const std::vector<char>& keep)
     pick(id);
     pick(child);
     pick(cand);
+    pick(candRow);
     pick(idfn);
     pick(entryLevel);
     if (viewPaths && viewPaths->size() == count) {

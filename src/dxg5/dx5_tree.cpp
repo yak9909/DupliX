@@ -545,6 +545,11 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
                 if (out->cand.empty()) out->cand.assign(count, -1);
                 out->cand[row] = SubIndex(*out, g->subs[c], subs);
             }
+            const int32_t before = i < g->candRow.size() ? g->candRow[i] : -1;
+            if (before >= 0 && static_cast<size_t>(before) < g->subs.size()) {
+                if (out->candRow.empty()) out->candRow.assign(count, -1);
+                out->candRow[row] = SubIndex(*out, g->subs[before], subs);
+            }
         }
         for (auto& [name, col] : out->attrs) {
             auto src = g->attrs.find(name);
@@ -940,12 +945,41 @@ bool Plain(const Geometry& from, size_t j)
     return true;
 }
 
+// row k of g alone: its attributes (the columns g has now)
+Geometry RowOf(const Geometry& g, size_t k)
+{
+    Geometry r;
+    r.count = 1;
+    for (const auto& [name, col] : g.attrs) {
+        Column c = MakeColumn(col.type, 1, DefaultOf(name, col.type));
+        CopyCell(c, 0, col, k);
+        r.attrs.emplace(name, std::move(c));
+    }
+    return r;
+}
+
+// row k of g back to `row` (RowOf): a column g made since goes back to its default there
+void RestoreRow(Geometry& g, size_t k, const Geometry& row)
+{
+    for (auto& [name, col] : g.attrs) {
+        auto it = row.attrs.find(name);
+        if (it != row.attrs.end()) CopyCell(col, k, it->second, 0);
+        else col.Set(k, DefaultOf(name, col.type));
+    }
+}
+
 class PickWriter {
 public:
     PickWriter(uint64_t exec) : exec_(exec) {}
 
     void Repick(Geometry& out, size_t k, int64_t p)
     {
+        // a leaf candidate chosen before was layered onto this row: take it off (with what was written on the row
+        // since, which went into the chosen leaf)
+        if (k < out.candRow.size() && out.candRow[k] >= 0) {
+            RestoreRow(out, k, *out.subs[out.candRow[k]]);
+            out.candRow[k] = -1;
+        }
         ColumnFor(out, "pick", Type::Int).i[k] = p;
         int32_t c = k < out.cand.size() ? out.cand[k] : -1;
         if (c < 0) {
@@ -959,6 +993,9 @@ public:
         if (out.child.size() < out.count) out.child.resize(out.count, -1);
         if (ch.leaf) {
             out.child[k] = -1;
+            if (out.candRow.size() < out.count) out.candRow.resize(out.count, -1);
+            out.candRow[k] = static_cast<int32_t>(out.subs.size());
+            out.subs.push_back(std::make_shared<Geometry>(RowOf(out, k)));
             LayerRow(out, k, ch.row, 0, false, exec_);
             return;
         }
