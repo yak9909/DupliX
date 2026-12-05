@@ -11,7 +11,7 @@
 
 ### 配置のグループ
 
-どれも入力 `elm`（`G | null`。つながなければ `null` ＝ レイヤーそのもの）を持ち、受け取ったものを各コピーの中に入れて、外に 1 階層足す（02 の「配置」）。
+どれも入力 `geometry`（`G | null`。つながなければ `null` ＝ レイヤーそのもの）を持ち、受け取ったものを各コピーの中に入れて、外に 1 階層足す（02 の「配置」）。
 
 | グループ | 入力（**太字**は構造の入力） | 残す名前付きの属性 |
 |---|---|---|
@@ -29,11 +29,11 @@
 - 例（Grid の中身）:
 
 ```
-group grid(count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 100, 100), elm: geometry) {
-    pts = points#pts(count.x * count.y * count.z, elm: elm)
-    a = store(pts, "ix", index % count.x)
+group grid(geometry: geometry, count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 100, 100)) {
+    pts = geometry |> points#pts(count.x * count.y * count.z)
+    a = pts |> store("ix", index % count.x)
     …
-    return set_position(f, vec((ix - (count.x - 1) / 2) * spacing.x, …))
+    return f |> set_position(vec((ix - (count.x - 1) / 2) * spacing.x, …))
 }
 ```
 
@@ -47,7 +47,7 @@ group grid(count: int3 structural = int3(5, 5, 1), spacing: float3 = vec(100, 10
 | Modify | Position・Rotation・Scale・Opacity | 各属性に、要素の `weight` を掛けた量を効かせる |
 | Rotate | Rotation（float3。X / Y / Z の 3 つの欄を 1 つにまとめたのは**筆者の判断**）、Local Space（既定オフ） | オフ: 親の座標で回す（`rot(…) * rotation`）。オン: コピー自身の軸で回す（`rotation * rot(…)`） |
 | Scale | Scale（float3、百分率、既定 100）、Local Space（既定オフ） | 位置は変えない。オン: コピー自身の軸で掛ける。オフ: 親の軸で拡大する（`conv` に親の軸の拡大を掛ける）。違いが出るのは、大きさが軸ごとに違い、かつコピーが回っているときだけ |
-| Move | Position（float3） | `set_position(g, world.position + position, space: world)`（レイヤーの座標で足す。**筆者の判断**） |
+| Move | Position（float3） | `g |> set_position(world.position + position, space: world)`（レイヤーの座標で足す。**筆者の判断**） |
 | Fade | Opacity（百分率、既定 100） | `opacity * (opacity / 100)` |
 | Orbit | Rotation（float3、度） | 下の「Orbit」 |
 
@@ -62,7 +62,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 - `circle |> orbit(…) |> grid` で円の後ろの Orbit を変えると、各リングがその場で回る。`grid |> orbit(…)` は格子全体の位置を回す。
 - 配置の引数ではなく、配置の後ろに置く Set。Set の既定はいちばん外＝直前の配置が作った階層なので、どの配置（組み込みも利用者のグループも）の後ろでも同じに効く。
 - 回転の順は `rot(x, y, z)` と同じ（01 の「回転」）。
-- 中身: `orbit(rotation: float3 = vec(0, 0, 0), selection: …)` ＝ `set_position(g, rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)`。**筆者の判断**
+- 中身: `orbit(rotation: float3 = vec(0, 0, 0), selection: …)` ＝ `g |> set_position(rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)`。**筆者の判断**
 
 ## 値を出すノード（入力のノード）
 
@@ -84,9 +84,9 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 | 分類 | ノード |
 |---|---|
 | ジオメトリを作る | Points（数だけ作る。位置は原点）、Path（AE のマスクを読む）、Mask Vertices、Layer Alpha、Polyhedron（表を引く）、Scatter（偏りの少ない乱数の列） |
-| 要素を書き換える | Set Position・Set Rotation・Set Scale・Set Opacity・Set Source・Set Visible・Set Weight・Set Order・`pick` の Set（Set Pick）・Store（名前付きの属性） |
+| 要素を書き換える | Set Position・Set Rotation・Set Scale・Set Opacity・Set Source・Set Visible・Set Weight・`pick` の Set（Set Pick）・Store（名前付きの属性） |
 | 並びを変える | Merge、Place、Flatten、Delete、Sort・Shuffle、Morph・Pair・Move To Target |
-| 配置 | Repeat（`repeat(count, step: Xform, offset:)`）、Along（パスに沿って配る）。どれも入力 `elm` を持つ（02 の「操作の一覧」） |
+| 配置 | Repeat（`repeat(count, step: Xform, offset:)`）、Along（パスに沿って配る）。どれも入力 `geometry` を持つ（02 の「操作の一覧」） |
 | 変換 | Set Conv、Affine、Xform Math、Decompose（02 の「変換の持ち方」） |
 | 値 | 入力のノード、演算のノード（下）、Combine XYZ・Separate XYZ、At、Nearest、Accumulate、Switch（`cond ? a : b`）、Capture（03） |
 | 集計（並び全体から単一の値。**筆者の判断**） | Bounds（`bounds(g, position)` → `.min`・`.max`・`.center`）、Reduce（`sum`・`min`・`max`・`mean`） |
@@ -101,7 +101,6 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 - すべての Set 系は Selection の入力（`selection:`、Bool の Field、既定は全部）を持つ。Selection が偽の要素は書き換えない。
 - `space: world` でレイヤーの座標で書ける（02 の「Field の中の名前」）。
 - Set Rotation の Rotation の入力は float3（度）も受け付ける（01 の「型の変換」）。X / Y / Z の一部に線があるときは、Y は −90〜90 だけ打てる（範囲の外はオイラー角に戻すと別の角度の組になり、線の軸の値と混ざるため。**筆者の判断**）。
-- Set Order は `q`・`s` を付け替える（下の「Order」）。
 
 ### Merge
 
@@ -136,6 +135,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 **筆者の判断**
 
 - `pick(geometry, value: Int の Field = 0, selection: Bool の Field = true)`。扱う階層（既定はいちばん外＝直前の配置が作った階層）のエントリの属性 `pick` を書く。`level:` はほかの Set と同じ。
+- **`from:`:** `pick(…, from: c)`（c は候補を束ねた merge の key）は、c の階層（02 の「merge も参照にできる」）の 1 つ外のエントリに書く。つまり「c の候補から選ぶ」。鎖のどこに置いても、間に配置や Set が入っても、同じエントリに書く。`level:` と一緒には書けない。c の階層が上流にまだないとき（最初の配置より上に置いたとき）は効かず、問題の一覧に「候補を受け取る配置がありません」と出す。例: `layers = merge(layer(1), layer(2))`、`layers |> circle(count: 3) |> circle(count: 4) |> pick(index(level: g_circle_2) % 2, from: layers)` は、外の組ごとに赤・青を交互にする。**筆者の判断**
 - 表示名は Set Pick（読む側の入力のノード Pick と、追加のメニューで見分けるため）。
 - 番号の作り方: Sequence（Index Table: 回数の表を展開した番号の列、Start at copy）、Random（Weighted Random: Chance と Seed、rendezvous hashing）、Input（任意の Int の Field）。
 - 範囲の外の番号は 02 の「`pick`」。
@@ -146,11 +146,12 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 
 ### 候補
 
-- 候補は Merge で 1 つの G に束ね、配置の入力 `elm` に渡す。配置の後ろの `pick` の Set で、コピーごとに番号を決める。
+- 候補は Merge で 1 つの G に束ね、配置の入力 `geometry` に渡す。配置の後ろの `pick` の Set で、コピーごとに番号を決める。
 
 ```
-merge(layer(1), layer(2)) |> grid(count: …) |> pick(index_table("0 0 1"), level: g_grid)
-merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, level: g_circle)
+layers = merge(layer(1), layer(2))
+g = layers |> grid(count: …) |> pick(index_table("0 0 1"), from: layers)
+h = merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2)
 ```
 
 - **候補の 1 行は 1 エントリ。** 候補の数 n は行の数。**筆者の判断**
@@ -173,21 +174,23 @@ merge(a |> points(1), b |> points(1)) |> circle(count: 6) |> pick(index % 2, lev
 - 空の欄のレイヤーの重みは上の「候補」と同じ。In sequence で欄が空のレイヤーに当たったコピーは、Set Source と同じ扱い。
 - ラックで使う所は 08（Merge のラックだけ）。
 
-## Order（`q` と `s`）
+## 順番（Order）
 
-- 各要素は並べ方の値 `q`（0〜1）と段 `s`（整数）を持つ。Stagger・Cascade などがこれを読む。既定は 01 の表。
-- Set Order で付け替える。
+**筆者の判断**
 
-| Order | q | 段 s |
-|---|---|---|
-| Index | 並びの位置 ÷ (数 − 1) | 並びの位置 |
-| A / B / C（t で決まる配置） | その配置の (a, b, c) から | a など |
-| Parent / Child（入れ子の後） | 親の並びの位置・子の番号から | 親・子の番号 |
-| Random | hash(ID, Seed) | なし |
-| Distance | Center からの距離 ÷ 最大距離。Center は Order の設定（既定は並び全体の外接箱の中心、Point のマクロも選べる） | なし |
-| X / Y / Z | 外接箱の中の位置 | なし |
+- 順番を使うグループ（Stagger・Cascade など）は、順番を入力 `order:`（Field、既定は `index`）で受け取る。要素に順番の属性は置かない。値の小さい順に進む（同じ値は flatten の順。02 の `rank`）。
+- ラックとグループの Order の欄は、`order:` につなぐ Field の決まった形を選ぶもの。
 
-- 数が変わる（Count のマクロにキー、Merge の入力の数が変わる）と、Index の q は変わる。数に依らない時刻には、Stagger の Interval と段 s を使う。
+| Order | `order:` につなぐもの |
+|---|---|
+| Index | `index` |
+| Parent / Child（入れ子の後） | `index(level: 外の配置)` / `index(within: parent)` |
+| Random | `random()` |
+| Distance | Center からの距離（Center は既定で並び全体の外接箱の中心、Point のマクロも選べる） |
+| X / Y / Z | `position.x` など |
+| t（t で決まる配置） | `attr("t")` |
+
+- 数が変わる（Count のマクロにキー、Merge の入力の数が変わる）と、順番の割合（何番目 ÷ 数）は変わる。数に依らない時刻には、Stagger の Interval（1 つごとの秒）を使う。
 
 ## Morph と対応付け
 
@@ -228,7 +231,7 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 |---|---|
 | LFO | 周期の波（Sine / Triangle / Square / Saw / Random Hold）。Rate、Phase、要素ごとの Phase のずれ |
 | ENV | 時間の変化。Start からの Attack / Hold / Release とカーブ。要素ごとに開始を `t_i` にできる |
-| Stagger | 要素ごとの進み具合 r（Drive Time / Progress、Duration / Interval、Transition、Easing、Jitter）。出力は r か 1 − r（Remaining）。要素の `t_i`（開始時刻）もここで決まる |
+| Stagger | 要素ごとの進み具合 r（Drive Time / Progress、Duration / Interval、Transition、Easing、Jitter、順番 `order:`（上の「順番」））。出力は r か 1 − r（Remaining）。要素の `t_i`（開始時刻）もここで決まる |
 | Cascade | 段数 k |
 | Field | Point のマクロからの距離で 1 → 0 |
 | Map | Layer の画素の明るさなど（03 の「画素を読む Field」） |
@@ -271,6 +274,9 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 
 ## 後の候補
 
+- **パスと分割（筆者の判断）:** t で決まる配置（Line・Circle、後の Spiral・Rose・Along）の中身を、「分割（各コピーの t を作る。既定は等間隔、ほかに距離の間隔）」と「パスの関数（t から位置を出す値のノード。`line_at(t, …)`・`arc_at(t, …)`・`mask_at(t, …)`）」の 2 つに分けて組む。開くとこの 2 つが見える。分割を変えると点の間隔が変わり、パスの関数を `mix` すると形の間を行き来できる。
+- **Grid の数える順（筆者の判断）:** Grid に Order（Rows first / Columns first）を足す。index と flatten の順が変わり、In sequence がその順に進む。
+- **乱数の元を選ぶ（筆者の判断）:** Random と Weighted Random に入力 `id:`（Int の Field、既定は `id`）を足す。`random(id: index(within: parent))` なら、どの格子の点でも円の中の並びが同じ乱数になる。
 - Flow（t で決まる配置の t をずらしてループさせる）。
 - Output の Billboard（コピーがいつもカメラを向く）・Depth（奥から描く順）。
 - コピーごとに素材の時刻をずらす（タイムサンプリング）、Morph の変化の時刻をコピーごとにずらす、大きさを変えるときの動かない点（最初・最後のコピー・番号・配置の角・ヌル）、色のグラデーション。
