@@ -6,7 +6,7 @@ Field は、それをつないだ入力のノードが扱っている並びの�
 
 ```
 g = grid(count: int3(10, 10, 1), spacing: vec(50, 50, 0))
-h = set_position(g, position + vec(0, sin(index * 0.3) * 20, 0))
+h = g |> set_position(position + vec(0, sin(index * 0.3) * 20, 0))
 ```
 
 - `position` と `index` は、`set_position` が扱っている `g` の要素の値。
@@ -40,13 +40,13 @@ Field は「要素を 1 つ受け取って値を返す関数」。呼ぶのは�
 
 | 書き方 | 意味 | ノード |
 |---|---|---|
-| ノードの引数にその場で書く式: `set_position(g, position + vec(0, index * 10, 0))` | Field（関数）。`(e) =>` を省いてよい。`position` は渡された要素の位置 | 値のノードの木（Position・Index・Expression など） |
+| ノードの引数にその場で書く式: `g |> set_position(position + vec(0, index * 10, 0))` | Field（関数）。`(e) =>` を省いてよい。`position` は渡された要素の位置 | 値のノードの木（Position・Index・Expression など） |
 | 変数に入れる関数: `p = (e) => e.position + e.index * 10` | Field（関数）。変数に入れるときは `(e) =>` を必ず書く | 同上（変数は線に名前を付けるだけ） |
 | 写した値: `b = g.position`（`g.<属性>`、`g.(式)` も可） | その文の時点の `g` の各要素の値を写したもの | Capture（下） |
 
 - `p = position` は誤り。「関数として入れるなら `p = (e) => e.position`、今の値を写すなら `p = g.position`」と案内する。理由: 値か関数かが見た目で分からないと混乱する。
 - 変数に入れた関数は、どの並びにも結び付かない。`g` に使えば `g` の要素で、`c` に使えば `c` の要素で計算する。
-- 省いた形の式の中では名前で書く（`set_position(g, p + vec(0, 10, 0))`。関数どうしの足し算は関数）。`(e) =>` の中では `p(e)` と呼ぶ。Field を受け付けるグループの引数にも渡せる。
+- 省いた形の式の中では名前で書く（`g |> set_position(p + vec(0, 10, 0))`。関数どうしの足し算は関数）。`(e) =>` の中では `p(e)` と呼ぶ。Field を受け付けるグループの引数にも渡せる。
 - `(e) =>` の中では `e.position`・`e.index`・`e.<名前付きの属性>`・`e.parent.index` と書く。省いた形の名前と混ぜない（`(e) =>` の中の裸の `position` は誤り）。
 - 名前付きの属性の名前は、書いた所ではなく、関数を使う所で、その並びにあるかを確かめる。
 - 書き出しの形は 05。
@@ -72,11 +72,11 @@ each g {
 }
 ```
 
-- ループではない。中身は Set 系のノードに Field をつないだもの。上の例は次と同じ計算: `g = set_scale(g, scale * 2, selection: angle < 180)`、`g = set_position(g, position + vec(0, sin(…) * 20, 0))`。
+- ループではない。中身は Set 系のノードに Field をつないだもの。上の例は次と同じ計算: `g |> set_scale(scale * 2, selection: angle < 180) |> set_position(position + vec(0, sin(…) * 20, 0))`。
 - 中身が Set 系と Capture の鎖の、そのノードだけのグループとして持つ（Expression ノードと同じく使い回さない。05）。ゾーンではない。
 - ノード表示では 1 つのノード。Tab で開くと中の Set 系と Capture が見える。表示名は Set Block（Blender の For Each Zone と紛らわしいため）。コードの名前は `each`。**筆者の判断**
 - コードの `each` は必ず Set Block になり、Set Block は必ず `each` として書き出す。外に並んだ Set 系は、何個続いても別々の文として書き出す（自動でまとめない）。**筆者の判断**
-- ノード表示で Set 系を選んで「Set Block にまとめる」、Set Block を右クリックで「ほどく」。**筆者の判断**
+- ノード表示では Set Block を右クリックで「ほどく」（中の Set 系と Capture を外に並べる）。ノード表示で Set Block を作る操作はない（Set Block はコードの `each` の書き方で、ノード表示では Set 系を並べれば同じことが書ける）。**筆者の判断**
 - 深さ 0 の G → G なので、鎖の段に置ける。書き出しは、鎖の段なら `… |> each { … }`、1 段だけなら `x = each g { … }`（**筆者の判断**）。出力は `x`（`g` は入力のまま）。
 - 呼び出しの `level:` は、中の Set のうち既定の階層を使うものすべてに当たる（02 の「深さ 0 のグループの呼び出し」）。
 - ラックでの見せ方は 08。
@@ -109,7 +109,7 @@ each g {
 // 1 つ前の結果から次を作る（L-system 風の枝分かれ）
 g = points(1)
 r = iterate 4 (geo = g, len = 100.0) {
-    child = set_position(points(2), vec((index - 0.5) * len, -len, 0))
+    child = points(2) |> set_position(vec((index - 0.5) * len, -len, 0))
     geo = child |> place(geo)
     len = len * 0.6
 }

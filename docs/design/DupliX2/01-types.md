@@ -82,12 +82,11 @@
 | `world.position`・`world.rotation`・`world.scale` | | 経路の積から作る、レイヤーの座標の値 |
 | `visible` | Bool | 描くか |
 | `weight` | Float | 効き目 |
-| `q`・`s` | Float・Int | Order（04 の「Order」） |
 | `t_i` | Float | 開始時刻（秒。04 の「Emitter」） |
 
 ## 名前付きの属性
 
-- 要素に任意の名前の属性を足せる（Blender の Named Attribute）。`store(g, "ix", 式)` で書き、Field の中では `ix` と名前のまま読む。
+- 要素に任意の名前の属性を足せる（Blender の Named Attribute）。`g |> store("ix", 式)` で書き、Field の中では `ix` と名前のまま読む。
 - 組み込みのグループは、配置ならではの値を名前付きの属性として残す（04 の表。例: Grid の `ix`・`iy`・`iz` と `u`・`v`・`w`、Circle の `angle` と `t`）。
 - 組み込みの属性と同じ名前は `store` できない（誤り）。同じ名前をもう一度 `store` したら上書き。
 - 名前の解き方は 05 の「名前の解き方」。
