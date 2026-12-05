@@ -185,6 +185,7 @@ b = h |> set_rotation(rot(0, 0, parent.ix * 15), level: leaves)          // コ�
 - Sort・Shuffle は構造を変えないので、いつも兄弟の中で並べ替える。並べ替えた順は `rank(式, within: parent)` の順と同じ。階層全体で並べ替えたいときは、先に flatten する。`rank`・`accumulate` の既定が階層全体なのは、読むだけで構造を変えないため。Sort は構造を保てる兄弟の中だけで並べ替える。
 - `accumulate` は既定で階層全体を `index` の順に、`within: parent` で兄弟の中を足す。
 - 裸の `count` は単一の値（構造の入力に使える）。`count(within: parent)`・`count(level: K)`・`count(levels: …)` は Field（構造の入力に使えない）。
+- `flatten()`（引数なし）は、全部の階層を 1 つにまとめる。範囲は `levels:` に配置への参照で書く（K1 は外、K2 は内）。外から数える階層の数では指さない（上流に配置を足すと指す階層がずれるため。`level:` と同じ考え）。**筆者の判断**
 - `flatten(levels: K1..K2)` で、範囲の階層の一部がない経路では、ある階層だけをまとめる（1 つもなければ何もしない）。
 - いちばん外は親が 1 つなので、兄弟の中 ＝ 階層全体。1 階層のグラフでは、どの書き方も `index`・`count` と同じ値になる。
 - 採番を使う組み込み（Stagger・LFO の要素ごとのずれなど）は、採番の書き方を引数に取る（既定は `index`）。

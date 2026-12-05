@@ -203,3 +203,9 @@
 - 今: Rotate と Scale に Pivot（Each Copy / Origin、既定 Each Copy）。軸は Local Space（D13 のまま既定オフ）、中心は Pivot が決める。全体を動かすのは Move、向きごと回すのは Rotate（Local Space オフ・Pivot Origin）、広げるのは Scale（同）、位置だけ回すのは Orbit。Rotate・Scale は組み込みのグループ（ノード表示ではグループのノード 1 つ。開けば Set Position ＋ Set Rotation / Set Scale）。行を生のノードに展開することはしない（D28・D34 と同じ理由）。
 - 理由: Transform は Move・Rotate・Scale と役が重なっていた（思想 9）。Pivot は Blender の Rotate Instances・Scale Instances に寄せた（思想 12。座標ではなく選択肢にして、既定の動きを D13 のまま保った）。ノードで書く人は Set Position と Set Rotation を自分で組んでもよい（思想 2）。
 - 外したもの: Pivot の Center（外接箱の中心）。配置は原点が中心なので、ほとんど Origin と同じ。
+
+## D39. flatten の範囲と、ラックの Flatten の行（2026-12-05 夜、筆者の判断。利用者の指示「定番を調べ、思想に合った形で補う」）
+
+- 今: `flatten()` は全部の階層をまとめる。範囲は `levels:` に配置への参照で書き、外から数える数では指さない。鎖のラックにも Flatten の行を置ける。行には欄を持たせず、`levels:` があれば範囲を文字で見せる。
+- 理由: Blender の Realize Instances（Realize All・Depth）、JS の `flat(depth)`、Houdini の Unpack は、どれも外から数える数で指す。DupliX は `level:`・`index(levels:)` と同じく参照で指す（上流に配置を足しても指す階層がずれない。思想 5 で仕組みをそろえる）。ラックに参照のドロップダウンを出すと、上の行で選択肢が変わる（思想 13）。範囲を選ぶのは奥の使い方（思想 2）。
+- 未決: 案出しの段階の書き方 `flatten(min:, max:)` の意味は、まだ確かめていない。
