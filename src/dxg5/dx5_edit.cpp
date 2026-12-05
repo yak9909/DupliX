@@ -27,7 +27,8 @@ bool Num(const std::string& s, double* v)
 bool IsReaderName(const std::string& t)
 {
     static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
-                              "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale"};
+                              "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale",
+                              "read_pick"};
     for (const char* x : r)
         if (t == x) return true;
     return false;

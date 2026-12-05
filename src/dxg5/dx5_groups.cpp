@@ -112,6 +112,13 @@ const std::map<std::string, std::string>& Sources()
     g = set_opacity(c, clamp(eo * max(0, 1 + opacity / 100 * w), 0, 1))
     return g
 })"},
+        // the source (Rack v2 5.1): count rows from Layer `layer` (-1 or 0: this layer, one row). A row of one layer
+        // stays when its AE field is empty (it draws this layer); of several, the empty ones are left out
+        {"layer", R"(group layer(layer: int structural = -1, count: int structural = 1) {
+    pts = points(layer < 1 ? 1 : clamp(count, 1, 8))
+    g = set_source(pts, layer < 1 || (count <= 1 && !layer_set(layer)) ? -1 : layer - 1 + index)
+    return delete(g, selection: layer >= 1 && count > 1 && !layer_set(layer + index))
+})"},
         // Rack design 3: the copies' positions turned about the parent's origin; their facing stays (replaces Turn)
         {"orbit", R"(group orbit(geometry: geometry, rotation: float3 = vec(0, 0, 0), selection: bool = true) {
     return set_position(geometry, rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)
@@ -591,7 +598,8 @@ std::vector<NodeDef> GroupDefs()
         sel.name = "selection", sel.type = Type::Bool, sel.dflt = Value::B(true), sel.field = true, sel.context = "geometry";
         d.push_back(Group("orbit", "Orbit", "Set", {G(), VD("rotation", {0, 0, 0}, -180, 180, "geometry"), sel}));
     }
-    // no Source: a Layer (count) and a Choose in the arrangement's elm (Rack design 4.2)
+    // a Layer: still read by the Choose and an arrangement's elm (Evaluator::Chosen, PlaceElm) until plan C
+    d.push_back(Group("layer", "Layer", "Geometry", {I("layer", -1, -1, 8), I("count", 1, 1, 8)}));
     return d;
 }
 

@@ -159,6 +159,13 @@ constexpr int kNotGG = INT_MIN;  // not a G -> G call (no geometry input, or geo
 // its body from the first geometry input to the output; kNotGG when that path does not exist. Morph, Pair, iterate: kNotGG.
 int DepthChange(const Graph& g, const Node& n);
 
+// A Weighted Random's Node::text: its weights ("3 1"), then lines "rows:<rows>" and "keys:<keys>" when set (Rack v2
+// 5.1, D24). part "" is the weights.
+std::string TextPart(const std::string& text, const std::string& part);
+std::string WithTextPart(const std::string& text, const std::string& part, const std::string& value);
+// the text without its keys when they are the rows' places * 16 (the default: not stored, not written in code)
+std::string WithoutDefaultKeys(const std::string& text);
+
 // `want` if no node has it, else want_2, want_3, ...
 std::string UniqueKey(const Graph& g, const std::string& want);
 // A node of `type` with its inputs at their defaults (an unknown type: no inputs). An empty key becomes

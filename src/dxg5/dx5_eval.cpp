@@ -1,6 +1,7 @@
 // DupliX 2 (design v5, 5 and 13): the evaluator. Geometry nodes make whole lists; a field is evaluated by the node
 // it feeds, over that node's geometry (design v5 5), column by column.
 #include "dxg5/eval_internal.h"
+#include "dxg5/graph.h"
 #include "dxg5/tree.h"
 #include "dxg5/xform.h"
 
@@ -40,7 +41,8 @@ size_t Size(const Column& c, size_t ctxCount) { return c.size() == 1 ? 1 : ctxCo
 std::vector<double> TableOf(const Node& n)
 {
     std::vector<double> r;
-    const char* p = n.text.c_str();
+    const std::string first = TextPart(n.text, "");  // a Weighted Random's rows and keys follow it
+    const char* p = first.c_str();
     while (*p) {
         char* end = nullptr;
         const double v = std::strtod(p, &end);
@@ -497,16 +499,12 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         for (size_t k = 0; k < cnt; k++) g->id[k] = ElementId(n, k);
         return PlaceElm(n, g);
     }
-    if (t == "layer" || t == "choose") {
-        // alone (not in an arrangement's elm): its layers as leaves, or one entry at the origin that takes its pick
-        const std::vector<int> slots = t == "layer" ? LayerSlots(n) : std::vector<int>{-1};
-        auto g = std::make_shared<Geometry>(MakePoints(slots.size()));
+    if (t == "choose") {
+        // alone (not in an arrangement's elm): one entry at the origin that takes its pick (a Layer is a group now)
+        auto g = std::make_shared<Geometry>(MakePoints(1));
         g->level = KeyPath(n);
-        for (size_t k = 0; k < slots.size(); k++) g->id[k] = ElementId(n, k);
-        if (t == "choose") return Chosen(n, g);
-        for (size_t k = 0; k < slots.size(); k++) g->attrs["source"].i[k] = slots[k];
-        g->attrs["#ord:source"] = MakeColumn(Type::Int, g->count, Value::I((int64_t)NextExec()));
-        return g;
+        g->id[0] = ElementId(n, 0);
+        return Chosen(n, g);
     }
     if (t == "repeat") {
         // the turtle placement: entry i is step^(i + offset) (design v5 20.3); a power with no inverse makes no entry
@@ -568,7 +566,7 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         if (count < leaves) return std::make_shared<Geometry>(FlattenLeaves(*g, count, nullptr));
         return FlattenSpan(g, "", "");
     }
-    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete") {
+    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "pick") {
         // the level the node works on (design v5 20.4.1): its entries as one level, written back after
         const GeoPtr input = InputGeo(n, "geometry");
         LevelView view;
@@ -583,6 +581,30 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
             if (keep) g->Filter(*keep);
             return g;
         };
+        if (t == "pick") {
+            // the value and the Selection at the frame's time, once (design v5 20.6.1): a motion blur sample reads them
+            // from an evaluator of this graph at that time
+            std::vector<int64_t> pick(cnt, 0);
+            std::vector<char> sel(cnt, 0);
+            auto read = [&](Evaluator& ev) {
+                const Column v = ev.Input(n, "value", base), s = ev.Input(n, "selection", base);
+                for (size_t k = 0; k < cnt; k++) {
+                    pick[k] = AsInt(v.Get(v.size() == 1 ? 0 : k));
+                    const Value x = s.Get(s.size() == 1 ? 0 : k);
+                    sel[k] = x.b() || AsFloat(x) != 0;
+                }
+            };
+            if (std::isfinite(ctx_.frameTime) && ctx_.frameTime != ctx_.time) {
+                EvalContext at = ctx_;
+                at.time = ctx_.frameTime;
+                Evaluator sub(g_, at, res_);
+                if (outer_) sub.BindGroup(outer_, outerNode_);
+                read(sub);
+            } else {
+                read(*this);
+            }
+            return WritePick(input, view, pick, sel, NextExec());
+        }
         if (t == "capture") {
             if (output != 0) return done();
             const Column v = Input(n, "value", base);
@@ -769,6 +791,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         return c;
     }
     if (FindBuiltin(t)) return ReadBuiltin(*ctx, t);
+    if (t == "read_pick") return ReadBuiltin(*ctx, "pick");
     if (t == "id") {
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));
         for (size_t k = 0; k < cnt; k++) c.i[k] = (int64_t)ctx->id[k];
@@ -943,17 +966,61 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         return c;
     }
     if (t == "weighted_random") {
-        // alone (not straight into a Choose): the options' keys are their places in the table
-        const std::vector<double> w = TableOf(n);
-        std::vector<uint64_t> keys(w.size());
-        for (size_t i = 0; i < keys.size(); i++) keys[i] = (uint64_t)i * 16;
+        // alone (not straight into a Choose). Each row has a key (D24: stored with it; by default its place * 16). With
+        // rows (the layers each row reads), the candidates are made as the layer group makes them: a row of several
+        // layers leaves the empty ones out (key + its place among the rest), a row of one keeps its place with weight 0
+        std::vector<double> w = TableOf(n);
+        std::vector<double> rowKeys;
+        {
+            Node k;
+            k.text = TextPart(n.text, "keys");
+            rowKeys = TableOf(k);
+        }
+        auto keyOf = [&](size_t row) { return row < rowKeys.size() ? (uint64_t)(int64_t)rowKeys[row] : (uint64_t)row * 16; };
+        std::vector<uint64_t> keys;
+        std::vector<char> empty;
+        const std::string rows = TextPart(n.text, "rows");
+        if (rows.empty()) {
+            for (size_t i = 0; i < w.size(); i++) keys.push_back(keyOf(i)), empty.push_back(0);
+        } else {
+            size_t row = 0;
+            for (size_t at = 0; at < rows.size(); row++) {
+                const size_t sp = std::min(rows.find(' ', at), rows.size());
+                const std::string tok = rows.substr(at, sp - at);
+                at = rows.find_first_not_of(' ', sp);
+                if (at == std::string::npos) at = rows.size();
+                if (tok.empty()) {
+                    row--;
+                    continue;
+                }
+                const size_t dash = tok.find('-', 1);
+                const int64_t a = std::atoll(tok.c_str()), b = dash == std::string::npos ? a : std::atoll(tok.c_str() + dash + 1);
+                auto set = [&](int64_t k) { return k >= 1 && k <= kNumLayers && (ctx_.layersSet >> (k - 1) & 1); };
+                if (a < 1 || b <= a) {
+                    keys.push_back(keyOf(row)), empty.push_back(a >= 1 && !set(a));  // one layer (or not a layer)
+                    continue;
+                }
+                uint64_t j = 0;
+                for (int64_t k = a; k <= b; k++)
+                    if (set(k)) keys.push_back(keyOf(row) + j++), empty.push_back(0);
+            }
+        }
+        w.resize(keys.size(), 0);
+        for (size_t i = 0; i < keys.size(); i++)
+            if (empty[i]) w[i] = 0;  // an empty field takes no share
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));
-        c.i = WeightedPick(w, *ctx, keys, AsInt(Single(n, "seed")));
+        c.i = WeightedPick(w, *ctx, keys, AsInt(Single(n, "seed")));  // all 0: number 0
         return c;
     }
     if (t == "layer_set") {
-        const int64_t k = AsInt(Single(n, "k"));
-        return One(Value::B(k >= 1 && k <= kNumLayers && (ctx_.layersSet >> (k - 1) & 1)));
+        // k may be a field (the layer group's rows: layer + index)
+        const Column kc = Input(n, "k", ctx);
+        Column c = MakeColumn(Type::Bool, kc.size(), Value::B(false));
+        for (size_t i = 0; i < kc.size(); i++) {
+            const int64_t k = AsInt(kc.Get(i));
+            c.i[i] = k >= 1 && k <= kNumLayers && (ctx_.layersSet >> (k - 1) & 1);
+        }
+        return c;
     }
     Warn(n.key + ": no value from " + t);
     return MakeColumn(Type::Float, cnt, Value::F(0));

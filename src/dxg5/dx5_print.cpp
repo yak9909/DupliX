@@ -29,7 +29,8 @@ bool IsGeoNode(const Graph& g, const Node& n)
 bool IsReaderType(const std::string& t)
 {
     static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
-                              "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale"};
+                              "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale",
+                              "read_pick"};
     for (const char* x : r)
         if (t == x) return true;
     return false;
@@ -440,7 +441,11 @@ private:
                 parts.push_back(positional ? name : in.name + ": " + name);
             }
         }
-        if (d && d->text == "name") parts.push_back("\"" + n.text + "\"");
+        if (d && d->text == "name") parts.push_back("\"" + (n.type == "weighted_random" ? TextPart(n.text, "") : n.text) + "\"");
+        if (n.type == "weighted_random")
+            for (const char* p : {"rows", "keys"})
+                if (const std::string v = TextPart(WithoutDefaultKeys(n.text), p); !v.empty())
+                    parts.push_back(std::string(p) + ": \"" + v + "\"");
         for (const InputSlot& s : n.inputs) {
             const int k = d ? d->Input(s.name) : -1;
             if (k >= 0 && d->inputs[k].type == Type::Geometry) continue;
@@ -476,7 +481,7 @@ private:
             if ((t == "index" || t == "count") && n.setting) return Joined(ScopeParts(n), t + "(") + ")";
             if (t.rfind("world_", 0) == 0 && lambda.empty()) return "world." + t.substr(6);
             const bool field = !(t == "count" || t == "time" || t == "seed");
-            return (!lambda.empty() && field ? lambda + "." : "") + t;
+            return (!lambda.empty() && field ? lambda + "." : "") + (t == "read_pick" ? std::string("pick") : t);
         }
         if (t == "rank") {
             const InputSlot* v = n.In("value");
@@ -954,7 +959,7 @@ Graph Normalized(const Graph& in)
             std::string name;
             MacroKind kind;
             if (src && MacroKindOfNode(src->type, &kind)) name = MacroCodeName(kind, src->setting - 1);
-            else if (src && IsReaderType(src->type) && in.link.output == 0) name = src->type;
+            else if (src && IsReaderType(src->type) && in.link.output == 0) name = src->type == "read_pick" ? "pick" : src->type;
             if (name.empty()) {
                 k++;
                 continue;

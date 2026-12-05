@@ -37,6 +37,9 @@ struct BuiltinAttr {
 const std::vector<BuiltinAttr>& BuiltinAttrs();
 // `source` nobody set (design v5 20.3.2): read and drawn as -1 (the effect's own layer)
 constexpr int64_t kSourceUnset = -2;
+// `pick` nobody wrote (design v5 4.1): read as -1. Built in (FindBuiltin knows it) but not in BuiltinAttrs(): its
+// column is made by the first pick Set, so a geometry without one has no pick anywhere.
+constexpr int64_t kNoPick = INT64_MIN;
 // The attributes whose value set later along a path wins (design v5 20.3.2); the execution number that set one is
 // in the column "#ord:<name>" (0: not set there).
 bool IsOrderedAttr(const std::string& name);  // source, weight, q, s
@@ -64,7 +67,11 @@ struct Geometry {
     size_t count = 0;
     std::vector<uint64_t> id;
     std::map<std::string, Column> attrs;  // the built-in ones always; named ones ("ix"), captures ("#capture:<key>")
-    std::vector<int32_t> child;  // -1 is a leaf, otherwise an index into subs; empty means all leaves
+    std::vector<int32_t> child;  // -1 is a leaf, otherwise an index into subs; empty means all leaves. The visible
+                                 // content: after a pick, the chosen one (design v5 20.6.2)
+    // entry k's candidates (its elm as placed, an index into subs) once a pick was written on it; -1: no pick (or a
+    // leaf). Empty: no entry has a pick.
+    std::vector<int32_t> cand;
     std::vector<GeoPtr> subs;
     std::vector<IdFn> idfn;      // empty means all entries use their own IDs
     std::string level;          // key path of the placement that made this level

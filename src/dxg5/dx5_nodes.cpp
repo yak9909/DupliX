@@ -78,10 +78,6 @@ std::vector<NodeDef> Base()
         d.push_back(Def("merge", "Merge", "Geometry", in, {Out("geometry", Type::Geometry)}));
     }
     d.push_back(Def("flatten", "Flatten", "Geometry", {Geo()}, {Out("geometry", Type::Geometry)}));
-    // the source (Rack design 4.2): layer -1 is this layer, 1..8 the Layer fields; count > 1 takes the next ones too
-    // (empty fields skipped). In an arrangement's elm (alone or through Choose) a copy is that layer: no level added.
-    d.push_back(Def("layer", "Layer", "Geometry", {In("layer", Type::Int, Value::I(-1)), Struct("count", 1, 1, 8)},
-                    {Out("geometry", Type::Geometry)}));
     {
         // each copy of the arrangement that takes it in elm takes input `index` (wrapped); in0..in15 are fixed keys
         // (Weighted Random's), unwiring one keeps the others' (as Merge's a..z)
@@ -99,6 +95,11 @@ std::vector<NodeDef> Base()
     d.push_back(Set("set_source", "Set Source", "source", Type::Int, Value::I(-1)));
     d.push_back(Set("set_visible", "Set Visible", "visible", Type::Bool, Value::B(true)));
     d.push_back(Set("set_weight", "Set Weight", "weight", Type::Float, Value::F(1)));
+    // writes pick and remakes the entries' visible content (design v5 20.6.2; Rack v2 5.1); the value and the
+    // Selection at the frame's time (20.6.1)
+    d.push_back(Def("pick", "Set Pick", "Set",
+                    {Geo(), Field("value", Type::Int, Value::I(0)), Field("selection", Type::Bool, Value::B(true))},
+                    {Out("geometry", Type::Geometry)}));
     {
         NodeDef s = Def("store", "Store", "Set",
                         {Geo(), Field("value", Type::Any, Value::F(0)), Field("selection", Type::Bool, Value::B(true))},
@@ -130,6 +131,7 @@ std::vector<NodeDef> Base()
     d.push_back(Read("source", "Source", Type::Int));
     d.push_back(Read("visible", "Visible", Type::Bool));
     d.push_back(Read("weight", "Weight", Type::Float));
+    d.push_back(Read("read_pick", "Pick", Type::Int));  // code: pick (-1: none)
     d.push_back(Read("q", "Order Q", Type::Float));
     d.push_back(Read("s", "Order Step", Type::Int));
     {
@@ -140,7 +142,9 @@ std::vector<NodeDef> Base()
     d.push_back(Read("count", "Count", Type::Int, false));
 
     {
-        InputDef k = Struct("k", 1, 1, 8);
+        // k may be a field (then so is the output): the layer group's rows
+        InputDef k = Field("k", Type::Int, Value::I(1), "");
+        k.softMin = 1, k.softMax = 8;
         d.push_back(Def("layer_set", "Layer Set", "Input", {k}, {Out("value", Type::Bool)}));
     }
     d.push_back(Def("time", "Time", "Input", {}, {Out("value", Type::Float)}));

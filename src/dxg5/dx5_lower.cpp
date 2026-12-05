@@ -28,7 +28,7 @@ struct Ref {
     bool geo() const { return type == Type::Geometry; }
 };
 
-const char* kReaders[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s",
+const char* kReaders[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight", "q", "s", "pick",
                           "index",    "id",       "count", "time",    "seed", "conv",
                           "world_position", "world_rotation", "world_scale"};
 bool IsReader(const std::string& s)
@@ -752,7 +752,7 @@ private:
     {
         bool field = false;
         const Type t = ReaderType(s, &field);
-        r->node = NewNode(s, key);
+        r->node = NewNode(s == "pick" ? "read_pick" : s, key);  // the pick Set has the type "pick"
         r->output = 0, r->type = t, r->field = field, r->fromFormula = field;
         return true;
     }
@@ -960,6 +960,12 @@ private:
                 g_.Find(id)->text = a.second->text;
                 continue;
             }
+            if ((a.first == "rows" || a.first == "keys") && d->name == "weighted_random") {
+                if (a.second->kind != Expr::Str) return Err(a.second->pos, a.first + " is a string (\"1 2-4 0\")");
+                Node* w = g_.Find(id);
+                w->text = WithTextPart(w->text, a.first, a.second->text);
+                continue;
+            }
             if (a.first == "op" && d->setting == "op" && a.second->kind == Expr::Str) {
                 const std::string& o = a.second->text;
                 g_.Find(id)->setting = o == "min" ? 1 : o == "max" ? 2 : o == "mean" ? 3 : 0;
@@ -972,6 +978,7 @@ private:
                 if (x.first == k) return Err(a.second->pos, "'" + a.first + "' is given twice");
             args.push_back({k, a.second.get()});
         }
+        if (d->name == "weighted_random") g_.Find(id)->text = WithoutDefaultKeys(g_.Find(id)->text);
         if (d->name == "at" && !atMember.empty()) {
             bool given = false;
             for (const auto& x : args) given |= x.first == 2;
@@ -1149,7 +1156,8 @@ private:
             if (!Scope(id, *d, name, *x)) return false;
         r->node = id, r->output = 0, r->type = outType, r->constant = false;
         r->field = !d->outputs.empty() && d->outputs[0].field;
-        if (d->name == "affine" || d->name == "decompose" || d->name == "combine_xyz" || d->name == "separate_xyz")
+        if (d->name == "affine" || d->name == "decompose" || d->name == "combine_xyz" || d->name == "separate_xyz" ||
+            d->name == "layer_set")
             r->field = argField;
         if (d->name == "count" && g_.Find(id)->setting != 0) r->field = true;  // count(within: parent) etc. (20.4.4)
         if (d->name == "capture") r->type = Type::Geometry, r->field = false;
@@ -1510,12 +1518,13 @@ private:
         env.attrs = &a;
         const bool builtin = FindBuiltin(attr) != nullptr;
         if (!builtin && !a.count(attr)) return Err(pos, "internal: not an attribute");
-        const std::string type = builtin ? "set_" + attr : "store";
+        // pick = ...: the pick Set (its type is "pick", its value "value")
+        const std::string type = attr == "pick" ? attr : builtin ? "set_" + attr : "store";
         const uint32_t id = NewNode(type, InnerKey());
         Node* n = g_.Find(id);
         if (!builtin) n->text = attr;
         n->In("geometry")->link = {z.cur.node, z.cur.output};
-        const std::string inName = builtin ? attr : "value";
+        const std::string inName = builtin && attr != "pick" ? attr : "value";
         Ref v;
         if (!Value_(value, n->key + "." + inName, env, &v)) return false;
         const InputDef& def = Def(type)->inputs[Def(type)->Input(inName)];

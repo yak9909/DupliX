@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <set>
@@ -487,8 +488,10 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
     for (const auto& g : in) {
         if (!g || !g->count) continue;
         for (const auto& [name, col] : g->attrs) {
-            if (out->attrs.find(name) == out->attrs.end())
-                out->attrs.emplace(name, MakeColumn(col.type, count, Value{}));
+            if (out->attrs.find(name) == out->attrs.end()) {
+                const BuiltinAttr* b = FindBuiltin(name);  // pick: only some inputs have it (the others: none)
+                out->attrs.emplace(name, MakeColumn(col.type, count, b ? b->dflt : Value{}));
+            }
         }
     }
 
@@ -535,6 +538,12 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
             if (const GeoPtr& child = ChildAt(*g, i)) {
                 if (out->child.empty()) out->child.assign(count, -1);
                 out->child[row] = SubIndex(*out, child, subs);
+            }
+            // its candidates go with it (a pick written later on the merge's entries chooses among them again)
+            const int32_t c = i < g->cand.size() ? g->cand[i] : -1;
+            if (c >= 0 && static_cast<size_t>(c) < g->subs.size()) {
+                if (out->cand.empty()) out->cand.assign(count, -1);
+                out->cand[row] = SubIndex(*out, g->subs[c], subs);
             }
         }
         for (auto& [name, col] : out->attrs) {
@@ -651,8 +660,11 @@ bool SameValue(const Value& a, const Value& b)
 
 class LevelWriter {
 public:
-    LevelWriter(const LevelView& v, const Geometry& modified, const std::vector<char>* keep, const std::string& wrote)
-        : v_(v), modified_(modified), keep_(keep), wrote_(wrote) {}
+    // onRow(out, k, row): after row `row` of the view is written into entry k of `out` (WritePick remakes its content)
+    using OnRow = std::function<void(Geometry&, size_t, size_t)>;
+    LevelWriter(const LevelView& v, const Geometry& modified, const std::vector<char>* keep, const std::string& wrote,
+                OnRow onRow = {})
+        : v_(v), modified_(modified), keep_(keep), wrote_(wrote), onRow_(std::move(onRow)) {}
 
     GeoPtr Rebuild(const GeoPtr& g)
     {
@@ -671,6 +683,7 @@ public:
             if (IsTarget(*g, k, v_.level)) {
                 ensure();
                 WriteRow(plan, *out, k);
+                if (onRow_) onRow_(*out, k, row_);
                 if (keep_ && row_ < keep_->size()) keepHere[k] = (*keep_)[row_];
                 ++row_;
             } else if (const GeoPtr& child = ChildAt(*g, k)) {
@@ -729,6 +742,7 @@ private:
     const Geometry& modified_;
     const std::vector<char>* keep_;
     const std::string& wrote_;
+    OnRow onRow_;
     size_t row_ = 0;
 };
 
@@ -862,6 +876,168 @@ GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified,
         return out;
     }
     return LevelWriter(v, modified, keep, wrote).Rebuild(g);
+}
+
+// ---- pick (design v5 20.6.2) ----
+
+namespace {
+
+bool IsIdentity(const Mat4& m)
+{
+    const Mat4 one;
+    return std::equal(m.m, m.m + 16, one.m);
+}
+
+void PutTransform(Geometry& g, size_t k, const Mat4& m)
+{
+    const Trsl t = Decompose(m);
+    ColumnFor(g, "position", Type::Vector).v[k] = t.position;
+    ColumnFor(g, "rotation", Type::Rotation).r[k] = t.rotation;
+    ColumnFor(g, "scale", Type::Vector).v[k] = t.scale;
+    if (auto basis = g.attrs.find("#basis"); basis != g.attrs.end()) basis->second.r[k] = t.rotation;
+    auto l = g.attrs.find("#L");
+    if (t.hasL && l == g.attrs.end()) l = g.attrs.emplace("#L", MakeColumn(Type::Rotation, g.count, Value::R(Quat{}))).first;
+    if (l != g.attrs.end()) l->second.r[k] = t.L;
+}
+
+// row r of `into` takes c (row j of `from`) layered on it: c outside (content rows) or inside (a leaf c onto e)
+void LayerRow(Geometry& into, size_t r, const Geometry& from, size_t j, bool cOutside, uint64_t exec)
+{
+    const Mat4 tc = EntryTransform(from, j);
+    if (!IsIdentity(tc)) {
+        const Mat4 te = EntryTransform(into, r);
+        PutTransform(into, r, cOutside ? Mul(tc, te) : Mul(te, tc));
+    }
+    ColumnFor(into, "opacity", Type::Float).f[r] *= Read(from, "opacity", j, Value::F(1)).f;
+    if (!Read(from, "visible", j, Value::B(true)).b()) ColumnFor(into, "visible", Type::Bool).i[r] = 0;
+    for (const char* a : kOrdered) {
+        const Column* ord = FindColumn(from, (std::string("#ord:") + a).c_str());
+        if (!ord || AsInt(ord->Get(j)) <= 0) continue;  // c never set it: the inner value stays
+        const Column* v = FindColumn(from, a);
+        if (!v) continue;
+        Column& to = ColumnFor(into, a, v->type);
+        CopyCell(to, r, *v, j);
+        ColumnFor(into, std::string("#ord:") + a, Type::Int).i[r] = static_cast<int64_t>(exec);
+    }
+    for (const auto& [name, col] : from.attrs) {
+        if (!IsNamed(name) || name.rfind("#capture:", 0) == 0) continue;
+        // named: the inner one wins (a content row's own; a leaf c's over e's)
+        if (cOutside && into.attrs.count(name)) continue;
+        CopyCell(ColumnFor(into, name, col.type), r, col, j);
+    }
+}
+
+// does c (row j) change anything when layered on its content?
+bool Plain(const Geometry& from, size_t j)
+{
+    if (!IsIdentity(EntryTransform(from, j)) || Read(from, "opacity", j, Value::F(1)).f != 1 ||
+        !Read(from, "visible", j, Value::B(true)).b())
+        return false;
+    for (const char* a : kOrdered)
+        if (const Column* ord = FindColumn(from, (std::string("#ord:") + a).c_str()); ord && AsInt(ord->Get(j)) > 0) return false;
+    for (const auto& kv : from.attrs)
+        if (IsNamed(kv.first) && kv.first.rfind("#capture:", 0) != 0) return false;
+    return true;
+}
+
+class PickWriter {
+public:
+    PickWriter(uint64_t exec) : exec_(exec) {}
+
+    void Repick(Geometry& out, size_t k, int64_t p)
+    {
+        ColumnFor(out, "pick", Type::Int).i[k] = p;
+        int32_t c = k < out.cand.size() ? out.cand[k] : -1;
+        if (c < 0) {
+            c = k < out.child.size() ? out.child[k] : -1;
+            if (c < 0 || static_cast<size_t>(c) >= out.subs.size() || !out.subs[c]) return;  // a leaf: the attribute only
+            if (out.cand.size() < out.count) out.cand.resize(out.count, -1);
+            out.cand[k] = c;  // the first pick: its elm as it is now (what was written inside so far stays)
+        }
+        const GeoPtr& cands = out.subs[c];
+        Chosen& ch = Choose(cands, p);
+        if (out.child.size() < out.count) out.child.resize(out.count, -1);
+        if (ch.leaf) {
+            out.child[k] = -1;
+            LayerRow(out, k, ch.row, 0, false, exec_);
+            return;
+        }
+        auto& index = subIndex_[&out];
+        const auto [it, added] = index.emplace(ch.content.get(), static_cast<int32_t>(out.subs.size()));
+        if (added) out.subs.push_back(ch.content);
+        out.child[k] = it->second;
+    }
+
+private:
+    struct Chosen {
+        GeoPtr content;
+        bool leaf = false;
+        Geometry row;
+    };
+    Chosen& Choose(const GeoPtr& cands, int64_t p)
+    {
+        const int64_t n = static_cast<int64_t>(cands->count);
+        const int64_t j = n ? ((p % n) + n) % n : 0;
+        auto it = chosen_.find({cands.get(), j});
+        if (it != chosen_.end()) return it->second;
+        Chosen ch;
+        ch.content = PickContent(cands, p, exec_, &ch.leaf, &ch.row);
+        return chosen_.emplace(std::make_pair(cands.get(), j), std::move(ch)).first->second;
+    }
+
+    uint64_t exec_;
+    std::map<std::pair<const Geometry*, int64_t>, Chosen> chosen_;
+    std::unordered_map<const Geometry*, std::unordered_map<const Geometry*, int32_t>> subIndex_;
+};
+
+}  // namespace
+
+GeoPtr PickContent(const GeoPtr& cands, int64_t pick, uint64_t exec, bool* leaf, Geometry* asLeaf)
+{
+    *leaf = false;
+    static const GeoPtr empty = std::make_shared<Geometry>();
+    if (!cands || cands->count == 0) return empty;
+    const int64_t n = static_cast<int64_t>(cands->count);
+    const size_t j = static_cast<size_t>(((pick % n) + n) % n);
+    const GeoPtr& inner = ChildAt(*cands, j);
+    if (!inner) {
+        // a leaf: its row, to layer onto the entry that picked it
+        *leaf = true;
+        *asLeaf = Geometry{};
+        asLeaf->count = 1;
+        for (auto& [name, col] : cands->attrs) {
+            Column one = MakeColumn(col.type, 1, Value{});
+            CopyCell(one, 0, col, j);
+            asLeaf->attrs[name] = std::move(one);
+        }
+        return nullptr;
+    }
+    if (Plain(*cands, j)) return inner;  // nothing to layer: shared as it is
+    auto content = std::make_shared<Geometry>(*inner);
+    content->viewPaths.reset();
+    for (size_t r = 0; r < content->count; ++r) LayerRow(*content, r, *cands, j, true, exec);
+    return content;
+}
+
+GeoPtr WritePick(const GeoPtr& g, const LevelView& v, const std::vector<int64_t>& pick, const std::vector<char>& sel,
+                 uint64_t exec)
+{
+    if (!g) return g;
+    PickWriter w(exec);
+    if (v.whole) {
+        auto out = std::make_shared<Geometry>(*g);
+        for (size_t k = 0; k < out->count && k < pick.size(); ++k)
+            if (sel[k]) w.Repick(*out, k, pick[k]);
+        return out;
+    }
+    // the pick column goes back through the level's rows; each selected row's content is remade where it is written
+    Geometry modified = *v.flat;
+    Column& col = ColumnFor(modified, "pick", Type::Int);
+    for (size_t r = 0; r < modified.count && r < pick.size(); ++r)
+        if (sel[r]) col.i[r] = pick[r];
+    return LevelWriter(v, modified, nullptr, "", [&](Geometry& out, size_t k, size_t row) {
+               if (row < sel.size() && sel[row]) w.Repick(out, k, pick[row]);
+           }).Rebuild(g);
 }
 
 std::string LevelName(const Geometry& g, const std::string& ref)

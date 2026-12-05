@@ -390,10 +390,54 @@ int DepthChange(const Graph& g, const Node& n)
     if (const UserGroup* u = FindUserGroup(g, t)) return GroupDepth(*u);
     if (d->group) return d->category == "Generate" ? 1 : d->category == "Set" ? 0 : kNotGG;
     if (t == "points" || t == "repeat" || t == "place") return 1;
-    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "each" || t == "merge" ||
+    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "each" || t == "merge" || t == "pick" ||
         t == "choose")
         return 0;
     return kNotGG;
+}
+
+std::string TextPart(const std::string& text, const std::string& part)
+{
+    size_t at = 0;
+    while (at <= text.size()) {
+        const size_t end = std::min(text.find('\n', at), text.size());
+        const std::string line = text.substr(at, end - at);
+        if (part.empty()) return line;
+        if (line.size() > part.size() && line.compare(0, part.size(), part) == 0 && line[part.size()] == ':')
+            return line.substr(part.size() + 1);
+        at = end + 1;
+    }
+    return "";
+}
+
+std::string WithTextPart(const std::string& text, const std::string& part, const std::string& value)
+{
+    std::string out = part.empty() ? value : TextPart(text, "");
+    for (const char* p : {"rows", "keys"}) {
+        const std::string v = part == p ? value : TextPart(text, p);
+        if (!v.empty()) out += std::string("\n") + p + ":" + v;
+    }
+    return out;
+}
+
+std::string WithoutDefaultKeys(const std::string& text)
+{
+    auto words = [](const std::string& s) {
+        std::vector<std::string> w;
+        for (size_t at = 0; at < s.size();) {
+            const size_t sp = std::min(s.find(' ', at), s.size());
+            if (sp > at) w.push_back(s.substr(at, sp - at));
+            at = sp + 1;
+        }
+        return w;
+    };
+    const std::vector<std::string> keys = words(TextPart(text, "keys"));
+    if (keys.empty()) return text;
+    const std::string rows = TextPart(text, "rows");
+    const size_t n = words(rows.empty() ? TextPart(text, "") : rows).size();
+    bool plain = keys.size() <= n;
+    for (size_t i = 0; plain && i < keys.size(); i++) plain = keys[i] == std::to_string(i * 16);
+    return plain ? WithTextPart(text, "keys", "") : text;
 }
 
 const MathOpDef* MathOpOf(const Node& n) { return IsMathFamily(n.type) ? FindMathOp(n.type, n.text) : nullptr; }

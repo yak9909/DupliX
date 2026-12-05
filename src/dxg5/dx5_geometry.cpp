@@ -120,11 +120,16 @@ Column ReadBuiltin(const Geometry& g, const std::string& name)
     if (name == "source")
         for (int64_t& s : c.i)
             if (s == kSourceUnset) s = -1;
+    if (name == "pick")
+        for (int64_t& s : c.i)
+            if (s == kNoPick) s = -1;
     return c;
 }
 
 const BuiltinAttr* FindBuiltin(const std::string& name)
 {
+    static const BuiltinAttr pick = {"pick", Type::Int, Value::I(kNoPick)};
+    if (name == "pick") return &pick;
     for (const BuiltinAttr& b : BuiltinAttrs())
         if (name == b.name) return &b;
     return nullptr;
@@ -143,6 +148,7 @@ void Geometry::Filter(const std::vector<char>& keep)
     };
     pick(id);
     pick(child);
+    pick(cand);
     pick(idfn);
     pick(entryLevel);
     if (viewPaths && viewPaths->size() == count) {
