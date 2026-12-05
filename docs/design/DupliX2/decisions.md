@@ -195,4 +195,11 @@
 - 置き換え済み: Line の Length・Angle、Circle の Start Angle と Align。
 - 今: 原点のまわりに並び全体を回すのと結果が同じになる角度は、配置に持たせない。並びの向きは後ろの Orbit（ラックでも Orbit の行。糖衣の欄は作らない）。Line は Count と Offset（1 つごとのずれ、float3）。Circle は Count・Radius・Sweep（弧は決まった向きを中心に左右対称）。外を向かせるのは Set のグループ Align Outward（04）。
 - 理由: 思想 5（配置に向きの引数を足さず、合成で表す）、思想 9（同じ役を 2 か所に持たない）、思想 4 と D28（1 行 ＝ 1 段）、思想 12（Blender の Mesh Line は Count と Offset、Mesh Circle は始まりの角度を持たない）。
-- 未決: Transform（Pivot が Origin の Rotation）と Orbit の役が重なる（04 の未決）。
+- 未決だった Transform と Orbit の重なりは D38 で閉じた。
+
+## D38. Transform をなくし、Rotate・Scale に Pivot（2026-12-05 夜、利用者）
+
+- 置き換え済み: Transform のグループ（Position・Rotation・Scale・Pivot Center / Origin）。D37 の未決（Transform と Orbit の重なり）。
+- 今: Rotate と Scale に Pivot（Each Copy / Origin、既定 Each Copy）。軸は Local Space（D13 のまま既定オフ）、中心は Pivot が決める。全体を動かすのは Move、向きごと回すのは Rotate（Local Space オフ・Pivot Origin）、広げるのは Scale（同）、位置だけ回すのは Orbit。Rotate・Scale は組み込みのグループ（ノード表示ではグループのノード 1 つ。開けば Set Position ＋ Set Rotation / Set Scale）。行を生のノードに展開することはしない（D28・D34 と同じ理由）。
+- 理由: Transform は Move・Rotate・Scale と役が重なっていた（思想 9）。Pivot は Blender の Rotate Instances・Scale Instances に寄せた（思想 12。座標ではなく選択肢にして、既定の動きを D13 のまま保った）。ノードで書く人は Set Position と Set Rotation を自分で組んでもよい（思想 2）。
+- 外したもの: Pivot の Center（外接箱の中心）。配置は原点が中心なので、ほとんど Origin と同じ。

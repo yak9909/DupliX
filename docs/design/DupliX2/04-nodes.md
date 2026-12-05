@@ -44,10 +44,9 @@ group grid(geometry: geometry, count_x: int structural = 5, count_y: int structu
 
 | グループ | 入力 | 中身 |
 |---|---|---|
-| Transform | Position・Rotation・Scale（X / Y の 2D の欄）・**Pivot**（Center / Origin） | 全体を動かす・回す・広げる（Scale は並びの広がりだけを変え、コピーの大きさは変えない）。Pivot の Center は並び全体の外接箱の中心（Bounds） |
 | Modify | Position・Rotation・Scale・Opacity | 各属性に、要素の `weight` を掛けた量を効かせる |
-| Rotate | Rotation（float3。X / Y / Z の 3 つの欄を 1 つにまとめたのは**筆者の判断**）、Local Space（既定オフ） | オフ: 親の座標で回す（`rot(…) * rotation`）。オン: コピー自身の軸で回す（`rotation * rot(…)`） |
-| Scale | Scale（float3、百分率、既定 100）、Local Space（既定オフ） | 位置は変えない。オン: コピー自身の軸で掛ける。オフ: 親の軸で拡大する（`conv` に親の軸の拡大を掛ける）。違いが出るのは、大きさが軸ごとに違い、かつコピーが回っているときだけ |
+| Rotate | Rotation（float3。X / Y / Z の 3 つの欄を 1 つにまとめたのは**筆者の判断**）、Local Space（既定オフ）、Pivot（Each Copy / Origin、既定 Each Copy） | 軸は Local Space が決める。オフ: 親の座標の軸（`rot(…) * rotation`）。オン: コピー自身の軸（`rotation * rot(…)`）。中心は Pivot が決める。Each Copy: 位置は変えない。Origin: 位置も配置の原点のまわりに同じだけ回す（中身は `set_position` ＋ `set_rotation`）。Local Space オフで Origin なら、並び全体が向きごと回る |
+| Scale | Scale（float3、百分率、既定 100）、Local Space（既定オフ）、Pivot（Each Copy / Origin、既定 Each Copy） | オン: コピー自身の軸で掛ける。オフ: 親の軸で拡大する（`conv` に親の軸の拡大を掛ける。違いが出るのは、大きさが軸ごとに違い、かつコピーが回っているときだけ）。Each Copy: 位置は変えない。Origin: 位置も配置の原点から同じ倍率で広げる（中身は `set_position` ＋ `set_scale`） |
 | Move | Position（float3） | `g |> set_position(world.position + position, space: world)`（レイヤーの座標で足す。**筆者の判断**） |
 | Fade | Opacity（百分率、既定 100） | `opacity * (opacity / 100)` |
 | Orbit | Rotation（float3、度） | 下の「Orbit」 |
@@ -270,7 +269,6 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 
 ## 未決
 
-- Transform（Pivot が Origin のときの Rotation）と Orbit の役が重なる。どちらかにまとめるかを決める。
 - Spread で集まったとき、半透明の要素が重なった所だけ濃く見えるか（確かめる）。
 - 色（Color 型・Appearance・Gradient・Color Blend・Tint）は、まだ作らない。作るときに、色と透明度の順番（グラフの上流から下流へ）と Gradient の補間を決める。
 - Modulator の深さ（「基準 ＋ 深さ × LFO などの出力」を欄で決める仕組み）を持つか。今は Expression ノードの式で書く。作るときに利用者に訊く。

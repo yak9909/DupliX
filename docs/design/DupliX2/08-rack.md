@@ -80,8 +80,8 @@
 | **Pick Layer** | Order、候補の行（Layers の行を写したもの）、Start at copy / Seed、Selection | `pick(…, from: layers)` |
 | **Orbit** | Rotation X / Y / Z、Selection | `orbit(rotation: …, selection: …)` |
 | **Align Outward** | Selection | `align_outward()` |
-| **Rotate** | Rotation X / Y / Z、Local Space、Selection | `rotate(rotation: …, local: true, selection: …)` |
-| **Scale** | Scale X / Y / Z（%）、Local Space、Selection | `scale(…)` |
+| **Rotate** | Rotation X / Y / Z、Local Space、Pivot、Selection | `rotate(rotation: …, local: true, pivot: origin, selection: …)` |
+| **Scale** | Scale X / Y / Z（%）、Local Space、Pivot、Selection | `scale(…)` |
 | **Move** | Position X / Y / Z、Selection | `move(…)` |
 | **Fade** | Opacity（%）、Selection | `fade(…)` |
 | **Set Layer**（Merge のラックだけ） | 候補の行（レイヤーだけ）、Order、× 回数 / Chance、Start at copy / Seed、Selection | `set_source(index_table("0 1"))` |
