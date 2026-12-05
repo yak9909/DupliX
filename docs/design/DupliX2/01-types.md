@@ -9,13 +9,13 @@
 | Int | 整数 | `3` |
 | Bool | 真偽 | `true`・`a < b` |
 | float3 | 実数 3 つ（x, y, z） | `vec(1, 2, 0)`・`v.x` |
-| int3 | 整数 3 つ | `int3(5, 5, 1)` |
 | Rotation | 回転（クォータニオン） | `rot(x, y, z)`（度） |
 | Xform | 変換（4×4。02 の「変換の持ち方」） | `affine(position:, rotation:, scale:, pivot:)` |
 | Color | RGBA（直線の値）。まだ作らない | `rgb(1, 0.5, 0)` |
 
-- 表示と保存の型の語は `geometry`・`float`・`int`・`bool`・`float3`・`int3`・`rotation`・`xform`。
-- float3 と int3 の要素（`.x`・`.y`・`.z`）は、それぞれ Float と Int。
+- 表示と保存の型の語は `geometry`・`float`・`int`・`bool`・`float3`・`rotation`・`xform`。
+- float3 の要素（`.x`・`.y`・`.z`）は Float。
+- 整数を 3 つまとめた型は持たない。数を軸ごとに持つ入力は、軸ごとの Int の入力にする（Grid の Count X・Count Y）。**筆者の判断**（軸ごとの入力にすること）
 
 ## 単一と Field
 
@@ -46,12 +46,9 @@
 | Float | Int | 四捨五入（上の `RoundHalfAway`） |
 | Bool | Int・Float | 0 / 1 |
 | Float・Int | float3 | 3 つとも同じ値 |
-| Int・Float | int3 | 3 つとも同じ値（Float は丸める） |
-| int3 | float3 | そのまま |
-| float3 | int3 | 要素ごとに四捨五入（`RoundHalfAway`） |
 | float3 | Rotation | `rot(x, y, z)` と同じ回転 |
 
-- 次はつながらない（線が赤になる）: Float・Int → Rotation（float3 を通して `rot(f, f, f)` になるのは意外なため）、int3 → Float・Int、Bool → float3・int3。
+- 次はつながらない（線が赤になる）: Float・Int → Rotation（float3 を通して `rot(f, f, f)` になるのは意外なため）、Bool → float3。
 - Bool の入力に Float・Int をつなげるのは、演算のノードの入力だけ。
 
 ## 回転

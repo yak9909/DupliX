@@ -21,7 +21,7 @@
 |---|---|
 | `revision <n>` | 書き込むたびに増やす番号。エディターが AE 側の取り消しを見つけるのに使う（07） |
 | `nextid <n>` | 次に使うノードの id |
-| `macro <k> <min> <max> [名前]`・`imacro …`・`f3macro …`・`i3macro …` | マクロの欄の範囲と名前（07 の「マクロ」）。既定のままのものは書かない |
+| `macro <k> <min> <max> [名前]`・`imacro …`・`f3macro …` | マクロの欄の範囲と名前（07 の「マクロ」）。既定のままのものは書かない |
 | `node <id> <種類> <x> <y> <key> [設定…]` | ノード。設定は `salt=`（Random の塩、16 進）・`setting=`・`level=`（明示したときだけ。02 の「`level:` で階層を指す」の参照の文字列）・`from=`（`pick` の Set。04）・`space=world`・`op=`（演算のノードの演算子） |
 | `in <node> <入力> const <値>` | 線のない入力の値 |
 | `in <node> <入力> link <元の node> <出口> [via <reroute>]` | 線。`via` は最後に通る Reroute |

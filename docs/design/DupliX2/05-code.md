@@ -6,7 +6,7 @@
 
 ```
 // 格子の各点に、親の列ごとに向きの違う小さな円
-h = circle(count: 6, radius: 20) |> grid(count: int3(i1, i1, 1), spacing: vec(m2, m2, 0))   // i1 /*Count*/, m2 /*Spacing*/
+h = circle(count: 6, radius: 20) |> grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)   // i1 /*Count*/, m2 /*Spacing*/
 r = h |> set_rotation(rot(0, 0, parent.ix * 15), level: leaves)
 b = r |> each {
     if t < 0.5 { scale *= 0.5 }
@@ -93,7 +93,7 @@ output(b)
 
 ### マクロのソケット
 
-- 式の中のマクロ（`m1`〜`m32`・`i1`〜`i32`・`cm1`〜`cm8`・`pm1`〜`pm8`・Float3 と Int3 のマクロ）は、入口のソケットになる。式を確定したとき、ソケット `m3` を作り、Macro ノード（M3）をつなぐ。
+- 式の中のマクロ（`m1`〜`m32`・`i1`〜`i32`・`cm1`〜`cm8`・`pm1`〜`pm8`・Float3 のマクロ）は、入口のソケットになる。式を確定したとき、ソケット `m3` を作り、Macro ノード（M3）をつなぐ。
 - Macro ノードは Expression ごとに 1 つ作る（線が長く交差しないように。同じマクロの Macro ノードがいくつあってもよい）。すでに同じマクロの Macro ノードがそのソケットにつながっていれば作らない。**筆者の判断**
 - 利用者がそのソケットの線を外したり、別のものにつなぎ替えたりしたら、式の `m3` はそのソケットの値（つないだもの、線がなければ欄の値）になる。ソケットにつないだものが勝つ。
 - コードの読み取りは、式の `m3` にソケットと Macro ノードを作る。書き出しは、Macro ノードがつながった `m3` のソケットを `expr(m3: m3)` と書かず、式の中の裸の `m3` に戻す。

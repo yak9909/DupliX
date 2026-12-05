@@ -5,7 +5,7 @@
 Field は、それをつないだ入力のノードが扱っている並びの、要素ごとに評価する（Blender の Geometry Nodes と同じ）。
 
 ```
-g = grid(count: int3(10, 10, 1), spacing: vec(50, 50, 0))
+g = grid(count_x: 10, count_y: 10, spacing_x: 50, spacing_y: 50)
 h = g |> set_position(position + vec(0, sin(index * 0.3) * 20, 0))
 ```
 

@@ -13,7 +13,7 @@
 - `a |> f(…)` は `f(a, …)`。右辺が外側。`circle(…) |> grid(…)` は「円を、格子に並べて複製する」（格子の各点の中に円）。ラックでは上が内側（上流）、下が外側。
 - 配置が位置しか付けない限り、`circle |> grid` と `grid |> circle` の点の集まりは同じ。違いは、まとまり（回す単位・選ぶ単位）・番号の順・乱数に出る。
 - `a` は f の**最初のジオメトリの入力**に入る（配置も Set 系も `geometry`、`merge` は 1 つめ、`place` は差し込むもの）。**筆者の判断**
-- ジオメトリの入力が 1 つで、ジオメトリだけを返すノード（配置・Set 系など）では、その入力を位置の引数に数えない。`|>` の左か、名前 `geometry:` で渡す（`g |> set_position(p)`。`grid(int3(10, 10, 1), vec(50, 50, 0))` の 1 つめは `count`。入れ子は `grid(geometry: circle(…))`）。merge・place のようにジオメトリの入力が 2 つ以上のノードと、Capture・`at` のように値を返すノードは、位置の引数で書く。**筆者の判断**
+- ジオメトリの入力が 1 つで、ジオメトリだけを返すノード（配置・Set 系など）では、その入力を位置の引数に数えない。`|>` の左か、名前 `geometry:` で渡す（`g |> set_position(p)`。`grid(10, 10)` の 1 つめは `count_x`。入れ子は `grid(geometry: circle(…))`）。merge・place のようにジオメトリの入力が 2 つ以上のノードと、Capture・`at` のように値を返すノードは、位置の引数で書く。**筆者の判断**
 - `|>` の右に置けるのは、最初の入力がジオメトリのノードとグループ（配置・Set 系・Store・Delete・Sort・Shuffle・flatten・merge・place・Set Block）。Capture（値の出口も持つ。コードは `b = g.position`。03）と iterate は置けない。
 - ジオメトリの入力を持たないグループは（**筆者の判断**）、`|>` の右に置けない（誤り「この関数はジオメトリを受け取りません」）。鎖の最初の段には使える。
 
@@ -149,7 +149,7 @@ G → G の操作は、木の深さをどう変えるかで 3 つに分かれる
 例（格子の各点に円、列ごとに向きを変える）:
 
 ```
-h = circle(count: 6, radius: 20) |> grid(count: int3(i1, i1, 1), spacing: vec(m2, m2, 0))
+h = circle(count: 6, radius: 20) |> grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)
 a = h |> set_rotation(rot(0, 0, attr("ix") * 15))                       // 輪ごと、格子の点を中心に回る
 b = h |> set_rotation(rot(0, 0, parent.ix * 15), level: leaves)          // コピーそれぞれが自分の中心で回る
 ```
