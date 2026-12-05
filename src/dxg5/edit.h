@@ -205,9 +205,9 @@ struct RackLevel {
     std::string label;  // "Auto (Grid)", "Grid", "Each copy"
 };
 // The node's choices: Auto, the placements upstream (outermost first), Each copy.
-std::vector<RackLevel> RackLevels(const Graph& g, uint32_t node);
+std::vector<RackLevel> RackLevels(const Graph& g, uint32_t node, bool pickFrom = false);
 // What the node's "On:" shows ("Auto (Grid)", "Grid", "Each copy"; "? <ref>" when the ref is not upstream).
-std::string RackLevelLabel(const Graph& g, uint32_t node);
+std::string RackLevelLabel(const Graph& g, uint32_t node, bool pickFrom = false);
 bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why);
 
 // ---- the Rack (Rack design 2, 3): duplications in a list, each a column of parts built from existing nodes ----

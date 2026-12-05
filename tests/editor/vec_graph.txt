@@ -1,13 +1,13 @@
-DupliX graph 7
+DupliX graph 8
 revision 1
 nextid 8
 macro 2 0 400 Spacing
 node 1 macro 20 40 m2 setting=2
-node 2 transform 290 35 g
+node 2 modify 290 35 g
 in 2 position const v:0,0,0
 in 2 position.x link 1 0
 in 2 position.y link 1 0
-node 3 transform 290 405 g2
+node 3 modify 290 405 g2
 in 3 rotation const v:0,0,0
 in 3 rotation.x link 1 0
 in 3 rotation.y link 1 0
@@ -15,12 +15,10 @@ node 4 vmath 20 360 v op=add
 in 4 a const v:0,0,0
 in 4 b const v:0,0,0
 in 4 c const f:0
-node 5 transform 585 35 t
+node 5 modify 585 35 t
 in 5 geometry link 2 0
 in 5 position const v:0,0,0
 in 5 rotation const v:0,0,0
-in 5 scale const v:100,100,100
-in 5 pivot const i:0
 node 6 math 20 200 m op=add
 in 6 a const f:3
 in 6 b const f:0

@@ -536,7 +536,7 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         for (int k = 0; k < (int)n.inputs.size(); k++)
             if (n.inputs[k].link.from) last = std::max(last, k);
         for (int k = 0; k <= last && k < (int)n.inputs.size(); k++) ins.push_back(InputGeo(n, n.inputs[k].name));
-        return Merge(ins);
+        return Merge(ins, KeyPath(n));
     }
     if (t == "flatten") {
         const GeoPtr g = InputGeo(n, "geometry");
@@ -562,17 +562,19 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         // the level the node works on (design v5 20.4.1): its entries as one level, written back after
         const GeoPtr input = InputGeo(n, "geometry");
         LevelView view;
-        if (!ViewFor(n, input, &view, true)) return input;
+        if (t == "pick" && !n.from.empty()) {
+            const std::string ref = idPrefix_.empty() ? n.from : idPrefix_ + "/" + n.from;
+            view = ViewPickFrom(input, ref, ctx_.maxElements);
+            if (view.cut) Cap(ctx_.maxElements + 1);
+            if (!view.flat->count) {
+                if (!view.cut) Warn(n.key + ": no placement takes the candidates (" + n.from + ")");
+                return input;
+            }
+        } else if (!ViewFor(n, input, &view, true)) {
+            return input;
+        }
         const GeoPtr base = view.flat;
-        auto g = std::make_shared<Geometry>(*base);
-        const size_t cnt = g->count;
-        auto done = [&](const std::vector<char>* keep = nullptr) -> GeoPtr {
-            // the attribute this node sets goes back even where it equals an outer one's
-            const std::string wrote = t == "store" ? n.text : t == "capture" ? "#capture:" + n.key : std::string();
-            if (!view.whole) return WriteLevel(input, view, *g, keep, wrote);
-            if (keep) g->Filter(*keep);
-            return g;
-        };
+        const size_t cnt = base->count;
         if (t == "pick") {
             // the value and the Selection at the frame's time, once (design v5 20.6.1): a motion blur sample reads them
             // from an evaluator of this graph at that time
@@ -597,6 +599,14 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
             }
             return WritePick(input, view, pick, sel, NextExec());
         }
+        auto g = std::make_shared<Geometry>(*base);
+        auto done = [&](const std::vector<char>* keep = nullptr) -> GeoPtr {
+            // the attribute this node sets goes back even where it equals an outer one's
+            const std::string wrote = t == "store" ? n.text : t == "capture" ? "#capture:" + n.key : std::string();
+            if (!view.whole) return WriteLevel(input, view, *g, keep, wrote);
+            if (keep) g->Filter(*keep);
+            return g;
+        };
         if (t == "capture") {
             if (output != 0) return done();
             const Column v = Input(n, "value", base);

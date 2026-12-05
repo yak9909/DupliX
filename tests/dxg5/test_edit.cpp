@@ -93,7 +93,7 @@ TEST(expose_vector_takes_f3m)
 TEST(expose_macro3_requires_unwired_components_and_extends_range)
 {
     Graph g;
-    const uint32_t grid = AddNodeAt(g, "transform", 0, 0);
+    const uint32_t grid = AddNodeAt(g, "set_scale", 0, 0);
     CHECK(LinkMacro(g, grid, "scale.x", false, 0));
     const std::string wired = Serialize(g);
     CHECK(!Expose(g, grid, "scale", nullptr));

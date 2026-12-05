@@ -327,6 +327,7 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
     for (size_t i = first; i < g.nodes.size(); i++) {
         Node& n = g.nodes[i];
         n.zone = remap(n.zone);
+        if (!n.from.empty()) n.from = remapLevel(n.from);
         if (!n.level.empty()) {
             const size_t range = n.level.find("..");
             if (range == std::string::npos) n.level = remapLevel(n.level);

@@ -84,19 +84,6 @@ const std::map<std::string, std::string>& Sources()
     g = b |> set_position(vec((count <= 1 ? 0 : t - 0.5) * length * cos(angle * 0.017453292519943295), (count <= 1 ? 0 : t - 0.5) * length * sin(angle * 0.017453292519943295), 0))
     return g
 })"},
-        {"transform", R"(group transform(geometry: geometry, position: float3 = vec(0, 0, 0), rotation: float3 = vec(0, 0, 0), scale: float3 = vec(100, 100, 100), pivot: int structural = 0) {
-    ep = (e) => e.position
-    er = (e) => e.rotation
-    es = (e) => e.scale
-    r = rot(rotation.x, rotation.y, rotation.z)
-    c = pivot == 0 ? bounds(geometry, ep).center : vec(0, 0, 0)
-    axes = separate_xyz(scale)
-    s = vec(axes.x / 100, axes.y / 100, 1)
-    a = geometry |> set_position(position + r * ((ep - c) * s))
-    b = a |> set_rotation(r * er)
-    g = b |> set_scale(es * s)
-    return g
-})"},
         {"modify", R"(group modify(geometry: geometry, position: float3 = vec(0, 0, 0), rotation: float3 = vec(0, 0, 0), scale = 0, opacity = 0) {
     w = (e) => e.weight
     ep = (e) => e.position
@@ -331,38 +318,6 @@ bool Line(Evaluator& ev, const Node& n, Geometry* out)
     return true;
 }
 
-bool TransformG(Evaluator& ev, const Node& n, Geometry* out)
-{
-    In in{ev, n};
-    const Vec3 P = in.V("position");
-    const Vec3 ra = in.V("rotation");
-    const Rot R = RotXYZ(ra.x, ra.y, ra.z);
-    const Vec3 scale = in.V("scale");
-    const Vec3 s{scale.x / 100.0, scale.y / 100.0, 1};
-    const bool center = in.I("pivot", 0, 1) == 0;
-    if (!in.ok) return false;
-    Geometry g = *ev.InputGeo(n, "geometry");
-    Column &pos = g.attrs["position"], &rot = g.attrs["rotation"], &scl = g.attrs["scale"];
-    Vec3 piv{0, 0, 0};
-    if (center && g.count) {
-        Vec3 lo = pos.v[0], hi = pos.v[0];
-        for (size_t i = 0; i < g.count; i++) {
-            const Vec3 p = pos.v[i];
-            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
-            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
-        }
-        piv = (lo + hi) * 0.5;
-    }
-    for (size_t i = 0; i < g.count; i++) {
-        const Vec3 d = R * ((pos.v[i] - piv) * s);
-        pos.v[i] = P + d;
-        rot.r[i] = R * rot.r[i];
-        scl.v[i] = scl.v[i] * s;
-    }
-    *out = std::move(g);
-    return true;
-}
-
 bool ModifyG(Evaluator& ev, const Node& n, Geometry* out)
 {
     In in{ev, n};
@@ -403,7 +358,6 @@ bool NativeGroup(Evaluator& ev, const Node& n, Geometry* out)
     if (t == "sphere") return Sphere(ev, n, out);
     if (t == "point") return PointG(ev, n, out);
     if (t == "line") return Line(ev, n, out);
-    if (t == "transform") return TransformG(ev, n, out);
     if (t == "modify") return ModifyG(ev, n, out);
     return false;
 }
@@ -468,6 +422,7 @@ GeoPtr UserGroupGeo(Evaluator& ev, const Node& n, int output)
         std::unordered_set<const Geometry*> seen;
         if (!HasInnerLevel(*out, prefix, seen)) {
             auto renamed = std::make_shared<Geometry>(*out);
+            renamed->aliases.push_back(renamed->level);
             renamed->level = path;
             out = std::move(renamed);
         }
@@ -558,17 +513,6 @@ std::vector<NodeDef> GroupDefs()
                       {I("count", 100, 1, 1000), F("radius", 300, 0, 1000, "make"), I("shape", 0, 0, 1, "Disc|Sphere"), G()}));
     d.push_back(Group("line", "Line", "Generate",
                       {I("count", 10, 1, 100), F("length", 800, 0, 2000, "make"), F("angle", 0, -180, 180, "make"), G()}));
-    {
-        // Transform moves the layout as a whole: single values (design v3 2.3)
-        InputDef p = V("position", "");
-        p.field = false;
-        InputDef r = VD("rotation", {0, 0, 0}, -180, 180, "");
-        InputDef sc = VD("scale", {100, 100, 100}, 0, 200, "");
-        sc.label = "Scale";
-        sc.dims = 2;
-        for (InputDef* x : {&r, &sc}) x->field = false;
-        d.push_back(Group("transform", "Transform", "Set", {G(), p, r, sc, I("pivot", 0, 0, 1, "Center|Origin")}));
-    }
     d.push_back(Group("modify", "Modify", "Set",
                       {G(), V("position", "geometry"), VD("rotation", {0, 0, 0}, -180, 180, "geometry"),
                        F("scale", 0, -100, 200, "geometry"), F("opacity", 0, -100, 100, "geometry")}));

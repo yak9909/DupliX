@@ -526,3 +526,33 @@ TEST(depth0_group_call_level)
     CHECK(ringsTurned);  // level: g_circle: inside each ring
     CHECK(gridTurned);   // no level: the grid (the outermost level) turns, the rings move with it
 }
+
+TEST(level_merge_key)
+{
+    Graph g;
+    std::vector<Diag> errors, notes;
+    const bool read = CodeToGraph(
+        "a = merge#a(points(1), points(1) |> circle(count: 3))\n"
+        "b = a |> circle(count: 4, radius: 0)\n"
+        "p = b |> set_position(vec(index(level: a) * 10, count(level: a), 0), level: a)\n"
+        "output(p)\n", Graph{}, &g, &errors, &notes);
+    CHECK(read);
+    if (!read) return;
+    const auto result = Evaluate(g, {});
+    CHECK(result.warnings.empty());
+    CHECK(result.elements.size() == 16);
+    for (size_t k = 0; k < result.elements.size(); ++k) {
+        CHECK_NEAR(result.elements[k].pos[0], static_cast<double>(k % 4) * 10, 1e-9);
+        CHECK_NEAR(result.elements[k].pos[1], 4, 1e-9);
+    }
+}
+
+TEST(level_set_key_refused)
+{
+    Graph g;
+    std::vector<Diag> errors, notes;
+    CHECK(!CodeToGraph("p = points(2)\ns = p |> set_opacity(0.5)\n"
+                       "r = s |> set_position(vec(0, 0, 0), level: s)\noutput(r)\n",
+                       Graph{}, &g, &errors, &notes));
+    CHECK(!errors.empty() && errors.front().msg.find("not a level upstream") != std::string::npos);
+}

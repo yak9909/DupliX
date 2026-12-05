@@ -21,7 +21,7 @@ Geometry FlattenLeaves(const Geometry& g, size_t cap, bool* cut);
 // Replaces each template leaf with a reference to x. A null x leaves the template unchanged.
 GeoPtr Place(const GeoPtr& tmpl, const GeoPtr& x);
 // Concatenates the outer entries in input order, sharing their children.
-GeoPtr Merge(const std::vector<GeoPtr>& in);
+GeoPtr Merge(const std::vector<GeoPtr>& in, const std::string& level = {});
 // Collapses an inclusive range of levels. Empty endpoints select the root and leaves respectively.
 // At most `cap` rows come of one collapsed part (*cut: some were left out).
 GeoPtr FlattenSpan(const GeoPtr& g, const std::string& outer, const std::string& inner,
@@ -50,10 +50,13 @@ struct LevelView {
     bool whole = true;
     bool cut = false;                 // the cap left some of the level's entries out of the view
     std::string level;                // the resolved level ("leaves" or a level string)
+    std::string from;                 // Set Pick: choose the parents of this candidate level
     std::vector<std::string> outward; // named attributes some row read from an outer level
 };
 // At most `cap` rows (flatten order); the entries past it are not viewed and stay as they were.
 LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap = static_cast<size_t>(-1));
+// Rows holding candidates from the given merge, including rows that already picked one.
+LevelView ViewPickFrom(const GeoPtr& g, const std::string& from, size_t cap);
 
 // `modified` has the rows of v.flat (same count and order). The levels from the root down to the viewed one are
 // rebuilt (each path its own copy); deeper levels stay shared. Ids stay the entries' own. With `keep`, rows whose

@@ -378,6 +378,15 @@ int DepthChange(const Graph& g, const Node& n)
     return kNotGG;
 }
 
+bool MakesLevel(const Graph& g, const Node& n)
+{
+    const NodeDef* d = DefFor(g, n.type);
+    if (!d || d->outputs.empty() || d->outputs[0].type != Type::Geometry) return false;
+    const int depth = DepthChange(g, n);
+    return n.type == "merge" || n.type == "layer" || (depth != kNotGG && depth > 0) ||
+           (depth == kNotGG && FindUserGroup(g, n.type));
+}
+
 std::string TextPart(const std::string& text, const std::string& part)
 {
     size_t at = 0;
@@ -653,6 +662,7 @@ std::string SerializeBody(const Graph& g, bool top)
         if (n.setting) s += " setting=" + std::to_string(n.setting);
         // The level an operation works on, and Set's space (design v5 20.4)
         if (!n.level.empty()) s += " level=" + n.level;
+        if (!n.from.empty()) s += " from=" + n.from;
         if (n.space == 1) s += " space=world";
         const bool math = IsMathFamily(n.type);
         if (math) s += " op=" + n.text;
@@ -810,8 +820,10 @@ bool ParseBody(const std::string& text, Graph* gp)
                     else if (o.rfind("salt=", 0) == 0) ParseInt(o.substr(5), &n.salt, 16);
                     else if (o.rfind("setting=", 0) == 0) ParseInt(o.substr(8), &n.setting);
                     else if (o.rfind("level=", 0) == 0) n.level = o.substr(6);
+                    else if (o.rfind("from=", 0) == 0 && n.type == "pick") n.from = o.substr(5);
                     else if (o == "space=world") n.space = 1;
                 }
+                if (!n.from.empty() && !n.level.empty()) return false;
                 FillInputs(n, g);
                 g.nodes.push_back(n);
             } else {

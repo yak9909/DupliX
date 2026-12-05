@@ -15,7 +15,7 @@
 namespace dx5 {
 
 // The format includes node level and space, component links, view frames and reroutes, and quaternion Rotation constants.
-constexpr int kFormatVersion = 7;
+constexpr int kFormatVersion = 8;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumFloat3Macros = 8;
@@ -93,6 +93,7 @@ struct Node {
     // the level an operation works on (design v5 20.4.1): "" = the outermost (follows upstream), "leaves", or the key
     // path of the placement that made the level
     std::string level;
+    std::string from;       // Set Pick: the merge that supplied its candidates
     int space = 0;            // Set nodes: 0 = the parent's coordinates, 1 = world (design v5 20.4.2)
     std::string label;        // the name the user gave a Rack duplication, on its top node (Rack design 2.1)
 
@@ -156,6 +157,8 @@ constexpr int kNotGG = INT_MIN;  // not a G -> G call (no geometry input, or geo
 // (flatten; Output and flatten(levels:) count -1 here, the representative value). merge is 0. A group: the sum along
 // its body from the first geometry input to the output; kNotGG when that path does not exist. Morph, Pair, iterate: kNotGG.
 int DepthChange(const Graph& g, const Node& n);
+// Whether a node may be named by a level reference.
+bool MakesLevel(const Graph& g, const Node& n);
 
 // A Weighted Random's Node::text: its weights ("3 1"), then lines "rows:<rows>" and "keys:<keys>" when set (Rack v2
 // 5.1, D24). part "" is the weights.

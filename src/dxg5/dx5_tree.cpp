@@ -477,7 +477,7 @@ GeoPtr Place(const GeoPtr& tmpl, const GeoPtr& x)
     return PlaceIn(tmpl, x, placed);
 }
 
-GeoPtr Merge(const std::vector<GeoPtr>& in)
+GeoPtr Merge(const std::vector<GeoPtr>& in, const std::string& level)
 {
     size_t count = 0;
     for (const auto& g : in)
@@ -502,7 +502,12 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
         uniform &= g->entryLevel.empty() && g->level == first->level && g->aliases == first->aliases;
     }
     if (first && uniform) out->level = first->level, out->aliases = first->aliases;
+    if (!level.empty()) {
+        if (!out->level.empty() && out->level != level) out->aliases.push_back(out->level);
+        out->level = level;
+    }
     auto setIndex = [&](std::vector<std::string> set) {
+        if (!level.empty() && std::find(set.begin(), set.end(), level) == set.end()) set.push_back(level);
         const auto it = std::find(out->levelSets.begin(), out->levelSets.end(), set);
         if (it != out->levelSets.end()) return static_cast<uint32_t>(it - out->levelSets.begin());
         out->levelSets.push_back(std::move(set));
@@ -516,12 +521,16 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
         const auto& g = in[k];
         if (!g || !g->count) continue;
         if (!uniform) {
-            std::vector<uint32_t> map;  // g's level sets in out
-            for (const auto& set : g->levelSets) map.push_back(setIndex(set));
             std::vector<std::string> own;
             if (!g->level.empty()) own.push_back(g->level);
             own.insert(own.end(), g->aliases.begin(), g->aliases.end());
-            const uint32_t whole = setIndex(own);
+            std::vector<uint32_t> map;  // g's level sets in out, including its geometry-wide aliases
+            for (auto set : g->levelSets) {
+                for (const std::string& tag : own)
+                    if (std::find(set.begin(), set.end(), tag) == set.end()) set.push_back(tag);
+                map.push_back(setIndex(std::move(set)));
+            }
+            const uint32_t whole = setIndex(std::move(own));
             for (size_t i = 0; i < g->count; ++i)
                 out->entryLevel[offset + i] = i < g->entryLevel.size() && g->entryLevel[i] < map.size() ? map[g->entryLevel[i]] : whole;
         }
@@ -606,24 +615,42 @@ std::string ConcreteLevel(const Geometry& g, const std::string& ref, std::string
     return "";
 }
 
-bool IsTarget(const Geometry& g, size_t k, const std::string& level)
+const GeoPtr& CandidatesAt(const Geometry& g, size_t k)
 {
-    return level == "leaves" ? !ChildAt(g, k) : AnswersTo(g, k, level);
+    const int32_t c = k < g.cand.size() ? g.cand[k] : -1;
+    if (c >= 0 && static_cast<size_t>(c) < g.subs.size() && g.subs[c]) return g.subs[c];
+    return ChildAt(g, k);
 }
 
-// the paths to the level's entries in flatten order, at most cap (*cut: some were left out)
-void CollectPaths(const Geometry& g, const std::string& level, size_t cap, std::vector<PathStep>& path, ViewPaths& out, bool* cut)
+bool IsTarget(const Geometry& g, size_t k, const LevelView& view)
 {
+    if (view.from.empty()) return view.level == "leaves" ? !ChildAt(g, k) : AnswersTo(g, k, view.level);
+    const GeoPtr& candidates = CandidatesAt(g, k);
+    if (!candidates) return false;
+    if (HasAlias(*candidates, view.from)) return true;
+    if (candidates->entryLevel.empty()) return false;
+    for (size_t i = 0; i < candidates->count; ++i)
+        if (AnswersTo(*candidates, i, view.from)) return true;
+    return false;
+}
+
+// The paths to the requested rows in flatten order. Shared subtrees without any target are visited once.
+void CollectPaths(const Geometry& g, const LevelView& view, size_t cap, std::vector<PathStep>& path, ViewPaths& out,
+                  bool* cut, std::unordered_set<const Geometry*>& unmatched)
+{
+    if (unmatched.count(&g)) return;
+    const size_t before = out.size();
     for (size_t k = 0; k < g.count; ++k) {
         if (out.size() >= cap) {
             *cut = true;
             return;
         }
         path.push_back({&g, static_cast<uint32_t>(k)});
-        if (IsTarget(g, k, level)) out.push_back(path);
-        else if (const GeoPtr& c = ChildAt(g, k)) CollectPaths(*c, level, cap, path, out, cut);
+        if (IsTarget(g, k, view)) out.push_back(path);
+        else if (const GeoPtr& c = ChildAt(g, k)) CollectPaths(*c, view, cap, path, out, cut, unmatched);
         path.pop_back();
     }
+    if (!*cut && out.size() == before) unmatched.insert(&g);
 }
 
 Value DefaultOf(const std::string& name, Type type)
@@ -671,6 +698,8 @@ public:
 
     GeoPtr Rebuild(const GeoPtr& g)
     {
+        if (unmatched_.count(g.get())) return g;
+        const size_t beforeRows = row_;
         std::shared_ptr<Geometry> out;
         std::vector<char> keepHere;
         std::vector<Write> plan;
@@ -683,7 +712,7 @@ public:
         };
         for (size_t k = 0; k < g->count; ++k) {
             if (row_ >= modified_.count) break;  // past the view's cap: the rest stays as it was (not walked)
-            if (IsTarget(*g, k, v_.level)) {
+            if (IsTarget(*g, k, v_)) {
                 ensure();
                 WriteRow(plan, *out, k);
                 if (onRow_) onRow_(*out, k, row_);
@@ -699,7 +728,10 @@ public:
                 out->subs.push_back(rebuilt);
             }
         }
-        if (!out) return g;
+        if (!out) {
+            if (row_ == beforeRows && row_ < modified_.count) unmatched_.insert(g.get());
+            return g;
+        }
         if (std::find(keepHere.begin(), keepHere.end(), 0) != keepHere.end()) out->Filter(keepHere);
         return out;
     }
@@ -746,6 +778,7 @@ private:
     const std::vector<char>* keep_;
     const std::string& wrote_;
     OnRow onRow_;
+    std::unordered_set<const Geometry*> unmatched_;
     size_t row_ = 0;
 };
 
@@ -753,13 +786,14 @@ private:
 
 bool AnswersTo(const Geometry& g, size_t k, const std::string& level)
 {
+    if (HasAlias(g, level)) return true;
     if (level.empty()) return false;
     if (!g.entryLevel.empty()) {
         if (k >= g.entryLevel.size() || g.entryLevel[k] >= g.levelSets.size()) return false;
         const auto& set = g.levelSets[g.entryLevel[k]];
         return std::find(set.begin(), set.end(), level) != set.end();
     }
-    return HasAlias(g, level);
+    return false;
 }
 
 bool IsViewOnlyName(const std::string& name)
@@ -773,19 +807,12 @@ bool ResolveLevel(const Geometry& g, const std::string& ref, std::string* why)
     return !ConcreteLevel(g, ref, why).empty();
 }
 
-LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap)
+static LevelView ViewRows(const GeoPtr& g, LevelView v, size_t cap)
 {
-    LevelView v;
-    v.flat = g;
-    if (!g || ref.empty()) return v;
-    v.level = ref == "leaves" ? ref : ConcreteLevel(*g, ref, nullptr);
-    if (v.level.empty()) return v;  // unresolved: the caller warns
-    // the outermost level itself
-    if (v.level == "leaves" ? !HasChildren(*g) : g->entryLevel.empty() && HasAlias(*g, v.level)) return v;
-
     auto paths = std::make_shared<ViewPaths>();
     std::vector<PathStep> path;
-    CollectPaths(*g, v.level, cap, path, *paths, &v.cut);
+    std::unordered_set<const Geometry*> unmatched;
+    CollectPaths(*g, v, cap, path, *paths, &v.cut, unmatched);
     const size_t n = paths->size();
 
     auto flat = std::make_shared<Geometry>();
@@ -866,6 +893,24 @@ LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap)
     v.flat = flat;
     v.whole = false;
     return v;
+}
+
+LevelView ViewLevel(const GeoPtr& g, const std::string& ref, size_t cap)
+{
+    LevelView v;
+    v.flat = g;
+    if (!g || ref.empty()) return v;
+    v.level = ref == "leaves" ? ref : ConcreteLevel(*g, ref, nullptr);
+    if (v.level.empty()) return v;  // unresolved: the caller warns
+    if (v.level == "leaves" ? !HasChildren(*g) : HasAlias(*g, v.level)) return v;
+    return ViewRows(g, std::move(v), cap);
+}
+
+LevelView ViewPickFrom(const GeoPtr& g, const std::string& from, size_t cap)
+{
+    LevelView v;
+    v.from = from;
+    return ViewRows(g, std::move(v), cap);
 }
 
 GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep,
@@ -968,7 +1013,7 @@ void RestoreRow(Geometry& g, size_t k, const Geometry& row)
 
 class PickWriter {
 public:
-    PickWriter(uint64_t exec) : exec_(exec) {}
+    PickWriter(uint64_t exec, const std::string& from) : exec_(exec), from_(from) {}
 
     void Repick(Geometry& out, size_t k, int64_t p)
     {
@@ -986,8 +1031,7 @@ public:
             if (out.cand.size() < out.count) out.cand.resize(out.count, -1);
             out.cand[k] = c;  // the first pick: its child as it is now (what was written inside so far stays)
         }
-        const GeoPtr& cands = out.subs[c];
-        Chosen& ch = Choose(cands, p);
+        Chosen& ch = Choose(CandidateRows(out.subs[c]), p);
         if (out.child.size() < out.count) out.child.resize(out.count, -1);
         if (ch.leaf) {
             out.child[k] = -1;
@@ -1009,6 +1053,20 @@ private:
         bool leaf = false;
         Geometry row;
     };
+    const GeoPtr& CandidateRows(const GeoPtr& candidates)
+    {
+        if (from_.empty() || HasAlias(*candidates, from_)) return candidates;
+        GeoPtr& filtered = filtered_[candidates.get()];
+        if (!filtered) {
+            auto rows = std::make_shared<Geometry>(*candidates);
+            std::vector<char> keep(rows->count);
+            for (size_t k = 0; k < rows->count; ++k) keep[k] = AnswersTo(*rows, k, from_);
+            rows->Filter(keep);
+            filtered = std::move(rows);
+        }
+        return filtered;
+    }
+
     Chosen& Choose(const GeoPtr& cands, int64_t p)
     {
         const int64_t n = static_cast<int64_t>(cands->count);
@@ -1021,6 +1079,8 @@ private:
     }
 
     uint64_t exec_;
+    const std::string& from_;
+    std::unordered_map<const Geometry*, GeoPtr> filtered_;
     std::map<std::pair<const Geometry*, int64_t>, Chosen> chosen_;
     std::unordered_map<const Geometry*, std::unordered_map<const Geometry*, int32_t>> subIndex_;
 };
@@ -1058,7 +1118,7 @@ GeoPtr WritePick(const GeoPtr& g, const LevelView& v, const std::vector<int64_t>
                  uint64_t exec)
 {
     if (!g) return g;
-    PickWriter w(exec);
+    PickWriter w(exec, v.from);
     if (v.whole) {
         auto out = std::make_shared<Geometry>(*g);
         for (size_t k = 0; k < out->count && k < pick.size(); ++k)

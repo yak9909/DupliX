@@ -434,3 +434,96 @@ TEST(pick_code_round_trip)
     if (!why.empty()) std::printf("  %s\n%s", why.c_str(), text.c_str());
     CHECK(Sources(Evaluate(g, Ctx8()).elements) == Sources(Evaluate(back, Ctx8()).elements));
 }
+
+TEST(pick_from_merge)
+{
+    Graph g;
+    if (!Code(&g, "layers = merge#layers(layer(1), layer(2))\n"
+                  "g = layers |> circle(count: 3) |> circle(count: 4) "
+                  "|> pick(index(level: g_circle_2) % 2, from: layers)\noutput(g)\n")) {
+        CHECK(false);
+        return;
+    }
+    const auto result = Evaluate(g, Ctx8());
+    CHECK(result.warnings.empty());
+    CHECK(Sources(result.elements) == "1 1 1 2 2 2 1 1 1 2 2 2");
+
+    // A later Merge may add rows, but they are not candidates of the named Merge.
+    CHECK(Sources("layers = merge#layers(layer(1), layer(2))\n"
+                  "extra = merge#extra(layers, layer(3))\n"
+                  "g = extra |> points(2)\n"
+                  "p = g |> pick(-1, from: layers)\noutput(p)\n") == "2 2");
+}
+
+TEST(pick_from_with_set_between)
+{
+    Graph g;
+    if (!Code(&g, "layers = merge#layers(layer(1), layer(2))\n"
+                  "c = layers |> circle(count: 3)\n"
+                  "s = c |> set_position(vec(index * 10, 0, 0))\n"
+                  "o = s |> circle(count: 4, radius: 0)\n"
+                  "p = o |> pick(index(level: o) % 2, from: layers)\noutput(p)\n")) {
+        CHECK(false);
+        return;
+    }
+    const auto result = Evaluate(g, Ctx8());
+    CHECK(result.warnings.empty());
+    CHECK(Sources(result.elements) == "1 1 1 2 2 2 1 1 1 2 2 2");
+    for (size_t k = 0; k < result.elements.size(); ++k)
+        CHECK_NEAR(result.elements[k].pos[0], static_cast<double>(k % 3) * 10, 1e-9);
+}
+
+TEST(pick_from_repick)
+{
+    const std::string head = "layers = merge#layers(layer(1), layer(2))\n"
+                             "g = layers |> points(4)\n"
+                             "a = g |> pick(0, from: layers)\n";
+    CHECK(Sources(head + "b = a |> pick(1, from: layers)\noutput(b)\n") == "2 2 2 2");
+    CHECK(Sources(head + "b = a |> pick(1, selection: index % 2 == 0, from: layers)\noutput(b)\n") == "2 1 2 1");
+    CHECK(Sources(head + "b = a |> set_source(7, level: layers)\noutput(b)\n") == "1 1 1 1");
+}
+
+TEST(pick_from_no_level)
+{
+    Graph g;
+    if (!Code(&g, "layers = merge#layers(layer(1), layer(2))\n"
+                  "p = layers |> pick(0, from: layers)\n"
+                  "g = p |> points(2)\noutput(g)\n")) {
+        CHECK(false);
+        return;
+    }
+    const auto result = Evaluate(g, Ctx8());
+    CHECK(Sources(result.elements) == "1 2 1 2");
+    CHECK(std::any_of(result.warnings.begin(), result.warnings.end(), [](const std::string& warning) {
+        return warning.find("no placement takes the candidates") != std::string::npos;
+    }));
+}
+
+TEST(pick_from_and_level_refused)
+{
+    Graph g;
+    std::vector<Diag> errors, notes;
+    CHECK(!CodeToGraph("layers = merge#layers(layer(1), layer(2))\ng = layers |> points(2)\n"
+                       "p = g |> pick(0, from: layers, level: g)\noutput(p)\n",
+                       Graph{}, &g, &errors, &notes));
+    CHECK(!errors.empty() && errors.front().msg.find("from: and level:") != std::string::npos);
+}
+
+TEST(save_from_round_trip)
+{
+    Graph g;
+    if (!Code(&g, "layers = merge#layers(layer(1), layer(2))\ng = layers |> points(2)\n"
+                  "p = g |> pick(1, from: layers)\noutput(p)\n")) {
+        CHECK(false);
+        return;
+    }
+    const std::string saved = Serialize(g);
+    CHECK(saved.find(" from=layers") != std::string::npos);
+    Graph back, read;
+    CHECK(Parse(saved, &back));
+    CHECK(Serialize(back) == saved);
+    const std::string code = GraphToCode(back);
+    CHECK(code.find("from: layers") != std::string::npos);
+    CHECK(Code(&read, code));
+    CHECK(Sources(Evaluate(read, Ctx8()).elements) == "2 2");
+}

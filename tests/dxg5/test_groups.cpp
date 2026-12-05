@@ -89,64 +89,11 @@ TEST(group_matches_native)
     Same("l = line()\noutput(l)\n");
     Same("l = line(count: 5, length: 300, angle: 33)\noutput(l)\n");
     Same("l = line(count: 1)\noutput(l)\n");
-    Same("g = grid(count_x: 3, count_y: 2)\n"
-        "t = g |> transform(position: vec(10, -20, 5), scale: 150, rotation: vec(10, 20, 30))\n"
-        "output(t)\n");
-    Same("g = grid(count_x: 3, count_y: 2)\n"
-        "t = g |> transform(position: vec(1, 2, 3), scale: 50, pivot: 1, rotation: vec(0, 0, 45))\n"
-        "output(t)\n");
     Same("c = circle(count: 5, align: 1)\n"
         "m = c |> modify(position: vec(0, 5, 0), scale: -50, opacity: -30, rotation: vec(0, 0, 20))\n"
         "output(m)\n");
     Same("c = circle(count: 5)\nc = c |> set_weight(index / 4)\nm = c |> modify(position: vec(10, 0, 0), scale: 100, opacity: 50)\noutput(m)\n");
     // (Source is gone: Layer + Choose, tests/dxg5/test_choose.cpp)
-}
-
-TEST(transform_scale_xy)
-{
-    const NodeDef* def = FindDef("transform");
-    const int scaleIndex = def ? def->Input("scale") : -1;
-    CHECK(scaleIndex >= 0);
-    if (scaleIndex < 0) return;
-    const InputDef& input = def->inputs[scaleIndex];
-    CHECK(input.type == Type::Vector && input.dims == 2 && InputLabel(input) == "Scale");
-    CHECK(input.dflt.type == Type::Vector && input.dflt.v.x == 100 && input.dflt.v.y == 100 && input.dflt.v.z == 100);
-    CHECK(def->inputs[def->Input("position")].dims == 3);
-
-    const struct { const char* arg; double x, y, z; bool linked; } cases[] = {
-        {"vec(200, 50, 100)", 200, 50, 100, false},
-        {"50", 50, 50, 50, false},
-        {"vec(m2, 50, 25)", 120, 50, 25, true},
-    };
-    for (const auto& [arg, x, y, z, linked] : cases) {
-        Graph g;
-        CHECK(Read(std::string("g = points(1)\nt = g |> transform(scale: ") + arg + ")\noutput(t)\n", &g));
-        Graph saved;
-        CHECK(Parse(Serialize(g), &saved));
-        const Node* t = saved.FindKey("t");
-        const InputSlot* scale = t ? t->In("scale") : nullptr;
-        CHECK(scale && scale->value.type == Type::Vector);
-        if (!scale || scale->value.type != Type::Vector) continue;
-        CHECK(!scale->part[0].from && !scale->part[1].from && !scale->part[2].from);
-        CHECK((scale->link.from != 0) == linked);
-        if (!linked) {
-            CHECK(scale->value.v.x == x && scale->value.v.y == y && scale->value.v.z == z);
-        }
-        const auto r = Evaluate(saved, Ctx(false));
-        CHECK(r.warnings.empty());
-        CHECK(r.elements.size() == 1);
-        if (r.elements.size() != 1) continue;
-        const auto& s = r.elements[0].scale;
-        CHECK(s[0] == x / 100 && s[1] == y / 100 && s[2] == 1);
-    }
-}
-
-TEST(transform_group_matches_native)
-{
-    Same("g = grid(3, 2) |> repeat(2, step: affine(position: vec(0, 0, 100))) |> set_position(position - vec(0, 0, 50)) |> flatten()\n"
-        "t = g |> transform(position: vec(10, -20, 5), scale: vec(200, 50, 25), rotation: vec(10, 20, 30))\n"
-        "output(t)\n");
-    Same("g = points(1)\nt = g |> transform(scale: m2)\noutput(t)\n");
 }
 
 // P2 Task 1: Polar's places (ring r at radius + r * step, 12 o'clock first, clockwise)
@@ -326,4 +273,14 @@ TEST(orbit_code_round_trip)
         std::string why;
         CHECK(SameGraph(g, back, &why));
     }
+}
+
+TEST(transform_refused)
+{
+    Graph g;
+    std::vector<Diag> errors, notes;
+    CHECK(!CodeToGraph("g = points(1)\nh = g |> transform()\noutput(h)\n",
+                       Graph{}, &g, &errors, &notes));
+    CHECK(!errors.empty() && errors.front().msg.find("transform()") != std::string::npos);
+    CHECK(!CodeToGraph("h = transform()\noutput(h)\n", Graph{}, &g, &errors, &notes));
 }

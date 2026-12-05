@@ -32,4 +32,14 @@ expect-no-node probe
 expect-link scale geometry from each
 expect-link each body from scale
 expect-saves 1
+# Pick's From menu distinguishes the upstream Merge nodes by their keys.
+fit
+point chooser from
+click
+menu-click Merge (candidates)
+expect-code-has from: candidates
+point chooser from
+click
+menu-click Auto
+expect-code-lacks from: candidates
 end

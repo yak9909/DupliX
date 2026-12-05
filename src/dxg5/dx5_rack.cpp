@@ -138,14 +138,6 @@ std::vector<uint32_t> Upstream(const Graph& g, uint32_t id)
     return r;
 }
 
-// a node that makes a level (a placement): a generator, a group that gives a geometry, Place, Points, Repeat
-bool MakesLevel(const Graph& g, const Node& n)
-{
-    const NodeDef* d = DefFor(g, n.type);
-    if (!d || !GeoOut(g, n)) return false;
-    return d->category == "Generate" || (d->group && d->category != "Set") || n.type == "place";
-}
-
 std::string LabelOf(const Graph& g, const Node& n)
 {
     const NodeDef* d = DefFor(g, n.type);
@@ -272,28 +264,30 @@ bool TakesLevel(const Graph& g, const Node& n)
     return d->category == "Set" || n.type == "delete" || n.type == "each";
 }
 
-std::vector<RackLevel> RackLevels(const Graph& g, uint32_t node)
+// From uses On's labels for upstream Merge nodes.
+std::vector<RackLevel> RackLevels(const Graph& g, uint32_t node, bool pickFrom)
 {
     std::vector<RackLevel> r;
     std::vector<const Node*> places;
     for (uint32_t id : Upstream(g, node))
-        if (const Node* u = g.Find(id); u && MakesLevel(g, *u)) places.push_back(u);
+        if (const Node* u = g.Find(id); u && (pickFrom ? u->type == "merge" : MakesLevel(g, *u))) places.push_back(u);
     std::map<std::string, int> labels;
     for (const Node* p : places) labels[LabelOf(g, *p)]++;
     auto label = [&](const Node& p) { return labels[LabelOf(g, p)] > 1 ? LabelOf(g, p) + " (" + p.key + ")" : LabelOf(g, p); };
-    r.push_back({"", places.empty() ? "Auto" : "Auto (" + label(*places[0]) + ")"});
+    r.push_back({"", pickFrom || places.empty() ? "Auto" : "Auto (" + label(*places[0]) + ")"});
     for (const Node* p : places) r.push_back({p->key, label(*p)});
-    r.push_back({"leaves", "Each copy"});
+    if (!pickFrom) r.push_back({"leaves", "Each copy"});
     return r;
 }
 
-std::string RackLevelLabel(const Graph& g, uint32_t node)
+std::string RackLevelLabel(const Graph& g, uint32_t node, bool pickFrom)
 {
     const Node* n = g.Find(node);
     if (!n) return "";
-    for (const RackLevel& l : RackLevels(g, node))
-        if (l.ref == n->level) return l.label;
-    return "? " + n->level;
+    const std::string& ref = pickFrom ? n->from : n->level;
+    for (const RackLevel& l : RackLevels(g, node, pickFrom))
+        if (l.ref == ref) return l.label;
+    return "? " + ref;
 }
 
 bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why)
@@ -306,6 +300,7 @@ bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why)
     for (const RackLevel& l : RackLevels(g, node))
         if (l.ref == ref) {
             n->level = ref;
+            if (!ref.empty()) n->from.clear();
             return true;
         }
     if (why) *why = "On: " + ref + " is not a level upstream";

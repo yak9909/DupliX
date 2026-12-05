@@ -398,6 +398,7 @@ private:
             p.push_back("levels: " + RefText(n.level.substr(0, dots)) + ".." + RefText(n.level.substr(dots + 2)));
         else if (!n.level.empty())
             p.push_back("level: " + RefText(n.level));
+        if (!n.from.empty()) p.push_back("from: " + RefText(n.from));
         if (n.space == 1) p.push_back("space: world");
         return p;
     }
@@ -1085,6 +1086,7 @@ bool SameGraph(const Graph& a0, const Graph& b0, std::string* why)
         if (x.type != y->type) return fail(x.key + ": type " + x.type + " vs " + y->type);
         if (x.text != y->text) return fail(x.key + ": text '" + x.text + "' vs '" + y->text + "'");
         if (x.setting != y->setting || x.salt != y->salt) return fail(x.key + ": setting or salt");
+        if (x.from != y->from) return fail(x.key + ": from");
         if (x.level != y->level || x.space != y->space) return fail(x.key + ": level '" + x.level + "' vs '" + y->level + "' or space");
         if (keyOf(a, x.zone) != keyOf(b, y->zone)) return fail(x.key + ": zone");
         for (const InputSlot& s : x.inputs) {

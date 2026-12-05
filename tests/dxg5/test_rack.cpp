@@ -511,10 +511,10 @@ TEST(rack_names_and_displays_macro3)
     CHECK(f.name == "Grid Spacing" && f.text == "20" && f.macro == MacroColourCode(MacroKind::Float3, 2) && !f.formula);
 }
 
-TEST(rack_scale_xy_takes_macro_and_formula)
+TEST(rack_scale_takes_macro_and_formula)
 {
     Graph g;
-    const uint32_t t = AddNode(g, "transform", "t", 200, 0);
+    const uint32_t t = AddNode(g, "set_scale", "t", 200, 0);
     g.macros[1].name = "Spread";
     std::string why;
     CHECK(LinkMacro(g, t, "scale.x", false, 1));
@@ -533,12 +533,8 @@ TEST(rack_scale_xy_takes_macro_and_formula)
     g.Find(m)->setting = 2;
     CHECK(Connect(g, m, 0, t, "scale.y", &why));
     CHECK(g.Find(t)->In("scale")->part[1].from == m);
-    const std::string before = Stored(g);
-    CHECK(!Connect(g, m, 0, t, "scale.z", &why));
-    CHECK(!LinkMacro(g, t, "scale.z", false, 1));
-    CHECK(!ConnectExpression(g, t, "scale.z"));
-    CHECK(!RackSetValueText(g, t, "scale.z", "10", &why));
-    CHECK(Stored(g) == before);
+    CHECK(RackSetValueText(g, t, "scale.z", "10", &why));
+    CHECK(RackValueOf(g, t, "scale", 2, c).text == "10");
 }
 
 // ---- the Layer part (Rack design 4.5) ----

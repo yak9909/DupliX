@@ -1,6 +1,6 @@
-DupliX graph 7
+DupliX graph 8
 revision 1
-nextid 7
+nextid 11
 node 1 grid 20 410 grid
 in 1 count_x const i:5
 in 1 count_y const i:5
@@ -21,3 +21,10 @@ in 5 geometry const f:0
 in 5 position const v:0,0,0
 in 5 selection const b:1
 reroute 6 70 270 node 3 0
+node 7 merge 590 265 inner
+node 8 merge 770 265 candidates
+in 8 a link 7 0
+node 9 points 590 400 spots
+in 9 geometry link 8 0
+node 10 pick 770 400 chooser
+in 10 geometry link 9 0

@@ -184,17 +184,6 @@ TEST(scalar_replaces_whole_vector)
     CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
 }
 
-TEST(scalar_2d_links_whole)
-{
-    Graph g;
-    const uint32_t m = AddNode(g, "math", "m", 0, 0);
-    CHECK(SetMathOp(g, m, "add", nullptr));
-    const uint32_t t = AddNode(g, "transform", "t", 200, 0);
-    CHECK(Connect(g, m, 0, t, "scale", nullptr));
-    const InputSlot& s = *g.Find(t)->In("scale");
-    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
-}
-
 TEST(unlink_last_part_drops_adapter)
 {
     Graph g;

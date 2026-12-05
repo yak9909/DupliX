@@ -67,7 +67,7 @@ COLORREF TypeColor(dx5::Type t)
     }
 }
 
-enum class Hit { None, Canvas, Title, GroupOpen, OutPort, InPort, Value, ExprText, OpRow, Macro, UnusedToggle, Back, Panel, FrameTitle, Reroute };
+enum class Hit { None, Canvas, Title, GroupOpen, OutPort, InPort, Value, ExprText, OpRow, FromRow, Macro, UnusedToggle, Back, Panel, FrameTitle, Reroute };
 struct HitInfo {
     Hit what = Hit::None;
     uint32_t node = 0;
@@ -288,10 +288,10 @@ std::string ShownName(const dx5::Node& n, int k)
 }
 int NumOutputs(const dx5::Node& n) { return (int)dx5::OutputsOf(G(), n).size(); }
 bool IsMacroNode(const dx5::Node& n, MacroKind* kind = nullptr) { return dx5::MacroKindOfNode(n.type, kind); }
-// the rows under the outputs before the inputs: an Expression's formula (a row a line), a math node's operator
+// Formula and dropdown rows sit between the outputs and the inputs.
 int TextRows(const dx5::Node& n)
 {
-    if (dx5::IsMathFamily(n.type)) return 1;
+    if (dx5::IsMathFamily(n.type) || n.type == "pick") return 1;
     if (n.type != "expr") return 0;
     return std::max(1, (int)std::count(n.text.begin(), n.text.end(), '\n') + 1);
 }
@@ -575,7 +575,10 @@ HitInfo HitTest(POINT p)
         // seen from far, a row is too small to aim at: the whole node is its handle (the user, 11/30: a move often
         // missed when zoomed out; it took the value under the cursor instead)
         if (Z(kRowH) < 12) return {Hit::Title, n.id, 0};
-        if (TextRows(n) && In(TextRect(n), p)) return {dx5::IsMathFamily(n.type) ? Hit::OpRow : Hit::ExprText, n.id, 0};
+        if (TextRows(n) && In(TextRect(n), p)) {
+            if (n.type == "pick") return {Hit::FromRow, n.id, 0};
+            return {dx5::IsMathFamily(n.type) ? Hit::OpRow : Hit::ExprText, n.id, 0};
+        }
         for (int i = 0; i < (int)n.inputs.size(); i++) {
             if (!Shown(n, i) || IsGeometryInput(n, i)) continue;
             if (VecRows(n, i)) {
@@ -1528,15 +1531,15 @@ void PaintNodes(HDC dc, const RECT& client)
                 Text(dc, n.text.substr(a, b - a), lr, kLinkC, DT_LEFT);
                 a = b + 1;
             }
-        } else if (dx5::IsMathFamily(n.type)) {
-            // the operator in the values' column, its label in the names' (the rows line up: the user, 11/29)
+        } else if (dx5::IsMathFamily(n.type) || n.type == "pick") {
+            const bool pickFrom = n.type == "pick";
             const RECT tr = TextRect(n);
             RECT lab = {r.left + Z(10), tr.top, r.left + Z(kNodeW / 2 - 4), tr.bottom};
-            Text(dc, "Op", lab, kDim, DT_LEFT);
+            Text(dc, pickFrom ? "From" : "Op", lab, kDim, DT_LEFT);
             RECT box = {r.left + Z(kNodeW / 2), tr.top, r.right - Z(6), tr.bottom};
             FillRect(dc, box, RGB(40, 40, 44));
             box.left += Z(5), box.right -= Z(5);
-            Text(dc, OpLabel(n), box, kText, DT_LEFT);
+            Text(dc, pickFrom ? dx5::RackLevelLabel(g, n.id, true) : OpLabel(n), box, kText, DT_LEFT);
             Text(dc, "\xE2\x96\xBE", box, kDim, DT_RIGHT);  // ▾
         }
         for (int i = 0; i < (int)n.inputs.size(); i++) {
@@ -3903,7 +3906,7 @@ bool NodePoint(const std::vector<std::string>& w, POINT* p)
     };
     if (what == "title") *p = {r.left + Z(40), r.top + Z(kTitleH) / 2};
     else if (what == "body") *p = {(r.left + r.right) / 2, (r.top + Z(kTitleH) + r.bottom) / 2};
-    else if (what == "op") {
+    else if (what == "op" || (what == "from" && n->type == "pick")) {
         const RECT t = TextRect(*n);
         *p = {r.left + Z(kNodeW) * 3 / 4, (t.top + t.bottom) / 2};
     } else if (what == "value" && w.size() > 3 && input(w[3]) >= 0) {
@@ -4616,6 +4619,31 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_win.unusedOpen = !g_win.unusedOpen;
             Redraw();
             return 0;
+        } else if (hi.what == Hit::FromRow) {
+            g_win.selected = hi.node;
+            const dx5::Node* n = G().Find(hi.node);
+            if (!n) return 0;
+            const auto sources = dx5::RackLevels(G(), hi.node, true);
+            std::vector<MenuItem> items;
+            for (size_t i = 0; i < sources.size(); ++i) {
+                MenuItem it;
+                it.id = 1 + (int)i;
+                it.text = sources[i].label;
+                it.alias = sources[i].ref;
+                it.checked = sources[i].ref == n->from;
+                items.push_back(it);
+            }
+            const int id = PickMenu(p, items, true);
+            if (dx5::Node* pick = G().Find(hi.node); pick && id > 0 && id <= (int)sources.size()) {
+                const std::string& ref = sources[id - 1].ref;
+                if (ref != pick->from) {
+                    pick->from = ref;
+                    if (!ref.empty()) pick->level.clear();
+                    Save("pick from");
+                }
+            }
+            Redraw();
+            return 0;
         } else if (hi.what == Hit::OpRow) {
             // a math node's operator: the operators of its family (design v5 6.2)
             g_win.selected = hi.node;
@@ -5051,7 +5079,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         const HitInfo hi = HitTest(p);
         if (hi.what == Hit::Canvas) AddMenu(p);
         else if (hi.what == Hit::Value) ValueMenu(p, hi.node, hi.index, hi.axis);
-        else if (hi.what == Hit::Title || hi.what == Hit::GroupOpen || hi.what == Hit::OpRow || hi.what == Hit::ExprText) {
+        else if (hi.what == Hit::Title || hi.what == Hit::GroupOpen || hi.what == Hit::OpRow || hi.what == Hit::FromRow || hi.what == Hit::ExprText) {
             NodeMenu(p, hi.node);
         }
         else if (hi.what == Hit::InPort) {

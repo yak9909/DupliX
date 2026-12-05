@@ -15,7 +15,7 @@ move 10 0 2
 point g2 in rotation
 up
 expect-adapter g2 rotation no
-expect-code-has g2 = transform(rotation: v
+expect-code-has g2 = modify(rotation: v
 
 # The whole socket connects a scalar and keeps the adapter in.
 point m out 0
@@ -94,7 +94,7 @@ expect-part g position y m2
 expect-part g position z none
 fit
 
-# A vector dropped on the other Transform's Rotation remains one wire.
+# A vector dropped on the other Modify's Rotation remains one wire.
 expect-adapter g rotation no
 point v out 0
 down
@@ -118,55 +118,6 @@ expect-part g rotation x none
 expect-part g rotation y none
 expect-part g rotation z none
 
-# A two-dimensional input has no popout.
-point m out 0
-down
-move 10 0 2
-point t in scale
-expect-popout t scale no
-point 900 800
-up
-expect-menu-levels 1
-key esc
-expect-adapter t scale no
-
-# A macro on Scale X exposes the two component sockets.
-point macro M 2
-down
-move -20 0 2
-point t value scale.x
-up
-expect-adapter t scale yes
-expect-part t scale x m2
-point m out 0
-down
-move 10 0 2
-point t in scale.y
-up
-expect-part t scale x m2
-expect-part t scale y m
-
-# Lift the component wires until only the whole socket is available.
-point t in scale.x
-down
-point 900 800
-up
-expect-adapter t scale yes
-point t in scale.y
-down
-point 900 800
-up
-expect-adapter t scale no
-expect-code-lacks t = g |> transform(scale:
-
-# The value box of an unwired 2D input also uses the whole input.
-point m out 0
-down
-move 10 0 2
-point t value scale.y
-up
-expect-adapter t scale no
-expect-code-has t = g |> transform(scale: m)
 expect-file build/test/editor/shots/b1f_popout.png
 expect-file build/test/editor/shots/b1f_whole.png
 
@@ -193,11 +144,11 @@ expect-adapter g2 rotation no
 expect-link g2 rotation from m2
 expect-adapter g2 position no
 
-# Move Math A just below Transform's open Position adapter.
+# Move Math A just below Modify's open Position adapter.
 zoom 1
 point m title
 down
-move 270 305 1
+move 270 335 1
 up
 
 point m2 out 0
@@ -222,7 +173,7 @@ up
 expect-adapter t position no
 expect-code-has position: m2
 
-# The Transform's Euler vector socket takes over from the Position popout.
+# The Modify's Euler vector socket takes over from the Position popout.
 point t in position
 down
 point 900 800

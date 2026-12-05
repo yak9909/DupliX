@@ -14,7 +14,7 @@ TEST(save_format_requires_current_version)
     Graph parsed;
     CHECK(Parse(saved, &parsed));
     CHECK(Serialize(parsed) == saved);
-    for (int version : {-1, 0, 1, 2, 3, 4, 5, 6, 8, 999}) {
+    for (int version : {-1, 0, 1, 2, 3, 4, 5, 6, 7, 999}) {
         Graph untouched = original;
         std::string error;
         const std::string header = "DupliX graph " + std::to_string(version);
@@ -40,7 +40,7 @@ TEST(save_format_preserves_unknown_lines_and_inputs)
 TEST(save_format_keeps_stored_values_and_formula_text)
 {
     const std::string saved = "DupliX graph " + std::to_string(kFormatVersion) +
-        "\nnode 1 transform 0 0 t\nin 1 scale const v:25,50,75\n"
+        "\nnode 1 set_scale 0 0 t\nin 1 scale const v:25,50,75\n"
         "node 2 expr 0 0 formula\ntext 2 arbitrary_name + m1\n";
     Graph parsed;
     CHECK(Parse(saved, &parsed));

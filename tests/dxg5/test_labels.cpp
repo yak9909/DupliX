@@ -27,7 +27,7 @@ TEST(labels_inputs)
     CHECK(LabelOf("set_rotation", "selection") == "Selection");
     CHECK(LabelOf("circle", "start_angle") == "Start Angle");
     CHECK(LabelOf("set_position", "position") == "Position");
-    CHECK(LabelOf("transform", "rotation") == "Rotation");
+    CHECK(LabelOf("modify", "rotation") == "Rotation");
 }
 
 // a macro dropped on the canvas or picked in Input > Macro > M3: a new node there, also when one exists
