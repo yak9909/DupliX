@@ -7,7 +7,7 @@
 ```
 // 格子の各点に、親の列ごとに向きの違う小さな円
 h = circle(count: 6, radius: 20) |> grid(count: int3(i1, i1, 1), spacing: vec(m2, m2, 0))   // i1 /*Count*/, m2 /*Spacing*/
-r = set_rotation(h, rot(0, 0, parent.ix * 15), level: leaves)
+r = h |> set_rotation(rot(0, 0, parent.ix * 15), level: leaves)
 b = r |> each {
     if t < 0.5 { scale *= 0.5 }
     position += vec(0, sin(time * 2 + parent.index * 0.4) * 10, 0)
@@ -55,6 +55,7 @@ output(b)
 - 書き出しは決まった形（同じグラフからは毎回同じ文字）。書き出したコードを読み直すと同じグラフになる。
 - ジオメトリを出すノードは、必ず 1 つの文にし、その key を変数名にする。同じ変数名に 2 回代入しない（`s = f(s)` の形は書かない）。
   - **例外（鎖の文。筆者の判断）:** ジオメトリのノードの鎖（各段の出力をほかで使っていない）が 2 段以上で、最後の段の key が `<頭>_<種類>[_n]` の形で、頭がほかの変数名・key と重ならないときは、`|>` の 1 文（変数名は頭）で書く。`#` を書く段は 02 の「key」。
+- ジオメトリの入力が 1 つでジオメトリだけを返すノードは、1 ノードの文でも入力を `|>` の左に書く（`h = g |> set_position(…)`。02 の「`|>` と合成」）。**筆者の判断**
 - 文の順は、つながりの順（上流から）。同じ順位のものはノードの位置（左から、上から）。
 - 演算のノードは演算子ごとの名前で呼ぶ形で、Expression ノードは演算子の式で書く。読み直したときに、Expression ノードと演算のノードの区別が戻る。
   - 演算のノードは、使う先が 1 か所なら式の中に埋め込み、2 か所以上なら名前を付けた文にする。
@@ -109,10 +110,10 @@ output(b)
 
 ```
 // 出口が 1 つ・線のない入口がない: 式の形
-g2 = set_position(g, position + vec(0, sin(index * 0.3) * m1, 0))
+g2 = g |> set_position(position + vec(0, sin(index * 0.3) * m1, 0))
 // 出口が 2 つ、線のない入口 k
 w = expr(k: 3) { x = k * index; y = sin(time * k) }
-g3 = set_position(g2, vec(w.x, w.y, 0))
+g3 = g2 |> set_position(vec(w.x, w.y, 0))
 ```
 
 - `expr(…)` の引数は、入口の名前と、その値（定数）または線の元（変数名・マクロ・式）。

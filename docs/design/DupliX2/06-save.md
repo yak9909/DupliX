@@ -22,7 +22,7 @@
 | `revision <n>` | 書き込むたびに増やす番号。エディターが AE 側の取り消しを見つけるのに使う（07） |
 | `nextid <n>` | 次に使うノードの id |
 | `macro <k> <min> <max> [名前]`・`imacro …`・`f3macro …`・`i3macro …` | マクロの欄の範囲と名前（07 の「マクロ」）。既定のままのものは書かない |
-| `node <id> <種類> <x> <y> <key> [設定…]` | ノード。設定は `salt=`（Random の塩、16 進）・`setting=`・`level=`（明示したときだけ。02 の「`level:` で階層を指す」の参照の文字列）・`space=world`・`op=`（演算のノードの演算子） |
+| `node <id> <種類> <x> <y> <key> [設定…]` | ノード。設定は `salt=`（Random の塩、16 進）・`setting=`・`level=`（明示したときだけ。02 の「`level:` で階層を指す」の参照の文字列）・`from=`（`pick` の Set。04）・`space=world`・`op=`（演算のノードの演算子） |
 | `in <node> <入力> const <値>` | 線のない入力の値 |
 | `in <node> <入力> link <元の node> <出口> [via <reroute>]` | 線。`via` は最後に通る Reroute |
 | `in <node> <入力>.x link …` | float3 の入力の要素につないだ線（アダプター。09） |
@@ -34,7 +34,7 @@
 | `frame <id> <親> <色> "<名前>"`・`fnode`・`freroute` | Frame（09）と、中のノードの key・Reroute の id |
 
 - 演算のノードの種類は 5 つの名前（`math`・`vmath`・`compare`・`boolmath`・`rotmath`）で、演算子は `op=`。
-- 配置の入力 `elm`、Set の `level`・`space`、`source` の未設定（−2）を持つ。`source`・`weight`・`q`・`s` の勝ち方の順番はグラフから決まるので保存しない（02）。
+- 配置の入力 `geometry`、Set の `level`・`space`、`pick` の Set の `from`、`source` の未設定（−2）を持つ。`source`・`weight` の勝ち方の順番はグラフから決まるので保存しない（02）。
 - 回転の値は `quat(w, x, y, z)`。長さが 1 でない値は読まない（01 の「回転」）。
 - Frame の位置と大きさ、Expression ノードを開いた中のノードの位置は保存しない（中身から決まる）。
 

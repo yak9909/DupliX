@@ -63,7 +63,7 @@
 | 置き場所 | 中身 |
 |---|---|
 | Input（全体で 1 つの値） | Macro ▸・Int Macro ▸・Float3 Macro ▸・Int3 Macro ▸（中は M1〜M32 などをマクロ名つきで `M2 (Spacing)`。選ぶとその Macro ノードを置く）、Layer Set、Time、Seed |
-| Geometry ▸ Read（コピーごとの値） | Position、Index、ID、Rotation、Scale、Conv、World Position / Rotation / Scale、Opacity、Source、Pick、Visible、Weight、Order Q、Order Step、Named Attribute、Count |
+| Geometry ▸ Read（コピーごとの値） | Position、Index、ID、Rotation、Scale、Conv、World Position / Rotation / Scale、Opacity、Source、Pick、Visible、Weight、Named Attribute、Count |
 | Utility | Random |
 
 - Count は Field ではないが、そのジオメトリの要素の数を読むので Read に置く（Blender の Domain Size に近い）。
