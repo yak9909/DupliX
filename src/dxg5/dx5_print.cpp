@@ -165,7 +165,7 @@ private:
 
     bool Chainable(const Node& n) const
     {
-        if (!IsGeoNode(g_, n) || n.zone || IsParam(n) || n.type == "each" || n.type == "capture" || n.type == "output") return false;
+        if (!IsGeoNode(g_, n) || IsParam(n) || n.type == "capture" || n.type == "output") return false;
         const std::vector<OutputDef> outs = OutputsOf(g_, n);
         return outs.size() == 1;
     }
@@ -248,16 +248,18 @@ private:
     {
         std::map<std::string, int> kinds, seen;
         for (uint32_t id : c.stages) kinds[g_.Find(id)->type]++;
+        std::string prelude;
         std::string s = c.head + " = ";
         for (size_t i = 0; i < c.stages.size(); ++i) {
             const Node& n = *g_.Find(c.stages[i]);
             const int k = ++seen[n.type];
             const std::string rule = c.head + "_" + n.type + (k > 1 ? "_" + std::to_string(k) : "");
             const std::string callee = n.key != rule || kinds[n.type] > 1 ? n.type + "#" + n.key : n.type;
-            s += (i ? " |> " : "") + GeometryCall(n, callee, i > 0);
+            s += i ? " |> " : "";
+            s += n.body ? EachCall(n, callee, i > 0, &prelude) : GeometryCall(n, callee, i > 0);
             name_[{n.id, 0}] = i + 1 == c.stages.size() ? c.head : n.key;
         }
-        return s + "\n";
+        return prelude + s + "\n";
     }
 
     bool IsMacro(const Node& n) const { return MacroKindOfNode(n.type); }
@@ -313,7 +315,7 @@ private:
         auto c = consumers_.find(n.id);
         if (c == consumers_.end() || c->second.size() != 1) return false;
         const Node* user = g_.Find(c->second[0].first);
-        if (!user || user->zone != n.zone) return false;
+        if (!user || user->body) return false;
         return n.key == user->key + "." + c->second[0].second;
     }
 
@@ -330,8 +332,10 @@ private:
             if (n->type == "grid") a.insert({"ix", "iy", "u", "v"});
             if (n->type == "circle") a.insert({"angle", "t", "normal"});
             if (n->type == "line") a.insert("t");
-            const char* in = n->type == "each" ? (o.second == 1 ? "geometry" : "body") : "geometry";
-            if (const InputSlot* s = n->In(in))
+            if (n->body)
+                for (const Node& inner : n->body->nodes)
+                    if (inner.type == "store" && !inner.text.empty()) a.insert(inner.text);
+            if (const InputSlot* s = n->In("geometry"))
                 if (s->link.from) walk({s->link.from, s->link.output});
         };
         walk(geo);
@@ -683,9 +687,9 @@ private:
         std::vector<uint32_t> todo;
         for (const Node& n : g_.nodes) {
             if (n.type == "param" || n.type == "param_geo") name_[{n.id, 0}] = n.text;
-            if (!n.zone && !IsMacro(n) && !Inlined(n) && !IsParam(n)) todo.push_back(n.id);
+            if (!IsMacro(n) && !Inlined(n) && !IsParam(n)) todo.push_back(n.id);
         }
-        // dependencies through inlined nodes and zones
+        // dependencies through inlined nodes
         std::map<uint32_t, std::set<uint32_t>> deps;
         std::set<uint32_t> stmt(todo.begin(), todo.end());
         std::function<void(uint32_t, std::set<uint32_t>&, std::set<uint32_t>&)> collect = [&](uint32_t id, std::set<uint32_t>& out,
@@ -702,8 +706,6 @@ private:
                     if (stmt.count(m->id)) out.insert(m->id);
                     else if (!IsMacro(*m)) collect(m->id, out, seen);
                 }
-            for (const Node& z : g_.nodes)
-                if (z.zone == id) collect(z.id, out, seen);
         };
         for (uint32_t id : todo) {
             std::set<uint32_t> d, seen;
@@ -741,7 +743,12 @@ private:
     {
         const std::string& t = n.type;
         if (t == "output") return "output(" + Args(n, FieldCtx(n)) + ")\n";
-        if (t == "each") return Each(n);
+        if (n.body) {
+            std::string prelude;
+            const std::string call = EachCall(n, n.type, false, &prelude);
+            name_[{n.id, 0}] = n.key;
+            return prelude + n.key + " = " + call + "\n";
+        }
         if (t == "capture") {
             const InputSlot* gi = n.In("geometry");
             const InputSlot* v = n.In("value");
@@ -807,59 +814,153 @@ private:
     }
 
     // ---- each ----
-    std::string Each(const Node& z)
+    std::string EachCall(const Node& n, const std::string& callee, bool piped, std::string* prelude)
     {
-        const InputSlot* in = z.In("geometry");
-        const Out input = in && in->link.from ? Out{in->link.from, in->link.output} : Out{0, 0};
-        name_[{z.id, 0}] = z.key;
-        // the chain inside, first to last
+        Printer body(*n.body);
+        for (const Node& port : n.body->nodes) {
+            if (port.type != "param" && port.type != "param_geo") continue;
+            if (port.text == "geometry") continue;
+            const InputSlot* s = n.In(port.text);
+            if (!s) continue;
+            const Node* source = g_.Find(s->link.from);
+            const Out ctx = FieldCtx(n);
+            std::string value = Arg(n, *s, ctx, "");
+            if (!Ident(value) || !source || IsMacro(*source)) {
+                const std::string base = IdentOf(port.text);
+                std::string alias = base;
+                for (int i = 2; g_.FindKey(alias) || writtenAliases_.count(alias); ++i) alias = base + "_" + std::to_string(i);
+                writtenAliases_.insert(alias);
+                bool field = false;
+                for (const Link& link : s->part)
+                    if (const Node* component = g_.Find(link.from)) field |= FieldNode(*component);
+                if (field) value = "(e) => " + Arg(n, *s, ctx, "e");
+                *prelude += alias + " = " + value + "\n";
+                value = alias;
+            }
+            body.name_[{port.id, 0}] = value;
+        }
+        std::string head = callee;
+        if (!n.level.empty()) head += "(level: " + RefText(n.level) + ")";
+        if (!piped) head += " " + GeoName(FieldCtx(n));
+        return head + " {\n" + body.EachStatements() + "}";
+    }
+
+    std::set<std::string> writtenAliases_;
+
+    std::string EachStatements()
+    {
         std::vector<const Node*> chain;
-        const InputSlot* body = z.In("body");
-        Out o = body && body->link.from ? Out{body->link.from, body->link.output} : Out{0, 0};
+        Out o{0, 0};
+        for (const Node& ret : g_.nodes)
+            if (ret.type == "group_output")
+                if (const InputSlot* s = ret.In("geometry")) o = {s->link.from, s->link.output};
         std::set<uint32_t> seen;
-        while (o.first && !(o.first == z.id && o.second == 1) && !seen.count(o.first)) {
-            seen.insert(o.first);
+        while (o.first && seen.insert(o.first).second) {
             const Node* n = g_.Find(o.first);
-            if (!n) break;
+            if (!n || n->type == "param_geo") break;
             chain.push_back(n);
             const InputSlot* gi = n->In("geometry");
             o = gi && gi->link.from ? Out{gi->link.from, gi->link.output} : Out{0, 0};
         }
         std::reverse(chain.begin(), chain.end());
-        std::string s = z.key + " = each " + GeoName(input) + " {\n";
-        Out cur{z.id, 1};
-        for (size_t k = 0; k < chain.size(); k++) {
-            const Node& n = *chain[k];
-            // if: a captured condition whose value only feeds the selection inputs of the sets that follow (or their not)
-            if (n.type == "capture" && n.text.empty()) {
-                const InputSlot* v = n.In("value");
-                const std::string cond = v ? Arg(n, *v, cur, "") : "false";
-                name_[{n.id, 1}] = "?";
-                std::string thenPart, elsePart;
-                size_t j = k + 1;
-                Out c2{n.id, 0};
-                for (; j < chain.size(); j++) {
-                    const Node& m = *chain[j];
-                    const InputSlot* w = m.In("selection");
-                    if (!w || !w->link.from) break;
-                    const Node* wn = g_.Find(w->link.from);
-                    const bool then = w->link.from == n.id && w->link.output == 1;
-                    const bool other = wn && wn->type == "boolmath" && wn->text == "not" && wn->In("a") && wn->In("a")->link.from == n.id;
-                    if (!then && !other) break;
-                    (then ? thenPart : elsePart) += "    " + InnerLine(m, c2);
-                    c2 = {m.id, 0};
-                }
-                s += "  if " + cond + " {\n" + thenPart + "  }";
-                if (!elsePart.empty()) s += " else {\n" + elsePart + "  }";
-                s += "\n";
-                k = j - 1;
-                cur = c2;
-                continue;
-            }
-            s += "  " + InnerLine(n, cur);
-            cur = {n.id, 0};
+        using Branch = std::pair<uint32_t, bool>;
+        using BranchPath = std::vector<Branch>;
+        // The lowerer wires each Set to its captured conditions, with AND for nested ifs and NOT for else.
+        std::map<uint32_t, BranchPath> selections, parents;
+        for (const Node* n : chain) {
+            const InputSlot* selection = n->In("selection");
+            if (!selection || !selection->link.from) continue;
+            BranchPath path;
+            if (!ReadEachSelection(selection->link, &path, 0)) continue;
+            selections[n->id] = path;
+            for (size_t i = 0; i < path.size(); ++i)
+                parents.emplace(path[i].first, BranchPath(path.begin(), path.begin() + i));
         }
-        return s + "}\n";
+
+        std::string s;
+        BranchPath open;
+        auto indent = [&]() { return std::string(2 * (open.size() + 1), ' '); };
+        auto closeTo = [&](size_t depth) {
+            while (open.size() > depth) {
+                open.pop_back();
+                s += indent() + "}\n";
+            }
+        };
+        auto align = [&](const BranchPath& target) {
+            size_t common = 0;
+            while (common < open.size() && common < target.size() && open[common] == target[common]) ++common;
+            if (common < open.size() && common < target.size() && open[common].first == target[common].first) {
+                closeTo(common + 1);
+                open.pop_back();
+                s += indent() + "} else {\n";
+                open.push_back(target[common]);
+            } else {
+                closeTo(common);
+            }
+        };
+
+        Out cur = o;
+        for (const Node* n : chain) {
+            if (n->type == "capture" && n->text.empty()) {
+                if (auto it = parents.find(n->id); it != parents.end()) align(it->second);
+                EmitEachDependencies(*n, indent(), &s);
+                const InputSlot* value = n->In("value");
+                s += indent() + "if " + (value ? Arg(*n, *value, cur, "") : "false") + " {\n";
+                open.emplace_back(n->id, true);
+            } else {
+                if (n->type != "capture") align(selections[n->id]);
+                EmitEachDependencies(*n, indent(), &s);
+                s += indent() + InnerLine(*n, cur);
+            }
+            cur = {n->id, 0};
+        }
+        closeTo(0);
+        return s;
+    }
+
+    bool ReadEachSelection(Link link, std::vector<std::pair<uint32_t, bool>>* path, size_t depth) const
+    {
+        const Node* n = g_.Find(link.from);
+        if (!n || depth >= g_.nodes.size()) return false;
+        if (n->type == "capture" && n->text.empty() && link.output == 1) {
+            path->emplace_back(n->id, true);
+            return true;
+        }
+        if (n->type != "boolmath" || link.output != 0) return false;
+        const InputSlot* a = n->In("a");
+        if (!a) return false;
+        const size_t start = path->size();
+        if (!ReadEachSelection(a->link, path, depth + 1)) return false;
+        if (n->text == "not" && path->size() == start + 1) {
+            path->back().second = !path->back().second;
+            return true;
+        }
+        const InputSlot* b = n->In("b");
+        return n->text == "and" && b && ReadEachSelection(b->link, path, depth + 1);
+    }
+
+    void EmitEachDependencies(const Node& n, const std::string& indent, std::string* text)
+    {
+        std::set<Out> seen;
+        std::function<void(Out)> emit = [&](Out output) {
+            const Node* src = g_.Find(output.first);
+            if (!src || !seen.insert(output).second || name_.count(output) || IsParam(*src) || IsMacro(*src) ||
+                IsGeoNode(g_, *src) || src->type == "capture") return;
+            for (const InputSlot& s : src->inputs)
+                for (const Link& link : {s.link, s.part[0], s.part[1], s.part[2]})
+                    if (link.from) emit({link.from, link.output});
+            if (Inlined(*src)) return;
+            std::string local = IdentOf(src->key);
+            while (writtenAliases_.count(local)) local += "_";
+            writtenAliases_.insert(local);
+            *text += indent + local + " = (e) => " + InlineText(*src, output.second, {0, 0}, "e") + "\n";
+            name_[output] = local;
+        };
+        for (const InputSlot& s : n.inputs) {
+            if (s.name == "selection") continue;  // Written by the enclosing if.
+            for (const Link& link : {s.link, s.part[0], s.part[1], s.part[2]})
+                if (link.from) emit({link.from, link.output});
+        }
     }
 
     std::string InnerLine(const Node& n, Out ctx)
@@ -875,6 +976,10 @@ private:
             const InputSlot* v = n.In("value");
             return "store(\"" + n.text + "\", " + (v ? Arg(n, *v, ctx, "") : "0") + ")\n";
         }
+        if (t == "pick") {
+            const InputSlot* v = n.In("value");
+            return "pick = " + (v ? Arg(n, *v, ctx, "") : "0") + "\n";
+        }
         if (t.rfind("set_", 0) == 0 && t != "set_conv") {
             const std::string attr = t.substr(4);
             const InputSlot* v = n.In(attr);
@@ -885,9 +990,9 @@ private:
 };
 
 // Folds an Expression node into the Expression that is its only user (they then read as one formula).
-Graph Normalized(const Graph& in)
+Graph Normalized(const Graph& graph)
 {
-    Graph g = in;
+    Graph g = graph;
     for (bool changed = true; changed;) {
         changed = false;
         for (Node& user : g.nodes) {
@@ -999,6 +1104,20 @@ Graph Normalized(const Graph& in)
         }
         rename(n, to);
     }
+    // Each inlet is compared by its first-use position on both sides of the body boundary.
+    for (Node& n : g.nodes) {
+        if (!n.body) continue;
+        auto body = std::make_shared<Graph>(*n.body);
+        for (size_t i = 1; i < body->inlets.size(); ++i) {
+            InputDef& def = body->inlets[i];
+            const std::string old = def.name, name = "@in" + std::to_string(i);
+            if (InputSlot* slot = n.In(old)) slot->name = name;
+            for (Node& p : body->nodes)
+                if ((p.type == "param" || p.type == "param_geo") && p.text == old) p.text = p.key = name;
+            def.name = name;
+        }
+        n.body = std::move(body);
+    }
     // value nodes are named by where they are used (their keys are not compared: design v5 13)
     std::map<uint32_t, std::string> canon;
     auto valueNode = [&](const Node& n) {
@@ -1088,7 +1207,11 @@ bool SameGraph(const Graph& a0, const Graph& b0, std::string* why)
         if (x.setting != y->setting || x.salt != y->salt) return fail(x.key + ": setting or salt");
         if (x.from != y->from) return fail(x.key + ": from");
         if (x.level != y->level || x.space != y->space) return fail(x.key + ": level '" + x.level + "' vs '" + y->level + "' or space");
-        if (keyOf(a, x.zone) != keyOf(b, y->zone)) return fail(x.key + ": zone");
+        if (bool(x.body) != bool(y->body)) return fail(x.key + ": body");
+        if (x.body) {
+            std::string w;
+            if (!SameGraph(*x.body, *y->body, &w)) return fail(x.key + ": " + w);
+        }
         for (const InputSlot& s : x.inputs) {
             const InputSlot* t = y->In(s.name);
             if (!t) return fail(x.key + ": no input " + s.name);

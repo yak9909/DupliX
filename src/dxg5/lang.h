@@ -27,7 +27,7 @@ std::string GraphToCode(const Graph& g);
 // A value output written as an expression (the rack view's fields).
 std::string ExprText(const Graph& g, uint32_t node, int output);
 // Design v5 13's "the same": node types and keys, Expression formulas (in one written form; an Expression feeding
-// its only user folded into it), wires, unwired values, zones. Positions and ids are not compared.
+// its only user folded into it), wires, unwired values, and owned group bodies. Positions and ids are not compared.
 bool SameGraph(const Graph& a, const Graph& b, std::string* why);
 
 // ---- shared by the reader, the printer and the Expression node (dx5_exprtext.cpp) ----

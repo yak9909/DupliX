@@ -113,8 +113,10 @@ std::vector<NodeDef> Base()
                     {Out("geometry", Type::Geometry)}));
     // no Copy Scale: a Set Scale before the Output does it (the user, 11/30)
     d.push_back(Def("output", "Output", "Output", {Geo()}, {}));
-    // a zone: `inner` starts the chain inside it, `body` is where that chain ends (design v5 9)
-    d.push_back(Def("each", "Each", "Zone", {Geo(), Geo("body")}, {Out("geometry", Type::Geometry), Out("inner", Type::Geometry)}));
+    // Set Block is created by the code's each syntax (design 03).
+    NodeDef each = Def("each", "Set Block", "Set", {Geo()}, {Out("geometry", Type::Geometry)});
+    each.group = true;
+    d.push_back(std::move(each));
 
     // values read from the element (design v5 4.4)
     d.push_back(Read("position", "Position", Type::Vector));

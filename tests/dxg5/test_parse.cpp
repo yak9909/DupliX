@@ -88,6 +88,11 @@ TEST(parse_each_if)
     Program q;
     CHECK(ParseProgram("each h { opacity = 0.5 }", &q, &d) && q.stmts.size() == 1 && q.stmts[0].kind == Stmt::Each &&
           q.stmts[0].names.empty() && q.stmts[0].input == "h");
+    Program piped;
+    CHECK(ParseProgram("x = g |> each(level: g_circle) { if true { scale *= 2 } }\n", &piped, &d));
+    const Expr* each = piped.stmts.size() == 1 ? piped.stmts[0].value.get() : nullptr;
+    CHECK(each && each->text == "each" && each->eachBody && each->named.size() == 2);
+    if (each && each->eachBody && !each->eachBody->empty()) CHECK(each->eachBody->front().kind == Stmt::If);
 }
 
 TEST(parse_lambda_member_call)

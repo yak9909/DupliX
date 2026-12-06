@@ -83,10 +83,10 @@ std::string WireInputName(const WireRef& wire)
     return wire.axis < 0 ? wire.input : wire.input + "." + "xyz"[wire.axis];
 }
 
-Type DeclaredInputType(const NodeDef* def, const std::string& input)
+Type DeclaredInputType(const Graph& g, const Node& node, const std::string& input)
 {
-    const int index = def ? def->Input(input) : -1;
-    return index >= 0 ? def->inputs[index].type : Type::Any;
+    const InputDef* def = InputDefOf(g, node, input);
+    return def ? def->type : Type::Any;
 }
 
 int SocketPriority(Type type)
@@ -113,7 +113,7 @@ bool WireTypeFits(const Graph& g, Type from, const Node& to, const WireRef& wire
 {
     const InputSlot* slot = to.In(wire.input);
     if (!slot) return false;
-    const Type declared = DeclaredInputType(DefFor(g, to.type), wire.input);
+    const Type declared = DeclaredInputType(g, to, wire.input);
     return WireTypesFit(from, declared, MathInputType(g, to, static_cast<int>(slot - to.inputs.data())), wire.axis);
 }
 
@@ -209,7 +209,6 @@ bool DissolveNode(Graph& g, uint32_t id)
 
     std::vector<Link> sources;
     for (const InputSlot& input : node->inputs) {
-        if (node->type == "each" && input.name != "geometry") continue;
         if (input.link.from) sources.push_back(input.link);
         for (const Link& part : input.part)
             if (part.from) sources.push_back(part);
@@ -219,7 +218,7 @@ bool DissolveNode(Graph& g, uint32_t id)
         if (link.from == id) targets.push_back({to, input, axis});
     });
 
-    // RemoveNode also clears the old wires and the Each body before Connect checks the new wires.
+    // Remove the old wires before Connect checks the new wires.
     RemoveNode(g, id, false);
     for (const WireRef& wire : targets) {
         const Node* target = g.Find(wire.to);
@@ -550,12 +549,11 @@ bool ConnectRerouteEnd(Graph& g, uint32_t reroute, const Link& source, std::stri
 
 int MainInput(const Graph& g, const Node& n)
 {
-    const NodeDef* def = DefFor(g, n.type);
     int best = -1, priority = -1;
     for (int k = 0; k < (int)n.inputs.size(); ++k) {
         if (!InputVisible(g, n, k)) continue;
         Type type = MathInputType(g, n, k);
-        if (type == Type::Any) type = DeclaredInputType(def, n.inputs[k].name);
+        if (type == Type::Any) type = DeclaredInputType(g, n, n.inputs[k].name);
         const int rank = SocketPriority(type);
         if (rank > priority) {
             best = k;
@@ -643,7 +641,6 @@ bool InsertOnWire(Graph& g, uint32_t node, const WireRef& wire, std::string* why
     Graph trial = g;
     Node& inserted = *trial.Find(node);
     const Node& target = *trial.Find(wire.to);
-    inserted.zone = target.zone;
     if (WireTypeFits(trial, OutputType(g, *from, source.output), inserted, main)) {
         // The original wire keeps the reroute chain alive while Connect prepares the new input.
         if (!Connect(trial, source.from, source.output, node, main.input, why)) return false;
@@ -721,10 +718,6 @@ bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
         for (const Frame& child : g.frames)
             if (child.parent == id) pendingFrames.push_back(child.id);
     }
-    // RemoveNode handles the entire Each body in one step, even if some of it is selected.
-    for (const Node& node : g.nodes)
-        if (selectedNodes.count(node.zone)) selectedNodes.erase(node.id);
-
     bool changed = false;
     for (uint32_t id : selectedReroutes) changed |= RemoveReroute(g, id);
     for (uint32_t id : selectedFrames) changed |= RemoveFrame(g, id);
@@ -817,7 +810,6 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
 
     enum class Rule { SameName, SameType, Fits, Replace };
     const auto outputs = OutputsOf(g, *source);
-    const NodeDef* targetDef = DefFor(g, target->type);
     for (Rule rule : {Rule::SameName, Rule::SameType, Rule::Fits, Rule::Replace}) {
         for (int output = 0; output < (int)outputs.size(); ++output) {
             const Type outType = OutputType(g, *source, output);
@@ -834,7 +826,7 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
                 case Rule::SameType:
                 case Rule::Replace: {
                     Type inType = MathInputType(g, *target, k);
-                    if (inType == Type::Any) inType = DeclaredInputType(targetDef, input.name);
+                    if (inType == Type::Any) inType = DeclaredInputType(g, *target, input.name);
                     if (outType != inType) continue;
                     break;
                 }
@@ -893,7 +885,7 @@ std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool 
     const int count = static_cast<int>(fromIsOutput ? OutputsOf(g, *origin).size() : origin->inputs.size());
     if (socket >= count) return {};
     const Type originType = fromIsOutput ? OutputType(g, *origin, socket) :
-        DeclaredInputType(DefFor(g, origin->type), origin->inputs[socket].name);
+        DeclaredInputType(g, *origin, origin->inputs[socket].name);
     const Type originMath = fromIsOutput ? Type::Any : MathInputType(g, *origin, socket);
 
     std::vector<LinkSearchItem> items;

@@ -1,30 +1,96 @@
-DupliX graph 10
+DupliX graph 11
 revision 1
-nextid 11
-node 1 grid 20 410 grid
+nextid 8
+node 1 grid 40 310 grid
 in 1 count_x const i:5
 in 1 count_y const i:5
 in 1 spacing_x const f:100
 in 1 spacing_y const f:100
 in 1 geometry const f:0
-node 2 each 50 65 each
+node 2 each 300 310 block
+group_body 2
+gparam geometry geometry 0 0 f:0
+nextid 8
+node 1 param_geo 40 80 geometry
+text 1 geometry
+node 2 capture 270 80 block.1
 in 2 geometry link 1 0
-in 2 body link 3 0 via 6
-node 3 set_scale 570 65 scale zone=2
-in 3 geometry link 2 1
-in 3 scale const v:1,1,1
-in 3 selection const b:1
-node 4 output 20 330 out
+in 2 value link 3 0
+text 2 old
+node 3 read_scale 45 265 block.1.value
+node 4 set_scale 820 80 block.2
 in 4 geometry link 2 0
-node 5 set_position 300 330 probe
-in 5 geometry const f:0
-in 5 position const v:0,0,0
-in 5 selection const b:1
-reroute 6 70 270 node 3 0
-node 7 merge 590 265 inner
-node 8 merge 770 265 candidates
-in 8 a link 7 0
-node 9 points 590 400 spots
-in 9 geometry link 8 0
-node 10 pick 770 400 chooser
-in 10 geometry link 9 0
+in 4 scale link 2 1
+in 4 selection const b:1
+node 5 group_output 1080 80 return
+in 5 geometry link 4 0 via 7
+node 6 set_position 510 270 probe
+in 6 geometry const f:0
+in 6 position const v:0,0,0
+in 6 selection const b:1
+reroute 7 1044 112 node 4 0
+end
+in 2 geometry link 1 0
+node 3 merge 40 40 inner
+in 3 a const f:0
+in 3 b const f:0
+in 3 c const f:0
+in 3 d const f:0
+in 3 e const f:0
+in 3 f const f:0
+in 3 g const f:0
+in 3 h const f:0
+in 3 i const f:0
+in 3 j const f:0
+in 3 k const f:0
+in 3 l const f:0
+in 3 m const f:0
+in 3 n const f:0
+in 3 o const f:0
+in 3 p const f:0
+in 3 q const f:0
+in 3 r const f:0
+in 3 s const f:0
+in 3 t const f:0
+in 3 u const f:0
+in 3 v const f:0
+in 3 w const f:0
+in 3 x const f:0
+in 3 y const f:0
+in 3 z const f:0
+node 4 merge 270 40 candidates
+in 4 a link 3 0
+in 4 b const f:0
+in 4 c const f:0
+in 4 d const f:0
+in 4 e const f:0
+in 4 f const f:0
+in 4 g const f:0
+in 4 h const f:0
+in 4 i const f:0
+in 4 j const f:0
+in 4 k const f:0
+in 4 l const f:0
+in 4 m const f:0
+in 4 n const f:0
+in 4 o const f:0
+in 4 p const f:0
+in 4 q const f:0
+in 4 r const f:0
+in 4 s const f:0
+in 4 t const f:0
+in 4 u const f:0
+in 4 v const f:0
+in 4 w const f:0
+in 4 x const f:0
+in 4 y const f:0
+in 4 z const f:0
+node 5 points 500 40 spots
+in 5 count const i:1
+in 5 geometry link 4 0
+node 6 pick 730 40 chooser
+in 6 geometry link 5 0
+in 6 value const i:0
+in 6 selection const b:1
+node 7 output 570 310 out
+in 7 geometry link 2 0

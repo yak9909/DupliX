@@ -37,9 +37,7 @@ bool IsReaderName(const std::string& t)
 const InputDef* DefOf(const Graph& g, uint32_t id, const std::string& input)
 {
     const Node* n = g.Find(id);
-    const NodeDef* d = n ? DefFor(g, n->type) : nullptr;
-    const int k = d ? d->Input(input) : -1;
-    return k >= 0 ? &d->inputs[k] : nullptr;
+    return n ? InputDefOf(g, *n, input) : nullptr;
 }
 
 std::string Label(const std::string& input)
@@ -113,30 +111,22 @@ bool PropagatesField(const Node& n, const std::string& input, const std::set<std
     return IsMathFamily(t) || t == "affine" || t == "decompose" || t == "combine_xyz" || t == "separate_xyz";
 }
 
-bool Feeds(const Graph& g, uint32_t source, int output, uint32_t target, const std::string& input)
+bool Feeds(const Graph& g, uint32_t source, uint32_t target)
 {
-    // Walk upstream from the proposed source output to see which inputs it depends on.
-    using Output = std::pair<uint32_t, int>;
-    std::vector<Output> todo = {{source, output}};
-    std::set<Output> seen;
+    std::vector<uint32_t> todo = {source};
+    std::set<uint32_t> seen;
     while (!todo.empty()) {
-        const auto [id, socket] = todo.back();
+        const uint32_t id = todo.back();
         todo.pop_back();
-        if (!seen.emplace(id, socket).second) continue;
+        if (id == target) return true;
+        if (!seen.insert(id).second) continue;
         const Node* node = g.Find(id);
         if (!node) continue;
-        // Inner exposes the incoming geometry before the body runs.
-        const bool inner = node->type == "each" && socket == 1;
-        if (id == target && (!inner || input == "geometry")) return true;
         for (const InputSlot& s : node->inputs) {
-            if (inner && s.name != "geometry") continue;
-            if (s.link.from) todo.emplace_back(s.link.from, s.link.output);
+            if (s.link.from) todo.push_back(s.link.from);
             for (const Link& part : s.part)
-                if (part.from) todo.emplace_back(part.from, part.output);
+                if (part.from) todo.push_back(part.from);
         }
-        if (node->type == "each" && !inner)
-            for (const Node& z : g.nodes)
-                if (z.zone == id) todo.emplace_back(z.id, 0);
     }
     return false;
 }
@@ -149,7 +139,11 @@ bool IsFieldValue(const Graph& g, const Node& n, int output)
         return false;
     if (IsReaderName(t) || t == "attr" || t == "random" || t == "at" || t == "accumulate" || t == "rank") return true;
     if (t == "capture") return output == 1;
-    if (t == "param") return true;
+    if (t == "param") {
+        for (const InputDef& in : g.inlets)
+            if (in.name == n.text) return in.field;
+        return true;
+    }
     const auto names = t == "expr" ? NamesIn(n.text) : std::set<std::string>{};
     for (int k = 0; k < (int)n.inputs.size(); k++) {
         const InputSlot& s = n.inputs[k];
@@ -176,7 +170,7 @@ bool IsField(const Graph& g, uint32_t node, int output)
 
 uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y)
 {
-    if (!DefFor(g, type)) return 0;
+    if (type == "each" || !DefFor(g, type)) return 0;
     if (type == "output" && g.OutputNode()) return 0;
     MacroKind kind;
     if (MacroKindOfNode(type, &kind)) {
@@ -237,7 +231,6 @@ std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
         if (!copied.count(link.from)) link = {};
     };
     for (Node& n : clip.nodes) {
-        if (!copied.count(n.zone)) n.zone = 0;
         for (InputSlot& in : n.inputs) {
             cut(in.link);
             for (Link& part : in.part) cut(part);
@@ -297,7 +290,7 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         newKeys.emplace(n.key, key);
         ids.push_back(id);
         n.id = id;
-        n.key = key;
+        RekeyNode(n, key);
         g.nodes.push_back(std::move(n));
     }
     auto allocViewId = [&](uint32_t oldId) {
@@ -323,7 +316,6 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
     };
     for (size_t i = first; i < g.nodes.size(); i++) {
         Node& n = g.nodes[i];
-        n.zone = remap(n.zone);
         if (!n.from.empty()) n.from = remapLevel(n.from);
         if (!n.level.empty()) {
             const size_t range = n.level.find("..");
@@ -412,15 +404,12 @@ uint32_t PlaceMacroNodeK(Graph& g, MacroKind kind, int k, double x, double y)
 bool RemoveNode(Graph& g, uint32_t id, bool tidyViewParts)
 {
     if (!g.Find(id)) return false;
-    std::set<uint32_t> gone = {id};
-    for (const Node& n : g.nodes)
-        if (n.zone == id) gone.insert(n.id);
-    g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& n) { return gone.count(n.id) > 0; }), g.nodes.end());
+    g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& n) { return n.id == id; }), g.nodes.end());
     for (Node& n : g.nodes)
         for (InputSlot& s : n.inputs) {
-            if (gone.count(s.link.from)) s.link = {};
+            if (s.link.from == id) s.link = {};
             for (Link& part : s.part)
-                if (gone.count(part.from)) part = {};
+                if (part.from == id) part = {};
         }
     if (tidyViewParts) TidyViewParts(g);
     return true;
@@ -542,7 +531,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         const Type ot = OutputType(g, *a, output);
         if (!TypeFits(ot, Type::Float))
             return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
-        if (Feeds(g, from, output, to, input)) return no("that would make a loop");
+        if (Feeds(g, from, to)) return no("that would make a loop");
         const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, target.def, input);
         if (!refusal.empty()) return no(refusal);
         *link = {from, output, 0};
@@ -561,7 +550,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         const std::string r = LinkRefusal(g, to, input, ot);
         if (!r.empty()) return no(r);
     }
-    if (Feeds(g, from, output, to, input)) return no("that would make a loop");
+    if (Feeds(g, from, to)) return no("that would make a loop");
     if (ot != Type::Geometry) {
         const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, in, input);
         if (!refusal.empty()) return no(refusal);
@@ -577,9 +566,8 @@ bool SupportsVectorRows(const Graph& g, const Node& n, int k)
     if (k < 0 || k >= (int)n.inputs.size() || n.type == "expr") return false;
     if (n.type == "vmath") return MathInputType(g, n, k) == Type::Vector;
     if (IsMathFamily(n.type)) return false;
-    const NodeDef* d = DefFor(g, n.type);
-    const int in = d ? d->Input(n.inputs[k].name) : -1;
-    return in >= 0 && d->inputs[in].HasXYZComponents();
+    const InputDef* in = InputDefOf(g, n, n.inputs[k].name);
+    return in && in->HasXYZComponents();
 }
 
 namespace {
@@ -927,8 +915,14 @@ bool WireExprMacros(Graph& g, uint32_t exprNode)
 void WireAllExprMacros(Graph& g)
 {
     std::vector<uint32_t> ids;
-    for (const Node& n : g.nodes)
+    for (Node& n : g.nodes) {
         if (n.type == "expr") ids.push_back(n.id);
+        if (n.body) {
+            auto body = std::make_shared<Graph>(*n.body);
+            WireAllExprMacros(*body);
+            n.body = std::move(body);
+        }
+    }
     for (uint32_t id : ids) WireExprMacros(g, id);
     for (UserGroup& u : g.groups)
         if (u.body) {  // a body is shared: a copy of it
@@ -1028,6 +1022,7 @@ uint32_t UsedMacrosK(const Graph& g, MacroKind kind)
     const MacroDef& def = MacroDefFor(kind);
     uint32_t m = 0;
     for (const Node& n : g.nodes) {
+        if (n.body) m |= UsedMacrosK(*n.body, kind);
         if (n.type == "expr")
             for (const std::string& s : NamesIn(n.text)) {
                 MacroKind readKind;

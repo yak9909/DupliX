@@ -1,4 +1,5 @@
 #include "dxg5/edit.h"
+#include "dxg5/lang.h"
 #include "dxg5/viewparts.h"
 #include "test.h"
 
@@ -56,6 +57,26 @@ struct Branch {
 
     std::vector<WireLeg> Legs() const { return BuildLegs(g, Layout(g)); }
 };
+
+
+bool ReadBlock(Graph* g, const char* code)
+{
+    std::vector<Diag> errors, notes;
+    if (CodeToGraph(code, Graph{}, g, &errors, &notes)) return true;
+    for (const Diag& e : errors) std::printf("  %s\n", e.msg.c_str());
+    return false;
+}
+
+bool BlockBody(Graph* body)
+{
+    Graph g;
+    const bool read = ReadBlock(&g,
+        "g = grid(3, 1)\nh = each g { scale *= 2; position += vec(10, 0, 0); opacity = 0.5 }\noutput(h)\n");
+    const Node* block = g.FindKey("h");
+    if (!read || !block || !block->body) return false;
+    *body = *block->body;
+    return true;
+}
 
 }  // namespace
 
@@ -428,85 +449,48 @@ TEST(insert_output_does_not_fit)
     CHECK(!g.Find(scale)->In("scale")->link.from);
 }
 
-TEST(insert_takes_target_zone)
-{
-    Branch f;
-    const uint32_t zone = AddNode(f.g, "each", "zone", 0, 0);
-    const uint32_t inserted = AddNode(f.g, "set_position", "pos", 220, 0);
-    f.g.Find(f.b)->zone = zone;
-    CHECK(InsertOnWire(f.g, inserted, {f.b, "geometry"}, nullptr));
-    CHECK(f.g.Find(inserted)->zone == zone);
-}
-
 TEST(insert_on_each_inner_wire)
 {
-    Graph g;
-    const uint32_t each = AddNode(g, "each", "each", 0, 0);
-    const uint32_t body = AddNode(g, "set_scale", "body", 440, 0);
-    const uint32_t inserted = AddNode(g, "set_position", "pos", 220, 0);
-    g.Find(body)->zone = each;
-    g.Find(body)->In("geometry")->link = {each, 1};
-    g.Find(each)->In("body")->link = {body, 0};
-
-    CHECK(InsertOnWire(g, inserted, {body, "geometry"}, nullptr));
-    const Link& inner = g.Find(inserted)->In("geometry")->link;
-    CHECK(inner.from == each && inner.output == 1);
-    CHECK(g.Find(body)->In("geometry")->link.from == inserted);
-    CHECK(g.Find(each)->In("body")->link.from == body);
+    Graph body;
+    const bool opened = BlockBody(&body);
+    CHECK(opened);
+    if (!opened) return;
+    const uint32_t param = body.FindKey("geometry")->id;
+    const uint32_t scale = body.FindKey("h.1")->id;
+    const uint32_t inserted = AddNode(body, "set_position", "probe", 220, 0);
+    CHECK(InsertOnWire(body, inserted, {scale, "geometry"}, nullptr));
+    CHECK(body.Find(inserted)->In("geometry")->link.from == param);
+    CHECK(body.Find(scale)->In("geometry")->link.from == inserted);
+    CHECK(body.FindKey("return")->In("geometry")->link.from == body.FindKey("h.3")->id);
 }
 
-TEST(connect_each_body_checks_output_dependencies)
+TEST(connect_each_inlet_refuses_loop)
 {
     Graph g;
-    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
-    const uint32_t each = AddNode(g, "each", "each", 220, 0);
-    const uint32_t scale = AddNode(g, "set_scale", "scale", 440, 0);
-    const uint32_t pos = AddNode(g, "set_position", "pos", 660, 0);
-    const uint32_t outside = AddNode(g, "set_scale", "outside", 880, 0);
-    g.Find(scale)->zone = g.Find(pos)->zone = each;
-    CHECK(Connect(g, grid, 0, each, "geometry", nullptr));
-    CHECK(Connect(g, each, 1, scale, "geometry", nullptr));
-    CHECK(Connect(g, scale, 0, pos, "geometry", nullptr));
-    CHECK(Connect(g, pos, 0, each, "body", nullptr));
-
+    const bool read = ReadBlock(&g,
+        "g = grid(3, 1)\nother = points(3)\nh = each g { position = at(other, index).position }\nrelay = h |> set_scale(vec(2, 2, 2))\noutput(relay)\n");
+    CHECK(read);
+    if (!read) return;
+    const Node* block = g.FindKey("h");
+    CHECK(block && block->In("other"));
+    if (!block || !block->In("other")) return;
     std::string why;
-    CHECK(!Connect(g, pos, 0, each, "geometry", &why));
+    CHECK(!Connect(g, g.FindKey("relay")->id, 0, block->id, "other", &why));
     CHECK(why == "that would make a loop");
-    CHECK(Connect(g, each, 1, outside, "geometry", nullptr));
-    why.clear();
-    CHECK(!Connect(g, outside, 0, each, "geometry", &why));
-    CHECK(why == "that would make a loop");
-    CHECK(g.Find(each)->In("geometry")->link.from == grid);
-
-    why.clear();
-    CHECK(!Connect(g, pos, 0, scale, "geometry", &why));
-    CHECK(why == "that would make a loop");
-    why.clear();
-    CHECK(!Connect(g, each, 0, scale, "geometry", &why));
-    CHECK(why == "that would make a loop");
-    CHECK(Connect(g, each, 0, outside, "geometry", nullptr));
-    why.clear();
-    CHECK(!Connect(g, outside, 0, each, "body", &why));
-    CHECK(why == "that would make a loop");
+    CHECK(block->In("other")->link.from == g.FindKey("other")->id);
 }
 
 TEST(dissolve_middle_of_each_body)
 {
-    Graph g;
-    const uint32_t each = AddNode(g, "each", "each", 0, 0);
-    const uint32_t first = AddNode(g, "set_scale", "first", 220, 0);
-    const uint32_t middle = AddNode(g, "set_position", "middle", 440, 0);
-    const uint32_t last = AddNode(g, "set_scale", "last", 660, 0);
-    g.Find(first)->zone = g.Find(middle)->zone = g.Find(last)->zone = each;
-    g.Find(first)->In("geometry")->link = {each, 1};
-    g.Find(middle)->In("geometry")->link = {first, 0};
-    g.Find(last)->In("geometry")->link = {middle, 0};
-    g.Find(each)->In("body")->link = {last, 0};
-
-    CHECK(DeleteKeepingLinks(g, {middle}));
-    CHECK(!g.Find(middle));
-    CHECK(g.Find(last)->In("geometry")->link.from == first);
-    CHECK(g.Find(each)->In("body")->link.from == last);
+    Graph body;
+    const bool opened = BlockBody(&body);
+    CHECK(opened);
+    if (!opened) return;
+    const uint32_t middle = body.FindKey("h.2")->id;
+    CHECK(DeleteKeepingLinks(body, {middle}));
+    CHECK(!body.Find(middle));
+    CHECK(body.FindKey("h.3")->In("geometry")->link.from == body.FindKey("h.1")->id);
+    CHECK(body.FindKey("return")->In("geometry")->link.from == body.FindKey("h.3")->id);
 }
 
 TEST(wire_under_node_picks_nearest)
@@ -708,25 +692,21 @@ TEST(dissolve_no_fitting_input)
     CHECK_NEAR(target.In("opacity")->value.f, 0.25, 1e-9);
 }
 
-TEST(dissolve_each_zone)
+TEST(ungroup_each_block)
 {
     Graph g;
-    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
-    const uint32_t each = AddNode(g, "each", "each", 220, 0);
-    const uint32_t scale = AddNode(g, "set_scale", "scale", 250, 100);
-    const uint32_t position = AddNode(g, "set_position", "position", 450, 100);
-    const uint32_t out = AddNode(g, "output", "out", 660, 0);
-    g.Find(scale)->zone = g.Find(position)->zone = each;
-    CHECK(Connect(g, grid, 0, each, "geometry", nullptr));
-    CHECK(Connect(g, each, 0, out, "geometry", nullptr));
-    // The lowered Each body feeds back into its owner.
-    g.Find(scale)->In("geometry")->link = {each, 1};
-    g.Find(position)->In("geometry")->link = {scale, 0};
-    g.Find(each)->In("body")->link = {position, 0};
-
-    CHECK(DeleteKeepingLinks(g, {each, position}));
-    CHECK(!g.Find(each) && !g.Find(scale) && !g.Find(position));
-    CHECK(g.Find(out)->In("geometry")->link.from == grid);
+    const bool read = ReadBlock(&g,
+        "g = grid(3, 1)\nh = each g { scale *= 2; position += vec(10, 0, 0) }\noutput(h)\n");
+    CHECK(read);
+    if (!read) return;
+    const Node* block = g.FindKey("h");
+    CHECK(block && UngroupNode(g, block->id));
+    CHECK(!g.FindKey("h"));
+    const Node* first = g.FindKey("h_1");
+    const Node* last = g.FindKey("h_2");
+    CHECK(first && first->In("geometry")->link.from == g.FindKey("g")->id);
+    CHECK(first && last && last->In("geometry")->link.from == first->id);
+    CHECK(last && g.FindKey("out")->In("geometry")->link.from == last->id);
 }
 
 TEST(detach_geometry_chain)
@@ -805,32 +785,17 @@ TEST(detach_group_interface_is_protected)
 
 TEST(detach_middle_of_each_body)
 {
-    Graph g;
-    const uint32_t grid = AddNode(g, "grid", "grid", 0, 0);
-    const uint32_t each = AddNode(g, "each", "each", 220, 0);
-    const uint32_t scale = AddNode(g, "set_scale", "scale", 250, 100);
-    const uint32_t position = AddNode(g, "set_position", "position", 450, 100);
-    const uint32_t out = AddNode(g, "output", "out", 660, 0);
-    g.Find(scale)->zone = g.Find(position)->zone = each;
-    CHECK(Connect(g, grid, 0, each, "geometry", nullptr));
-    CHECK(Connect(g, each, 0, out, "geometry", nullptr));
-    g.Find(scale)->In("geometry")->link = {each, 1};
-    g.Find(position)->In("geometry")->link = {scale, 0};
-    g.Find(each)->In("body")->link = {position, 0};
-
-    CHECK(DetachKeepingLinks(g, {scale}));
-    CHECK(g.Find(scale)->zone == each && !InputLink(g, scale, "geometry")->from);
-    CHECK(InputLink(g, position, "geometry")->from == each);
-    CHECK(InputLink(g, position, "geometry")->output == 1);
-    CHECK(InputLink(g, each, "body")->from == position);
-    CHECK(InputLink(g, out, "geometry")->from == each);
-
-    CHECK(DetachKeepingLinks(g, {each, position}));
-    CHECK(!InputLink(g, each, "geometry")->from);
-    CHECK(InputLink(g, each, "body")->from == position);
-    CHECK(InputLink(g, position, "geometry")->from == each);
-    CHECK(g.Find(position)->zone == each && g.Find(scale)->zone == each);
-    CHECK(InputLink(g, out, "geometry")->from == grid);
+    Graph body;
+    const bool opened = BlockBody(&body);
+    CHECK(opened);
+    if (!opened) return;
+    const uint32_t first = body.FindKey("h.1")->id;
+    const uint32_t middle = body.FindKey("h.2")->id;
+    const uint32_t last = body.FindKey("h.3")->id;
+    CHECK(DetachKeepingLinks(body, {middle}));
+    CHECK(!body.Find(middle)->In("geometry")->link.from);
+    CHECK(body.Find(last)->In("geometry")->link.from == first);
+    CHECK(body.FindKey("return")->In("geometry")->link.from == last);
 }
 
 TEST(dissolve_reroute_keeps_wire)

@@ -15,7 +15,7 @@
 namespace dx5 {
 
 // The format includes node level and space, component links, view frames and reroutes, and quaternion Rotation constants.
-constexpr int kFormatVersion = 10;
+constexpr int kFormatVersion = 11;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumFloat3Macros = 8;
@@ -80,6 +80,8 @@ struct InputSlot {
 // A vector input with a wire into one of its components (the editor draws the adapter then).
 inline bool HasAdapter(const InputSlot& s) { return s.part[0].from || s.part[1].from || s.part[2].from; }
 
+struct Graph;
+
 struct Node {
     uint32_t id = 0;          // unique in the graph while the node lives (the stored wires refer to it)
     std::string key;          // unique, kept for life: element ids and the code's variable name (design v5 11)
@@ -89,7 +91,7 @@ struct Node {
     std::string text;         // Expression's formula, Store / Attr's attribute name
     int setting = 0;          // Macros: one-based number; Reduce: the operation
     uint64_t salt = 0;        // Random's salt (0: from the key)
-    uint32_t zone = 0;        // the Each zone it is inside (0: none)
+    std::shared_ptr<const Graph> body;  // The private group body of a Set Block.
     // the level an operation works on (design v5 20.4.1): "" = the outermost (follows upstream), "leaves", or the key
     // path of the placement that made the level
     std::string level;
@@ -106,8 +108,6 @@ struct MacroSetting {
     double sliderMin = 0, sliderMax = 100;
 };
 
-struct Graph;
-
 // A group the user defined or copied for themself (design v5 12.1): a function. Its body is a graph whose param /
 // param_geo nodes are its inputs and whose group_output node's inputs are its outputs; `def` is its node's table entry
 // (inputs, outputs, structural inputs found from the body). Saved as `group <name> 0` ... `end`.
@@ -121,6 +121,7 @@ struct Graph {
     uint32_t revision = 0;  // +1 on every write from the editor (AE's undo is detected by it)
     uint32_t nextId = 1;
     std::vector<Node> nodes;
+    std::vector<InputDef> inlets;  // Parameters of an owned group body, in socket order.
     // the user's groups, in the order they may use each other (a group uses only those before it). A group's body
     // holds the groups before it too, so it can be evaluated and written on its own.
     std::vector<UserGroup> groups;
@@ -169,6 +170,7 @@ std::string WithoutDefaultKeys(const std::string& text);
 
 // `want` if no node has it, else want_2, want_3, ...
 std::string UniqueKey(const Graph& g, const std::string& want);
+void RekeyNode(Node& n, const std::string& key);
 // A node of `type` with its inputs at their defaults (an unknown type: no inputs). An empty key becomes
 // <type><n> (the smallest n from 1 that is free). Returns its id.
 // A math operation's code name ("math_add", "vmath_dot") is made a node of its family with the operator as text.
@@ -178,6 +180,8 @@ bool NormalizeMath(Node& n);
 // The node's outputs: an Expression node's come from its formula (design v5 8.3; `value` when it does not read),
 // the others' from the node table.
 std::vector<OutputDef> OutputsOf(const Graph& g, const Node& n);
+const std::vector<InputDef>& InputsOf(const Graph& g, const Node& n);
+const InputDef* InputDefOf(const Graph& g, const Node& n, const std::string& name);
 // A math node's operation (nullptr for other nodes or an unknown operator).
 const MathOpDef* MathOpOf(const Node& n);
 // The type an output gives (a math node's comes from its operator).

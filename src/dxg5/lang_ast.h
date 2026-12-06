@@ -17,6 +17,8 @@ struct Diag {
     std::string msg;
 };
 
+struct Stmt;
+
 struct Expr {
     enum Kind { Num, Str, Name, Member, MemberExpr, Call, Unary, Binary, Cond, Lambda };
     Kind kind = Num;
@@ -31,6 +33,7 @@ struct Expr {
     // reader gives it to f's first geometry input (design v5 20.5.3). `levels: K1..K2` is a Binary "..".
     std::vector<std::pair<std::string, std::unique_ptr<Expr>>> named;
     std::string key;  // Call: the key written as kind#key(...) (design v5 20.5.2)
+    std::shared_ptr<const std::vector<Stmt>> eachBody;  // Call: the statements of a piped each.
 };
 
 struct Param {
@@ -48,7 +51,7 @@ struct Stmt {
     // Assign: the targets (1 or 2: `g_b, b = capture(...)`); Compound: [target]; Each: [output] or []; Group: [name]
     std::vector<std::string> names;
     std::string op;                // Compound: "+=", "-=", "*=", "/="
-    std::unique_ptr<Expr> value;   // Assign / Compound / ExprStmt / Return: the value; If: the condition
+    std::unique_ptr<Expr> value;   // Assignment / expression / return value, if condition, or each level
     std::string input;             // Each: the geometry it runs over
     std::vector<Stmt> body;        // Each / If / Group
     std::vector<Stmt> elseBody;    // If

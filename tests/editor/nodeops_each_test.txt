@@ -1,27 +1,45 @@
 # Run with -Graph tests/editor/nodeops_each_graph.txt.
-size 1200 650
+size 1200 680
+fit
 wait 300
-expect-link scale geometry from each
-expect-link each body from scale
+expect-count 7
+expect-title block Set Block
+expect-link out geometry from block
+expect-no-node block.1
+expect-no-node block.2
+shot nodes build/test/editor/shots/c2_set_block.png
+expect-file build/test/editor/shots/c2_set_block.png
+
+point block title
+click
+key tab
+wait 300
+expect-no-node block
+expect-node geometry
+expect-node return
+expect-link block.1 geometry from geometry
+expect-link block.2 geometry from block.1
+expect-link return geometry from block.2
 expect-link probe geometry none
+shot nodes build/test/editor/shots/c2_set_block_body.png
+expect-file build/test/editor/shots/c2_set_block_body.png
+
+# Insert on the geometry wire coming into Scale.
 point probe title
 click
 mark
 key g
-move 0 -270 10
-expect-moved probe
-shot nodes build/test/editor/shots/task10_each_preview.png
+point block.2 in geometry
+move -147 0 10
 click
-expect-link scale geometry from probe
-expect-link each body from scale
-expect-link probe geometry from each
+expect-link block.2 geometry from probe
+expect-link probe geometry from block.1
+expect-link return geometry from block.2
 expect-moved probe
-expect-not-moved scale
-expect-not-moved each
-expect-link out geometry from each
+expect-not-moved block.2
 expect-saves 1
 
-# Cutting the inserted node reconnects the Each inner wire.
+# Cutting the inserted node reconnects the two body nodes.
 point probe title
 click
 mark
@@ -29,11 +47,16 @@ hold ctrl
 key x
 release ctrl
 expect-no-node probe
-expect-link scale geometry from each
-expect-link each body from scale
+expect-link block.2 geometry from block.1
+expect-link return geometry from block.2
 expect-saves 1
+key tab
+wait 250
+expect-count 7
+expect-link out geometry from block
+expect-no-node block.2
+
 # Pick's From menu distinguishes the upstream Merge nodes by their keys.
-fit
 point chooser from
 click
 menu-click Merge (candidates)

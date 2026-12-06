@@ -200,7 +200,9 @@ TEST(each_if_once)
         CHECK_NEAR(r.elements[1].pos[0], 0, 0);
     }
     const Node* z = g.FindKey("h");
-    CHECK(z && z->type == "each");
+    CHECK(z && z->type == "each" && z->body);
+    const Node* cond = z && z->body ? z->body->FindKey("h.1") : nullptr;
+    CHECK(cond && cond->type == "capture" && cond->text.empty());
     std::string e;
     CHECK(!Build("g = points(1)\nif true { }\n", &g, &e));
 }

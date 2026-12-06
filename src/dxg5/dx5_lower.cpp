@@ -76,7 +76,7 @@ bool IsAttrCall(const Expr& e) { return e.kind == Expr::Call && e.text == "attr"
 std::unique_ptr<Expr> Clone(const Expr& e)
 {
     auto c = std::make_unique<Expr>();
-    c->kind = e.kind, c->pos = e.pos, c->text = e.text, c->key = e.key;
+    c->kind = e.kind, c->pos = e.pos, c->text = e.text, c->key = e.key, c->eachBody = e.eachBody;
     for (const auto& a : e.args) c->args.push_back(Clone(*a));
     for (const auto& a : e.named) c->named.emplace_back(a.first, Clone(*a.second));
     return c;
@@ -102,8 +102,7 @@ struct Env {
     std::string lambda;            // inside (e) => ...: the parameter's name
 };
 
-struct Zone {
-    uint32_t each = 0;
+struct EachBody {
     std::string key;
     Ref cur;  // the chain inside so far
     std::map<std::string, Ref> locals;
@@ -302,7 +301,9 @@ private:
     std::vector<std::pair<std::string, Pos>> pickSources_;
     std::vector<std::pair<std::string, Pos>> numberingLevels_;
     std::map<std::pair<uint32_t, int>, Attrs> geoAttrs_;
-    Zone* zone_ = nullptr;
+    EachBody each_;
+    Lowerer* enclosing_ = nullptr;
+    std::vector<InputSlot> inletSlots_;
     bool failed_ = false;
     bool inGroup_ = false;
     bool userGroup_ = false;
@@ -329,9 +330,7 @@ private:
 
     uint32_t NewNode(const std::string& type, const std::string& key)
     {
-        const uint32_t id = AddNode(g_, type, key, 0, 0);
-        if (zone_) g_.Find(id)->zone = zone_->each;
-        return id;
+        return AddNode(g_, type, key, 0, 0);
     }
 
     Attrs AttrsOf(const Ref& r) const
@@ -346,18 +345,41 @@ private:
         const char* type = MacroDefFor(kind).nodeType;
         if (const Node* n = g_.FindKey(key))
             if (n->type == type && n->setting == k + 1) return n->id;
-        return PlaceMacroNodeK(g_, kind, k, 0, 0);  // shared by the whole graph, never inside a zone
+        return PlaceMacroNodeK(g_, kind, k, 0, 0);
     }
 
     // ---- names ----
-    const Ref* Var(const std::string& n) const
+    const Ref* Var(const std::string& name)
     {
-        if (zone_) {
-            auto l = zone_->locals.find(n);
-            if (l != zone_->locals.end()) return &l->second;
-        }
-        auto v = vars_.find(n);
-        return v == vars_.end() ? nullptr : &v->second;
+        auto local = each_.locals.find(name);
+        if (local != each_.locals.end()) return &local->second;
+        auto bound = vars_.find(name);
+        if (bound != vars_.end()) return &bound->second;
+        const Ref* outer = enclosing_ ? enclosing_->Var(name) : nullptr;
+        if (!outer) return nullptr;
+
+        // The body reads the value at the point where it uses the inlet.
+        const Ref source = *outer;
+        std::string inlet = name;
+        for (size_t suffix = 2; std::any_of(g_.inlets.begin(), g_.inlets.end(), [&](const InputDef& in) { return in.name == inlet; });
+             ++suffix) inlet = name + "_" + std::to_string(suffix);
+        InputDef def;
+        def.name = inlet, def.type = source.type, def.field = source.field;
+        def.softMin = 0, def.softMax = 100;
+        if (source.field) def.context = "geometry";
+        if (source.constant) def.dflt = source.value;
+        else if (source.type == Type::Rotation) def.dflt = Value::R(Quat{});
+        else if (source.type == Type::Xform) def.dflt = Value::X(Mat4{});
+        else Convert(Value::F(0), source.type, &def.dflt);
+        g_.inlets.push_back(def);
+        InputSlot slot;
+        slot.name = inlet, slot.value = def.dflt, slot.link = {source.node, source.output};
+        inletSlots_.push_back(slot);
+
+        const uint32_t id = NewNode(source.geo() ? "param_geo" : "param", inlet);
+        g_.Find(id)->text = inlet;
+        if (source.geo()) geoAttrs_[{id, 0}] = enclosing_->AttrsOf(source);
+        return &vars_.emplace(name, Ref{id, 0, source.type, source.field}).first->second;
     }
 
     // Type of a name inside a formula; false if unknown. `input` is set when it reads a variable (an input).
@@ -389,7 +411,7 @@ private:
         return Err(pos, "unknown name '" + s + "'");
     }
 
-    bool Pure(const Expr& e, const Env& env) const
+    bool Pure(const Expr& e, const Env& env)
     {
         switch (e.kind) {
         case Expr::Num:
@@ -428,7 +450,7 @@ private:
     };
 
     // A part that is a node of its own (a node call, a member of one, a string, a lambda), not a formula to go into.
-    bool Atomic(const Expr& e, const Env& env) const
+    bool Atomic(const Expr& e, const Env& env)
     {
         if (IsAttrCall(e)) return false;
         switch (e.kind) {
@@ -909,6 +931,19 @@ private:
     bool Call(const Expr& e, const std::string& key, const Env& env, Ref* r, const std::string& atMember = "")
     {
         if (e.text == "expr") return ExprBlock(e, key, env, r);
+        if (e.text == "each") {
+            const Expr* input = FirstGeoArg(e);
+            if (!input || !e.eachBody) return Err(e.pos, "write geometry |> each { ... }");
+            Ref geo;
+            if (!GeoArg(*input, key + "_geometry", &geo)) return false;
+            std::string want = e.key.empty() ? key : e.key;
+            if (e.key.empty())
+                if (auto it = keys_.find(&e); it != keys_.end()) want = it->second;
+            const Expr* level = nullptr;
+            for (const auto& arg : e.named)
+                if (arg.first == "level") level = arg.second.get();
+            return LowerEach(*e.eachBody, geo, UniqueKey(g_, want), level, r);
+        }
         if (!groupName_.empty() && e.text == groupName_) return Err(e.pos, "a group cannot call itself: " + e.text + "()");
         const NodeDef* d = Def(e.text);
         if (!d && programGroups_.count(e.text))
@@ -1226,7 +1261,7 @@ private:
             if (!CheckPipes(*a)) return false;
         for (const auto& a : e.named)
             if (!CheckPipes(*a.second)) return false;
-        return true;
+        return !e.eachBody || CheckPipes(*e.eachBody);
     }
     bool CheckPipes(const std::vector<Stmt>& stmts)
     {
@@ -1538,35 +1573,56 @@ private:
     // ---- each ----
     bool EachStmt(const Stmt& s)
     {
-        if (zone_) return Err(s.pos, "each cannot be inside each");
         const Ref* in = Var(s.input);
         if (!in) return Err(s.pos, "unknown name '" + s.input + "'");
         if (!in->geo()) return Err(s.pos, "'" + s.input + "' is not a geometry");
         const Ref input = *in;
         const std::string key = s.names.empty() ? UniqueKey(g_, s.input) : KeyFor(s.names[0], s.pos);
-        const uint32_t id = NewNode("each", key);
-        g_.Find(id)->In("geometry")->link = {input.node, input.output};
-        geoAttrs_[{id, 1}] = AttrsOf(input);
-        Zone z;
-        z.each = id, z.key = key;
-        z.cur = Ref{id, 1, Type::Geometry};
-        zone_ = &z;
-        for (const Stmt& b : s.body)
-            if (!Inner(b)) {
-                zone_ = nullptr;
-                return false;
-            }
-        zone_ = nullptr;
-        g_.Find(id)->In("body")->link = {z.cur.node, z.cur.output};
-        geoAttrs_[{id, 0}] = AttrsOf(z.cur);
-        return Bind(s.names.empty() ? s.input : s.names[0], Ref{id, 0, Type::Geometry});
+        Ref result;
+        if (!LowerEach(s.body, input, key, s.value.get(), &result)) return false;
+        return Bind(s.names.empty() ? s.input : s.names[0], result);
     }
 
-    std::string InnerKey() { return zone_->key + "." + std::to_string(++zone_->counter); }
+    bool LowerEach(const std::vector<Stmt>& body, const Ref& input, const std::string& key, const Expr* level, Ref* result)
+    {
+        const uint32_t id = NewNode("each", key);
+        g_.Find(id)->In("geometry")->link = {input.node, input.output};
+        if (level && !Scope(id, *Def("each"), "level", *level)) return false;
+        const Node* previous = prev_.FindKey(key);
+        const Graph empty;
+        Lowerer sub(previous && previous->body ? *previous->body : empty, errs_, notes_);
+        sub.enclosing_ = this;
+        sub.g_.groups = g_.groups;
+        sub.each_.key = key;
+        sub.g_.inlets.push_back(Def("each")->inputs.front());
+        const uint32_t param = sub.NewNode("param_geo", "geometry");
+        sub.g_.Find(param)->text = "geometry";
+        sub.each_.cur = Ref{param, 0, Type::Geometry};
+        sub.geoAttrs_[{param, 0}] = AttrsOf(input);
+        for (const Stmt& stmt : body)
+            if (!sub.Inner(stmt)) return failed_ = true, false;
+
+        InputSlot output;
+        output.name = "geometry";
+        output.link = {sub.each_.cur.node, sub.each_.cur.output};
+        const uint32_t ret = sub.NewNode("group_output", "return");
+        sub.g_.Find(ret)->inputs.push_back(output);
+        if (!sub.ValidateReferences()) return failed_ = true, false;
+        const Attrs attrs = sub.AttrsOf(sub.each_.cur);
+        sub.Finish();
+        Node* block = g_.Find(id);
+        block->body = std::make_shared<Graph>(std::move(sub.g_));
+        block->inputs.insert(block->inputs.end(), sub.inletSlots_.begin(), sub.inletSlots_.end());
+        geoAttrs_[{id, 0}] = attrs;
+        *result = Ref{id, 0, Type::Geometry};
+        return true;
+    }
+
+    std::string InnerKey() { return each_.key + "." + std::to_string(++each_.counter); }
 
     bool SetAttr(const std::string& attr, const Expr& value, Pos pos)
     {
-        Zone& z = *zone_;
+        EachBody& z = each_;
         Attrs a = AttrsOf(z.cur);
         Env env;
         env.attrs = &a;
@@ -1599,10 +1655,10 @@ private:
         return true;
     }
 
-    // a value captured on the chain inside the zone (a local, an if's condition)
+    // a value captured on the chain inside the Set Block (a local, an if's condition)
     bool CaptureHere(const Expr& value, Ref* out)
     {
-        Zone& z = *zone_;
+        EachBody& z = each_;
         Attrs a = AttrsOf(z.cur);
         Env env;
         env.attrs = &a;
@@ -1631,7 +1687,7 @@ private:
 
     bool Inner(const Stmt& s)
     {
-        Zone& z = *zone_;
+        EachBody& z = each_;
         switch (s.kind) {
         case Stmt::Assign: {
             if (s.names.size() != 1) return Err(s.pos, "one name per line inside each");
@@ -1640,6 +1696,15 @@ private:
             Attrs a = AttrsOf(z.cur);
             if (FindBuiltin(name) || (a.count(name) && !z.locals.count(name))) return SetAttr(name, *s.value, s.pos);
             Ref r;
+            if (s.value->kind == Expr::Lambda) {
+                Env lambda;
+                lambda.lambda = s.value->text;
+                lambda.attrs = &a;
+                if (!Value_(*s.value->args[0], z.key + ".field." + name, lambda, &r)) return false;
+                r.fromFormula = false;
+                z.locals[name] = r;
+                return true;
+            }
             if (!CaptureHere(*s.value, &r)) return false;
             g_.Find(r.node)->text = name;  // the local's name (written back by the printer)
             z.locals[name] = r;
@@ -1737,7 +1802,6 @@ private:
         }
         for (Node& n : g_.nodes) {
             n.id = remap[n.id];
-            if (n.zone) n.zone = remap[n.zone];
             for (InputSlot& s : n.inputs) {
                 if (s.link.from) s.link = {remap[s.link.from], s.link.output, 0};
                 for (Link& p : s.part)  // a vector's components (Rack design 6.6)

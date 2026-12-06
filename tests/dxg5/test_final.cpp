@@ -106,19 +106,21 @@ TEST(final_i2_group_names)
     }
 }
 
-// I3: ungrouping a group that holds an each zone keeps the zone's nodes inside it
-TEST(final_i3_ungroup_zone)
+// I3: ungrouping a group that holds a Set Block keeps the inner block intact
+TEST(final_i3_ungroup_group_with_each)
 {
     Graph g;
     CHECK(ReadF("group z(geometry: geometry) {\n  h = each geometry {\n    position += vec(1, 0, 0)\n  }\n  return h\n}\n"
                 "g = points(2)\nk = g |> z()\noutput(k)\n",
                 &g));
     const auto before = Evaluate(g, CtxF());
-    CHECK(UngroupNode(g, g.FindKey("k")->id));
-    for (const Node& n : g.nodes)
-        if (n.zone) CHECK(g.Find(n.zone) && g.Find(n.zone)->type == "each");
+    const Node* call = g.FindKey("k");
+    CHECK(call && UngroupNode(g, call->id));
+    const Node* each = g.FindKey("h");
+    CHECK(each && each->body && each->body->FindKey("h.1") && !g.FindKey("h.1"));
     const auto after = Evaluate(g, CtxF());
-    CHECK(after.elements.size() == 2 && after.elements[1].pos[0] == before.elements[1].pos[0]);
+    CHECK(before.elements.size() == 2 && after.elements.size() == 2);
+    CHECK(dxg::FormatElements(after) == dxg::FormatElements(before));
 }
 
 // I4: a typo inside expr { } on its third line is reported on that line

@@ -102,7 +102,7 @@ struct MacroRowInfo {
 // An opened Expression node or group (Tab, design v5 8.3 and 12.1): its inside is edited here and written back to the
 // graph it is in on every change (one AE undo step). A built-in group is only shown.
 struct Frame {
-    bool expr = false, readOnly = false;
+    bool expr = false, setBlock = false, readOnly = false;
     uint32_t node = 0;
     std::string name, key;
     dx5::Graph graph, original;
@@ -276,9 +276,7 @@ const dx5::NodeDef* DefOfNode(const dx5::Node& n)
 }
 const dx5::InputDef* InDef(const dx5::Node& n, const std::string& name)
 {
-    const dx5::NodeDef* d = DefOfNode(n);
-    const int k = d ? d->Input(name) : -1;
-    return k >= 0 ? &d->inputs[k] : nullptr;
+    return dx5::InputDefOf(G(), n, name);
 }
 // what an input is called on screen (Rack design 6): its label; an Expression's inputs keep their names
 std::string ShownName(const dx5::Node& n, int k)
@@ -761,7 +759,7 @@ COLORREF TitleColor(const dx5::Node& n)
     if (d->category == "Output" || n.type == "group_output") return kTitleOut;
     if (d->category == "Generate") return kTitleGen;
     if (d->category == "Geometry" && d->menu == "Read") return kTitleVal;
-    if (d->category == "Set" || d->category == "Geometry" || d->category == "Zone") return kTitleSet;
+    if (d->category == "Set" || d->category == "Geometry") return kTitleSet;
     if (d->category == "Group") return !d->outputs.empty() && d->outputs[0].type == dx5::Type::Geometry ? kTitleSet : kTitleVal;
     return kTitleVal;
 }
@@ -1396,23 +1394,6 @@ void PaintNodes(HDC dc, const RECT& client)
     if (!s) return;
     const dx5::Graph& g = G();
     PaintFrames(dc, c);
-    // Each zones: a frame around the nodes inside (design v5 9)
-    for (const dx5::Node& z : g.nodes) {
-        if (z.type != "each") continue;
-        RECT f = NodeRect(z);
-        for (const dx5::Node& n : g.nodes)
-            if (n.zone == z.id) {
-                const RECT r = NodeRect(n);
-                f.left = std::min(f.left, r.left), f.top = std::min(f.top, r.top);
-                f.right = std::max(f.right, r.right), f.bottom = std::max(f.bottom, r.bottom);
-            }
-        InflateRect(&f, Z(14), Z(14));
-        HPEN zp = CreatePen(PS_SOLID, 1, RGB(110, 100, 150));
-        HGDIOBJ op = SelectObject(dc, zp), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
-        RoundRect(dc, f.left, f.top, f.right, f.bottom, Z(12), Z(12));
-        SelectObject(dc, op), SelectObject(dc, ob);
-        DeleteObject(zp);
-    }
     const auto layout = Layout();
     const auto legs = VisibleLegs(g, layout);
     dx5::WireRef insertWire;
@@ -1420,7 +1401,7 @@ void PaintNodes(HDC dc, const RECT& client)
     if (!Held(VK_MENU)) {
         const uint32_t node = ActiveInsertNode();
         if (node && FindInsertWire(g, legs, node, &insertWire)) {
-            // Validate the same edit as the drop, including Connect's loop and zone checks.
+            // Validate the same edit as the drop, including Connect's loop check.
             dx5::Graph trial = g;
             highlightInsert = dx5::InsertOnWire(trial, node, insertWire, nullptr);
         }
@@ -1741,7 +1722,17 @@ void Save(const char* what, uint64_t drag = 0, bool live = false)
         dx5::Graph& parent = i ? g_win.frames[i - 1].graph : s->graph;
         const dx5::Graph parentBefore = parent;
         std::string why;
-        const bool ok = f.expr ? dx5::CloseExpression(parent, f.node, f.graph, &why) : dx5::SetGroupBody(parent, f.name, f.graph, &why);
+        bool ok = false;
+        if (f.expr) {
+            ok = dx5::CloseExpression(parent, f.node, f.graph, &why);
+        } else if (f.setBlock) {
+            if (dx5::Node* n = parent.Find(f.node); n && n->body) {
+                n->body = std::make_shared<dx5::Graph>(f.graph);
+                ok = true;
+            }
+        } else {
+            ok = dx5::SetGroupBody(parent, f.name, f.graph, &why);
+        }
         if (!ok) {
             parent = parentBefore;
             for (Frame& x : g_win.frames) x.graph = x.original;
@@ -1924,6 +1915,8 @@ void OpenNode(uint32_t id)
     if (n->type == "expr") {
         if (!dx5::OpenExpression(G(), id, &f.graph)) return Refused("this formula cannot be opened");
         f.expr = true, f.name = n->key;
+    } else if (n->body) {
+        f.graph = *n->body, f.setBlock = true, f.name = "Set Block";
     } else if (const dx5::UserGroup* u = dx5::FindUserGroup(G(), n->type)) {
         if (!u->body) return;
         f.graph = *u->body, f.name = n->type;
@@ -3643,7 +3636,7 @@ void NodeMenu(POINT client, uint32_t node)
     const dx5::Node* n = G().Find(node);
     if (!n) return;
     enum { N_OPEN = 800, N_COPY, N_UNGROUP, N_MAKE, N_EXPAND, N_COLLAPSE, N_GROUP, N_DELETE, N_REMOVE_FROM_FRAME };
-    const bool builtin = dx5::FindDef(n->type) && dx5::FindDef(n->type)->group;
+    const bool builtin = !n->body && dx5::FindDef(n->type) && dx5::FindDef(n->type)->group;
     const bool user = dx5::FindUserGroup(G(), n->type) != nullptr;
     const bool formula = dx5::IsMathFamily(n->type) || n->type == "combine_xyz" || n->type == "separate_xyz";
     std::vector<MenuItem> items;
@@ -3654,7 +3647,7 @@ void NodeMenu(POINT client, uint32_t node)
     };
     if (Openable(*n)) add("Open", N_OPEN, "Tab");
     if (builtin) add("Copy for Myself", N_COPY);
-    if (user) add("Ungroup", N_UNGROUP);
+    if (user || n->body) add("Ungroup", N_UNGROUP);
     if (n->type == "expr") add("Make Group", N_MAKE), add("Expand Formula into Nodes", N_EXPAND);
     if (formula) add("Collapse into Expression", N_COLLAPSE);
     if (dx5::FrameOfNode(G(), n->key)) add("Remove from Frame", N_REMOVE_FROM_FRAME);

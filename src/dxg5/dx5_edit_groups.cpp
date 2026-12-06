@@ -132,11 +132,8 @@ bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::str
     double cx = 0, cy = 0;
     for (uint32_t id : S) {
         const Node* n = g.Find(id);
-        if (!n || n->zone || n->type == "output" || n->type == "each" || n->type == "param" || n->type == "param_geo" ||
-            n->type == "group_output")
+        if (!n || n->type == "output" || n->type == "param" || n->type == "param_geo" || n->type == "group_output")
             return false;
-        for (const Node& z : g.nodes)
-            if (z.zone == id) return false;
         cx += n->x, cy += n->y;
     }
     cx /= (double)S.size(), cy /= (double)S.size();
@@ -241,10 +238,12 @@ bool UngroupNode(Graph& g, uint32_t node)
 {
     const Node* n0 = g.Find(node);
     const UserGroup* u0 = n0 ? FindUserGroup(g, n0->type) : nullptr;
-    if (!u0 || !u0->body) return false;
+    if (!n0) return false;
+    const std::shared_ptr<const Graph> owned = n0->body ? n0->body : u0 ? u0->body : nullptr;
+    if (!owned) return false;
     const Node G = *n0;
-    const UserGroup u = *u0;
-    const Graph& body = *u.body;
+    const std::string groupName = u0 ? u0->name : "";
+    const Graph& body = *owned;
     // who uses the group node's outputs
     struct Use {
         uint32_t node;
@@ -298,16 +297,21 @@ bool UngroupNode(Graph& g, uint32_t node)
             }
             if (rotation && !SetRotationParts(s, constants)) return false;
         }
-        // a node inside an Each zone of the body stays in that zone (its new id)
-        if (c.zone) {
-            auto z = remap.find(c.zone);
-            c.zone = z == remap.end() ? 0 : z->second;
-        }
+        if (G.body && c.level.empty() && !G.level.empty() && DepthChange(body, c) == 0)
+            c.level = G.level;
     }
     RemoveNode(g, node, /*tidyViewParts=*/false);
     g.nextId = nextId;
+    const std::string blockPrefix = G.key + ".";
     for (Node& c : expanded) {
-        c.key = UniqueKey(g, c.key);
+        std::string key = c.key;
+        if (G.body && key.compare(0, blockPrefix.size(), blockPrefix) == 0) {
+            // The statement key becomes an ordinary code identifier. Keep the salt calculated from its old key.
+            key[G.key.size()] = '_';
+            if (c.type == "random" && !c.salt) c.salt = uint64_t(uint32_t(HashStr(c.key))) | (1ull << 32);
+            if (c.type == "capture") c.text.clear();
+        }
+        RekeyNode(c, UniqueKey(g, key));
         g.nodes.push_back(std::move(c));
     }
     const Node* ret = nullptr;
@@ -327,8 +331,8 @@ bool UngroupNode(Graph& g, uint32_t node)
             if (const Value* constant = resolve(s->link)) s->value = *constant;
         } else s->link = {}, s->value = r.value;
     }
-    if (!Used(g, u.name))
-        g.groups.erase(std::remove_if(g.groups.begin(), g.groups.end(), [&](const UserGroup& x) { return x.name == u.name; }), g.groups.end());
+    if (!groupName.empty() && !Used(g, groupName))
+        g.groups.erase(std::remove_if(g.groups.begin(), g.groups.end(), [&](const UserGroup& x) { return x.name == groupName; }), g.groups.end());
     TidyViewParts(g);
     return true;
 }

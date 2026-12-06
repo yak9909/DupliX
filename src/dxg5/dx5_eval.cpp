@@ -249,7 +249,7 @@ const NodeDef* Evaluator::Def(const std::string& type) const
 void Evaluator::BindGroup(Evaluator* outer, const Node* node)
 {
     outer_ = outer, outerNode_ = node;
-    idPrefix_ = outer->KeyPath(*node);
+    idPrefix_ = node->body ? outer->idPrefix_ : outer->KeyPath(*node);
 }
 
 GeoPtr Evaluator::InputGeo(const Node& n, const std::string& input)
@@ -463,11 +463,6 @@ GeoPtr Evaluator::Geo(uint32_t node, int output)
     GeoPtr r;
     if (!n) {
         r = std::make_shared<Geometry>(MakePoints(0));
-    } else if (n->type == "each" && output == 1) {
-        // where the chain inside starts: the zone's input only (the zone itself is being evaluated), on its level
-        const GeoPtr input = InputGeo(*n, "geometry");
-        LevelView view;
-        r = ViewFor(*n, input, &view) ? view.flat : input;
     } else if (std::find(stack_.begin(), stack_.end(), node) != stack_.end()) {
         Warn("a loop at " + n->key);
         r = std::make_shared<Geometry>(MakePoints(0));
@@ -674,17 +669,12 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         }
         return done();
     }
-    if (t == "each") {
-        const GeoPtr input = InputGeo(n, "geometry");
-        LevelView view;
-        if (!ViewFor(n, input, &view)) return input;
-        const GeoPtr body = InputGeo(n, "body");
-        if (view.whole) return body;
-        if (body->count != view.flat->count) {
-            Warn(n.key + ": On: the body changed the number of entries");
-            return input;
-        }
-        return WriteLevel(input, view, *body);
+    if (t == "each" && n.body) {
+        Evaluator sub(*n.body, ctx_, res_);
+        sub.BindGroup(this, &n);
+        for (const Node& ret : n.body->nodes)
+            if (ret.type == "group_output") return sub.InputGeo(ret, "geometry");
+        return InputGeo(n, "geometry");
     }
     if (t == "param_geo") {
         if (outer_) {

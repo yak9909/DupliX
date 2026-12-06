@@ -200,9 +200,7 @@ bool ParseValue(const std::string& s, Value* v)
 void FillInputs(Node& n, const Graph& g)
 {
     n.inputs.clear();
-    const NodeDef* d = DefFor(g, n.type);
-    if (!d) return;
-    for (const InputDef& i : d->inputs) {
+    for (const InputDef& i : InputsOf(g, n)) {
         InputSlot s;
         s.name = i.name;
         s.value = i.dflt;
@@ -267,6 +265,23 @@ std::string UniqueKey(const Graph& g, const std::string& want)
     }
 }
 
+void RekeyNode(Node& n, const std::string& key)
+{
+    if (n.key == key) return;
+    if (n.body) {
+        auto body = std::make_shared<Graph>(*n.body);
+        const std::string prefix = n.key + ".";
+        auto rename = [&](std::string& inner) {
+            if (inner.compare(0, prefix.size(), prefix) == 0) inner.replace(0, n.key.size(), key);
+        };
+        for (Node& inner : body->nodes) rename(inner.key);
+        for (Frame& frame : body->frames)
+            for (std::string& member : frame.nodes) rename(member);
+        n.body = std::move(body);
+    }
+    n.key = key;
+}
+
 uint32_t AddNode(Graph& g, const std::string& type, const std::string& key, double x, double y)
 {
     Node n;
@@ -289,6 +304,21 @@ uint32_t AddNode(Graph& g, const std::string& type, const std::string& key, doub
     FillInputs(n, g);
     g.nodes.push_back(n);
     return n.id;
+}
+
+const std::vector<InputDef>& InputsOf(const Graph& g, const Node& n)
+{
+    if (n.body) return n.body->inlets;
+    if (const NodeDef* d = DefFor(g, n.type)) return d->inputs;
+    static const std::vector<InputDef> empty;
+    return empty;
+}
+
+const InputDef* InputDefOf(const Graph& g, const Node& n, const std::string& name)
+{
+    for (const InputDef& in : InputsOf(g, n))
+        if (in.name == name) return &in;
+    return nullptr;
 }
 
 std::vector<OutputDef> OutputsOf(const Graph& g, const Node& n)
@@ -372,7 +402,7 @@ int DepthChange(const Graph& g, const Node& n)
     if (const UserGroup* u = FindUserGroup(g, t)) return GroupDepth(*u);
     if (d->group) return d->category == "Generate" ? 1 : d->category == "Set" ? 0 : kNotGG;
     if (t == "points" || t == "repeat" || t == "place") return 1;
-    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "each" || t == "merge" || t == "pick" ||
+    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "merge" || t == "pick" ||
         t == "choose")
         return 0;
     return kNotGG;
@@ -504,9 +534,8 @@ bool LinkActive(const Graph& g, const Node& n, int k)
         if (!m || k >= m->arity) return false;
         expected = m->inTypes[k];
     } else {
-        const NodeDef* d = DefFor(g, n.type);
-        const int in = d ? d->Input(s.name) : -1;
-        if (in < 0 || d->inputs[in].type != Type::Rotation) return true;
+        const InputDef* in = InputDefOf(g, n, s.name);
+        if (!in || in->type != Type::Rotation) return true;
     }
     const Node* f = g.Find(s.link.from);
     if (!f) return false;
@@ -621,6 +650,13 @@ Type WordType(const std::string& w)
 std::string SerializeBody(const Graph& g, bool top);
 bool ParseBody(const std::string& text, Graph* g);
 
+std::string WriteParam(const InputDef& i)
+{
+    const std::string value = ValueText(i.dflt);
+    return "gparam " + i.name + " " + TypeWord(i.type) + " " + (i.structural ? "1" : "0") + " " +
+           (i.field ? "1" : "0") + " " + (value.empty() ? "-" : value) + "\n";
+}
+
 std::string Serialize(const Graph& g) { return SerializeBody(g, true); }
 
 std::string SerializeBody(const Graph& g, bool top)
@@ -634,9 +670,7 @@ std::string SerializeBody(const Graph& g, bool top)
     if (top)
         for (const UserGroup& u : g.groups) {
             s += "group " + u.name + " 0\n";
-            for (const InputDef& i : u.def.inputs)
-                s += "gparam " + i.name + " " + TypeWord(i.type) + " " + (i.structural ? "1" : "0") + " " + (i.field ? "1" : "0") + " " +
-                     (ValueText(i.dflt).empty() ? "-" : ValueText(i.dflt)) + "\n";
+            for (const InputDef& i : u.def.inputs) s += WriteParam(i);
             for (const OutputDef& o : u.def.outputs) s += "gout " + o.name + " " + TypeWord(o.type) + " " + (o.field ? "1" : "0") + "\n";
             if (u.body) s += SerializeBody(*u.body, false);
             s += "end\n";
@@ -653,7 +687,6 @@ std::string SerializeBody(const Graph& g, bool top)
     }
     for (const Node& n : g.nodes) {
         s += "node " + std::to_string(n.id) + " " + n.type + " " + Num(n.x) + " " + Num(n.y) + " " + n.key;
-        if (n.zone) s += " zone=" + std::to_string(n.zone);
         if (n.salt) {
             char b[32];
             std::snprintf(b, sizeof(b), "%llx", (unsigned long long)n.salt);
@@ -667,6 +700,12 @@ std::string SerializeBody(const Graph& g, bool top)
         const bool math = IsMathFamily(n.type);
         if (math) s += " op=" + n.text;
         s += "\n";
+        if (n.body) {
+            s += "group_body " + std::to_string(n.id) + "\n";
+            for (const InputDef& in : n.body->inlets) s += WriteParam(in);
+            s += SerializeBody(*n.body, false);
+            s += "end\n";
+        }
         for (const InputSlot& in : n.inputs) {
             if (in.link.from) {
                 s += "in " + std::to_string(n.id) + " " + in.name + LinkText(in.link);
@@ -733,6 +772,41 @@ bool Parse(const std::string& text, Graph* out, std::string* error)
 }
 
 // Read lines into g (which may already hold the groups a body may use).
+// Read a group record, retaining nested records for the recursive graph parser.
+bool ReadGroupBlock(const std::string& text, size_t& pos, Graph& body, std::vector<InputDef>& ins,
+                    std::vector<OutputDef>& outs, const char* fieldContext)
+{
+    std::string bodyText = "DupliX graph " + std::to_string(kFormatVersion) + "\n";
+    int depth = 0;
+    while (pos < text.size()) {
+        const size_t end = std::min(text.find('\n', pos), text.size());
+        std::string line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        const auto words = Split(line);
+        if (!words.empty() && words[0] == "end") {
+            if (depth == 0) return ParseBody(bodyText, &body);
+            --depth;
+        } else if (depth == 0 && words.size() >= 6 && words[0] == "gparam") {
+            InputDef in;
+            in.name = words[1], in.type = WordType(words[2]), in.structural = words[3] == "1", in.field = words[4] == "1";
+            in.softMin = 0, in.softMax = 100;
+            if (words[5].compare(0, 2, "j:") == 0) return false;
+            if (words[5] != "-") ParseValue(words[5], &in.dflt);
+            if (in.type != Type::Geometry && in.field) in.context = fieldContext;
+            ins.push_back(in);
+            continue;
+        } else if (depth == 0 && words.size() >= 4 && words[0] == "gout") {
+            outs.push_back({words[1], WordType(words[2]), words[3] == "1"});
+            continue;
+        } else if (!words.empty() && (words[0] == "group_body" || words[0] == "group")) {
+            ++depth;
+        }
+        bodyText += line + "\n";
+    }
+    return false;
+}
+
 bool ParseBody(const std::string& text, Graph* gp)
 {
     Graph& g = *gp;
@@ -758,43 +832,29 @@ bool ParseBody(const std::string& text, Graph* gp)
         const std::string w = t[0];  // a copy: t is split again below
         bool known = true;
         if (w == "group" && t.size() >= 3) {
-            // a user's group: its table entry, then its body up to `end`
             UserGroup u;
             u.name = t[1];
-            std::vector<InputDef> ins;
-            std::vector<OutputDef> outs;
-            std::string bodyText = "DupliX graph " + std::to_string(kFormatVersion) + "\n";
-            while (pos <= text.size()) {
-                size_t e2 = text.find('\n', pos);
-                if (e2 == std::string::npos) e2 = text.size();
-                std::string l = text.substr(pos, e2 - pos);
-                pos = e2 + 1;
-                if (!l.empty() && l.back() == '\r') l.pop_back();
-                const auto lt = Split(l);
-                if (!lt.empty() && lt[0] == "end") break;
-                if (lt.size() >= 6 && lt[0] == "gparam") {
-                    InputDef i;
-                    i.name = lt[1], i.type = WordType(lt[2]), i.structural = lt[3] == "1", i.field = lt[4] == "1";
-                    i.softMin = 0, i.softMax = 100;
-                    if (lt[5].compare(0, 2, "j:") == 0) return false;
-                    if (lt[5] != "-") ParseValue(lt[5], &i.dflt);
-                    if (i.type == Type::Geometry) i.context = "";
-                    else if (i.field) i.context = "make";
-                    ins.push_back(i);
-                } else if (lt.size() >= 4 && lt[0] == "gout") {
-                    outs.push_back({lt[1], WordType(lt[2]), lt[3] == "1"});
-                } else {
-                    bodyText += l + "\n";
-                }
-                if (e2 >= text.size()) break;
-            }
-            u.def = UserGroupDef(u.name, ins, outs);
             auto b = std::make_shared<Graph>();
             b->groups = g.groups;  // the groups before it
-            if (!ParseBody(bodyText, b.get())) return false;
+            std::vector<InputDef> ins;
+            std::vector<OutputDef> outs;
+            if (!ReadGroupBlock(text, pos, *b, ins, outs, "make")) return false;
+            u.def = UserGroupDef(u.name, std::move(ins), std::move(outs));
             u.body = b;
             if (!ReservedName(u.name) && !FindUserGroup(g, u.name)) g.groups.push_back(u);
-            if (pos > text.size()) break;
+            continue;
+        }
+        if (w == "group_body" && t.size() == 2) {
+            uint32_t id = 0;
+            Node* n = ParseInt(t[1], &id) ? g.Find(id) : nullptr;
+            if (!n || n->type != "each" || n->body) return false;
+            auto b = std::make_shared<Graph>();
+            b->groups = g.groups;
+            std::vector<OutputDef> outs;
+            if (!ReadGroupBlock(text, pos, *b, b->inlets, outs, "geometry") || !outs.empty() ||
+                b->inlets.empty() || b->inlets.front().name != "geometry" || b->inlets.front().type != Type::Geometry) return false;
+            n->body = b;
+            FillInputs(*n, g);
             continue;
         }
         if (w == "revision" && t.size() >= 2) {
@@ -817,7 +877,7 @@ bool ParseBody(const std::string& text, Graph* gp)
                     const std::string& o = t[k];
                     if (o.rfind("op=", 0) == 0 && IsMathFamily(n.type)) n.text = o.substr(3);
                     else if (o.rfind("op=", 0) == 0 && n.type == "rotate") return false;
-                    else if (o.rfind("zone=", 0) == 0) ParseInt(o.substr(5), &n.zone);
+                    else if (o.rfind("zone=", 0) == 0) return false;
                     else if (o.rfind("salt=", 0) == 0) ParseInt(o.substr(5), &n.salt, 16);
                     else if (o.rfind("setting=", 0) == 0) ParseInt(o.substr(8), &n.setting);
                     else if (o.rfind("level=", 0) == 0) n.level = o.substr(6);
@@ -908,6 +968,8 @@ bool ParseBody(const std::string& text, Graph* gp)
         if (!known) g.unknownLines.push_back(line);
         if (e >= text.size()) break;
     }
+    for (const Node& n : g.nodes)
+        if (n.type == "each" && !n.body) return false;
     // wires from nodes that are not there are dropped
     for (Node& n : g.nodes)
         for (InputSlot& s : n.inputs) {

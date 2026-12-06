@@ -194,6 +194,25 @@ struct Parser {
         }
         if (k.kind == Token::Ident) {
             i++;
+            if (k.text == "each" && (IsOp("{") || IsOp("(") || IsOp("#"))) {
+                auto e = Make(Expr::Call, k.pos, k.text);
+                if (IsOp("#")) {
+                    ++i;
+                    if (Peek().kind != Token::Ident) {
+                        Fail("expected the Set Block's key");
+                        return nullptr;
+                    }
+                    e->key = Peek().text;
+                    ++i;
+                }
+                std::unique_ptr<Expr> level;
+                if (!EachLevel(&level)) return nullptr;
+                if (level) e->named.emplace_back("level", std::move(level));
+                auto body = std::make_shared<std::vector<Stmt>>();
+                if (!Block(body.get())) return nullptr;
+                e->eachBody = std::move(body);
+                return e;
+            }
             if (k.text == "expr" && IsOp("{")) {
                 auto e = Make(Expr::Call, k.pos, k.text);
                 return FormulaBody(std::move(e));
@@ -334,9 +353,20 @@ struct Parser {
         }
     }
 
+    bool EachLevel(std::unique_ptr<Expr>* level)
+    {
+        if (!IsOp("(")) return true;
+        ++i;
+        if (!IsWord("level") || !IsOp(":", 1)) return Fail("write each(level: <key>)");
+        i += 2;
+        *level = ParseE();
+        return *level && Expect(")");
+    }
+
     bool EachRest(Stmt* s)
     {
         // `each` has been read
+        if (!EachLevel(&s->value)) return false;
         if (Peek().kind != Token::Ident) return Fail("expected the name of a geometry after 'each', found " + What(Peek()));
         s->kind = Stmt::Each;
         s->input = Peek().text;
