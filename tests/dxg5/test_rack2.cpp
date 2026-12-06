@@ -1,6 +1,7 @@
 // The rack v2 model (design 08 "作り", "並べてつなぐ", "左の鎖の一覧と、Merge のラック"): units from the |> chains,
 // one unit per step, kinds by depth.
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -568,12 +569,23 @@ TEST(rack_merge_set_layer_is_left_of_output)
         CHECK(false);
         return;
     }
+    const Node* initialOut = g.OutputNode();
+    const uint32_t neighbor = AddNodeAt(g, "points", initialOut->x - kNodeColumnStep - kNodeRowHeight,
+                                       initialOut->y - kNodeRowHeight);
     const int mr = (int)RackModel(g).size() - 1;
     const uint32_t id = RackAddUnit(g, mr, 0, "set_layer", nullptr);
     const Node* out = g.OutputNode();
     const Node* set = g.Find(id);
     CHECK(set && out && out->In("geometry")->link.from == id);
     CHECK(set && out && set->x < out->x);
+    if (!set) return;
+    const Node* merge = g.Find(set->In("geometry")->link.from);
+    CHECK(merge && merge->type == "merge");
+    CHECK(g.Find(neighbor) != nullptr);
+    for (const Node& n : g.nodes) {
+        if (n.id == id || std::fabs(n.x - set->x) >= kNodeWidth) continue;
+        CHECK(n.y - set->y >= kNodeColumnStep);
+    }
 }
 
 TEST(rack_lanes_add_remove)
@@ -682,7 +694,9 @@ TEST(rack_set_chain_name_v2_renames_and_restores_default)
     }
     CHECK(RackSetChainNameV2(g, 0, "Stars"));
     CHECK(RackModel(g)[0].name == "Stars" && RackModel(g)[1].name == before[1].name);
-    CHECK(g.Find(before[0].units.front().node)->label == "Stars");
+    CHECK(g.Find(before[0].units.back().node)->label == "Stars");
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("// Stars\ng = grid() |> rotate()\n") != std::string::npos);
     const std::string renamed = Serialize(g);
     Graph saved;
     CHECK(Parse(renamed, &saved) && RackModel(saved)[0].name == "Stars");

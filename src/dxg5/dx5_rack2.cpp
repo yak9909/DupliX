@@ -1501,7 +1501,7 @@ bool RackSetChainNameV2(Graph& g, int chain, const std::string& name)
     bool merge = false;
     if (!UnitsOf(g, chain, &units, &merge) || merge || units.empty()) return false;
     const Node* labeled = ChainLabelNode(g, units);
-    Node* node = g.Find(labeled ? labeled->id : units.front().node);
+    Node* node = g.Find(labeled ? labeled->id : units.back().node);
     if (!node) return false;
     node->label = name;
     return true;
@@ -1549,7 +1549,7 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         uint32_t merge = base ? base->id : 0;
         if (!merge) {
             const uint32_t src = out->In("geometry")->link.from;
-            merge = AddNode(g, "merge", UniqueKey(g, "merge"), out->x - 220, out->y);
+            merge = AddNode(g, "merge", UniqueKey(g, "merge"), out->x - kNodeColumnStep, out->y);
             g.Find(merge)->In("a")->link = {src, 0};
             g.Find(g.OutputNode()->id)->In("geometry")->link = {merge, 0};
             units.clear();
@@ -1573,7 +1573,7 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         if (takers.empty()) return Refuse(why, "cannot put a unit there"), 0;
     }
     const Node* ref = g.Find(above ? above : units.empty() ? 0 : units[0].node);
-    const double x = ref ? ref->x + 220 : 0, y = ref ? ref->y : 0;
+    const double x = ref ? ref->x + kNodeColumnStep : 0, y = ref ? ref->y : 0;
     uint32_t id = 0;
     if (kind == "pick_layer") {
         id = AddNode(g, "pick", UniqueKey(g, head + "_pick"), x, y);
@@ -1587,15 +1587,13 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         return id;
     }
     if (kind == "set_layer") {
-        double setX = x, setY = y;
-        if (!takers.empty()) {
-            const Node* next = g.Find(takers.front().first);
-            setX = next->x - 220;
-            setY = next->y;
-            // The existing Merge often occupies the column immediately left of Output.
-            for (const Node& n : g.nodes)
-                if (std::fabs(n.x - setX) < 220) setY = std::min(setY, n.y - 160);
-        }
+        const Node* next = takers.empty() ? nullptr : g.Find(takers.front().first);
+        const Node& anchor = next ? *next : *g.OutputNode();
+        const double setX = anchor.x - kNodeColumnStep;
+        double setY = anchor.y;
+        // Keep the Set Source above all nodes whose cards extend into this column.
+        for (const Node& n : g.nodes)
+            if (std::fabs(n.x - setX) < kNodeWidth) setY = std::min(setY, n.y - kNodeColumnStep);
         id = AddNode(g, "set_source", UniqueKey(g, head + "_set_source"), setX, setY);
         Splice(g, id, above, takers);
         SetLayerSpec s;

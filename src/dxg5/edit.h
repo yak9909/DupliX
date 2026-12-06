@@ -14,6 +14,10 @@
 
 namespace dx5 {
 
+inline constexpr int kNodeWidth = 200;
+inline constexpr int kNodeRowHeight = 20;
+inline constexpr int kNodeColumnStep = kNodeWidth + kNodeRowHeight;
+
 // A macro whose value must be set in After Effects together with the graph (in the same undo step).
 struct MacroWrite {
     MacroKind kind = MacroKind::Float;

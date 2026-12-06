@@ -914,7 +914,7 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
 {
     if (PartRef pr; ResolvePart(g, id, input, &pr)) {  // one component: an Expression into it (Rack design 6.6)
         const Node* n = g.Find(id);
-        const uint32_t ex = AddNode(g, "expr", UniqueKey(g, n->key + "." + input), n->x - 220, n->y);
+        const uint32_t ex = AddNode(g, "expr", UniqueKey(g, n->key + "." + input), n->x - kNodeColumnStep, n->y);
         g.Find(ex)->text = "0";
         ResolvePart(g, id, input, &pr);
         pr.slot->part[pr.axis] = {ex, 0};
@@ -927,7 +927,7 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
     const InputDef* d = DefOf(g, id, input);
     if (d && (d->type == Type::Geometry || !d->choices.empty())) return false;
     const std::string key = UniqueKey(g, n->key + "." + input);
-    const double x = n->x - 220, y = n->y;
+    const double x = n->x - kNodeColumnStep, y = n->y;
     const uint32_t ex = AddNode(g, "expr", key, x, y);
     g.Find(ex)->text = "0";
     InputSlot* s = g.Find(id)->In(input);

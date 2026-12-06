@@ -51,7 +51,8 @@ namespace {
 
 using dx5::MacroKind;
 
-constexpr int kNodeW = 200, kTitleH = 22, kRowH = 20, kPort = 5, kPanelW = 230, kTabH = 26, kStatusH = 20;
+constexpr int kNodeW = dx5::kNodeWidth, kRowH = dx5::kNodeRowHeight;
+constexpr int kTitleH = 22, kPort = 5, kPanelW = 230, kTabH = 26, kStatusH = 20;
 constexpr COLORREF kBg = RGB(30, 30, 32), kGridC = RGB(40, 40, 43), kNodeC = RGB(52, 52, 56), kNodeSel = RGB(70, 70, 78),
                    kTitleGen = RGB(48, 110, 90), kTitleSet = RGB(64, 92, 140), kTitleVal = RGB(90, 78, 120),
                    kTitleOut = RGB(120, 84, 50), kText = RGB(222, 222, 222), kDim = RGB(150, 150, 150),
