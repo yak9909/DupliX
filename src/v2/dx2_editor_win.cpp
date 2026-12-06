@@ -211,6 +211,7 @@ struct Win {
     int rackScroll = 0, rackHeight = 0;
     std::vector<RackHit> rackHits;
     std::vector<bool> rackShades;
+    std::string rackMessage;  // the rack's notice when it has nothing to show (tests)
     std::set<uint32_t> rackOpened, rackSelections;
     uint32_t rackSelected = 0;
     bool rackSelectedLayers = false;
@@ -904,7 +905,7 @@ void PaintNodes(HDC dc, const RECT& client);
 void PaintPanel(HDC dc, const RECT& client);
 
 // ---- the rack view (Rack design 2, 3, 4.5): the duplications at the left, the chosen one's parts at the right ----
-constexpr int kSRowH = 26, kSInH = 22, kRackListW = 190, kRackLabelW = 150;
+constexpr int kSRowH = 26, kSInH = 22, kRackListW = 190;
 
 // the rack's numbers at the macros' values the last render had (else their defaults)
 dx5::EvalContext RackCtx()
@@ -994,6 +995,59 @@ int RackDropAt(POINT p)
     return dx5::RackCanDrop(G(), RackChainIndex(model), g_win.rackDragFrom, gap) ? gap : -1;
 }
 
+// The unit rows: a value column first, aligned on every row of the rack (08 "値の欄"), then the label, then extras
+// (a macro's name, a share). Lanes and opened groups indent their headers; the value column moves right once for the
+// deepest of them so that it stays one column.
+constexpr int kRackValueW = 130, kRackNameW = 150, kRackIndent = 20;
+constexpr COLORREF kRackBox = RGB(22, 22, 24), kRackFormulaBox = RGB(48, 48, 56), kRackGuide = RGB(64, 64, 72);
+
+int TextW(HDC dc, const std::string& s);
+
+// An input's name when its definition has no label, as a display name: "count_x" -> "Count X" (09 "表示名")
+std::string RackLabel(const std::string& s)
+{
+    std::string out;
+    bool start = true;
+    for (char ch : s) {
+        if (ch == '_') ch = ' ';
+        out += start && ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
+        start = ch == ' ';
+    }
+    return out;
+}
+
+// Flatten's `levels: outer..inner` by the placements' names: "Circle to Grid" (08 "ユニットの一覧")
+std::string RackLevelsText(const dx5::Graph& graph, const std::string& levels)
+{
+    auto name = [&](const std::string& key) -> std::string {
+        const dx5::Node* n = graph.FindKey(key);
+        if (!n) return key;
+        const dx5::NodeDef* d = dx5::DefFor(graph, n->type);
+        return d && !d->label.empty() ? d->label : n->type;
+    };
+    const size_t dots = levels.find("..");
+    if (dots == std::string::npos) return name(levels);
+    return name(levels.substr(0, dots)) + " to " + name(levels.substr(dots + 2));
+}
+
+// how many indents the shown units go down: lanes, and groups opened with ▸
+int RackNesting(const dx5::Graph& graph, const std::vector<dx5::RackUnit>& units, bool editable)
+{
+    int deepest = 0;
+    for (const auto& u : units) {
+        if (u.kind == RackKind::Merge)
+            for (const auto& lane : u.lanes) deepest = std::max(deepest, 1 + RackNesting(graph, lane, editable));
+        if (u.kind == RackKind::Merge || u.kind == RackKind::Text || u.kind == RackKind::Layers) continue;
+        const dx5::Node* n = graph.Find(u.node);
+        if (editable && n && !n->body && u.canOpen && g_win.rackOpened.count(u.node)) {
+            dx5::Graph body;
+            const auto steps = dx5::RackGroupBody(graph, u.node, &body);
+            deepest = std::max(deepest, 1 + RackNesting(body, steps, false));
+        }
+    }
+    return deepest;
+}
+
 // Paints the chosen chain's units at the right of the rack, row by row, one function per unit kind. `y` moves down as
 // rows are painted. Each unit is read from its own graph: a group's body is shown from the body's graph.
 struct RackPainter {
@@ -1003,7 +1057,10 @@ struct RackPainter {
     dx5::EvalContext ctx;
     int right = 0;
     int y = 0;
+    int valueX = 0;  // the value column, the same on every row
 
+    int NameX() const { return valueX + kRackValueW + 12; }
+    int MoreX() const { return NameX() + kRackNameW; }
     void Hit(RECT r, SHit what, uint32_t node = 0, int part = -1, int row = -1, int input = -1, int axis = -1)
     {
         g_win.rackHits.push_back({r, what, node, input, axis, part, row});
@@ -1021,20 +1078,23 @@ struct RackPainter {
         Text(dc, label, r, kLinkC, DT_LEFT);
         Hit(r, what, id, part, row);
     }
+    // a parameter row: [value] label  ● macro
     RECT Field(int left, const std::string& label, const dx5::RackValue& v)
     {
-        const int lab = left + 16, vx = lab + kRackLabelW;
         Shade(left);
-        Text(dc, label, {lab, y, vx - 6, y + kSInH}, kDim, DT_LEFT);
-        const RECT vr = {vx, y + 2, std::min(right - 6, vx + 190), y + kSInH - 2};
-        FillRect(dc, vr, v.formula ? kPanelC : kBg);
+        const RECT vr = {valueX, y + 2, std::min(right - 6, valueX + kRackValueW), y + kSInH - 2};
+        FillRect(dc, vr, v.formula ? kRackFormulaBox : kRackBox);
         int tx = vr.left + 6;
         if (v.macro) {
             FillRect(dc, {tx, vr.top + 4, tx + 6, vr.bottom - 4}, MacroColor(v.macro));
             tx += 11;
         }
         Text(dc, v.text, {tx, vr.top, vr.right - 4, vr.bottom}, v.macro ? MacroColor(v.macro) : v.field ? kDim : kText, DT_LEFT);
-        if (!v.name.empty()) Text(dc, v.name, {vr.right + 8, y, right, y + kSInH}, kDim, DT_LEFT);
+        Text(dc, label, {NameX(), y, MoreX() - 6, y + kSInH}, kDim, DT_LEFT);
+        if (!v.name.empty()) {
+            Text(dc, "●", {MoreX(), y, MoreX() + 14, y + kSInH}, v.macro ? MacroColor(v.macro) : kDim, DT_LEFT);
+            Text(dc, v.name, {MoreX() + 14, y, right, y + kSInH}, kDim, DT_LEFT);
+        }
         return vr;
     }
     RECT Plain(int left, const std::string& label, const std::string& value)
@@ -1042,6 +1102,13 @@ struct RackPainter {
         dx5::RackValue v;
         v.text = value;
         return Field(left, label, v);
+    }
+    // a row led by its title in the value column: "▸ Selection   All"
+    void TitledRow(int left, const std::string& title, const std::string& text)
+    {
+        Shade(left);
+        Text(dc, title, {valueX, y, NameX() - 6, y + kSInH}, kDim, DT_LEFT);
+        Text(dc, text, {NameX(), y, right - 6, y + kSInH}, kText, DT_LEFT);
     }
     void Selection(int left, uint32_t id, int part);
     void BodyText(int left, const std::string& code, uint32_t id, int part);
@@ -1052,10 +1119,11 @@ struct RackPainter {
     void LayersUnit(const dx5::Graph& graph, const dx5::RackUnit& u, int left, int part);
     void AllocationRows(const dx5::Graph& graph, const dx5::RackUnit& u, int left, int part, bool editable);
     void FieldRows(const dx5::Graph& graph, const dx5::Node& n, const dx5::RackUnit& u, int left, int part, bool editable);
-    void FlattenRow(const dx5::Node& n, const dx5::RackUnit& u, int left, int part, bool editable);
+    void FlattenRow(const dx5::Graph& graph, const dx5::Node& n, const dx5::RackUnit& u, int left, int part, bool editable);
     void OpenedBody(const dx5::Graph& graph, const dx5::Node& n, const dx5::RackUnit& u, int left, int part, bool editable);
 };
 
+// the summary, and when opened the conditions under a guide line (08 "Selection")
 void RackPainter::Selection(int left, uint32_t id, int part)
 {
     const auto s = dx5::ReadSelection(g, id);
@@ -1065,23 +1133,21 @@ void RackPainter::Selection(int left, uint32_t id, int part)
     const int shared = dx5::SelectionShared(g, id);
     if (shared) title += "  ● " + std::to_string(shared);
     const auto summary = dx5::SelectionSummary(g, id);
-    const RECT r = Plain(left, title, summary);
-    Hit({left, r.top - 2, right, r.bottom + 2}, s.broken ? SHit::SelectionNodes : SHit::Selection, id, part);
+    TitledRow(left, title, summary);
+    Hit({left, y, right, y + kSInH}, s.broken ? SHit::SelectionNodes : SHit::Selection, id, part);
     g_win.rackHits.back().text = summary;
     y += kSInH;
     if (s.broken || !open) return;
+    const int top = y;
     for (int k = 0; k < (int)s.rows.size(); ++k) {
         const auto& row = s.rows[k];
-        int bx = left + 16;
-        if (k) Button(kSelectionModes[(int)row.mode], bx, 84, SHit::ConditionMode, id, part, k);
-        bx += 84;
-        Button(kSelectionKinds[(int)row.kind], bx, 80, SHit::ConditionKind, id, part, k);
-        bx += 80;
-        Button(row.invert ? "☑ Invert" : "☐ Invert", bx, 85, SHit::ConditionInvert, id, part, k);
-        Button("X", bx + 90, 28, SHit::ConditionRemove, id, part, k);
+        if (k) Button(kSelectionModes[(int)row.mode], valueX + 6, kRackValueW - 6, SHit::ConditionMode, id, part, k);
+        Button(kSelectionKinds[(int)row.kind], NameX(), 80, SHit::ConditionKind, id, part, k);
+        Button(row.invert ? "☑ Invert" : "☐ Invert", NameX() + 80, 85, SHit::ConditionInvert, id, part, k);
+        Button("X", NameX() + 170, 28, SHit::ConditionRemove, id, part, k);
         y += kSInH;
         auto conditionValue = [&](int column, const std::string& label, const std::string& value) {
-            Hit(Plain(left + 16, label, value), SHit::ConditionValue, id, part, k, column);
+            Hit(Plain(left, label, value), SHit::ConditionValue, id, part, k, column);
             y += kSInH;
         };
         const std::string noun = dx5::SelectionNoun(g, id);
@@ -1096,15 +1162,16 @@ void RackPainter::Selection(int left, uint32_t id, int part)
             conditionValue(1, "Seed", std::to_string(row.seed));
             break;
         case dx5::SelKind::Position:
-            Hit(Plain(left + 16, "Axis", std::string(1, "XYZ"[std::clamp(row.axis, 0, 2)])), SHit::ConditionAxis, id, part, k);
+            Hit(Plain(left, "Axis", std::string(1, "XYZ"[std::clamp(row.axis, 0, 2)])), SHit::ConditionAxis, id, part, k);
             y += kSInH;
             conditionValue(0, "Minimum", NumText(row.lo));
             conditionValue(1, "Maximum", NumText(row.hi));
             break;
         }
     }
-    Button("+ Add condition", left + 16, 130, SHit::ConditionAdd, id, part);
+    Button("+ Add condition", valueX, 130, SHit::ConditionAdd, id, part);
     y += kSInH;
+    FillRect(dc, {left + 6, top, left + 8, y}, kRackGuide);
 }
 
 void RackPainter::BodyText(int left, const std::string& code, uint32_t id, int part)
@@ -1131,7 +1198,7 @@ void RackPainter::Units(const dx5::Graph& graph, const std::vector<dx5::RackUnit
         else if (const dx5::Node* n = graph.Find(u.node)) {
             AllocationRows(graph, u, left, part, editable);
             FieldRows(graph, *n, u, left, part, editable);
-            FlattenRow(*n, u, left, part, editable);
+            FlattenRow(graph, *n, u, left, part, editable);
             OpenedBody(graph, *n, u, left, part, editable);
         }
         y += 6;
@@ -1168,32 +1235,34 @@ void RackPainter::TextUnit(const dx5::Graph& graph, const dx5::RackUnit& u, int 
     y += kSInH;
 }
 
-// the lanes, each an indented rack (08 "並べてつなぐ")
+// the lanes, each an indented rack with a guide line at its left (08 "並べてつなぐ")
 void RackPainter::MergeUnit(const dx5::Graph& graph, const dx5::RackUnit& u, int left, int part, bool editable)
 {
     for (int k = 0; k < (int)u.lanes.size(); ++k) {
-        Text(dc, "Lane " + std::to_string(k + 1), {left + 16, y, right - 34, y + kSInH}, kDim, DT_LEFT);
+        Text(dc, "Lane " + std::to_string(k + 1), {left + 12, y, right - 34, y + kSInH}, kDim, DT_LEFT);
         if (editable && u.lanes.size() > 2) Button("X", right - 34, 24, SHit::RemoveLane, u.node, part, k);
         y += kSInH;
-        Units(graph, u.lanes[k], left + 20, false, editable);
+        const int top = y;
+        Units(graph, u.lanes[k], left + kRackIndent, false, editable);
+        FillRect(dc, {left + 12, top, left + 14, y - 6}, kRackGuide);
     }
     if (editable) {
-        Button("+ Lane", left + 16, 110, SHit::AddLane, u.node, part);
+        Button("+ Lane", left + 12, 110, SHit::AddLane, u.node, part);
         y += kSInH;
     }
 }
 
-// the candidates (08 "Layers")
+// the candidates: one value per row (08 "Layers")
 void RackPainter::LayersUnit(const dx5::Graph& graph, const dx5::RackUnit& u, int left, int part)
 {
     dx5::LayersSpec layers;
     if (!dx5::ReadLayers(graph, u.node, &layers)) return;
     for (int k = 0; k < (int)layers.rows.size(); ++k) {
-        Hit(Plain(left, "Candidate", LayerRowName(layers.rows[k], names)), SHit::LayerRowLayer, u.node, part, k);
-        Button("X", left + 18 + kRackLabelW + 198, 25, SHit::LayerRemoveRow, u.node, part, k);
+        Hit(Plain(left, "", LayerRowName(layers.rows[k], names)), SHit::LayerRowLayer, u.node, part, k);
+        Button("X", NameX(), 25, SHit::LayerRemoveRow, u.node, part, k);
         y += kSInH;
     }
-    Button("+ Add a layer", left + 16, 125, SHit::LayerAddRow, u.node, part);
+    Button("+ Add a layer", valueX, 125, SHit::LayerAddRow, u.node, part);
     y += kSInH;
 }
 
@@ -1209,9 +1278,11 @@ void RackPainter::AllocationRows(const dx5::Graph& graph, const dx5::RackUnit& u
     const RECT order = Plain(left, "Order", random ? "Random ▾" : "In sequence ▾");
     if (editable) Hit(order, SHit::Order, id, part);
     if (!note.empty()) {
+        // overridden: the Order is faint, the note beside its label leads to the unit that overrides it
         FillRect(dc, order, kPanelC);
-        Text(dc, random ? "Random ▾" : "In sequence ▾", order, kDim, DT_LEFT);
-        Button("ⓘ " + note, order.right + 8, right - order.right - 8, SHit::Override, overrideNode, part);
+        Text(dc, random ? "Random ▾" : "In sequence ▾", {order.left + 6, order.top, order.right - 4, order.bottom}, kDim, DT_LEFT);
+        const int nx = NameX() + TextW(dc, "Order") + 16;
+        Button("ⓘ " + note, nx, right - nx, SHit::Override, overrideNode, part);
         g_win.rackHits.back().text = note;
     }
     y += kSInH;
@@ -1226,24 +1297,24 @@ void RackPainter::AllocationRows(const dx5::Graph& graph, const dx5::RackUnit& u
     for (int k = 0; k < allocation.Size(); ++k) {
         const int count = allocation.isPick && allocation.layers.rows[k].layer >= 1 ? allocation.layers.rows[k].count : 1;
         const double amount = allocation.Amount(k);
-        std::string value = (random ? "Chance " : "× ") + NumText(amount);
-        if (random && total > 0) value += "   " + NumText(std::round(100 * amount * count / total)) + "%";
-        const RECT r = Plain(left, allocation.Name(k, names), value);
+        const RECT r = Plain(left, allocation.Name(k, names), (random ? "Chance " : "× ") + NumText(amount));
+        if (random && total > 0)
+            Text(dc, NumText(std::round(100 * amount * count / total)) + "%", {MoreX(), y, MoreX() + 44, y + kSInH}, kDim, DT_RIGHT);
         if (editable) {
             Hit(r, SHit::LayerRowN, id, part, k);
             if (!allocation.isPick) {
-                Hit({left + 16, r.top, r.left - 4, r.bottom}, SHit::LayerRowLayer, id, part, k);
-                if (allocation.Size() > 1) Button("X", r.right + 8, 25, SHit::LayerRemoveRow, id, part, k);
+                Hit({NameX(), r.top, MoreX() - 6, r.bottom}, SHit::LayerRowLayer, id, part, k);
+                if (allocation.Size() > 1) Button("X", MoreX() + (random ? 56 : 0), 25, SHit::LayerRemoveRow, id, part, k);
             }
         }
         y += kSInH;
     }
     if (!random) {
-        Text(dc, dx5::RackLayerSequence(graph, id), {left + 16, y, right, y + kSInH}, kDim, DT_LEFT);
+        Text(dc, dx5::RackLayerSequence(graph, id), {valueX + 6, y, right, y + kSInH}, kDim, DT_LEFT);
         y += kSInH;
     }
     if (editable && !allocation.isPick) {
-        Button("+ Add a layer", left + 16, 125, SHit::LayerAddRow, id, part);
+        Button("+ Add a layer", valueX, 125, SHit::LayerAddRow, id, part);
         y += kSInH;
     }
 }
@@ -1256,7 +1327,7 @@ void RackPainter::FieldRows(const dx5::Graph& graph, const dx5::Node& n, const d
         if (f.selection) {
             if (editable) Selection(left, id, part);
             else {
-                Plain(left, f.label, dx5::SelectionSummary(graph, id));
+                TitledRow(left, f.label, dx5::SelectionSummary(graph, id));
                 y += kSInH;
             }
             continue;
@@ -1270,7 +1341,7 @@ void RackPainter::FieldRows(const dx5::Graph& graph, const dx5::Node& n, const d
         if (f.axis >= 0 && def && f.axis >= def->dims) continue;
         auto v = dx5::RackValueOf(graph, id, f.input, f.axis, ctx);
         if (editable && def && !def->choices.empty() && !in->link.from) v.text = ConstText(n, *in);
-        std::string label = f.label;
+        std::string label = RackLabel(f.label);
         if (f.axis >= 0) label += std::string(" ") + char('X' + f.axis);
         if ((n.type == "scale" && f.input == "scale") || (n.type == "fade" && f.input == "opacity")) label += " %";
         if (v.formula && !v.field) v.text += "  ƒ";
@@ -1280,11 +1351,18 @@ void RackPainter::FieldRows(const dx5::Graph& graph, const dx5::Node& n, const d
     }
 }
 
-// Flatten with levels: the range, a click opens the code view (08 "ユニットの一覧", D39)
-void RackPainter::FlattenRow(const dx5::Node& n, const dx5::RackUnit& u, int left, int part, bool editable)
+// Flatten with levels: the range by the placements' names, a click opens the code view (08 "ユニットの一覧", D39)
+void RackPainter::FlattenRow(const dx5::Graph& graph, const dx5::Node& n, const dx5::RackUnit& u, int left, int part, bool editable)
 {
     if (n.type != "flatten" || u.text.empty()) return;
-    if (editable) Button(u.text, left + 16, right - left - 16, SHit::Code, u.node, part);
+    dx5::RackValue v;
+    v.text = RackLevelsText(graph, u.text);
+    v.formula = true;
+    const RECT r = Field(left, "Levels", v);
+    if (editable) {
+        Hit(r, SHit::Code, u.node, part);
+        g_win.rackHits.back().text = u.text;
+    }
     y += kSInH;
 }
 
@@ -1296,10 +1374,10 @@ void RackPainter::OpenedBody(const dx5::Graph& graph, const dx5::Node& n, const 
     else {
         dx5::Graph body;
         const auto steps = dx5::RackGroupBody(graph, u.node, &body);
-        Units(body, steps, left + 20, false, false);
+        Units(body, steps, left + kRackIndent, false, false);
     }
     if (n.body || dx5::FindUserGroup(graph, n.type)) {
-        Button("Edit", left + 16, 60, n.body ? SHit::Code : SHit::EditGroup, u.node, part);
+        Button("✎ Edit", left + 16, 70, n.body ? SHit::Code : SHit::EditGroup, u.node, part);
         y += kSInH;
     }
 }
@@ -1324,6 +1402,8 @@ void PaintRack(HDC dc)
     };
     const int lx = c.left + 8, lr = c.left + kRackListW;
     int y = c.top + 10;
+    g_win.rackMessage = chains.empty() ? "No Output: add one in the Nodes view." : "";
+    if (!g_win.rackMessage.empty()) Text(dc, g_win.rackMessage, {lx + 8, y, c.right - 12, y + 24}, kDim, DT_LEFT);
     for (int k = 0; k < (int)chains.size(); k++) {
         if (chains[k].merge) {
             hit({lx, y, lr, y + 22}, SHit::NewChain);
@@ -1342,12 +1422,13 @@ void PaintRack(HDC dc)
             y += kSInH;
         }
     }
-    FillRect(dc, {lr + 6, c.top, lr + 7, c.bottom}, kGridC);
+    if (!chains.empty()) FillRect(dc, {lr + 6, c.top, lr + 7, c.bottom}, kGridC);
 
     const int x0 = lr + 22;
     RackPainter paint{dc, g, names, RackCtx(), c.right - 12, c.top + 10 - g_win.rackScroll};
     if (chain >= 0 && chain < (int)chains.size()) {
         const auto& units = chains[chain].units;
+        paint.valueX = x0 + 16 + kRackIndent * RackNesting(g, units, true);
         paint.Units(g, units, x0, true, true);
         paint.Hit({x0, paint.y, paint.right, paint.y + kSInH}, SHit::DropGap, 0, (int)units.size(), 1);
         paint.Button("+ Add", x0, 90, SHit::AddEnd, 0, (int)units.size());
@@ -4585,6 +4666,10 @@ void TestStep(const std::string& line)
     } else if (c == "rack-select" || c == "rack-drag" || c == "rack-open" || c == "expect-units" ||
                c == "expect-summary" || c == "expect-row-shade" || c == "expect-override" || c == "expect-layer-preview" || c == "expect-body") {
         TestRackStep(line, w);
+    } else if (c == "expect-rack-message") {
+        if (g_win.view != View::Rack) SetView(View::Rack);
+        UpdateWindow(g_win.wnd);
+        Check(g_win.rackMessage == Rest(line, 1), line + " (it is " + g_win.rackMessage + ")");
     } else if (c == "expect-chains") {
         std::string names;
         const auto model = dx5::RackModel(G());

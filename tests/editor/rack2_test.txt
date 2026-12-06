@@ -136,4 +136,23 @@ wait 100
 menu-click Index
 wait 150
 expect-override 0 2
+
+# Without an Output the rack says where to add one.
+expect-rack-message
+point 44 12
+click
+wait 150
+fit
+wait 100
+# The Set Layer made from the rack sits on top of the Output: remove it first.
+point merge_set_source title
+click
+key delete
+wait 150
+point out title
+click
+key delete
+wait 150
+expect-no-node out
+expect-rack-message No Output: add one in the Nodes view.
 end
