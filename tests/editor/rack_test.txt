@@ -121,7 +121,8 @@ wait 200
 expect-value g_orbit rotation.z 95
 expect-parts layer grid nodes
 
-# "+" under the grid: a Rotate (an Expression's fields: Rotation X / Y / Z)
+# "+" under the grid adds a Rotate group.
+size 960 820
 point rack part 1 add
 click
 wait 200
@@ -130,12 +131,17 @@ wait 450
 menu-click Rotate
 wait 250
 expect-parts layer grid rotate nodes
-point rack part 2 value z
+point rack part 2 value rotation.z
 click
 wait 150
 edit 30
 wait 200
-expect-code-has rotation * rot(x, y, z)
+expect-code-has rotate(rotation: vec(0, 0, 30)
+point rack part 2 value pivot
+click
+wait 200
+menu-click Origin
+expect-code-has pivot: 1
 # right-click the Rotate: Move Down, then Move Up
 point rack part 2 title
 rclick

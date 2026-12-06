@@ -54,7 +54,7 @@ TEST(math_family_ops)
     const MathOpDef* d = FindMathOpByCodeName("vmath_dot");
     CHECK(d && d->family == "vmath" && d->op == "dot" && d->out == Type::Float);
     CHECK(!FindMathOp("vmath", "vec") && !FindMathOp("vmath", "sep_x"));
-    CHECK(!MathOps("boolmath").empty() && !MathOps("rotate").empty());
+    CHECK(!MathOps("boolmath").empty() && !MathOps("rotmath").empty());
     // The add menu lists the families, with one entry per family.
     int families = 0, perOp = 0;
     for (const NodeDef& n : AllDefs()) families += IsMathFamily(n.name), perOp += n.name.rfind("math_", 0) == 0;
@@ -105,7 +105,7 @@ TEST(math_type_mismatch_wire_inactive)
     const uint32_t d = AddNode(g, "vmath", "d", 0, 0);
     std::string why;
     CHECK(SetMathOp(g, d, "dot", &why));
-    const uint32_t r = AddNode(g, "rotate", "r", 0, 0);
+    const uint32_t r = AddNode(g, "rotmath", "r", 0, 0);
     // wired under rot (three angles: the Float fits), then the operator changes to rot_mul (a Rotation): the wire
     // stays and stops counting; a new wire of that kind is refused
     CHECK(Connect(g, d, 0, r, "a", &why));
@@ -136,7 +136,7 @@ TEST(math_link_refuses_wrong_type)
 {
     // rot_apply: a is the rotation applied (Rotation), b the vector turned: a number (a macro) cannot feed a
     Graph g;
-    const uint32_t r = AddNode(g, "rotate", "r", 0, 0);
+    const uint32_t r = AddNode(g, "rotmath", "r", 0, 0);
     std::string why;
     CHECK(SetMathOp(g, r, "rot_apply", &why));
     CHECK(!LinkMacro(g, r, "a", true, 0));
@@ -150,7 +150,7 @@ TEST(math_link_refuses_wrong_type)
 TEST(rotate_vector_b_is_a_vector)
 {
     Graph g;
-    const uint32_t id = AddNode(g, "rotate", "r", 0, 0);
+    const uint32_t id = AddNode(g, "rotmath", "r", 0, 0);
     CHECK(SetMathOp(g, id, "rot_apply", nullptr));
     const Value& b = g.Find(id)->In("b")->value;
     CHECK(b.type == Type::Vector && b.v.x == 0 && b.v.y == 0 && b.v.z == 0);

@@ -129,7 +129,7 @@ public:
             if (s.kind == Stmt::Group) continue;
             if (!Top(s)) return false;
         }
-        if (!ValidatePickSources()) return false;
+        if (!ValidateReferences()) return false;
         Finish();
         *out = g_;
         return true;
@@ -250,7 +250,7 @@ public:
             outs.push_back({in.name, t, t != Type::Geometry});
         }
         *def = UserGroupDef(s.names[0], ins, outs);
-        if (!ValidatePickSources()) return false;
+        if (!ValidateReferences()) return false;
         Finish();
         *out = g_;
         return true;
@@ -287,7 +287,7 @@ public:
         for (const Stmt& b : s.body)
             if (!Top(b)) return false;
         if (!g_.OutputNode()) return Err(s.pos, "a group must return its geometry");
-        if (!ValidatePickSources()) return false;
+        if (!ValidateReferences()) return false;
         Finish();
         *out = g_;
         return true;
@@ -300,6 +300,7 @@ private:
     Graph g_;
     std::map<std::string, Ref> vars_;
     std::vector<std::pair<std::string, Pos>> pickSources_;
+    std::vector<std::pair<std::string, Pos>> numberingLevels_;
     std::map<std::pair<uint32_t, int>, Attrs> geoAttrs_;
     Zone* zone_ = nullptr;
     bool failed_ = false;
@@ -757,7 +758,8 @@ private:
     {
         bool field = false;
         const Type t = ReaderType(s, &field);
-        r->node = NewNode(s == "pick" ? "read_pick" : s, key);  // the pick Set has the type "pick"
+        const std::string type = s == "pick" || s == "scale" ? "read_" + s : s;
+        r->node = NewNode(type, key);
         r->output = 0, r->type = t, r->field = field, r->fromFormula = field;
         return true;
     }
@@ -1307,24 +1309,28 @@ private:
         }
     }
 
-    bool ValidatePickSources()
+    bool ValidateReferences()
     {
         for (const auto& [ref, pos] : pickSources_) {
             const Graph* owner = &g_;
             const Node* node = ReferenceNode(owner, ref);
             if (!node || node->type != "merge") return Err(pos, "from: " + ref + " is not a Merge key");
         }
+        for (const auto& [ref, pos] : numberingLevels_) {
+            const Graph* owner = &g_;
+            const Node* node = ReferenceNode(owner, ref);
+            if (!node || !MakesLevel(*owner, *node)) return Err(pos, "On: " + ref + " is not a level upstream");
+        }
         return true;
     }
 
     // Is the placement or merge named by ref upstream along geometry wires?
-    bool LevelUpstream(uint32_t id, const std::string& ref, bool anywhere) const
+    bool LevelUpstream(uint32_t id, const std::string& ref) const
     {
         const Node* target = g_.FindKey(ref.substr(0, ref.find('/')));
         const Graph* owner = &g_;
         const Node* level = ReferenceNode(owner, ref);
         if (!target || !level || !MakesLevel(*owner, *level)) return false;
-        if (anywhere) return true;
         std::vector<uint32_t> todo = {id};
         std::set<uint32_t> seen;
         while (!todo.empty()) {
@@ -1340,6 +1346,17 @@ private:
             }
         }
         return false;
+    }
+
+    bool CheckLevel(uint32_t id, const std::string& ref, bool numbering, Pos pos)
+    {
+        if (ref == "leaves") return true;
+        if (numbering) {
+            // A field can be written before the geometry chain where it will be used.
+            numberingLevels_.push_back({ref, pos});
+            return true;
+        }
+        return LevelUpstream(id, ref) || Err(pos, "On: " + ref + " is not a level upstream");
     }
 
     // level: / space: / within: / levels: of a call (design v5 20.4)
@@ -1376,7 +1393,7 @@ private:
             if (x.kind != Expr::Binary || x.text != ".." || !word(*x.args[0], &a) || !word(*x.args[1], &b))
                 return Err(x.pos, "write levels: <outer key>..<inner key>");
             for (const std::string& ref : {a, b})
-                if (ref != "leaves" && !LevelUpstream(id, ref, numbering)) return Err(x.pos, "On: " + ref + " is not a level upstream");
+                if (!CheckLevel(id, ref, numbering, x.pos)) return false;
             n->level = a + ".." + b;
             if (numbering) n->setting = 3;
             return true;
@@ -1386,7 +1403,7 @@ private:
             return Err(x.pos, d.name + "() does not take level: (only a group that keeps the depth does)");
         if (!n->from.empty()) return Err(x.pos, "from: and level: cannot be used together");
         if (!word(x, &w)) return Err(x.pos, "write level: <key> or level: leaves");
-        if (w != "leaves" && !LevelUpstream(id, w, numbering)) return Err(x.pos, "On: " + w + " is not a level upstream");
+        if (!CheckLevel(id, w, numbering, x.pos)) return false;
         n->level = w;
         if (numbering) n->setting = 2;
         return true;

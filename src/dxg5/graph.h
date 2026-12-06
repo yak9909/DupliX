@@ -15,7 +15,7 @@
 namespace dx5 {
 
 // The format includes node level and space, component links, view frames and reroutes, and quaternion Rotation constants.
-constexpr int kFormatVersion = 9;
+constexpr int kFormatVersion = 10;
 constexpr int kNumMacros = 32;     // Macro 1..32 (Float)
 constexpr int kNumIntMacros = 32;  // Int Macro 1..32
 constexpr int kNumFloat3Macros = 8;

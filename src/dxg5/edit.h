@@ -225,9 +225,8 @@ std::vector<RackChain> RackChains(const Graph& g);
 // "nodes" part. "layer" (the source) is first in a duplication: with nothing in the top arrangement's geometry, This Layer.
 struct RackPart {
     std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, assign, pick, nodes
-    std::vector<uint32_t> nodes; // every node of the part (top to bottom; a Set part's Expression after it)
+    std::vector<uint32_t> nodes; // every node of the part (top to bottom)
     uint32_t main = 0;           // the node the part shows: the arrangement, the Set node
-    uint32_t expr = 0;           // a Set part's Expression (its inputs are the fields)
     int bracket = 0;             // inside a Pick's bracket: 1 first, 2 inside, 3 last, 4 the only one
     uint32_t pick = 0;           // a Set part in a bracket: the Pick's Expression (feeds its selection input); a "pick" part: 0
     uint32_t bottom = 0;         // the part's last node on the chain (an arrangement's folded orbit; 0: a pick or the layer)

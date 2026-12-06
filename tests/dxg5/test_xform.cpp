@@ -339,11 +339,11 @@ TEST(affine_varies_only_with_its_inputs)
 TEST(xform_group_default_round_trip)
 {
     const std::string code =
-        "group move(geometry: geometry, transform: xform) {\n"
+        "group apply_xform(geometry: geometry, transform: xform) {\n"
         "  g = geometry |> set_conv(conv: transform)\n"
         "  return g\n"
         "}\n"
-        "g = move(geometry: points(1))\n"
+        "g = apply_xform(geometry: points(1))\n"
         "output(g)\n";
     Graph graph, printed;
     std::vector<Diag> errors, notes;

@@ -602,7 +602,7 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         auto g = std::make_shared<Geometry>(*base);
         auto done = [&](const std::vector<char>* keep = nullptr) -> GeoPtr {
             // the attribute this node sets goes back even where it equals an outer one's
-            const std::string wrote = t == "store" ? n.text : t == "capture" ? "#capture:" + n.key : std::string();
+            const std::string wrote = t == "store" ? n.text : t == "capture" ? "#capture:" + KeyPath(n) : std::string();
             if (!view.whole) return WriteLevel(input, view, *g, keep, wrote);
             if (keep) g->Filter(*keep);
             return g;
@@ -612,7 +612,7 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
             const Column v = Input(n, "value", base);
             Column c = MakeColumn(v.type, cnt, Value::F(0));
             for (size_t k = 0; k < cnt; k++) c.Set(k, v.Get(k));
-            g->attrs["#capture:" + n.key] = c;
+            g->attrs["#capture:" + KeyPath(n)] = c;
             return done();
         }
         const Column selection = Input(n, "selection", base);
@@ -794,6 +794,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
     }
     if (FindBuiltin(t)) return ReadBuiltin(*ctx, t);
     if (t == "read_pick") return ReadBuiltin(*ctx, "pick");
+    if (t == "read_scale") return ReadBuiltin(*ctx, "scale");
     if (t == "id") {
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));
         for (size_t k = 0; k < cnt; k++) c.i[k] = (int64_t)ctx->id[k];
@@ -837,7 +838,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         return c;
     }
     if (t == "capture") {
-        auto a = ctx->attrs.find("#capture:" + n.key);
+        auto a = ctx->attrs.find("#capture:" + KeyPath(n));
         if (a != ctx->attrs.end() && a->second.size() == cnt) return a->second;
         return MakeColumn(Type::Float, cnt, Value::F(0));
     }

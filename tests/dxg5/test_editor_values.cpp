@@ -78,7 +78,7 @@ TEST(add_macro_node_takes_a_macro)
 
 TEST(math_ops_have_columns)
 {
-    for (const char* fam : {"math", "vmath", "compare", "boolmath", "rotate"})
+    for (const char* fam : {"math", "vmath", "compare", "boolmath", "rotmath"})
         for (const MathOpDef* m : MathOps(fam)) {
             CHECK(!m->label.empty() && !m->column.empty());
             if (m->label == m->op) std::printf("  no label: %s %s\n", fam, m->op.c_str());

@@ -816,6 +816,7 @@ bool ParseBody(const std::string& text, Graph* gp)
                 for (size_t k = 6; k < t.size(); k++) {
                     const std::string& o = t[k];
                     if (o.rfind("op=", 0) == 0 && IsMathFamily(n.type)) n.text = o.substr(3);
+                    else if (o.rfind("op=", 0) == 0 && n.type == "rotate") return false;
                     else if (o.rfind("zone=", 0) == 0) ParseInt(o.substr(5), &n.zone);
                     else if (o.rfind("salt=", 0) == 0) ParseInt(o.substr(5), &n.salt, 16);
                     else if (o.rfind("setting=", 0) == 0) ParseInt(o.substr(8), &n.setting);

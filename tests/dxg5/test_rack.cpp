@@ -206,9 +206,9 @@ TEST(rack_add_rotate)
     CHECK(Kinds(g, 0) == "layer grid rotate");
     const RackPart rot = RackParts(g, 0)[2];
     const Node* set = g.Find(rot.main);
-    CHECK(set && set->type == "set_rotation" && set->level == "leaves");
-    CHECK(rot.expr && g.Find(rot.expr) && g.Find(rot.expr)->type == "expr");
-    CHECK(SetConst(g, rot.expr, "z", 30));
+    CHECK(set && set->type == "rotate" && set->level.empty());
+    CHECK(rot.nodes.size() == 1 && rot.bottom == rot.main);
+    CHECK(SetConst(g, rot.main, "rotation.z", 30));
     const auto r = Evaluate(g, CtxS());
     CHECK(r.elements.size() == 6);
     if (!r.elements.empty()) {
@@ -373,7 +373,7 @@ TEST(rack_pick_brackets)
     CHECK(ps[4].pick && ps[6].pick && ps[4].pick != ps[6].pick);
     CHECK(RackUnitNoun(g, 0, 5) == "ring");
     // the kinds: Every 2 from 1, Random 100 % / 0 %, read back
-    CHECK(SetConst(g, ps[4].expr, "z", 90));
+    CHECK(SetConst(g, ps[4].main, "rotation.z", 90));
     RackPick pk;
     pk.mode = 0, pk.a = 2, pk.b = 1;
     CHECK(RackSetPick(g, 0, 3, pk));
@@ -403,10 +403,15 @@ TEST(rack_pick_brackets)
     // ... and so does the code (the editor's code view), with an orbit on the grid
     CHECK(RackSetOrbit(stored, stored.FindKey("g")->id, 2, 30));
     Graph code;
-    CHECK(Code(&code, GraphToCode(stored)));
+    const std::string printed = GraphToCode(stored);
+    const bool read = Code(&code, printed);
+    CHECK(read);
+    if (!read) {
+        std::printf("%s", printed.c_str());
+        return;
+    }
     CHECK(Kinds(code, 0) == "layer circle grid pick rotate pick scale");
-    CHECK(OrbitOf(code, "g").z == 30);
-    if (Kinds(code, 0) != "layer circle grid pick rotate pick scale") std::printf("%s", GraphToCode(stored).c_str());
+    CHECK(code.FindKey("g") && OrbitOf(code, "g").z == 30);
     // taking a Pick out frees its parts
     CHECK(RackRemovePart(g, 0, 5, &why));
     CHECK(Kinds(g, 0) == "layer circle grid pick rotate scale" && brackets() == "000040");
@@ -764,8 +769,8 @@ TEST(rack_remove_takes_its_macros)
     CHECK(RackAddPart(g, 0, -1, "rotate", &why) && RackAddPart(g, 0, -1, "scale", &why));
     const std::vector<RackPart> ps = RackParts(g, 0);
     // M3 read by both, M4 by the Rotate only
-    CHECK(LinkMacro(g, ps[2].expr, "z", false, 3) && LinkMacro(g, ps[3].expr, "percent", false, 3));
-    CHECK(LinkMacro(g, ps[2].expr, "x", false, 4));
+    CHECK(LinkMacro(g, ps[2].main, "rotation.z", false, 3) && LinkMacro(g, ps[3].main, "scale.x", false, 3));
+    CHECK(LinkMacro(g, ps[2].main, "rotation.x", false, 4));
     auto macros = [&] {
         int n = 0;
         for (const Node& x : g.nodes) n += x.type == "macro";
@@ -882,7 +887,7 @@ TEST(rack_pick)
     CHECK(RackUnitNoun(g, 0, 3) == "ring");
     const std::vector<RackPart> parts = RackParts(g, 0);
     CHECK(parts[4].bracket != 0 && parts[3].bracket == 0);
-    CHECK(SetConst(g, parts[4].expr, "z", 90));
+    CHECK(SetConst(g, parts[4].main, "rotation.z", 90));
     const auto r = Evaluate(g, CtxS());
     CHECK(r.elements.size() == 8);
     // ring 0 turned (every 2nd from the first), ring 1 not
@@ -899,7 +904,7 @@ TEST(rack_pick)
     RackPick pk;
     pk.mode = 2, pk.a = 1;  // First 1
     CHECK(RackSetPick(h, 0, 2, pk));
-    CHECK(SetConst(h, RackParts(h, 0)[3].expr, "percent", 0));
+    CHECK(SetConst(h, RackParts(h, 0)[3].main, "opacity", 0));
     const auto s = Evaluate(h, CtxS());
     CHECK(s.elements.size() == 4);
     if (s.elements.size() == 4) CHECK(s.elements[0].opacity == 0 && s.elements[1].opacity == 1 && s.elements[3].opacity == 1);

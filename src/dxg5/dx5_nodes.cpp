@@ -121,7 +121,7 @@ std::vector<NodeDef> Base()
     d.push_back(Read("index", "Index", Type::Int));
     d.push_back(Read("id", "ID", Type::Int));
     d.push_back(Read("rotation", "Rotation", Type::Rotation));
-    d.push_back(Read("scale", "Scale", Type::Vector));
+    d.push_back(Read("read_scale", "Scale", Type::Vector));
     d.push_back(Read("conv", "Conv", Type::Xform));
     // the product along the path (design v5 20.4.2); on the outermost level the entry's own values
     d.push_back(Read("world_position", "World Position", Type::Vector));
@@ -178,7 +178,7 @@ std::vector<NodeDef> Base()
     // The operator is chosen on the node (design v5 6.2).
     for (const auto& f : std::vector<std::pair<const char*, const char*>>{
              {"math", "Math"}, {"vmath", "Vector Math"}, {"compare", "Compare"}, {"boolmath", "Boolean Math"},
-             {"rotate", "Rotate"}, {"xform", "Xform Math"}}) {
+             {"rotmath", "Rotation Math"}, {"xform", "Xform Math"}}) {
         NodeDef m = Math(f.first, f.second, 3);
         m.text = "op";
         d.push_back(m);
@@ -260,10 +260,10 @@ const std::vector<MathOpDef>& Ops()
         add("boolmath", "and", {B, B}, B);
         add("boolmath", "or", {B, B}, B);
         add("boolmath", "not", {B}, B);
-        add("rotate", "rot", {F, F, F}, R);
-        add("rotate", "rot_mul", {R, R}, R);
-        add("rotate", "rot_apply", {R, V}, V);
-        add("rotate", "inverse", {R}, R);
+        add("rotmath", "rot", {F, F, F}, R);
+        add("rotmath", "rot_mul", {R, R}, R);
+        add("rotmath", "rot_apply", {R, V}, V);
+        add("rotmath", "inverse", {R}, R);
         const Type X = Type::Xform;
         add("xform", "mul", {X, X}, X, "xform_mul");
         add("xform", "inverse", {X}, X, "xform_inverse");
@@ -295,10 +295,10 @@ const std::vector<MathOpDef>& Ops()
             {"compare", "lt", "Less Than", "Compare"},     {"compare", "le", "Less Than or Equal", "Compare"},
             {"compare", "gt", "Greater Than", "Compare"},  {"compare", "ge", "Greater Than or Equal", "Compare"},
             {"boolmath", "and", "And", "Boolean"},         {"boolmath", "or", "Or", "Boolean"},
-            {"boolmath", "not", "Not", "Boolean"},         {"rotate", "rot", "Euler to Rotation", "Rotation"},
-            {"rotate", "rot_mul", "Combine Rotations", "Rotation"},
-            {"rotate", "rot_apply", "Rotate Vector", "Rotation"},
-            {"rotate", "inverse", "Invert Rotation", "Rotation"},
+            {"boolmath", "not", "Not", "Boolean"},         {"rotmath", "rot", "Euler to Rotation", "Rotation"},
+            {"rotmath", "rot_mul", "Combine Rotations", "Rotation"},
+            {"rotmath", "rot_apply", "Rotate Vector", "Rotation"},
+            {"rotmath", "inverse", "Invert Rotation", "Rotation"},
             {"xform", "mul", "Multiply", "Functions"}, {"xform", "inverse", "Inverse", "Functions"},
             {"xform", "pow", "Power", "Functions"}, {"xform", "apply", "Apply to Point", "Functions"},
         };
@@ -331,7 +331,7 @@ const std::vector<NodeDef>& OpDefs()
 
 bool IsMathFamily(const std::string& t)
 {
-    return t == "math" || t == "vmath" || t == "compare" || t == "boolmath" || t == "rotate" || t == "xform";
+    return t == "math" || t == "vmath" || t == "compare" || t == "boolmath" || t == "rotmath" || t == "xform";
 }
 
 const MathOpDef* FindMathOp(const std::string& family, const std::string& op)
@@ -366,7 +366,7 @@ std::string DefaultMathOp(const std::string& family)
 {
     if (family == "compare") return "lt";
     if (family == "boolmath") return "and";
-    if (family == "rotate") return "rot";
+    if (family == "rotmath") return "rot";
     if (family == "xform") return "mul";
     return "add";
 }

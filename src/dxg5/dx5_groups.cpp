@@ -103,6 +103,33 @@ const std::map<std::string, std::string>& Sources()
         {"orbit", R"(group orbit(geometry: geometry, rotation: float3 = vec(0, 0, 0), selection: bool = true) {
     return geometry |> set_position(rot(rotation.x, rotation.y, rotation.z) * position, selection: selection)
 })"},
+        {"rotate", R"(group rotate(geometry: geometry, rotation: float3 = vec(0, 0, 0), local: bool = false, pivot: int structural = 0, selection: bool = true) {
+    a, selected = capture(geometry, selection)
+    b, own_axes = capture(a, local)
+    c, turn = capture(b, rot(rotation.x, rotation.y, rotation.z))
+    facing = (e) => e.rotation
+    parent_turn = (e) => own_axes ? facing * turn * inverse(facing) : turn
+    d = c |> set_position(parent_turn * position, selection: selected && pivot == 1)
+    return d |> set_rotation(own_axes ? facing * turn : turn * facing, selection: selected)
+})"},
+        {"scale", R"(group scale(geometry: geometry, scale: float3 = vec(100, 100, 100), local: bool = false, pivot: int structural = 0, selection: bool = true) {
+    a, selected = capture(geometry, selection)
+    b, own_axes = capture(a, local)
+    c, factor = capture(b, scale / 100)
+    uniform = (e) => sep_x(factor) == sep_y(factor) && sep_y(factor) == sep_z(factor)
+    own_scale = (e) => e.scale
+    parent_scale = (e) => affine(position: e.position, scale: factor, pivot: e.position)
+    d = c |> set_scale(own_scale * factor, selection: selected && (own_axes || uniform))
+    f = d |> set_conv(xform_mul(parent_scale, conv()), selection: selected && !own_axes && !uniform)
+    return f |> set_position(position * factor, selection: selected && pivot == 1)
+})"},
+        {"move", R"(group move(geometry: geometry, position: float3 = vec(0, 0, 0), selection: bool = true) {
+    return geometry |> set_position(world.position + position, space: world, selection: selection)
+})"},
+        {"fade", R"(group fade(geometry: geometry, opacity = 100, selection: bool = true) {
+    own_opacity = (e) => e.opacity
+    return geometry |> set_opacity(own_opacity * (opacity / 100), selection: selection)
+})"},
         // Aim the copy's -Y axis outwards: pitch from the XY plane, then turn around Z.
         {"align_outward", R"(group align_outward(geometry: geometry, selection: bool = true) {
     x = (e) => sep_x(e.position)
@@ -523,6 +550,15 @@ std::vector<NodeDef> GroupDefs()
         sel.name = "selection", sel.type = Type::Bool, sel.dflt = Value::B(true), sel.field = true, sel.context = "geometry";
         d.push_back(Group("orbit", "Orbit", "Set", {G(), VD("rotation", {0, 0, 0}, -180, 180, "geometry"), sel}));
         d.push_back(Group("align_outward", "Align Outward", "Set", {G(), sel}));
+        InputDef local = sel;
+        local.name = "local", local.label = "Local Space", local.dflt = Value::B(false);
+        const InputDef pivot = I("pivot", 0, 0, 1, "Each Copy|Origin");
+        d.push_back(Group("rotate", "Rotate", "Set",
+                          {G(), VD("rotation", {0, 0, 0}, -180, 180, "geometry"), local, pivot, sel}));
+        d.push_back(Group("scale", "Scale", "Set",
+                          {G(), VD("scale", {100, 100, 100}, 0, 200, "geometry"), local, pivot, sel}));
+        d.push_back(Group("move", "Move", "Set", {G(), V("position", "geometry"), sel}));
+        d.push_back(Group("fade", "Fade", "Set", {G(), F("opacity", 100, 0, 100, "geometry"), sel}));
     }
     // a Layer: still read by the Choose and an arrangement's geometry (Evaluator::Chosen, PlaceInput) until plan C
     d.push_back(Group("layer", "Layer", "Geometry", {I("layer", -1, -1, 8), I("count", 1, 1, 8)}));

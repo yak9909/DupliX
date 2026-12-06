@@ -310,39 +310,19 @@ bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why)
 // ---- the Rack (Rack design 2, 3) ----
 namespace {
 
-// a Set part: its Set node, the input its Expression feeds, the Expression's formula and inputs (Rack design 2.2:
-// each part is existing nodes; the Rack shows the Expression's inputs as the part's fields)
-struct SetTemplate {
-    const char* kind;
-    const char* set;
-    const char* input;
-    const char* formula;
-    std::vector<std::pair<const char*, double>> inputs;  // name, default
-    int space;
-};
-const std::vector<SetTemplate>& SetTemplates()
+constexpr const char* kSetGroups[] = {"rotate", "scale", "move", "fade", "align_outward"};
+
+bool IsSetGroupKind(const std::string& kind)
 {
-    static const std::vector<SetTemplate> t = {
-        {"rotate", "set_rotation", "rotation", "rotation * rot(x, y, z)", {{"x", 0}, {"y", 0}, {"z", 0}}, 0},
-        {"scale", "set_scale", "scale", "scale * (percent / 100)", {{"percent", 100}}, 0},
-        {"move", "set_position", "position", "world.position + vec(x, y, z)", {{"x", 0}, {"y", 0}, {"z", 0}}, 1},
-        {"fade", "set_opacity", "opacity", "opacity * (percent / 100)", {{"percent", 100}}, 0},
-    };
-    return t;
+    return std::find(std::begin(kSetGroups), std::end(kSetGroups), kind) != std::end(kSetGroups);
 }
+
 const char* const kPlacements[] = {"grid", "circle", "line", "polar", "sphere", "fibonacci", "point"};
 bool IsPlacement(const std::string& t)
 {
     for (const char* p : kPlacements)
         if (t == p) return true;
     return false;
-}
-
-std::string NormalFormula(const std::string& text)
-{
-    std::unique_ptr<Expr> e;
-    Diag d;
-    return ParseExpr(text, &e, &d) ? PrintExpr(*e) : text;
 }
 
 // the number of wires out of a node's output (any input: geometry or value)
@@ -359,10 +339,7 @@ int ValueUses(const Graph& g, uint32_t id)
 
 bool IsSetKind(const std::string& kind)
 {
-    if (kind == "assign" || kind == "align_outward") return true;
-    for (const SetTemplate& t : SetTemplates())
-        if (kind == t.kind) return true;
-    return false;
+    return kind == "assign" || IsSetGroupKind(kind);
 }
 
 // a formula in one written form, line by line ("name = expr\n" each)
@@ -497,30 +474,6 @@ bool FindLayerPart(const Graph& g, const Node& top, LayerNodes* ln)
     return true;
 }
 
-// the Set part a node is the main of (null: none); `pick`: the Pick feeding its selection input (0: none)
-const SetTemplate* SetPartOf(const Graph& g, const Node& n, uint32_t* expr, uint32_t* pick)
-{
-    for (const SetTemplate& t : SetTemplates()) {
-        if (n.type != t.set || n.level != "leaves" || n.space != t.space) continue;
-        const InputSlot* w = n.In("selection");
-        if (!w || HasAdapter(*w)) continue;
-        PickNodes pn;
-        if (w->link.from ? w->link.output != 0 || !FindPick(g, w->link.from, &pn) : !w->value.b()) continue;
-        *pick = w->link.from;
-        const InputSlot* v = n.In(t.input);
-        const Node* e = v && v->link.from ? g.Find(v->link.from) : nullptr;
-        if (!e || e->type != "expr" || v->link.output != 0 || ValueUses(g, e->id) != 1) continue;
-        if (NormalFormula(e->text) != NormalFormula(t.formula)) continue;
-        if (e->inputs.size() != t.inputs.size()) continue;
-        bool names = true;
-        for (const auto& in : t.inputs) names &= e->In(in.first) != nullptr;
-        if (!names) continue;
-        *expr = e->id;
-        return &t;
-    }
-    return nullptr;
-}
-
 const InputSlot* FirstGeo(const Graph& g, const Node& n)
 {
     const std::vector<std::string> geo = GeoInputs(g, n);
@@ -609,7 +562,7 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
     for (size_t i = from; i < seg.size(); i++) {
         const Node* n = g.Find(seg[i]);
         const bool free = !(shared && i == 0);
-        uint32_t e = 0, pick = 0;
+        uint32_t pick = 0;
         RackPart p;
         if (free && IsPlacement(n->type)) {
             p.kind = n->type, p.nodes = {n->id}, p.main = p.bottom = n->id;
@@ -618,7 +571,7 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
                 p.nodes = {n->id, o}, p.bottom = o;
                 i += 1;
             }
-        } else if (free && n->type == "align_outward") {
+        } else if (free && IsSetGroupKind(n->type)) {
             p.kind = n->type, p.nodes = {n->id}, p.main = p.bottom = n->id;
             const InputSlot* sel = n->In("selection");
             PickNodes pn;
@@ -626,8 +579,6 @@ std::vector<RackPart> PartsOf(const Graph& g, const std::vector<uint32_t>& seg, 
         } else if (AssignNodes an; free && AssignOf(g, *n, &an, &pick)) {
             p.kind = "assign", p.nodes = {n->id, an.table}, p.main = p.bottom = n->id, p.pick = pick;
             if (an.weights) p.nodes.push_back(an.weights);
-        } else if (const SetTemplate* st = free ? SetPartOf(g, *n, &e, &pick) : nullptr) {
-            p.kind = st->kind, p.nodes = {n->id, e}, p.main = p.bottom = n->id, p.expr = e, p.pick = pick;
         } else {
             if (!parts.empty() && parts.back().kind == "nodes") {
                 parts.back().nodes.push_back(n->id);
@@ -759,8 +710,7 @@ std::vector<RackPart> RackParts(const Graph& g, int chain)
 std::vector<std::string> RackAddKinds()
 {
     std::vector<std::string> r(std::begin(kPlacements), std::end(kPlacements));
-    for (const SetTemplate& t : SetTemplates()) r.push_back(t.kind);
-    r.push_back("align_outward");
+    r.insert(r.end(), std::begin(kSetGroups), std::end(kSetGroups));
     r.push_back("assign");
     return r;
 }
@@ -918,7 +868,7 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
         if (above.pick && at < (int)parts.size() && parts[at].pick == above.pick) into = above.pick;
         if (into) g.Find(set)->In("selection")->link = {into, 0};
     };
-    if (kind == "align_outward") {
+    if (IsSetGroupKind(kind)) {
         if (!before.from) return fail("put it under an arrangement");
         const uint32_t id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
         g.Find(id)->In("geometry")->link = before;
@@ -937,24 +887,6 @@ uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::
         const uint32_t t = AddNode(g, "index_table", UniqueKey(g, g.Find(set)->key + ".source"), x - 220, y + 60);
         g.Find(t)->text = "0";
         g.Find(set)->In("source")->link = {t, 0};
-        g.Find(consumer)->In(input)->link = {set, 0};
-        joinBracket(set);
-        Tidy(g, chain, picks);
-        return set;
-    }
-    for (const SetTemplate& t : SetTemplates()) {
-        if (kind != t.kind) continue;
-        if (!before.from) return fail("put it under an arrangement");
-        const uint32_t set = AddNode(g, t.set, UniqueKey(g, head + "_" + kind), x, y);
-        Node* sn = g.Find(set);
-        sn->level = "leaves", sn->space = t.space;
-        sn->In("geometry")->link = before;
-        const uint32_t e = AddNode(g, "expr", UniqueKey(g, sn->key + "." + t.input), x - 220, y + 60);
-        std::string w;
-        if (!SetFormula(g, e, t.formula, &w)) return fail(w);
-        for (const auto& in : t.inputs)
-            if (InputSlot* x = g.Find(e)->In(in.first)) x->value = Value::F(in.second);
-        g.Find(set)->In(t.input)->link = {e, 0};
         g.Find(consumer)->In(input)->link = {set, 0};
         joinBracket(set);
         Tidy(g, chain, picks);

@@ -402,3 +402,176 @@ TEST(circle_start_angle_refused)
         CHECK(!errors.empty() && errors.front().msg.find("no input") != std::string::npos);
     }
 }
+
+namespace {
+
+dxg::EvalResult SetGroupScene(const std::string& code)
+{
+    Graph g;
+    if (!Read(code, &g)) {
+        CHECK(false);
+        return {};
+    }
+    auto result = Evaluate(g, Ctx(false));
+    for (const std::string& w : result.warnings) std::printf("  warning: %s\n", w.c_str());
+    CHECK(result.warnings.empty());
+    return result;
+}
+
+void CheckPosition(const dxg::Element& e, Vec3 p)
+{
+    CHECK_NEAR(e.pos[0], p.x, 1e-9);
+    CHECK_NEAR(e.pos[1], p.y, 1e-9);
+    CHECK_NEAR(e.pos[2], p.z, 1e-9);
+}
+
+void CheckBasis(const dxg::Element& e, const Rot& r)
+{
+    for (int i = 0; i < 9; ++i) CHECK_NEAR(e.basis[i], r.m[i], 1e-9);
+}
+
+void CheckAxes(const dxg::Element& e, const Rot& r)
+{
+    for (int i = 0; i < 9; ++i) CHECK_NEAR(e.basis[i] * e.scale[i % 3], r.m[i], 1e-9);
+}
+
+}  // namespace
+
+TEST(rotate_group_parent_space)
+{
+    const auto scene = SetGroupScene("g = grid(3, 1) |> rotate(rotation: vec(0, 0, 90))\noutput(g)\n");
+    CHECK(scene.elements.size() == 3);
+    if (scene.elements.size() != 3) return;
+    for (int i = 0; i < 3; ++i) {
+        CheckPosition(scene.elements[i], {100.0 * (i - 1), 0, 0});
+        CheckBasis(scene.elements[i], RotXYZ(0, 0, 90));
+    }
+}
+
+TEST(rotate_group_local_space)
+{
+    const auto scene = SetGroupScene(
+        "g = points(1) |> set_rotation(rot(0, 90, 0)) |> rotate(rotation: vec(0, 0, 90), local: true)\n"
+        "output(g)\n");
+    CHECK(scene.elements.size() == 1);
+    if (scene.elements.size() == 1) CheckBasis(scene.elements[0], RotXYZ(0, 90, 0) * RotXYZ(0, 0, 90));
+}
+
+TEST(rotate_group_pivot_origin)
+{
+    const Vec3 p{100, 0, 0};
+    const Rot turn = RotXYZ(0, 0, 90);
+    auto scene = SetGroupScene(
+        "g = points(1) |> set_position(vec(100, 0, 0)) |> rotate(rotation: vec(0, 0, 90), pivot: 1, selection: position.x > 50)\n"
+        "output(g)\n");
+    CHECK(scene.elements.size() == 1);
+    if (scene.elements.size() == 1) {
+        CheckPosition(scene.elements[0], turn * p);
+        CheckBasis(scene.elements[0], turn);
+    }
+    const Rot own = RotXYZ(0, 90, 0);
+    scene = SetGroupScene(
+        "g = points(1) |> set_position(vec(100, 0, 0)) |> set_rotation(rot(0, 90, 0)) "
+        "|> rotate(rotation: vec(0, 0, 90), local: true, pivot: 1)\noutput(g)\n");
+    CHECK(scene.elements.size() == 1);
+    if (scene.elements.size() == 1) {
+        CheckPosition(scene.elements[0], own * turn * Inverse(own) * p);
+        CheckBasis(scene.elements[0], own * turn);
+    }
+}
+
+TEST(scale_group_percent)
+{
+    for (const char* local : {"false", "true"}) {
+        const auto scene = SetGroupScene(
+            std::string("g = grid(3, 1) |> scale(scale: vec(200, 200, 200), local: ") + local + ")\noutput(g)\n");
+        CHECK(scene.elements.size() == 3);
+        if (scene.elements.size() != 3) continue;
+        for (int i = 0; i < 3; ++i) {
+            CheckPosition(scene.elements[i], {100.0 * (i - 1), 0, 0});
+            for (double axis : scene.elements[i].scale) CHECK_NEAR(axis, 2, 1e-9);
+        }
+    }
+}
+
+TEST(scale_group_parent_axes)
+{
+    const Rot own = RotXYZ(0, 0, 90), stretch{{2, 0, 0, 0, 1, 0, 0, 0, 1}};
+    for (bool local : {false, true}) {
+        const auto scene = SetGroupScene(
+            std::string("g = points(1) |> set_rotation(rot(0, 0, 90)) |> set_scale(scale) |> scale(vec(200, 100, 100), local: ") +
+            (local ? "true" : "false") + ")\noutput(g)\n");
+        CHECK(scene.elements.size() == 1);
+        if (scene.elements.size() == 1) CheckAxes(scene.elements[0], local ? own * stretch : stretch * own);
+    }
+}
+
+TEST(scale_group_pivot_origin)
+{
+    const auto scene = SetGroupScene(
+        "g = points(1) |> set_position(vec(100, 0, 0)) |> scale(vec(200, 200, 200), pivot: 1)\noutput(g)\n");
+    CHECK(scene.elements.size() == 1);
+    if (scene.elements.size() != 1) return;
+    CheckPosition(scene.elements[0], {200, 0, 0});
+    for (double axis : scene.elements[0].scale) CHECK_NEAR(axis, 2, 1e-9);
+}
+
+TEST(groups_match_v1_parts)
+{
+    const std::string start =
+        "g = grid(3, 1) |> set_rotation(rot(20, 40, 10)) |> set_scale(vec(0.8, 1.2, 0.5)) |> set_opacity(0.75)\n";
+    const auto expected = SetGroupScene(start +
+        "s = g |> set_rotation(rotation * rot(15, 20, -25), level: leaves) "
+        "|> set_scale(scale * (160 / 100), level: leaves) "
+        "|> set_position(world.position + vec(20, 30, -10), space: world, level: leaves) "
+        "|> set_opacity(opacity * (80 / 100), level: leaves)\noutput(s)\n");
+    CHECK(expected.elements.size() == 3);
+    for (const char* local : {"true", "false"}) {
+        const auto actual = SetGroupScene(start +
+            "s = g |> rotate(vec(15, 20, -25), local: true) |> scale(vec(160, 160, 160), local: " + local +
+            ") |> move(vec(20, 30, -10)) |> fade(80)\noutput(s)\n");
+        CHECK(actual.elements.size() == expected.elements.size());
+        if (actual.elements.size() != expected.elements.size()) continue;
+        for (size_t i = 0; i < actual.elements.size(); ++i) {
+            const auto& a = actual.elements[i];
+            const auto& e = expected.elements[i];
+            CHECK(a.id == e.id && a.source == e.source);
+            CheckPosition(a, {e.pos[0], e.pos[1], e.pos[2]});
+            CHECK_NEAR(a.opacity, e.opacity, 1e-9);
+            for (int j = 0; j < 9; ++j)
+                CHECK_NEAR(a.basis[j] * a.scale[j % 3], e.basis[j] * e.scale[j % 3], 1e-9);
+        }
+    }
+}
+
+TEST(groups_take_level)
+{
+    const std::string start = "g = circle#ring(count: 3) |> grid#layout(2, 1)\n";
+    const auto base = SetGroupScene(start + "output(g)\n");
+    const auto rotated = SetGroupScene(start + "p = g |> rotate(vec(0, 0, 90), level: ring)\noutput(p)\n");
+    CHECK(rotated.elements.size() == 6 && rotated.elements.size() == base.elements.size());
+    if (rotated.elements.size() != base.elements.size()) return;
+    for (size_t i = 0; i < rotated.elements.size(); ++i) {
+        const auto& p = base.elements[i].pos;
+        CheckPosition(rotated.elements[i], {p[0], p[1], p[2]});
+        CheckBasis(rotated.elements[i], RotXYZ(0, 0, 90));
+    }
+}
+
+TEST(rotmath_renamed)
+{
+    Graph g;
+    const uint32_t id = AddNodeAt(g, "rotmath", 0, 0);
+    CHECK(id != 0);
+    if (id) {
+        CHECK(SetMathOp(g, id, "rot", nullptr));
+        const std::string saved = Serialize(g);
+        CHECK(saved.find(" rotmath ") != std::string::npos);
+        Graph back;
+        CHECK(Parse(saved, &back));
+        CHECK(back.Find(id) && back.Find(id)->type == "rotmath" && back.Find(id)->text == "rot");
+    }
+    Graph old;
+    CHECK(!Parse("DupliX graph 9\nnextid 2\nnode 1 rotate 0 0 r op=rot\n", &old));
+    CHECK(!Parse("DupliX graph " + std::to_string(kFormatVersion) + "\nnode 1 rotate 0 0 r op=rot\n", &old));
+}

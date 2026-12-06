@@ -938,17 +938,6 @@ std::string PartTitle(const dx5::Graph& g, const dx5::RackPart& p)
     return d ? d->label : p.kind;
 }
 
-// a Set part's field (its Expression's input) as the rack names it
-std::string SetFieldLabel(const std::string& kind, const std::string& in)
-{
-    const std::string axis = in.size() == 1 ? std::string(1, (char)std::toupper((unsigned char)in[0])) : in;
-    if (kind == "rotate") return "Rotation " + axis;
-    if (kind == "move") return axis;
-    if (kind == "scale") return "Scale %";
-    if (kind == "fade") return "Opacity %";
-    return in;
-}
-
 // the rows of a Layer or Assign Layers part
 bool RackSpecOf(const dx5::Graph& g, int chain, int part, const std::string& kind, dx5::RackLayerSpec* s)
 {
@@ -1140,22 +1129,18 @@ void PaintRack(HDC dc)
                 hit(r, SHit::ResetSimple, p.main, -1, -1, i);
             }
             y += kSInH;
-        } else if (p.expr) {
-            // a Set part: its Expression's inputs are its fields
-            const dx5::Node* e = g.Find(p.expr);
-            for (int k = 0; e && k < (int)e->inputs.size(); k++) {
-                const dx5::RackValue v = dx5::RackValueOf(g, e->id, e->inputs[k].name, -1, ctx);
-                const RECT r = field(SetFieldLabel(p.kind, e->inputs[k].name), v);
-                hit(r, v.formula ? SHit::Expr : SHit::Value, e->id, k, -1, i);
-                y += kSInH;
-            }
         } else if (main && p.kind != "assign") {
             // A group's inputs (a row per vector component), followed by an arrangement's rotation.
             for (int k : RackInputs(*main)) {
                 const bool vec = VecRows(*main, k);
                 for (int ax = vec ? 0 : -1; ax < (vec ? VecDims(*main, k) : 0); ax++) {
-                    const dx5::RackValue v = dx5::RackValueOf(g, main->id, main->inputs[k].name, ax, ctx);
-                    const std::string label = ShownName(*main, k) + (ax >= 0 ? std::string(" ") + char('X' + ax) : "");
+                    const dx5::InputSlot& input = main->inputs[k];
+                    dx5::RackValue v = dx5::RackValueOf(g, main->id, input.name, ax, ctx);
+                    const dx5::InputDef* def = InDef(*main, input.name);
+                    if (def && !def->choices.empty() && !input.link.from) v.text = ConstText(*main, input);
+                    std::string label = ShownName(*main, k) + (ax >= 0 ? std::string(" ") + char('X' + ax) : "");
+                    if ((p.kind == "scale" && input.name == "scale") || (p.kind == "fade" && input.name == "opacity"))
+                        label += " %";
                     const RECT r = field(label, v);
                     hit(r, v.formula ? (v.field ? SHit::OpenNodes : SHit::Expr) : SHit::Value, main->id, k, ax, i);
                     y += kSInH;
@@ -3200,6 +3185,8 @@ void RackEditDone(RackEdit e, const std::string& text)
     Redraw();
 }
 
+void ValueMenu(POINT client, uint32_t node, int index, int axis, const RECT* at);
+
 void RackClick(POINT p)
 {
     const RackHit* h = RackHitAt(p);
@@ -3230,7 +3217,11 @@ void RackClick(POINT p)
     case SHit::AddEnd: return RackAddMenu(p, -1);
     case SHit::Value: {
         const dx5::Node* n = g.Find(hit.node);
-        if (n) BeginValueEditAt(*n, hit.input, hit.r, g_win.font, hit.axis);
+        if (!n || hit.input < 0 || hit.input >= (int)n->inputs.size()) return;
+        const dx5::InputDef* def = InDef(*n, n->inputs[hit.input].name);
+        if (def && !def->choices.empty())
+            return ValueMenu({hit.r.left, hit.r.bottom + 1}, hit.node, hit.input, hit.axis, &hit.r);
+        BeginValueEditAt(*n, hit.input, hit.r, g_win.font, hit.axis);
         return;
     }
     case SHit::Expr: {

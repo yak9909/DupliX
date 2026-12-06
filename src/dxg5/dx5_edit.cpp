@@ -26,7 +26,7 @@ bool Num(const std::string& s, double* v)
 
 bool IsReaderName(const std::string& t)
 {
-    static const char* r[] = {"position", "rotation", "scale", "opacity", "source", "visible", "weight",
+    static const char* r[] = {"position", "rotation", "read_scale", "opacity", "source", "visible", "weight",
                               "index",    "id",       "count", "time",    "seed", "conv", "world_position", "world_rotation", "world_scale",
                               "read_pick"};
     for (const char* x : r)
@@ -1211,8 +1211,9 @@ bool ExpandExpression(Graph& g, uint32_t exprNode)
                 out->link = {MacroNode(g, kind, k, ex.x - 180.0 * (depth + 1), ex.y), 0};
                 return true;
             }
-            const uint32_t id = node(IsReaderName(x.text) ? x.text : "attr");
-            if (!IsReaderName(x.text)) g.Find(id)->text = x.text;
+            const std::string reader = x.text == "scale" ? "read_scale" : x.text;
+            const uint32_t id = node(IsReaderName(reader) ? reader : "attr");
+            if (!IsReaderName(reader)) g.Find(id)->text = x.text;
             out->link = {id, 0};
             return true;
         }
@@ -1342,7 +1343,7 @@ bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
             return "vec(" + slot(*n.In("x")) + ", " + slot(*n.In("y")) + ", " + slot(*n.In("z")) + ")";
         if (t == "separate_xyz")
             return "(" + slot(*n.In("vector")) + ")." + char('x' + output);
-        if (IsReaderName(t)) return t;
+        if (IsReaderName(t)) return t == "read_scale" ? "scale" : t;
         // a named attribute is read as attr("...") in a formula (design v5 16 4)
         if (t == "attr") return n.text.rfind("parent.", 0) == 0 ? n.text : "attr(\"" + n.text + "\")";
         if (t == "random") {
