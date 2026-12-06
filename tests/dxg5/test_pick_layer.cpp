@@ -262,3 +262,29 @@ TEST(set_layer_selection)
     CHECK(WriteSelection(g, Id(g, "s"), sel));
     CHECK(Sources(g) == "2 0 0 0");
 }
+
+TEST(set_layer_not_the_shape)
+{
+    // set_source values the Set Layer would not write itself read as not a Set Layer (a formula), so a rack edit
+    // never rewrites them silently
+    SetLayerSpec back;
+    for (const char* v : {"index_table(\"0 0.5\")", "index_table(\"0 9\")", "index_table(\"0 1\", index: index * 2)",
+                          "index_table(\"0 1\", index: weighted_random(\"3 1\", keys: \"16 0\", rows: \"1 2\", seed: 7))",
+                          "index_table(\"0 1\", index: weighted_random(\"3 1\", rows: \"1 3\", seed: 7))",
+                          "index_table(\"0 1\", index: weighted_random(\"3 1\", seed: 7))"}) {
+        Graph g;
+        CHECK(Code(&g, std::string("a = points(4)\ns = a |> set_source(") + v + ")\noutput(s)\n"));
+        CHECK(!ReadSetLayer(g, Id(g, "s"), &back));
+        if (ReadSetLayer(g, Id(g, "s"), &back)) std::printf("  read: %s\n", v);
+    }
+    // what it writes reads
+    Graph g;
+    CHECK(Code(&g, "a = points(4)\ns = a |> set_source(0)\noutput(s)\n"));
+    SetLayerSpec s;
+    s.random = true, s.seed = 3, s.rows = {{1, 2}, {-1, 1}, {4, 0}};
+    CHECK(WriteSetLayer(g, Id(g, "s"), s));
+    CHECK(ReadSetLayer(g, Id(g, "s"), &back) && back.rows.size() == 3 && back.rows[1].layer == -1 && back.rows[2].n == 0);
+    Graph h;
+    CHECK(Code(&h, GraphToCode(g)));
+    CHECK(ReadSetLayer(h, Id(h, "s"), &back) && back.seed == 3);
+}

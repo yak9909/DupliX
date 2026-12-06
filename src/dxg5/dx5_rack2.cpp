@@ -858,6 +858,31 @@ std::string PickLayerOverride(const Graph& g, uint32_t pickNode)
     return "";
 }
 
+namespace {
+// the texts WriteSetLayer writes for a spec: the table's, and (Random) the weighted_random's. False: not writable.
+bool SetLayerTexts(const SetLayerSpec& spec, std::string* table, std::string* random)
+{
+    std::vector<double> t, chances;
+    std::string rows;
+    if (spec.rows.empty()) return false;
+    for (const SetLayerRow& r : spec.rows) {
+        if (r.layer != -1 && (r.layer < 1 || r.layer > kNumLayers)) return false;
+        if (spec.random) {
+            if (r.n < 0) return false;
+            t.push_back(r.layer < 1 ? -1 : r.layer - 1);
+            chances.push_back(r.n);
+            rows += (rows.empty() ? "" : " ") + std::to_string(r.layer < 1 ? 0 : r.layer);
+        } else {
+            if (r.n < 1 || r.n != std::floor(r.n)) return false;
+            for (int k = 0; k < (int)r.n; k++) t.push_back(r.layer < 1 ? -1 : r.layer - 1);
+        }
+    }
+    *table = Joined(t);
+    *random = spec.random ? WithTextPart(Joined(chances), "rows", rows) : "";
+    return true;
+}
+}  // namespace
+
 bool ReadSetLayer(const Graph& g, uint32_t setSource, SetLayerSpec* out)
 {
     const Node* s = g.Find(setSource);
@@ -867,16 +892,17 @@ bool ReadSetLayer(const Graph& g, uint32_t setSource, SetLayerSpec* out)
     const std::vector<double> table = NumbersOf(MainText(t->text));
     SetLayerSpec r;
     const InputSlot* ix = t->In("index");
-    if (ix && ix->link.from) {
-        const Node* w = From(g, ix);
-        if (!w || w->type != "weighted_random" || !ConstInt(*w, "seed", &r.seed)) return false;
+    const Node* w = nullptr;
+    int offset = 0;
+    if (!ConstInt(*t, "offset", &offset)) return false;
+    if (ix && (ix->link.from || HasAdapter(*ix))) {
+        w = From(g, ix);
+        if (!w || w->type != "weighted_random" || !ConstInt(*w, "seed", &r.seed) || offset != 0) return false;
         const std::vector<double> chances = NumbersOf(MainText(w->text));
         if (chances.size() != table.size()) return false;
         r.random = true;
         for (size_t i = 0; i < table.size(); i++) r.rows.push_back({table[i] < 0 ? -1 : (int)table[i] + 1, chances[i]});
     } else {
-        int offset = 0;
-        if (!ConstInt(*t, "offset", &offset)) return false;
         r.start = offset + 1;
         for (double x : table) {
             const int layer = x < 0 ? -1 : (int)x + 1;
@@ -884,6 +910,9 @@ bool ReadSetLayer(const Graph& g, uint32_t setSource, SetLayerSpec* out)
             else r.rows.push_back({layer, 1});
         }
     }
+    // the shape: what this spec writes is what is there
+    std::string tt, wt;
+    if (!SetLayerTexts(r, &tt, &wt) || tt != t->text || (w && wt != w->text)) return false;
     *out = r;
     return true;
 }
@@ -891,19 +920,8 @@ bool ReadSetLayer(const Graph& g, uint32_t setSource, SetLayerSpec* out)
 bool WriteSetLayer(Graph& g, uint32_t setSource, const SetLayerSpec& spec)
 {
     Node* s = g.Find(setSource);
-    if (!s || s->type != "set_source" || spec.rows.empty()) return false;
-    std::vector<double> table, chances;
-    std::string rows;
-    for (const SetLayerRow& r : spec.rows) {
-        if (r.layer != -1 && (r.layer < 1 || r.layer > kNumLayers)) return false;
-        if (spec.random) {
-            table.push_back(r.layer < 1 ? -1 : r.layer - 1);
-            chances.push_back(std::max(0.0, r.n));
-            rows += (rows.empty() ? "" : " ") + std::to_string(r.layer < 1 ? 0 : r.layer);
-        } else {
-            for (int k = 0; k < std::max(1, (int)std::llround(r.n)); k++) table.push_back(r.layer < 1 ? -1 : r.layer - 1);
-        }
-    }
+    std::string tableText, randomText;
+    if (!s || s->type != "set_source" || !SetLayerTexts(spec, &tableText, &randomText)) return false;
     const std::string key = s->key;
     if (const uint32_t old = s->In("source")->link.from) {
         const std::vector<uint32_t> block = Block(g, old);
@@ -917,10 +935,10 @@ bool WriteSetLayer(Graph& g, uint32_t setSource, const SetLayerSpec& spec)
     s = g.Find(setSource);
     const double x = s->x - 240, y = s->y + 90;
     const uint32_t t = AddNode(g, "index_table", UniqueKey(g, key + ".source"), x, y);
-    g.Find(t)->text = Joined(table);
+    g.Find(t)->text = tableText;
     if (spec.random) {
         const uint32_t w = AddNode(g, "weighted_random", UniqueKey(g, key + ".source.index"), x - 220, y);
-        g.Find(w)->text = WithTextPart(Joined(chances), "rows", rows);
+        g.Find(w)->text = randomText;
         g.Find(w)->In("seed")->value = Value::I(spec.seed);
         g.Find(t)->In("index")->link = {w, 0};
     } else {
