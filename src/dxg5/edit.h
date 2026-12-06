@@ -169,128 +169,14 @@ Vec3 Float3MacroDefault(int k);
 // <n> is an alias, a key or a node id; inputs use current socket names. '#' starts a comment.
 bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error);
 
-// ---- the rack view (design v5 14; dx5_rack.cpp) ----
-// A row is one G -> G function; top to bottom is the |> chain (the top row acts first). A node with more than one
-// geometry input (Merge, Place) has its first input's chain above it and each further input's chain under it,
-// indented (a branch).
-struct RackRow {
-    uint32_t node = 0;
-    int depth = 0;               // indent (branches of a node with more than one geometry input)
-    bool collapsedGraph = false; // the part from here up is not a tree (an output used twice): one row that opens the node view
-    uint32_t branchOf = 0;       // the first row of a branch: the node it feeds, and its input
-    std::string branchInput;
-};
-// From the Output up its geometry inputs, upstream first; the Output is the last row. Empty when there is no Output.
-std::vector<RackRow> RackRows(const Graph& g);
-// The types "+ Add" offers: a geometry in its first geometry input, one output, a geometry (Set nodes, Delete,
-// Repeat, the built-in groups with an geometry input, the user's such groups).
-std::vector<std::string> RackAddTypes(const Graph& g);
-// A node of `type` put into `input` of `consumer` (it takes what fed that input; its first geometry input is fed with
-// it). Its key follows the chain's head (design v5 14: <head>_<type>). Returns its id, or 0 (why).
-uint32_t RackInsertInto(Graph& g, uint32_t consumer, const std::string& input, const std::string& type, std::string* why);
-// The same, right after `node` (into the one input its output feeds).
-uint32_t RackInsertAfter(Graph& g, uint32_t node, const std::string& type, std::string* why);
-// The row taken out: what fed its first geometry input now feeds where its output went (the Output cannot go).
-bool RackRemove(Graph& g, uint32_t node, std::string* why);
-// The row swapped with the one above (dir -1) or below (dir +1) in its chain.
-bool RackMove(Graph& g, uint32_t node, int dir, std::string* why);
-// "On:" (design v5 20.4.1): does the node take a level (Set nodes, Store, Capture, Delete, Each)?
-bool TakesLevel(const Graph& g, const Node& n);
+// The Nodes view uses these labels for the upstream Merge choices of Pick Layer's From socket.
 struct RackLevel {
-    std::string ref;    // "" (Auto: the outermost), "leaves", or a placement's key
-    std::string label;  // "Auto (Grid)", "Grid", "Each copy"
+    std::string ref;
+    std::string label;
 };
-// The node's choices: Auto, the placements upstream (outermost first), Each copy.
 std::vector<RackLevel> RackLevels(const Graph& g, uint32_t node, bool pickFrom = false);
-// What the node's "On:" shows ("Auto (Grid)", "Grid", "Each copy"; "? <ref>" when the ref is not upstream).
 std::string RackLevelLabel(const Graph& g, uint32_t node, bool pickFrom = false);
-bool SetLevel(Graph& g, uint32_t node, const std::string& ref, std::string* why);
 
-// ---- the Rack (Rack design 2, 3): duplications in a list, each a column of parts built from existing nodes ----
-// A duplication: a chain of geometry nodes ending in the Merge before the Output (one per Merge input, a..z), or the
-// whole chain when there is no Merge. Its name: the label on its top node, else "<arrangement> of <source>".
-struct RackChain {
-    uint32_t last = 0;   // its bottom node
-    uint32_t into = 0;   // what it feeds (the Merge, or the Output) ...
-    std::string input;   // ... through this input
-    std::string name;
-    bool named = false;  // the user named it
-};
-std::vector<RackChain> RackChains(const Graph& g);
-// A part: a fixed pattern of nodes (Rack design 3.2), found top to bottom; nodes that match no pattern are one
-// "nodes" part. "layer" (the source) is first in a duplication: with nothing in the top arrangement's geometry, This Layer.
-struct RackPart {
-    std::string kind;            // layer, grid, circle, line, polar, sphere, fibonacci, point, rotate, scale, move, fade, assign, pick, nodes
-    std::vector<uint32_t> nodes; // every node of the part (top to bottom)
-    uint32_t main = 0;           // the node the part shows: the arrangement, the Set node
-    int bracket = 0;             // inside a Pick's bracket: 1 first, 2 inside, 3 last, 4 the only one
-    uint32_t pick = 0;           // a Set part in a bracket: the Pick's Expression (feeds its selection input); a "pick" part: 0
-    uint32_t bottom = 0;         // the part's last node on the chain (an arrangement's folded orbit; 0: a pick or the layer)
-};
-// The parts of duplication `chain` (index into RackChains), or of the Merge (-1: what acts on them all).
-std::vector<RackPart> RackParts(const Graph& g, int chain);
-// What "+" offers (the parts' kinds, Rack design 2.2).
-std::vector<std::string> RackAddKinds();
-// A part of `kind` put before part `at` (-1: at the bottom). Its nodes' keys follow the chain (<head>_<kind>).
-// Returns its main node, or 0 (why).
-uint32_t RackAddPart(Graph& g, int chain, int at, const std::string& kind, std::string* why);
-// The part taken out (its nodes go; what fed it feeds what it fed). The layer stays.
-bool RackRemovePart(Graph& g, int chain, int part, std::string* why);
-// The part swapped with the one above (dir -1) or below (+1). The layer stays first.
-bool RackMovePart(Graph& g, int chain, int part, int dir, std::string* why);
-// A new duplication (This Layer and a Grid) into the Merge (made when there is none). Returns its index.
-int RackAddChain(Graph& g);
-bool RackSetChainName(Graph& g, int chain, const std::string& name);
-
-// ---- Orbit and Pick (Rack design 3, 2.5) ----
-// The orbit folded into a placement (Rack design 3): right after it, no Selection, its level default or the
-// placement's. 0: none. (Plan C's rack uses it too.)
-uint32_t FoldedOrbit(const Graph& g, uint32_t placement);
-// Sets one axis (0..2) of the folded orbit's rotation; adds the orbit right after the placement when there is none
-// (key <head>_orbit). Never removes it here (plan C: on release, when all three are constant 0).
-bool RackSetOrbit(Graph& g, uint32_t placement, int axis, double degrees);
-// A Pick: an Index (level: the nearest arrangement above) into an Expression whose Bool feeds the selection input of the Set
-// parts under it, up to the next arrangement, Pick or other part (the bracket). "+ Pick" with no Set part under it
-// is refused; a Pick does not move; taking it out frees its parts. Moving a Set part across the Pick takes it in or
-// out; a part's place decides its bracket.
-struct RackPick {
-    int mode = 0;       // 0 Every N (a = N, b = start), 1 Random % (a = percent, seed), 2 First N (a), 3 Range (a..b)
-    double a = 2, b = 0;
-    uint64_t seed = 0;
-};
-bool RackSetPick(Graph& g, int chain, int part, const RackPick& pick);
-bool RackPickOf(const Graph& g, int chain, int part, RackPick* pick);
-// The unit a Pick counts: "copy" when the nearest arrangement above holds the layer itself, else that arrangement's
-// content ("ring" for a Circle's, "grid" for a Grid's ...).
-std::string RackUnitNoun(const Graph& g, int chain, int part);
-
-// ---- the Layer part (Rack design 4.5): the source at the top of a duplication ----
-// v1: only This Layer (nothing in geometry) now; its layers were a Choose, which is gone. The new rack's Layers is
-// rack2.h (plan C Task 6); the v1 rack goes in Task 9.
-struct RackLayerRow {
-    int layer = -1;  // -1 This Layer, 1..8
-    double n = 1;    // In sequence: how many in a row (x); Random: Chance
-    int key = -1;    // Random: the row's key, kept when other rows go or come; -1: the next free one
-};
-struct RackLayerSpec {
-    bool random = false;
-    int start = 1;  // In sequence: the copy the order starts at (1-based; the table's offset + 1)
-    int seed = 0;   // Random
-    std::vector<RackLayerRow> rows;  // empty, or one This Layer x 1: no nodes (the geometry empty)
-};
-// False when the top is not a Layer part (other nodes there: a "nodes" part).
-bool RackLayer(const Graph& g, int chain, RackLayerSpec* out);
-// True only for This Layer (no rows, or one This Layer x 1), which is what the part is; other rows are refused.
-bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec);
-// The order's first round and the next one's start as 1-based layer numbers: "1 1 2 3 3 3 │ 1 1 2 …" ("" Random).
-std::string RackLayerPreview(const RackLayerSpec& spec, int copies);
-// Refused (false): it made a Choose of the Layer nodes a "nodes" top reads.
-bool RackResetToSimple(Graph& g, int chain);
-// The Assign Layers part (Rack design 4.5.1, kind "assign"): a Set Source on the leaves under an arrangement, from an
-// Index Table of layer numbers (In sequence: the copy's number; Random: its index from a Weighted Random). It picks
-// the layer of every copy made so far: its place in the rack decides the unit. The same rows as the Layer part.
-bool RackAssign(const Graph& g, int chain, int part, RackLayerSpec* out);
-bool RackSetAssign(Graph& g, int chain, int part, const RackLayerSpec& spec);
 
 // ---- the values' fields (Rack design 2.3) ----
 struct RackValue {

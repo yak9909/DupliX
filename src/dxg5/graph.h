@@ -97,7 +97,7 @@ struct Node {
     std::string level;
     std::string from;       // Set Pick: the merge that supplied its candidates
     int space = 0;            // Set nodes: 0 = the parent's coordinates, 1 = world (design v5 20.4.2)
-    std::string label;        // the name the user gave a Rack duplication, on its top node (Rack design 2.1)
+    std::string label;        // code note, and the first such Label in a rack chain is its name
 
     InputSlot* In(const std::string& name);
     const InputSlot* In(const std::string& name) const;

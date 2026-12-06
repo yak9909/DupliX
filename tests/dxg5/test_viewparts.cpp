@@ -1,5 +1,6 @@
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
+#include "dxg5/rack2.h"
 #include "dxg5/viewparts.h"
 #include "test.h"
 
@@ -609,12 +610,12 @@ TEST(code_text_unchanged_by_parts)
 {
     Graph g = DefaultPreset().graph;
     const std::string code = GraphToCode(g);
-    const auto chains = RackChains(g);
+    const auto chains = RackModel(g);
     const uint32_t via = AddVia(g, g.FindKey("s")->In("geometry")->link);
     const uint32_t frame = AddFrame(g, {"g", "s"});
     g.FindFrame(frame)->reroutes = {via};
     CHECK(GraphToCode(g) == code);
-    const auto withParts = RackChains(g);
+    const auto withParts = RackModel(g);
     CHECK(withParts.size() == chains.size());
     for (size_t i = 0; i < chains.size() && i < withParts.size(); ++i)
         CHECK(withParts[i].name == chains[i].name);

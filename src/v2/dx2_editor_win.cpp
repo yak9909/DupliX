@@ -1003,19 +1003,6 @@ constexpr COLORREF kRackBox = RGB(22, 22, 24), kRackFormulaBox = RGB(48, 48, 56)
 
 int TextW(HDC dc, const std::string& s);
 
-// An input's name when its definition has no label, as a display name: "count_x" -> "Count X" (09 "表示名")
-std::string RackLabel(const std::string& s)
-{
-    std::string out;
-    bool start = true;
-    for (char ch : s) {
-        if (ch == '_') ch = ' ';
-        out += start && ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
-        start = ch == ' ';
-    }
-    return out;
-}
-
 // Flatten's `levels: outer..inner` by the placements' names: "Circle to Grid" (08 "ユニットの一覧")
 std::string RackLevelsText(const dx5::Graph& graph, const std::string& levels)
 {
@@ -1341,7 +1328,7 @@ void RackPainter::FieldRows(const dx5::Graph& graph, const dx5::Node& n, const d
         if (f.axis >= 0 && def && f.axis >= def->dims) continue;
         auto v = dx5::RackValueOf(graph, id, f.input, f.axis, ctx);
         if (editable && def && !def->choices.empty() && !in->link.from) v.text = ConstText(n, *in);
-        std::string label = RackLabel(f.label);
+        std::string label = f.label;
         if (f.axis >= 0) label += std::string(" ") + char('X' + f.axis);
         if ((n.type == "scale" && f.input == "scale") || (n.type == "fade" && f.input == "opacity")) label += " %";
         if (v.formula && !v.field) v.text += "  ƒ";
@@ -4689,10 +4676,6 @@ void TestStep(const std::string& line)
             if (dx5::IsMacro3(kind)) t += ", " + NumText(a[1]) + ", " + NumText(a[2]);
         }
         Check(t == Rest(line, 3), line + " (it is " + t + ")");
-    } else if (c == "expect-level") {
-        const dx5::Node* n = w.size() > 2 ? NodeByKey(w[1]) : nullptr;
-        const std::string lv = n ? (n->level.empty() ? "auto" : n->level) : "(no node)";
-        Check(lv == Rest(line, 2), line + " (it is " + lv + ")");
     } else if (c == "point" && w.size() >= 3 && w[1] == "frame-title") {
         const auto& frames = G().frames;
         const std::string name = Rest(line, 2);

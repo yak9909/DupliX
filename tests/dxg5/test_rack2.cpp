@@ -15,6 +15,24 @@ using namespace dx5;
 
 namespace {
 
+EvalContext CtxS()
+{
+    EvalContext c;
+    c.macro = [](int k, double) { return MacroDefault(k); };
+    c.intMacro = [](int k, double) { return IntMacroDefault(k); };
+    return c;
+}
+
+const char* kGrid = "g = grid(count_x: 3, count_y: 2, spacing_x: 100, spacing_y: 100)\noutput(g)\n";
+
+// Ignore nextid when checking that removing units restores the graph.
+std::string Stored(const Graph& g)
+{
+    std::string s = Serialize(g);
+    const size_t start = s.find("nextid ");
+    return start == std::string::npos ? s : s.erase(start, s.find('\n', start) - start + 1);
+}
+
 bool Code(Graph* g, const std::string& code)
 {
     std::vector<Diag> errs, notes;
@@ -204,6 +222,10 @@ TEST(rack_model_shared_middle)
     std::printf("  %s\n", Model(g).c_str());
     const auto chains = RackModel(g);
     CHECK(chains.size() == 4 && Units(chains[0].units) == "Text(x) Fade" && Units(chains[1].units) == "Text(x) Rotate");
+    const std::string before = Serialize(g);
+    CHECK(!RackRemoveUnit(g, 0, 0, nullptr));
+    CHECK(!RackCanDrop(g, 0, 0, 2));
+    CHECK(Serialize(g) == before);
     // the same two lanes straight into the Output: one chain with a Merge unit
     Graph h;
     CHECK(Code(&h, "x = grid(count_x: 2, count_y: 1)\na = x |> fade(opacity: 50)\nb = x |> rotate(rotation: vec(0, 0, 30))\nm = merge(a, b)\noutput(m)\n"));
@@ -252,6 +274,155 @@ bool RoundTrips(const Graph& g)
     return GraphToCode(back) == code;
 }
 }  // namespace
+
+TEST(rack_value_of)
+{
+    Graph g;
+    CHECK(Code(&g, "s = m3 / 100\nf = (e) => e.index * 15\ng = grid(count_x: 5, count_y: i1, spacing_x: s, spacing_y: f)\noutput(g)\n"));
+    if (!g.FindKey("g")) {
+        std::printf("  no g:\n%s", GraphToCode(g).c_str());
+        return;
+    }
+    g.macros[2].name = "Spread";
+    EvalContext c = CtxS();
+    c.macro = [](int k, double) { return k == 2 ? 50.0 : MacroDefault(k); };
+    const uint32_t grid = g.FindKey("g")->id;
+    // a constant
+    RackValue v = RackValueOf(g, grid, "count_x", -1, c);
+    CHECK(v.text == "5" && !v.macro && !v.formula && v.editable);
+    // an Int Macro (I1, 5 by default): its value, its colour's number, its name (M-style when it has none)
+    v = RackValueOf(g, grid, "count_y", -1, c);
+    CHECK(v.text == "5" && v.macro == 101 && v.name == "I1" && !v.formula);
+    // a formula of one macro: its value, the macro's colour, the formula with the macro's name
+    v = RackValueOf(g, grid, "spacing_x", -1, c);
+    CHECK(v.text == "0.5" && v.formula && !v.field && !v.editable && v.macro == 3 && v.name == "Spread");
+    const Node* f = g.Find(g.FindKey("g")->In("spacing_x")->link.from);
+    CHECK(f && f->type == "expr" && RackFormulaShown(g, f->id) == "Spread / 100");
+    // a formula that differs per copy
+    v = RackValueOf(g, grid, "spacing_y", -1, c);
+    CHECK(v.field && v.text == "\xC6\x92 index * 15" && !v.macro);
+    std::printf("  %s | %s\n", RackValueOf(g, grid, "spacing_x", -1, c).text.c_str(), v.text.c_str());
+    // the colours: fixed by number, 8 of them
+    CHECK(MacroColour(1) == MacroColour(9) && MacroColour(1) != MacroColour(2) && MacroColour(101) == MacroColour(1));
+}
+
+TEST(rack_value_typed)
+{
+    // Rack design 2.6: a field takes a number, a macro, or a formula of macros (an Expression node)
+    Graph g;
+    CHECK(Code(&g, kGrid));
+    g.macros[2].name = "Spread";
+    g.macros[3].name = "Spread X";
+    CHECK(RackFormulaTyped(g, "Spread / 100") == "m3 / 100");
+    CHECK(RackFormulaTyped(g, "Spread X + Spread") == "m4 + m3");
+    CHECK(RackFormulaTyped(g, "M3 * I2 + Spreads") == "m3 * i2 + Spreads");
+    const uint32_t grid = g.FindKey("g")->id;
+    std::string why;
+    CHECK(RackSetValueText(g, grid, "spacing_x", "360 / 12", &why));
+    CHECK(g.Find(grid)->In("spacing_x")->value.f == 30 && !g.Find(grid)->In("spacing_x")->link.from);
+    CHECK(RackSetValueText(g, grid, "spacing_x", "Spread / 100", &why));
+    const Node* ex = g.Find(g.Find(grid)->In("spacing_x")->link.from);
+    CHECK(ex && ex->type == "expr" && RackFormulaShown(g, ex->id) == "Spread / 100");
+    EvalContext c = CtxS();
+    c.macro = [](int k, double) { return k == 2 ? 5000.0 : MacroDefault(k); };
+    CHECK(RackValueOf(g, grid, "spacing_x", -1, c).text == "50");
+    CHECK(RackValueOf(g, grid, "spacing_x", -1, c).macro == 3);
+    // a name that is no macro: refused, the graph as it was
+    const std::string before = Stored(g);
+    CHECK(!RackSetValueText(g, grid, "spacing_y", "Width * 2", &why) && why.find("Width") != std::string::npos);
+    CHECK(Stored(g) == before);
+    std::printf("  refused: %s\n", why.c_str());
+}
+
+TEST(rack_names_and_displays_macro3)
+{
+    Graph g;
+    const uint32_t grid = AddNode(g, "set_position", "g", 0, 0);
+    CHECK(LinkMacroK(g, grid, "position", MacroKind::Float3, 1));
+    CHECK(RenameMacroK(g, MacroKind::Float3, 1, "Grid Spacing"));
+    CHECK(RackFormulaTyped(g, "Grid Spacing.x + I3 + F3M2.z") == "f3m2.x + i3 + f3m2.z");
+    EvalContext ctx = CtxS();
+    ctx.macro3 = [](int k, double) -> Vec3 { return k == 1 ? Vec3{10, 20, 30} : Vec3{}; };
+    const RackValue f = RackValueOf(g, grid, "position", 1, ctx);
+    CHECK(f.name == "Grid Spacing" && f.text == "20" && f.macro == MacroColourCode(MacroKind::Float3, 2) && !f.formula);
+}
+
+TEST(rack_scale_takes_macro_and_formula)
+{
+    Graph g;
+    const uint32_t t = AddNode(g, "set_scale", "t", 200, 0);
+    g.macros[1].name = "Spread";
+    std::string why;
+    CHECK(LinkMacro(g, t, "scale.x", false, 1));
+    const Node* macro = g.Find(g.Find(t)->In("scale")->part[0].from);
+    CHECK(macro && macro->type == "macro" && macro->setting == 2);
+
+    CHECK(RackSetValueText(g, t, "scale.x", "m2", &why));
+    CHECK(RackSetValueText(g, t, "scale.x", "Spread / 100", &why));
+    const Node* ex = g.Find(g.Find(t)->In("scale")->part[0].from);
+    CHECK(ex && ex->type == "expr" && RackFormulaShown(g, ex->id) == "Spread / 100");
+    EvalContext c = CtxS();
+    c.macro = [](int k, double) { return k == 1 ? 5000.0 : MacroDefault(k); };
+    CHECK(RackValueOf(g, t, "scale", 0, c).text == "50");
+
+    const uint32_t m = AddNode(g, "macro", "source", 0, 0);
+    g.Find(m)->setting = 2;
+    CHECK(Connect(g, m, 0, t, "scale.y", &why));
+    CHECK(g.Find(t)->In("scale")->part[1].from == m);
+    CHECK(RackSetValueText(g, t, "scale.z", "10", &why));
+    CHECK(RackValueOf(g, t, "scale", 2, c).text == "10");
+}
+
+TEST(rack_remove_unit_restores_graph)
+{
+    Graph g;
+    if (!Code(&g, kGrid)) {
+        CHECK(false);
+        return;
+    }
+    const std::string before = Stored(g);
+    CHECK(RackAddUnit(g, 0, 2, "rotate", nullptr));
+    CHECK(RackAddUnit(g, 0, 3, "move", nullptr));
+    CHECK(RackMoveUnit(g, 0, 3, 2, nullptr));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Move Rotate");
+    CHECK(RackRemoveUnit(g, 0, 2, nullptr));
+    CHECK(RackRemoveUnit(g, 0, 2, nullptr));
+    CHECK(Stored(g) == before);
+}
+
+TEST(rack_remove_unit_keeps_shared_macros_and_reclaims_unused_ones)
+{
+    Graph g;
+    if (!Code(&g, kGrid)) {
+        CHECK(false);
+        return;
+    }
+    const std::string before = Stored(g);
+    const uint32_t rotate = RackAddUnit(g, 0, 2, "rotate", nullptr);
+    const uint32_t scale = RackAddUnit(g, 0, 3, "scale", nullptr);
+    CHECK(rotate && scale);
+    CHECK(LinkMacro(g, rotate, "rotation.z", false, 3));
+    CHECK(LinkMacro(g, scale, "scale.x", false, 3));
+    CHECK(LinkMacro(g, rotate, "rotation.x", false, 4));
+    const uint32_t shared = g.Find(scale)->In("scale")->part[0].from;
+    const uint32_t unused = g.Find(rotate)->In("rotation")->part[0].from;
+    CHECK(shared && unused && g.Find(rotate)->In("rotation")->part[2].from == shared);
+    CHECK(RackRemoveUnit(g, 0, 2, nullptr));
+    CHECK(g.Find(shared) && !g.Find(unused));
+    CHECK(RackRemoveUnit(g, 0, 2, nullptr));
+    CHECK(!g.Find(shared) && Stored(g) == before);
+
+    Graph h;
+    if (!Code(&h, "a = circle()\no = a |> orbit(rotation: f3m1)\nb = o |> grid()\noutput(b)\n")) {
+        CHECK(false);
+        return;
+    }
+    CHECK(RackRemoveUnit(h, 0, 2, nullptr));
+    CHECK(!h.FindKey("o") && !h.FindKey("f3m1"));
+    const uint32_t target = AddNode(h, "set_position", "target", 0, 0);
+    MacroWrite w;
+    CHECK(Expose(h, target, "position", &w) && w.kind == MacroKind::Float3 && w.k == 0);
+}
 
 TEST(rack_remove_layers_refused)
 {
@@ -390,6 +561,21 @@ TEST(rack_merge_rack_add_unit)
     CHECK(RoundTrips(g));
 }
 
+TEST(rack_merge_set_layer_is_left_of_output)
+{
+    Graph g;
+    if (!Code(&g, "g = grid()\noutput(g)\n")) {
+        CHECK(false);
+        return;
+    }
+    const int mr = (int)RackModel(g).size() - 1;
+    const uint32_t id = RackAddUnit(g, mr, 0, "set_layer", nullptr);
+    const Node* out = g.OutputNode();
+    const Node* set = g.Find(id);
+    CHECK(set && out && out->In("geometry")->link.from == id);
+    CHECK(set && out && set->x < out->x);
+}
+
 TEST(rack_lanes_add_remove)
 {
     Graph g;
@@ -498,10 +684,47 @@ TEST(rack_set_chain_name_v2_renames_and_restores_default)
     CHECK(RackModel(g)[0].name == "Stars" && RackModel(g)[1].name == before[1].name);
     CHECK(g.Find(before[0].units.front().node)->label == "Stars");
     const std::string renamed = Serialize(g);
+    Graph saved;
+    CHECK(Parse(renamed, &saved) && RackModel(saved)[0].name == "Stars");
+    CHECK(Code(&saved, GraphToCode(g)) && RackModel(saved)[0].name == "Stars");
     CHECK(!RackSetChainNameV2(g, 2, "Result") && !RackSetChainNameV2(g, -1, "Missing"));
     CHECK(Serialize(g) == renamed);
     CHECK(RackSetChainNameV2(g, 0, ""));
     CHECK(RackModel(g)[0].name == before[0].name);
+}
+
+TEST(rack_set_chain_name_v2_preserves_other_labels)
+{
+    Graph g;
+    if (!Code(&g, "g = grid()\nr = g |> rotate()\nf = r |> fade()\noutput(f)\n")) {
+        CHECK(false);
+        return;
+    }
+    g.FindKey("r")->label = "first label";
+    g.FindKey("f")->label = "second label";
+    CHECK(RackModel(g)[0].name == "first label");
+    CHECK(RackSetChainNameV2(g, 0, "Stars"));
+    CHECK(RackModel(g)[0].name == "Stars");
+    CHECK(g.FindKey("g")->label.empty());
+    CHECK(g.FindKey("r")->label == "Stars");
+    CHECK(g.FindKey("f")->label == "second label");
+    CHECK(RackSetChainNameV2(g, 0, ""));
+    CHECK(RackModel(g)[0].name == "second label");
+}
+
+TEST(rack_field_preserves_author_label)
+{
+    Graph g;
+    if (!Code(&g, "group lift(geometry: geometry, offset = 10, z_offset = 0) {\n"
+                  "  return geometry |> move(position: vec(offset, 0, z_offset))\n}\n"
+                  "g = points(1) |> lift()\noutput(g)\n")) {
+        CHECK(false);
+        return;
+    }
+    g.groups.front().def.inputs[1].label = "x offset";
+    const auto model = RackModel(g);
+    const RackUnit* lift = UnitNamed(model[0].units, "lift");
+    CHECK(lift && lift->fields.size() == 2 && lift->fields[0].label == "x offset" && lift->fields[1].label == "Z Offset");
 }
 
 TEST(rack_pick_layer_candidates_keep_layer_spans_and_chain_keys)
@@ -520,6 +743,23 @@ TEST(rack_pick_layer_candidates_keep_layer_spans_and_chain_keys)
     CHECK(spec.rows[2].layer == -1 && spec.rows[2].chain.empty());
     CHECK(!ReadPickLayerCandidates(g, g.FindKey("g")->id, &spec));
     CHECK(!ReadPickLayerCandidates(g, 0, &spec));
+}
+
+TEST(rack_pick_from_choices)
+{
+    Graph g;
+    if (!Code(&g, "layers = merge(layer(1), layer(2))\ng = layers |> grid()\np = g |> pick(0, from: layers)\noutput(p)\n")) {
+        CHECK(false);
+        return;
+    }
+    const uint32_t pick = g.FindKey("p")->id;
+    const auto levels = RackLevels(g, pick, true);
+    CHECK(levels.size() == 2);
+    if (levels.size() == 2) {
+        CHECK(levels[0].ref.empty() && levels[0].label == "Auto");
+        CHECK(levels[1].ref == "layers" && levels[1].label == "Merge");
+    }
+    CHECK(RackLevelLabel(g, pick, true) == "Merge");
 }
 
 TEST(rack_layer_sequence_shows_one_cycle_and_its_next_head)

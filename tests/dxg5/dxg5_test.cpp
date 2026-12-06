@@ -34,20 +34,13 @@ void RegisterTest(const char* name, TestFn fn) { Tests().push_back({name, fn}); 
 
 static int RunTests(const char* only)
 {
-    int disabled = 0;
     for (const Entry& e : Tests()) {
         if (only && !std::strstr(e.name, only)) continue;
-        // a test whose name starts with DISABLED_ is not run (counted; plan C keeps v1 rack tests so until Task 9)
-        if (!std::strncmp(e.name, "DISABLED_", 9)) {
-            disabled++;
-            continue;
-        }
         g_test = e.name;
         const int before = g_failed;
         e.fn();
         std::printf("%s %s\n", g_failed == before ? "ok  " : "FAIL", g_test);
     }
-    if (disabled) std::printf("%d disabled\n", disabled);
     std::printf("%d checks, %d failed\n", g_checks, g_failed);
     if (!g_failed) std::printf("ALL PASS\n");
     return g_failed ? 1 : 0;

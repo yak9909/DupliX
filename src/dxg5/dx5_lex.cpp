@@ -1,4 +1,5 @@
 // DupliX 2 (design v5, 8.1): the lexer.
+#include <algorithm>
 #include <cctype>
 
 #include "dxg5/lang_ast.h"
@@ -9,6 +10,9 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
 {
     out->clear();
     int line = 1, col = 1, depth = 0;
+    int lastNoteLine = 0;
+    bool lineStart = true;
+    std::string note;
     std::vector<int> braces;  // the ( depth outside each open {
     size_t i = 0;
     const size_t n = s.size();
@@ -18,11 +22,21 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
     };
     auto adv = [&](size_t k) {
         for (size_t j = 0; j < k && i < n; j++, i++) {
-            if (s[i] == '\n') line++, col = 1;
-            else col++;
+            if (s[i] == '\n') {
+                line++, col = 1;
+                lineStart = true;
+            } else {
+                col++;
+                if (s[i] != ' ' && s[i] != '\t' && s[i] != '\r') lineStart = false;
+            }
         }
     };
-    auto push = [&](Token::Kind k, std::string t, Pos p) { out->push_back({k, std::move(t), p}); };
+    auto push = [&](Token::Kind k, std::string t, Pos p) {
+        Token token{k, std::move(t), p};
+        if (k != Token::End && k != Token::Newline && lineStart && lastNoteLine && p.line == lastNoteLine + 1)
+            token.note = std::move(note);
+        out->push_back(std::move(token));
+    };
     while (i < n) {
         const char c = s[i];
         const Pos p{line, col};
@@ -36,7 +50,17 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
             continue;
         }
         if (c == '/' && i + 1 < n && s[i + 1] == '/') {
-            while (i < n && s[i] != '\n') adv(1);
+            const size_t newline = std::min(s.find('\n', i + 2), n);
+            if (depth == 0 && lineStart) {
+                size_t first = i + 2, last = newline;
+                if (first < last && s[first] == ' ') ++first;
+                if (last > first && s[last - 1] == '\r') --last;
+                if (lastNoteLine && line == lastNoteLine + 1) note += '\n';
+                else note.clear();
+                note.append(s, first, last - first);
+                lastNoteLine = line;
+            }
+            adv(newline - i);
             continue;
         }
         if (c == '/' && i + 1 < n && s[i + 1] == '*') {

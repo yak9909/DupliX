@@ -59,6 +59,155 @@ const char* kCodes[] = {
 
 }  // namespace
 
+TEST(note_round_trip)
+{
+    const std::string code = "// the ring\na = circle(count: 3)\noutput(a)\n";
+    Graph g;
+    if (!Read(code, &g)) {
+        CHECK(false);
+        return;
+    }
+    const Node* a = g.FindKey("a");
+    CHECK(a && a->label == "the ring");
+    CHECK(GraphToCode(g) == code);
+}
+
+TEST(note_multiline)
+{
+    const std::string code = "// the ring\n// second line\n// \n// last line\na = circle(count: 3)\noutput(a)\n";
+    Graph g, saved;
+    CHECK(Read(code, &g));
+    const Node* a = g.FindKey("a");
+    CHECK(a && a->label == "the ring\nsecond line\n\nlast line");
+    CHECK(Parse(Serialize(g), &saved));
+    CHECK(GraphToCode(saved) == code);
+}
+
+TEST(note_on_chain_last)
+{
+    const std::string code = "// x\na = circle(count: 3)\n  |> rotate()\noutput(a)\n";
+    Graph g;
+    if (!Read(code, &g)) {
+        CHECK(false);
+        return;
+    }
+    const Node* last = g.FindKey("a_rotate");
+    Node* first = g.FindKey("a_circle");
+    CHECK(last && last->label == "x");
+    if (!first) {
+        CHECK(false);
+        return;
+    }
+    CHECK(first->label.empty());
+    CHECK(GraphToCode(g) == "// x\na = circle(count: 3) |> rotate()\noutput(a)\n");
+
+    first->label = "the ring";
+    const std::string split = GraphToCode(g);
+    Graph back;
+    CHECK(Read(split, &back));
+    first = back.FindKey("a_circle");
+    last = back.FindKey("a_rotate");
+    CHECK(first && first->label == "the ring");
+    CHECK(last && last->label == "x" && first && last->In("geometry")->link.from == first->id);
+    CHECK(GraphToCode(back) == split);
+}
+
+TEST(note_survives_node_edit)
+{
+    Graph g;
+    CHECK(Read("// the ring\na = circle(count: 3)\noutput(a)\n", &g));
+    const Node* a = g.FindKey("a");
+    CHECK(a && SetConst(g, a->id, "count", 5));
+    CHECK(a && a->label == "the ring");
+    CHECK(GraphToCode(g) == "// the ring\na = circle(count: 5)\noutput(a)\n");
+}
+
+TEST(note_goes_with_node)
+{
+    Graph g;
+    CHECK(Read("// the ring\na = circle(count: 3)\noutput(a)\n", &g));
+    const Node* a = g.FindKey("a");
+    CHECK(a && a->label == "the ring");
+    CHECK(a && RemoveNode(g, a->id));
+    CHECK(!g.FindKey("a"));
+    CHECK(GraphToCode(g).find("the ring") == std::string::npos);
+}
+
+TEST(note_absent_clears)
+{
+    const std::string code = "a = circle(count: 3)\noutput(a)\n";
+    Graph prev, g;
+    CHECK(Read(code, &prev));
+    Node* a = prev.FindKey("a");
+    if (!a) {
+        CHECK(false);
+        return;
+    }
+    a->label = "the ring";
+    CHECK(Read(code, &g, prev));
+    const Node* now = g.FindKey("a");
+    CHECK(now && now->id == a->id && now->label.empty());
+    CHECK(GraphToCode(g) == code);
+}
+
+TEST(note_ignores_trailing_and_block_comments)
+{
+    Graph g;
+    CHECK(Read("a = circle(radius: m1 /*Spread*/) // trailing\n// detached\n\noutput(a)\n", &g));
+    const Node* a = g.FindKey("a");
+    CHECK(a && a->label.empty());
+    CHECK(g.OutputNode() && g.OutputNode()->label.empty());
+}
+
+TEST(note_in_group_and_set_block)
+{
+    const std::string code =
+        "group dim(geometry: geometry) {\n"
+        "  // copy opacity\n"
+        "  a = geometry |> each {\n"
+        "  // fifty percent\n"
+        "  opacity = 0.5\n"
+        "}\n"
+        "  // group output\n"
+        "  return a\n"
+        "}\n"
+        "a = circle(count: 3) |> dim()\n"
+        "// final output\n"
+        "output(a)\n";
+    Graph g, back;
+    if (!Read(code, &g) || g.groups.empty() || !g.groups[0].body) {
+        CHECK(false);
+        return;
+    }
+    const Node* a = g.groups[0].body->FindKey("a");
+    const Node* ret = g.groups[0].body->FindKey("return");
+    CHECK(a && a->body && a->label == "copy opacity");
+    CHECK(ret && ret->label == "group output");
+    CHECK(g.OutputNode() && g.OutputNode()->label == "final output");
+    const std::string printed = GraphToCode(g);
+    CHECK(printed.find("// fifty percent\n    opacity = 0.5") != std::string::npos);
+    CHECK(Read(printed, &back) && GraphToCode(back) == printed);
+}
+
+TEST(note_on_group_return_chain)
+{
+    Graph g, back;
+    const std::string code = "group turn(geometry: geometry) {\n  // x\n"
+                             "  return geometry |> circle(count: 3) |> rotate()\n}\n"
+                             "a = points(1) |> turn()\noutput(a)\n";
+    if (!Read(code, &g) || g.groups.empty() || !g.groups[0].body) {
+        CHECK(false);
+        return;
+    }
+    const Graph& body = *g.groups[0].body;
+    const Node* ret = body.FindKey("return");
+    const Node* last = ret ? body.Find(ret->In("geometry")->link.from) : nullptr;
+    CHECK(last && last->type == "rotate" && last->label == "x");
+    const std::string printed = GraphToCode(g);
+    CHECK(printed.find("  // x\n") != std::string::npos);
+    CHECK(Read(printed, &back) && GraphToCode(back) == printed);
+}
+
 TEST(macro3_code_round_trip)
 {
     Graph g, read, saved;

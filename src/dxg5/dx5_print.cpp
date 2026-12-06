@@ -68,6 +68,19 @@ bool IsDefault(const NodeDef* d, const InputSlot& s)
     return k >= 0 && !s.link.from && !HasAdapter(s) && ValueEqual(d->inputs[k].dflt, s.value) && d->inputs[k].dflt.type == s.value.type;
 }
 
+std::string Note(const Node& n, const std::string& indent = "")
+{
+    if (n.label.empty()) return "";
+    std::string out;
+    size_t start = 0;
+    for (;;) {
+        const size_t end = n.label.find('\n', start);
+        out += indent + "// " + n.label.substr(start, end == std::string::npos ? end : end - start) + "\n";
+        if (end == std::string::npos) return out;
+        start = end + 1;
+    }
+}
+
 class Printer {
 public:
     explicit Printer(const Graph& g) : g_(g)
@@ -122,6 +135,7 @@ public:
         for (const Node& n : body.nodes)
             if (n.type == "group_output") ret = &n;
         if (ret) {
+            inner += Note(*ret);
             if (ret->inputs.size() == 1 && (ret->inputs[0].name == "geometry" || ret->inputs[0].name == "value")) {
                 inner += "return " + bp.Arg(*ret, ret->inputs[0], {0, 0}, "") + "\n";
             } else {
@@ -205,7 +219,7 @@ private:
             const InputSlot* s = gi >= 0 ? y.In(d->inputs[gi].name) : nullptr;
             if (!s || !s->link.from || s->link.output != 0) continue;
             const Node* x = g_.Find(s->link.from);
-            if (!x || !Chainable(*x) || Uses(x->id) != 1) continue;
+            if (!x || !Chainable(*x) || Uses(x->id) != 1 || !x->label.empty()) continue;
             // merge and place take their inputs as positional arguments (design 02 "|>"; the reader's
             // ChainStages): a statement of their own, so `layers = merge(...)` names the Layers (design 05)
             if (GeometryInputs(y) >= 2 || GeometryInputs(*x) >= 2) continue;
@@ -271,7 +285,7 @@ private:
             s += n.body ? EachCall(n, callee, i > 0, &prelude) : GeometryCall(n, callee, i > 0);
             name_[{n.id, 0}] = i + 1 == c.stages.size() ? c.head : n.key;
         }
-        return prelude + s + "\n";
+        return prelude + Note(*g_.Find(c.stages.back())) + s + "\n";
     }
 
     bool IsMacro(const Node& n) const { return MacroKindOfNode(n.type); }
@@ -323,7 +337,8 @@ private:
     // a value node written inside the expression that uses it
     bool Inlined(const Node& n) const
     {
-        if (IsGeoNode(g_, n) || IsMacro(n) || n.type == "capture" || n.type == "separate_xyz" || Block(n) || IsParam(n)) return false;
+        if (!n.label.empty() || IsGeoNode(g_, n) || IsMacro(n) || n.type == "capture" || n.type == "separate_xyz" || Block(n) || IsParam(n))
+            return false;
         auto c = consumers_.find(n.id);
         if (c == consumers_.end() || c->second.size() != 1) return false;
         const Node* user = g_.Find(c->second[0].first);
@@ -699,7 +714,7 @@ private:
         std::vector<uint32_t> todo;
         for (const Node& n : g_.nodes) {
             if (n.type == "param" || n.type == "param_geo") name_[{n.id, 0}] = n.text;
-            if (!IsMacro(n) && !Inlined(n) && !IsParam(n)) todo.push_back(n.id);
+            if ((!IsMacro(n) || !n.label.empty()) && !Inlined(n) && !IsParam(n)) todo.push_back(n.id);
         }
         // dependencies through inlined nodes
         std::map<uint32_t, std::set<uint32_t>> deps;
@@ -753,14 +768,21 @@ private:
 
     std::string Statement(const Node& n)
     {
-        const std::string& t = n.type;
-        if (t == "output") return "output(" + Args(n, FieldCtx(n)) + ")\n";
         if (n.body) {
             std::string prelude;
             const std::string call = EachCall(n, n.type, false, &prelude);
             name_[{n.id, 0}] = n.key;
-            return prelude + n.key + " = " + call + "\n";
+            return prelude + Note(n) + n.key + " = " + call + "\n";
         }
+        return Note(n) + NodeStatement(n);
+    }
+
+    std::string NodeStatement(const Node& n)
+    {
+        const std::string& t = n.type;
+        if (t == "output") return "output(" + Args(n, FieldCtx(n)) + ")\n";
+        MacroKind macro;
+        if (MacroKindOfNode(t, &macro)) return n.key + " = " + MacroCodeName(macro, n.setting - 1) + "\n";
         if (t == "capture") {
             const InputSlot* gi = n.In("geometry");
             const InputSlot* v = n.In("value");
@@ -917,12 +939,12 @@ private:
                 if (auto it = parents.find(n->id); it != parents.end()) align(it->second);
                 EmitEachDependencies(*n, indent(), &s);
                 const InputSlot* value = n->In("value");
-                s += indent() + "if " + (value ? Arg(*n, *value, cur, "") : "false") + " {\n";
+                s += Note(*n, indent()) + indent() + "if " + (value ? Arg(*n, *value, cur, "") : "false") + " {\n";
                 open.emplace_back(n->id, true);
             } else {
                 if (n->type != "capture") align(selections[n->id]);
                 EmitEachDependencies(*n, indent(), &s);
-                s += indent() + InnerLine(*n, cur);
+                s += Note(*n, indent()) + indent() + InnerLine(*n, cur);
             }
             cur = {n->id, 0};
         }
@@ -965,7 +987,7 @@ private:
             std::string local = IdentOf(src->key);
             while (writtenAliases_.count(local)) local += "_";
             writtenAliases_.insert(local);
-            *text += indent + local + " = (e) => " + InlineText(*src, output.second, {0, 0}, "e") + "\n";
+            *text += Note(*src, indent) + indent + local + " = (e) => " + InlineText(*src, output.second, {0, 0}, "e") + "\n";
             name_[output] = local;
         };
         for (const InputSlot& s : n.inputs) {

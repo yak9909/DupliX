@@ -1083,6 +1083,19 @@ std::string Title(const Graph& g, const Node& n)
     return d && !d->label.empty() ? d->label : n.type;
 }
 
+// An input without its own display label: "count_x" -> "Count X" (09 "表示名").
+std::string RackLabel(const std::string& name)
+{
+    std::string label;
+    bool start = true;
+    for (char ch : name) {
+        if (ch == '_') ch = ' ';
+        label += start && ch >= 'a' && ch <= 'z' ? char(ch - 'a' + 'A') : ch;
+        start = ch == ' ';
+    }
+    return label;
+}
+
 std::vector<RackField> FieldsOf(const Graph& g, const Node& n)
 {
     std::vector<RackField> f;
@@ -1096,7 +1109,7 @@ std::vector<RackField> FieldsOf(const Graph& g, const Node& n)
             selection = true;
             continue;
         }
-        const std::string label = in.label.empty() ? in.name : in.label;
+        const std::string label = in.label.empty() ? RackLabel(in.name) : in.label;
         if (in.type == Type::Vector || in.type == Type::Rotation)
             for (int a = 0; a < 3; a++) f.push_back({in.name, a, label, false});
         else
@@ -1236,10 +1249,16 @@ bool Lanes(const Graph& g, const Node& m, std::vector<std::vector<RackUnit>>* la
     return true;
 }
 
-std::string ChainName(const Graph& g, const std::vector<RackUnit>& units)
+const Node* ChainLabelNode(const Graph& g, const std::vector<RackUnit>& units)
 {
     for (const RackUnit& u : units)
-        if (const Node* n = g.Find(u.node); n && !n->label.empty()) return n->label;
+        if (const Node* n = g.Find(u.node); n && !n->label.empty()) return n;
+    return nullptr;
+}
+
+std::string ChainName(const Graph& g, const std::vector<RackUnit>& units)
+{
+    if (const Node* n = ChainLabelNode(g, units)) return n->label;
     std::string arr = "Nodes", source = "Nodes";
     for (const RackUnit& u : units)
         if (u.kind == RackUnit::Placement) arr = u.name;
@@ -1481,9 +1500,10 @@ bool RackSetChainNameV2(Graph& g, int chain, const std::string& name)
     std::vector<RackUnit> units;
     bool merge = false;
     if (!UnitsOf(g, chain, &units, &merge) || merge || units.empty()) return false;
-    for (const RackUnit& u : units)
-        if (Node* n = g.Find(u.node)) n->label.clear();
-    g.Find(units.front().node)->label = name;
+    const Node* labeled = ChainLabelNode(g, units);
+    Node* node = g.Find(labeled ? labeled->id : units.front().node);
+    if (!node) return false;
+    node->label = name;
     return true;
 }
 
@@ -1567,7 +1587,16 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         return id;
     }
     if (kind == "set_layer") {
-        id = AddNode(g, "set_source", UniqueKey(g, head + "_set_source"), x, y);
+        double setX = x, setY = y;
+        if (!takers.empty()) {
+            const Node* next = g.Find(takers.front().first);
+            setX = next->x - 220;
+            setY = next->y;
+            // The existing Merge often occupies the column immediately left of Output.
+            for (const Node& n : g.nodes)
+                if (std::fabs(n.x - setX) < 220) setY = std::min(setY, n.y - 160);
+        }
+        id = AddNode(g, "set_source", UniqueKey(g, head + "_set_source"), setX, setY);
         Splice(g, id, above, takers);
         SetLayerSpec s;
         s.rows = {{1, 1}};
@@ -1604,8 +1633,11 @@ bool RackRemoveUnit(Graph& g, int chain, int unit, std::string* why)
     const std::vector<uint32_t> values = [&] {
         std::vector<uint32_t> v;
         for (const InputSlot& s : g.Find(u.node)->inputs)
-            if (s.link.from)
-                for (uint32_t id : Block(g, s.link.from)) v.push_back(id);
+            for (const Link& link : {s.link, s.part[0], s.part[1], s.part[2]}) {
+                if (!link.from) continue;
+                const auto block = Block(g, link.from);
+                v.insert(v.end(), block.begin(), block.end());
+            }
         return v;
     }();
     if (const InputSlot* sel = g.Find(u.node)->In("selection"); sel && sel->link.from && Users(g, sel->link.from).size() == 1) {
@@ -1835,7 +1867,7 @@ std::string RackStepCode(const Graph& g, uint32_t node)
     for (const std::string& l : lines)
         if (l.rfind(n->key + " = ", 0) == 0) return l;
     for (const std::string& l : lines)
-        if (l.find("#" + n->key + "(") != std::string::npos) return l;
+        if (l.rfind("//", 0) != 0 && l.find("#" + n->key + "(") != std::string::npos) return l;
     const std::string head = ChainHeadOf(*n);
     for (const std::string& l : lines)
         if (head != n->key && l.rfind(head + " = ", 0) == 0 && l.find(n->type + "(") != std::string::npos) return l;

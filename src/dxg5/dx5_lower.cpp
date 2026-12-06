@@ -1477,6 +1477,12 @@ private:
         return true;
     }
 
+    void LabelStatement(uint32_t id, const Stmt& s)
+    {
+        if (!s.note.empty())
+            if (Node* n = g_.Find(id)) n->label = s.note;
+    }
+
     bool Top(const Stmt& s)
     {
         switch (s.kind) {
@@ -1487,15 +1493,19 @@ private:
             if (e.kind != Expr::Call || e.text != "output") return Err(s.pos, "a line must name its result (x = ...) or be output(...)");
             Ref r;
             const Node* old = prev_.OutputNode();
-            return Call(e, old ? old->key : "out", Env{}, &r);
+            if (!Call(e, old ? old->key : "out", Env{}, &r)) return false;
+            LabelStatement(r.node, s);
+            return true;
         }
         case Stmt::If: return Err(s.pos, "if is only inside each { }");
         case Stmt::Compound: return Err(s.pos, s.op + " is only inside each { }");
         case Stmt::Group: return Err(s.pos, "a group is defined at the top of the code, not inside another");
         case Stmt::Return: {
             if (!inGroup_) return Err(s.pos, "return is only inside a group");
+            const bool piped = Piped(*s.value);
             if (userGroup_) {
                 const uint32_t id = NewNode("group_output", "return");
+                if (!piped) LabelStatement(id, s);
                 std::vector<std::pair<std::string, const Expr*>> outs;
                 const Expr& v = *s.value;
                 if (v.kind == Expr::Call && v.text == "()") {
@@ -1508,6 +1518,7 @@ private:
                     if (!Value_(*o.second, "return." + (o.first.empty() ? std::string("value") : o.first), Env{}, &r)) {
                         if (failed_) return false;
                     }
+                    if (piped) LabelStatement(r.node, s);
                     const std::string name = !o.first.empty() ? o.first : r.geo() ? "geometry" : "value";
                     InputSlot in;
                     in.name = name;
@@ -1520,6 +1531,7 @@ private:
             Ref r;
             if (!GeoArg(*s.value, "out_geometry", &r)) return false;
             const uint32_t id = NewNode("output", "out");
+            LabelStatement(piped ? r.node : id, s);
             g_.Find(id)->In("geometry")->link = {r.node, r.output};
             return true;
         }
@@ -1530,6 +1542,12 @@ private:
     bool Assign(const Stmt& s)
     {
         const Expr& e = *s.value;
+        const uint32_t firstNode = g_.nextId;
+        auto bind = [&](const std::string& name, const Ref& r) {
+            // A bare alias does not introduce a node of its own.
+            if (r.node >= firstNode) LabelStatement(r.node, s);
+            return Bind(name, r);
+        };
         if (s.names.size() == 2) {
             if (e.kind != Expr::Call || e.text != "capture") return Err(s.pos, "two names are only for capture(...)");
             Ref r;
@@ -1537,7 +1555,7 @@ private:
             Ref v = r;
             v.output = 1, v.type = captureType_[r.node], v.field = true;
             Bind(s.names[0], r);
-            return Bind(s.names[1], v);
+            return bind(s.names[1], v);
         }
         const std::string& name = s.names[0];
         // b = g.position / b = g.(expr): a capture on g's flow
@@ -1565,7 +1583,7 @@ private:
                 geoAttrs_[{id, 0}] = a;
                 Bind(gname, geo);
                 Ref val{id, 1, v.type, true};
-                return Bind(name, val);
+                return bind(name, val);
             }
         }
         if (e.kind == Expr::Lambda) {
@@ -1574,19 +1592,19 @@ private:
             Ref r;
             if (!Value_(*e.args[0], KeyFor(name, s.pos), lam, &r)) return false;
             r.fromFormula = false;
-            return Bind(name, r);
+            return bind(name, r);
         }
         Ref r;
         const std::string key = KeyFor(name, s.pos);
         if (e.kind == Expr::Call && Def(e.text) && !IsMathFunction(e.text)) {
             if (!Call(e, key, Env{}, &r)) return false;
-            return Bind(name, r);
+            return bind(name, r);
         }
         if (!Value_(e, key, Env{}, &r)) return false;
         if (r.field && r.fromFormula)
             return Err(s.pos, "a field in a variable needs (e) => ...: write " + name + " = (e) => e.position; to copy values now write " +
                                   name + " = g.position");
-        return Bind(name, r);
+        return bind(name, r);
     }
 
     // ---- each ----
@@ -1599,6 +1617,7 @@ private:
         const std::string key = s.names.empty() ? UniqueKey(g_, s.input) : KeyFor(s.names[0], s.pos);
         Ref result;
         if (!LowerEach(s.body, input, key, s.value.get(), &result)) return false;
+        LabelStatement(result.node, s);
         return Bind(s.names.empty() ? s.input : s.names[0], result);
     }
 
@@ -1639,17 +1658,18 @@ private:
 
     std::string InnerKey() { return each_.key + "." + std::to_string(++each_.counter); }
 
-    bool SetAttr(const std::string& attr, const Expr& value, Pos pos)
+    bool SetAttr(const std::string& attr, const Expr& value, const Stmt& s)
     {
         EachBody& z = each_;
         Attrs a = AttrsOf(z.cur);
         Env env;
         env.attrs = &a;
         const bool builtin = FindBuiltin(attr) != nullptr;
-        if (!builtin && !a.count(attr)) return Err(pos, "internal: not an attribute");
+        if (!builtin && !a.count(attr)) return Err(s.pos, "internal: not an attribute");
         // pick = ...: the pick Set (its type is "pick", its value "value")
         const std::string type = attr == "pick" ? attr : builtin ? "set_" + attr : "store";
         const uint32_t id = NewNode(type, InnerKey());
+        LabelStatement(id, s);
         Node* n = g_.Find(id);
         if (!builtin) n->text = attr;
         n->In("geometry")->link = {z.cur.node, z.cur.output};
@@ -1713,18 +1733,21 @@ private:
             const std::string& name = s.names[0];
             if (name == "index" || name == "id" || name == "count") return Err(s.pos, name + " cannot be set");
             Attrs a = AttrsOf(z.cur);
-            if (FindBuiltin(name) || (a.count(name) && !z.locals.count(name))) return SetAttr(name, *s.value, s.pos);
+            if (FindBuiltin(name) || (a.count(name) && !z.locals.count(name))) return SetAttr(name, *s.value, s);
             Ref r;
             if (s.value->kind == Expr::Lambda) {
                 Env lambda;
                 lambda.lambda = s.value->text;
                 lambda.attrs = &a;
+                const uint32_t firstNode = g_.nextId;
                 if (!Value_(*s.value->args[0], z.key + ".field." + name, lambda, &r)) return false;
+                if (r.node >= firstNode) LabelStatement(r.node, s);
                 r.fromFormula = false;
                 z.locals[name] = r;
                 return true;
             }
             if (!CaptureHere(*s.value, &r)) return false;
+            LabelStatement(r.node, s);
             g_.Find(r.node)->text = name;  // the local's name (written back by the printer)
             z.locals[name] = r;
             return true;
@@ -1737,11 +1760,12 @@ private:
             target->kind = Expr::Name, target->pos = s.pos, target->text = name;
             const std::string op(1, s.op[0]);
             auto v = Bin(op.c_str(), std::move(target), Clone(*s.value), s.pos);
-            return SetAttr(name, *v, s.pos);
+            return SetAttr(name, *v, s);
         }
         case Stmt::If: {
             Ref cond;
             if (!CaptureHere(*s.value, &cond)) return false;
+            LabelStatement(cond.node, s);
             if (cond.type != Type::Bool && cond.type != Type::Any) return Err(s.value->pos, "if needs a true / false condition");
             const Ref outer = z.selection;
             const bool had = z.hasSelection;
@@ -1773,6 +1797,7 @@ private:
                 const std::string name = e.args[0]->text;
                 if (FindBuiltin(name)) return Err(s.pos, "store() cannot use the built-in name '" + name + "'");
                 const uint32_t id = NewNode("store", InnerKey());
+                LabelStatement(id, s);
                 g_.Find(id)->text = name;
                 g_.Find(id)->In("geometry")->link = {z.cur.node, z.cur.output};
                 Attrs a = AttrsOf(z.cur);
@@ -1813,7 +1838,6 @@ private:
                 remap[n.id] = p->id;
                 n.x = p->x, n.y = p->y;
                 if (!n.salt) n.salt = p->salt;
-                n.label = p->label;  // a Rack duplication's name (not in the code: kept by key, 12/01 review)
             } else {
                 remap[n.id] = next++;
                 n.x = -1e9;  // placed below

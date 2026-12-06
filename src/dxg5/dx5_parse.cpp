@@ -377,6 +377,7 @@ struct Parser {
     bool Statement(Stmt* s)
     {
         s->pos = Peek().pos;
+        s->note = Peek().note;
         if (IsWord("each")) {
             i++;
             return EachRest(s) && EndOfStatement();

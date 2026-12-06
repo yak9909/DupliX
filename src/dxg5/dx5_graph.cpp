@@ -942,7 +942,7 @@ bool ParseBody(const std::string& text, Graph* gp)
             if (f && w == "fnode") f->nodes.push_back(t[2]);
             else if (f && ParseInt(t[2], &reroute)) f->reroutes.push_back(reroute);
             else known = false;
-        } else if (w == "label" && t.size() >= 2) {  // a Rack duplication's name
+        } else if (w == "label" && t.size() >= 2) {
             t = Split(line, 2, &rest);
             uint32_t id = 0;
             Node* n = ParseInt(t[1], &id) ? g.Find(id) : nullptr;

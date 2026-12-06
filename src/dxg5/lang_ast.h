@@ -48,6 +48,7 @@ struct Stmt {
     enum Kind { Assign, Compound, ExprStmt, Each, If, Group, Return };
     Kind kind = ExprStmt;
     Pos pos;
+    std::string note;              // consecutive line comments immediately before this statement
     // Assign: the targets (1 or 2: `g_b, b = capture(...)`); Compound: [target]; Each: [output] or []; Group: [name]
     std::vector<std::string> names;
     std::string op;                // Compound: "+=", "-=", "*=", "/="
@@ -71,6 +72,7 @@ struct Token {
     Kind kind = End;
     std::string text;
     Pos pos;
+    std::string note;  // present on the first token after a run of standalone line comments
 };
 // Newlines inside ( ) are dropped (a call may span lines). `//` and `/* */` are comments.
 bool Lex(const std::string& src, std::vector<Token>* out, Diag* err);
