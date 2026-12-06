@@ -1,0 +1,130 @@
+# Rack v2 on a single chain, with a Set Block included in the starting graph.
+size 1150 1000
+wait 300
+point 120 13
+click
+wait 150
+expect-units 0 layers grid merge set_block rotate scale
+point rack part 2 addlane
+click
+wait 150
+point rack part 2 removelane 2
+click
+wait 150
+expect-units 0 layers grid merge set_block rotate scale
+rack-select 0 2
+key x
+wait 150
+expect-units 0 layers grid set_block rotate scale
+rack-open 0 2
+expect-body 0 2 scale
+rack-open 0 2
+
+# Select a unit, remove it, and undo. Layers cannot be removed.
+rack-select 0 4
+key x
+wait 100
+expect-units 0 layers grid set_block rotate
+hold ctrl
+key z
+release ctrl
+wait 150
+expect-units 0 layers grid set_block rotate scale
+rack-select 0 0
+key x
+wait 100
+expect-units 0 layers grid set_block rotate scale
+
+# Drag to a valid gap, then try the gap above Layers.
+rack-drag 0 4 3
+expect-units 0 layers grid set_block scale rotate
+rack-drag 0 3 0
+expect-units 0 layers grid set_block scale rotate
+
+# Parameter stripes continue across unit boundaries.
+expect-row-shade 1 off
+expect-row-shade 2 on
+expect-row-shade 5 off
+expect-row-shade 6 on
+
+# Expand Selection and add an Index condition.
+expect-summary 0 4 All
+point rack part 4 selection
+click
+wait 100
+point rack part 4 addcondition
+click
+wait 100
+menu-click Index
+wait 150
+expect-summary 0 4 Index of grid = 0
+
+# Leave just Layers and Grid, then add Layer 2 to Layer 1.
+rack-select 0 4
+key x
+wait 100
+rack-select 0 3
+key x
+wait 100
+rack-select 0 2
+key x
+wait 100
+point rack part 0 addrow
+click
+wait 100
+menu-click Layer 2
+wait 150
+expect-units 0 layers grid pick_layer
+expect-layer-preview 0 2 1 2 1 2
+point rack part 0 row 0 layer
+rclick
+wait 100
+menu-click Move Down
+wait 150
+expect-layer-preview 0 2 2 1 2 1
+hold ctrl
+key z
+release ctrl
+wait 150
+point rack part 0 row 1 remove
+click
+wait 150
+expect-units 0 layers grid pick_layer
+expect-layer-preview 0 2 1 1 1 1
+hold ctrl
+key z
+release ctrl
+wait 150
+expect-layer-preview 0 2 1 2 1 2
+
+# The Merge rack is available with one chain.
+point rack merge
+click
+wait 150
+expect-chains Grid of Layers | *Merge
+expect-units merge
+point rack addend
+click
+wait 100
+menu-hover Change
+wait 450
+menu-click Set Layer
+wait 150
+point rack part 0 addrow
+click
+wait 100
+menu-click Layer 2
+wait 150
+expect-units merge set_layer
+expect-layer-preview merge 0 1 2 1 2
+expect-override 0 2 Set Layer in Merge sets every copy
+point rack part 0 selection
+click
+wait 100
+point rack part 0 addcondition
+click
+wait 100
+menu-click Index
+wait 150
+expect-override 0 2
+end

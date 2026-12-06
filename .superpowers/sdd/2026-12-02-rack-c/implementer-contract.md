@@ -1,0 +1,28 @@
+# 実装の決まり（計画 C の全タスク共通）
+
+- リポジトリ: `A:\MyProjects\After Effects\Plugin Project\DupliX`、ブランチ `feat/mvp`。push はしない。commit は Git Bash から。
+- 要件はタスクごとの brief（`task-N-brief.md`）だけ。計画の全文は読まなくてよい。決まりの正本は分割設計書 `docs/design/DupliX2/`（01〜09）と `docs/design/DupliX2/decisions.md`。古い設計書（`docs/design/複製プラグイン設計案_v5.md`、`docs/superpowers/specs/` の Rack v2）は、分割設計書とぶつかるときは分割設計書に従う。
+- やること: brief のとおりに作る → 試験を先に書いて失敗を確かめる（TDD）→ 作る → 試験 → commit → 自分の差分を読み直す → 報告。
+- 試験:
+  - 核: `pwsh -NoProfile -File tools/build.ps1 -Target dxg5` のあと `build\dxg5\dxg5_test.exe` が `ALL PASS`。
+  - ビルドは毎タスク 3 つ（dxg5・editor・v2）とも通すこと。
+  - エディターの台本（核かエディターを触ったタスクは全部）: `pwsh -NoProfile -File tests/editor/run_editor.ps1 -Script tests/editor/<台本>` で次の 10 本すべて PASS。
+    - keys・editor・rack・shot・nodeops・link_search（`-Graph` なし）
+    - rack2（`-Graph tests/editor/rack2_graph.txt`）
+    - vec（`-Graph tests/editor/vec_graph.txt`）
+    - nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）
+  - AE の試験（brief が求めるときだけ）: `tests/ae/` の仕組みと `docs/ae-test-harness.md` に従い、見えないデスクトップで動かす。画面を撮って OCR はしない。判定はログや内部の状態で。利用者の aep は開かない（いつも新しいプロジェクトか試験用の fixture。開くなら写しを開く）。失敗や止まりを「たまたま」で片付けず原因を調べ、原因が分からないものも報告に書く。
+  - 作業中は関係する試験だけ回し、commit の前に全部を 1 回。
+- 下請け（サブエージェント）は使わない。レビューは報告のあとに私（Claude）が別に頼む。
+- 決まっていないことで迷ったら、推測で進めず、報告で NEEDS_CONTEXT として聞く。設計の選び方が複数あって brief で決まらないときも同じ。
+- 既存の大きなファイル（`dx2_editor_win.cpp`、`dx5_edit.cpp` など）は慎重に触り、気になった点を報告に書く。brief にない作り直しはしない。
+- **リポジトリに入れる文書（`docs/` の記録・設計書・HANDOFF など）と報告書は日本語で書く。** 利用者は英語を読めない。IT の用語はふつうの IT 用語で（無理な和語にしない）。コードのコメントと commit の件名は今のとおり英語でよい。
+- **マイグレーションは作らない（利用者の指示、12/04）。** DupliX 2 はリリース前。保存の形・ノードや入力の名前・値の書き方を変えたら、読み込みは今の形だけにする。古い版・古い名前・消した入力・古い値の書き方を読み替えるコード、その別名、古い保存を読む試験や試験用の古いファイルは足さない。brief やレビューに移行が書いてあっても作らず、報告で知らせる。
+- 文字コードと改行は元のファイルに合わせる（`dx2_editor_win.cpp` はリポジトリの中で CRLF。変えない）。
+- アダプターの絵（`docs/design/img/` の下）は commit しない。ファイル名も文書に書かない。
+- 報告書: brief と同じフォルダーの `task-N-report.md` に書く。
+  - 作ったもの、変えたファイル、試験と結果（件数）。
+  - TDD の証拠: RED（コマンドと失敗の出力、なぜ失敗が正しいか）、GREEN（コマンドと通った出力）。
+  - 自分で読み直して見つけたこと、気になる点。
+- 最後の返事は 15 行以内: 状態（DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT）、commit（短い SHA と件名）、試験の 1 行のまとめ、気になる点、報告書のパス。
+- レビューの指摘で再開されたら、直して、関係する試験を回し、報告書の末尾に「直し」の節（変えたこと・試験のコマンドと出力）を足して、同じ形で返事する。

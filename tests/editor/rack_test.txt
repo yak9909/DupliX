@@ -20,7 +20,7 @@ point 120 13
 click
 wait 200
 expect-chains *Grid of This Layer
-expect-parts layer grid nodes
+expect-units 0 layers grid set_scale
 
 # Dragging Grid Count X in the rack preserves I1 and its wire.
 mark
@@ -103,14 +103,23 @@ up
 wait 200
 expect-link g spacing_x M3 Scale | 100.0
 
-# the grid's Rotation Z (its orbit, made at the first value): typed, then dragged (Shift: 10 a pixel)
-point rack part 1 orbit Z
+# Orbit is a separate unit. Type a rotation, then drag it (Shift: 10 per pixel).
+size 960 920
+point rack part 1 add
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Orbit
+wait 200
+expect-units 0 layers grid orbit set_scale
+point rack part 2 value rotation.z
 click
 wait 150
 edit 45
 wait 200
-expect-value g_orbit rotation.z 45
-point rack part 1 orbit Z
+expect-value s_orbit rotation.z 45
+point rack part 2 value rotation.z
 hold shift
 down
 move 5 0 5
@@ -118,19 +127,20 @@ wait 100
 up
 release shift
 wait 200
-expect-value g_orbit rotation.z 95
-expect-parts layer grid nodes
+expect-value s_orbit rotation.z 95
+rack-select 0 2
+key x
+wait 150
 
-# "+" under the grid adds a Rotate group.
-size 960 820
+# A Rotate added under Grid: edit the rotation and its Pivot choice.
 point rack part 1 add
 click
 wait 200
 menu-hover Change
 wait 450
 menu-click Rotate
-wait 250
-expect-parts layer grid rotate nodes
+wait 200
+expect-units 0 layers grid rotate set_scale
 point rack part 2 value rotation.z
 click
 wait 150
@@ -141,66 +151,37 @@ point rack part 2 value pivot
 click
 wait 200
 menu-click Origin
+wait 150
 expect-code-has pivot: 1
-# right-click the Rotate: Move Down, then Move Up
 point rack part 2 title
 rclick
 wait 200
 menu-click Move Down
 wait 200
-expect-parts layer grid nodes rotate
+expect-units 0 layers grid set_scale rotate
 point rack part 3 title
 rclick
 wait 200
 menu-click Move Up
 wait 200
-expect-parts layer grid rotate nodes
-
-# a Pick above the Rotate: Every 2, then First N
-point rack part 1 add
-click
-wait 200
-menu-hover Change
-wait 450
-menu-click Pick
-wait 250
-expect-parts layer grid pick rotate nodes
-expect-pick 2 0 2 0
-point rack part 2 pickmode
-click
-wait 200
-menu-click First N
-wait 200
-expect-pick 2 2 1 0
-point rack part 2 picka
-click
-wait 150
-edit 3
-wait 200
-expect-pick 2 2 3 0
-
-# right-click the Rotate: Remove (its Pick goes with it: nothing left in the bracket)
-point rack part 3 title
+expect-units 0 layers grid rotate set_scale
+point rack part 2 title
 rclick
 wait 200
 menu-click Remove
 wait 200
-expect-parts layer grid nodes
+expect-units 0 layers grid set_scale
 
-# (the v1 Layer part's rows were a Choose, which is gone: plan C Task 3. The Layers comes with the new rack.)
-expect-layers 0 seq 1 -1x1
-
-# new copies: a second duplication into a Merge, shown at once; the Merge's own parts
+# A second chain appears under Copies. Its Merge's own rack starts empty.
 point rack newchain
 click
 wait 250
 expect-chains Grid of This Layer | *Grid of This Layer
-expect-parts layer grid
+expect-units 1 layers grid
 point rack merge
 click
 wait 200
-# (s stays at the bottom of the first one: the Merge takes what fed the Output)
-expect-parts
+expect-units merge
 point rack addend
 click
 wait 200
@@ -208,8 +189,9 @@ menu-hover Change
 wait 450
 menu-click Fade
 wait 250
-expect-parts fade
-# the first one renamed (right-click: Rename)
+expect-units merge fade
+
+# Rename a chain and add Align Outward.
 point rack chain 0
 rclick
 wait 200
@@ -221,10 +203,6 @@ point rack chain 0
 click
 wait 200
 expect-chains *Stars | Grid of This Layer
-expect-saves-min 0
-
-# Align Outward is a Set part with Selection.
-size 960 820
 point rack part 1 add
 click
 wait 200
@@ -232,14 +210,9 @@ menu-hover Change
 wait 450
 menu-click Align Outward
 wait 200
-expect-parts layer grid align_outward nodes
-expect-title g_align_outward Align Outward
-point rack part 2 value selection
-click
-wait 150
-edit false
-wait 200
-expect-code-has selection: false
+expect-units 0 layers grid align_outward set_scale
+expect-title s_align_outward Align Outward
+expect-summary 0 2 All
 
 # Nodes also offers Align Outward in its Add menu.
 point 44 12

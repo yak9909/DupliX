@@ -1,0 +1,9 @@
+source = layer(1)
+g = source |> grid(count_x: 4, count_y: 1)
+p = g |> points(1)
+c = g |> circle(count: 3, radius: 10)
+m = merge(p, c)
+b = m |> each { scale *= 2 }
+r = b |> rotate()
+s = r |> scale()
+output(s)

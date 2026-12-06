@@ -80,6 +80,7 @@ struct PickLayerSpec {
 // weighted_random("<Chance per candidate>", seed:, rows: "<k, k-(k+c-1), 0 for a chain, per row>", keys: "<per row>").
 // False: not a pick from a Layers merge, or not the shape (the unit shows its value as a formula).
 bool ReadPickLayer(const Graph& g, uint32_t pickNode, PickLayerSpec* out);
+bool ReadPickLayerCandidates(const Graph& g, uint32_t pickNode, LayersSpec* out);
 // False (graph untouched) when it is not a pick from a Layers merge, or the rows are not the Layers' count.
 bool WritePickLayer(Graph& g, uint32_t pickNode, const PickLayerSpec& spec);
 // A new Pick Layer (In sequence, x 1 per row) right after `after` in its chain: what read `after` reads it.
@@ -87,7 +88,9 @@ bool WritePickLayer(Graph& g, uint32_t pickNode, const PickLayerSpec& spec);
 uint32_t AddPickLayer(Graph& g, uint32_t after, const std::string& layersKey);
 // The note on a Pick Layer's Order (08): "Pick Layer below re-picks every copy" (a Pick Layer downstream, same
 // from:, no Selection), "Set Layer in Merge sets every copy" (a Set Layer downstream, no Selection), else "".
-std::string PickLayerOverride(const Graph& g, uint32_t pickNode);
+std::string PickLayerOverride(const Graph& g, uint32_t pickNode, uint32_t* target = nullptr);
+// The visible cycle and the start of its repeat for a sequential allocation.
+std::string RackLayerSequence(const Graph& g, uint32_t node);
 
 // ---- Set Layer (08 "Set Layer", 04 "Set Layer"): the Merge rack's unit, on the outermost level (D29) ----
 struct SetLayerRow {
@@ -130,7 +133,7 @@ struct RackChainV2 {
 };
 std::vector<RackChainV2> RackModel(const Graph& g);
 // The units of a group's body when it is a chain (08 "ユニットの中身を見る").
-std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode);
+std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode, Graph* body = nullptr);
 // The statement the code view writes for a node's step (a chain's whole |> line when the step is inside one): what a
 // text unit shows (08 "作り").
 std::string RackStepCode(const Graph& g, uint32_t node);
@@ -139,6 +142,8 @@ std::string RackStepCode(const Graph& g, uint32_t node);
 // The kinds "+" offers: placements, Set units, "flatten", "pick_layer" (chains), "set_layer" (the Merge rack), the
 // user's G -> G groups.
 std::vector<std::string> RackAddKindsV2(const Graph& g, int chain);
+int RackAddChainV2(Graph& g);
+bool RackSetChainNameV2(Graph& g, int chain, const std::string& name);
 // A new unit before unit `at` (units.size(): the bottom); never above the Layers. Its key is <the chain's head>_<kind>.
 // The Merge rack makes the Merge node first when the graph has none. 0: refused (why).
 uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::string* why);
@@ -154,6 +159,9 @@ bool RackSetLayers(Graph& g, int chain, const LayersSpec& spec, const std::vecto
 // A Merge unit's lanes: a new one (Points, Count 1) at the bottom; one removed (two stay at least).
 bool RackAddLane(Graph& g, int chain, int unit, std::string* why);
 bool RackRemoveLane(Graph& g, int chain, int unit, int lane, std::string* why);
+// A lane's nested Merge can be addressed by its node.
+bool RackAddLane(Graph& g, uint32_t node, std::string* why);
+bool RackRemoveLane(Graph& g, uint32_t node, int lane, std::string* why);
 // The user's group this call uses, copied under a new name for this call alone (05 "group": Make Local Copy).
 bool MakeLocalCopy(Graph& g, uint32_t groupNode, std::string* newName);
 
