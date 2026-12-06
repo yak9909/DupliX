@@ -1667,3 +1667,27 @@ bool MakeLocalCopy(Graph& g, uint32_t groupNode, std::string* newName)
 }
 
 }  // namespace dx5
+
+namespace dx5 {
+std::string RackStepCode(const Graph& g, uint32_t node)
+{
+    const Node* n = g.Find(node);
+    if (!n) return "";
+    const std::string code = GraphToCode(g);
+    std::vector<std::string> lines;
+    for (size_t at = 0; at < code.size();) {
+        const size_t end = std::min(code.find('\n', at), code.size());
+        lines.push_back(code.substr(at, end - at));
+        at = end + 1;
+    }
+    // its own statement, else the chain statement it is a stage of (written kind#key, or the chain's rule name)
+    for (const std::string& l : lines)
+        if (l.rfind(n->key + " = ", 0) == 0) return l;
+    for (const std::string& l : lines)
+        if (l.find("#" + n->key + "(") != std::string::npos) return l;
+    const std::string head = ChainHeadOf(*n);
+    for (const std::string& l : lines)
+        if (head != n->key && l.rfind(head + " = ", 0) == 0 && l.find(n->type + "(") != std::string::npos) return l;
+    return n->key;
+}
+}  // namespace dx5

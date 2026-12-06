@@ -438,3 +438,22 @@ TEST(rack_model_formula_fields)
     CHECK(Code(&h, "g = grid(count_x: 3, count_y: 1, spacing_x: m2 / 2, spacing_y: max(m3, 10) + i1)\noutput(g)\n"));
     CHECK(Units(RackModel(h)[0].units) == "Layers Grid");
 }
+
+TEST(rack_step_code)
+{
+    // a text unit shows the statement the code view writes for its step
+    Graph g;
+    CHECK(Code(&g, "h = points(3)\ng = grid(count_x: 3, count_y: 1) |> fade(opacity: at(h, 0).position.x) |> rotate(rotation: vec(0, 0, 30))\noutput(g)\n"));
+    const auto units = RackModel(g)[0].units;
+    const RackUnit* t = nullptr;
+    for (const RackUnit& u : units)
+        if (u.kind == RackUnit::Text) t = &u;
+    CHECK(t != nullptr);
+    if (!t) return;
+    const std::string s = RackStepCode(g, t->node);
+    std::printf("  %s\n", s.c_str());
+    CHECK(s.find("fade(") != std::string::npos && s.find("at(") != std::string::npos && s.find('\n') == std::string::npos);
+    Graph h;
+    CHECK(Code(&h, "x = grid(count_x: 2, count_y: 1)\na = x |> fade(opacity: 50)\nb = x |> rotate(rotation: vec(0, 0, 30))\nc = points(1)\nm = merge(a, b, c)\noutput(m)\n"));
+    CHECK(RackStepCode(h, h.FindKey("x")->id) == "x = grid(count_x: 2, count_y: 1)");
+}

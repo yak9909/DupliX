@@ -131,6 +131,9 @@ struct RackChainV2 {
 std::vector<RackChainV2> RackModel(const Graph& g);
 // The units of a group's body when it is a chain (08 "ユニットの中身を見る").
 std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode);
+// The statement the code view writes for a node's step (a chain's whole |> line when the step is inside one): what a
+// text unit shows (08 "作り").
+std::string RackStepCode(const Graph& g, uint32_t node);
 
 // ---- edits (08 "操作"): chain is an index into RackModel (the last is the Merge rack) ----
 // The kinds "+" offers: placements, Set units, "flatten", "pick_layer" (chains), "set_layer" (the Merge rack), the
