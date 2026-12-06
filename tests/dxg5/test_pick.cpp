@@ -499,3 +499,18 @@ TEST(save_from_round_trip)
     CHECK(Code(&read, code));
     CHECK(Sources(Evaluate(read, Ctx8()).elements) == "2 2");
 }
+
+TEST(weighted_random_empty_field_keeps_weights)
+{
+    // rows "1-2 3", weights per candidate "3 3 1": with Layer 1's field empty, Layer 2 keeps its 3 and Layer 3 its 1
+    // (the weights stay with their layers; they used to shift onto the next candidate)
+    EvalContext c = Ctx8();
+    c.layersSet = 0b110;
+    const std::string s = Sources("m = merge(layer(1, count: 2), layer(3))\ng = grid(count_x: 400, count_y: 1, geometry: m)\n"
+                                  "p = g |> pick(weighted_random(\"3 3 1\", rows: \"1-2 3\", seed: 5))\noutput(p)\n", c);
+    size_t three = 0, all = 0;
+    for (char ch : s)
+        if (ch != ' ') all++, three += ch == '3';
+    std::printf("  layer 3: %.3f\n", (double)three / (double)all);
+    CHECK(all == 400 && (double)three / (double)all > 0.2 && (double)three / (double)all < 0.3);
+}

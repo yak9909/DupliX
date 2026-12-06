@@ -833,8 +833,11 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
     if (t == "weighted_random") {
         // Each row has a key (D24: stored with it; by default its place * 16). With
         // rows (the layers each row reads), the candidates are made as the layer group makes them: a row of several
-        // layers leaves the empty ones out (key + its place among the rest), a row of one keeps its place with weight 0
-        std::vector<double> w = TableOf(n);
+        // layers leaves the empty ones out (key + its place among the rest), a row of one keeps its place with weight 0.
+        // The weights are per candidate as the rows spread with every field set: a left-out layer takes its weight
+        // with it (the others keep theirs)
+        const std::vector<double> given = TableOf(n);
+        std::vector<double> w;
         std::vector<double> rowKeys;
         {
             Node k;
@@ -845,10 +848,12 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         std::vector<uint64_t> keys;
         std::vector<char> empty;
         const std::string rows = TextPart(n.text, "rows");
+        auto weight = [&](size_t full) { return full < given.size() ? given[full] : 0.0; };
         if (rows.empty()) {
+            w = given;
             for (size_t i = 0; i < w.size(); i++) keys.push_back(keyOf(i)), empty.push_back(0);
         } else {
-            size_t row = 0;
+            size_t row = 0, full = 0;
             for (size_t at = 0; at < rows.size(); row++) {
                 const size_t sp = std::min(rows.find(' ', at), rows.size());
                 const std::string tok = rows.substr(at, sp - at);
@@ -863,11 +868,12 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
                 auto set = [&](int64_t k) { return k >= 1 && k <= kNumLayers && (ctx_.layersSet >> (k - 1) & 1); };
                 if (a < 1 || b <= a) {
                     keys.push_back(keyOf(row)), empty.push_back(a >= 1 && !set(a));  // one layer (or not a layer)
+                    w.push_back(weight(full++));
                     continue;
                 }
                 uint64_t j = 0;
-                for (int64_t k = a; k <= b; k++)
-                    if (set(k)) keys.push_back(keyOf(row) + j++), empty.push_back(0);
+                for (int64_t k = a; k <= b; k++, full++)
+                    if (set(k)) keys.push_back(keyOf(row) + j++), empty.push_back(0), w.push_back(weight(full));
             }
         }
         w.resize(keys.size(), 0);
