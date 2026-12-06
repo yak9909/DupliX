@@ -457,3 +457,197 @@ TEST(rack_step_code)
     CHECK(Code(&h, "x = grid(count_x: 2, count_y: 1)\na = x |> fade(opacity: 50)\nb = x |> rotate(rotation: vec(0, 0, 30))\nc = points(1)\nm = merge(a, b, c)\noutput(m)\n"));
     CHECK(RackStepCode(h, h.FindKey("x")->id) == "x = grid(count_x: 2, count_y: 1)");
 }
+
+TEST(rack_add_chain_v2_preserves_layers_and_reuses_output_merge)
+{
+    Graph g;
+    const bool parsed = Code(&g, "layers = merge(layer(1), layer(2))\ng = layers |> grid(count_x: 2, count_y: 1)\noutput(g)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    const uint32_t original = g.FindKey("g")->id, layersId = g.FindKey("layers")->id;
+    CHECK(RackAddChainV2(g) == 1);
+    const Node* merge = g.Find(g.OutputNode()->In("geometry")->link.from);
+    CHECK(merge && merge->type == "merge" && merge->id != layersId);
+    if (!merge) return;
+    const uint32_t mergeId = merge->id;
+    CHECK(merge->In("a")->link.from == original);
+    CHECK(g.Find(original)->In("geometry")->link.from == layersId);
+    CHECK(RackAddChainV2(g) == 2);
+    CHECK(g.OutputNode()->In("geometry")->link.from == mergeId);
+    const auto model = RackModel(g);
+    CHECK(model.size() == 4);
+    if (model.size() != 4) return;
+    CHECK(Units(model[0].units) == "Layers Grid");
+    CHECK(Units(model[1].units) == "Layers Grid" && model[1].name == "Grid of This Layer");
+    CHECK(Units(model[2].units) == "Layers Grid" && model[3].merge && model[3].units.empty());
+    CHECK(RoundTrips(g));
+}
+
+TEST(rack_set_chain_name_v2_renames_and_restores_default)
+{
+    Graph g;
+    const bool parsed = Code(&g, "g = grid() |> rotate()\nh = circle(count: 3)\nm = merge(g, h)\noutput(m)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    const auto before = RackModel(g);
+    if (before.size() != 3) {
+        CHECK(before.size() == 3);
+        return;
+    }
+    CHECK(RackSetChainNameV2(g, 0, "Stars"));
+    CHECK(RackModel(g)[0].name == "Stars" && RackModel(g)[1].name == before[1].name);
+    CHECK(g.Find(before[0].units.front().node)->label == "Stars");
+    const std::string renamed = Serialize(g);
+    CHECK(!RackSetChainNameV2(g, 2, "Result") && !RackSetChainNameV2(g, -1, "Missing"));
+    CHECK(Serialize(g) == renamed);
+    CHECK(RackSetChainNameV2(g, 0, ""));
+    CHECK(RackModel(g)[0].name == before[0].name);
+}
+
+TEST(rack_pick_layer_candidates_keep_layer_spans_and_chain_keys)
+{
+    Graph g;
+    const bool parsed = Code(&g, "a = circle(count: 3)\nlayers = merge(layer(3, count: 2), a |> points(1), layer(-1))\n"
+                  "g = layers |> grid(count_x: 4, count_y: 1)\np = g |> pick(index_table(\"0 1 2 3\"), from: layers)\noutput(p)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    LayersSpec spec;
+    CHECK(ReadPickLayerCandidates(g, g.FindKey("p")->id, &spec));
+    CHECK(spec.rows.size() == 3);
+    if (spec.rows.size() != 3) return;
+    CHECK(spec.rows[0].layer == 3 && spec.rows[0].count == 2 && spec.rows[0].chain.empty());
+    CHECK(spec.rows[1].chain == "a");
+    CHECK(spec.rows[2].layer == -1 && spec.rows[2].chain.empty());
+    CHECK(!ReadPickLayerCandidates(g, g.FindKey("g")->id, &spec));
+    CHECK(!ReadPickLayerCandidates(g, 0, &spec));
+}
+
+TEST(rack_layer_sequence_shows_one_cycle_and_its_next_head)
+{
+    Graph g;
+    const bool parsed = Code(&g, "layers = merge(layer(1), layer(2), layer(3))\ng = layers |> grid(count_x: 6, count_y: 1)\n"
+                  "p = g |> pick(index_table(\"0 0 1 2 2 2\"), from: layers)\noutput(p)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    const uint32_t pick = g.FindKey("p")->id;
+    CHECK(RackLayerSequence(g, pick) == "1 1 2 3 3 3 │ 1 1 2 …   (row by row →)");
+    PickLayerSpec spec;
+    CHECK(ReadPickLayer(g, pick, &spec));
+    spec.start = 3;
+    CHECK(WritePickLayer(g, pick, spec));
+    CHECK(RackLayerSequence(g, pick) == "2 3 3 3 1 1 │ 2 3 3 …   (row by row →)");
+    spec.random = true;
+    CHECK(WritePickLayer(g, pick, spec));
+    CHECK(RackLayerSequence(g, pick).empty());
+
+    Graph h;
+    const bool secondParsed = Code(&h, "g = points(6)\nm = merge(g)\ns = m |> set_source(index_table(\"2 2 4 4 4\"))\noutput(s)\n");
+    CHECK(secondParsed);
+    if (!secondParsed) return;
+    const uint32_t set = h.FindKey("s")->id;
+    CHECK(RackLayerSequence(h, set) == "3 3 5 5 5 │ 3 3 5 …   (copy by copy →)");
+    SetLayerSpec allocation;
+    CHECK(ReadSetLayer(h, set, &allocation));
+    allocation.random = true;
+    CHECK(WriteSetLayer(h, set, allocation));
+    CHECK(RackLayerSequence(h, set).empty());
+}
+
+TEST(rack_lanes_addressed_by_node_remove_nested_units)
+{
+    Graph g;
+    const bool parsed = Code(&g, "g = grid()\na = g |> points(1)\nb = g |> circle(count: 3)\nc = g |> points(2)\n"
+                  "d = a |> points(3)\ne = a |> circle(count: 4)\ninner = merge(d, e)\n"
+                  "outer = merge(inner, b, c)\noutput(outer)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    const uint32_t inner = g.FindKey("inner")->id, outer = g.FindKey("outer")->id;
+    std::string why;
+    CHECK(RackAddLane(g, inner, &why));
+    CHECK(g.FindKey("inner_c") && g.Find(inner)->In("c")->link.from == g.FindKey("inner_c")->id);
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Merge[Points Merge[Points | Circle | Points] | Circle | Points]");
+    Graph withoutMerge = g;
+    CHECK(RackRemoveUnit(withoutMerge, 0, 2, &why));
+    CHECK(!withoutMerge.Find(inner) && !withoutMerge.Find(outer) && !withoutMerge.FindKey("d") && !withoutMerge.FindKey("e"));
+    CHECK(Units(RackModel(withoutMerge)[0].units) == "Layers Grid");
+    CHECK(RackRemoveLane(g, outer, 0, &why));
+    CHECK(!g.FindKey("a") && !g.FindKey("inner") && !g.FindKey("inner_c") && !g.FindKey("d") && !g.FindKey("e"));
+    CHECK(g.FindKey("g") && g.FindKey("b") && g.FindKey("c"));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Merge[Circle | Points]");
+    const std::string before = Serialize(g);
+    CHECK(!RackRemoveLane(g, outer, 0, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+    CHECK(RoundTrips(g));
+}
+
+TEST(rack_move_unit_preserves_arguments_and_leaves_refused_graph_untouched)
+{
+    Graph g;
+    const bool parsed = Code(&g, "g = grid(count_x: 4, count_y: 1)\nr = g |> rotate(rotation: vec(0, 0, 30))\n"
+                  "s = r |> fade(opacity: 45)\noutput(s)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    std::string why;
+    const std::string before = Serialize(g);
+    CHECK(!RackMoveUnit(g, 0, 3, 0, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+    CHECK(RackMoveUnit(g, 0, 3, 2, &why));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Fade Rotate");
+    CHECK(AsFloat(g.FindKey("s")->In("opacity")->value) == 45);
+    CHECK(GraphToCode(g).find("rotate(rotation: vec(0, 0, 30)") != std::string::npos);
+    const std::string moved = Serialize(g);
+    CHECK(!RackMoveUnit(g, 0, 2, 3, &why) && Serialize(g) == moved);
+    CHECK(RoundTrips(g));
+
+    Graph h;
+    const bool secondParsed = Code(&h, "g = grid()\nm = merge(g)\nr = m |> rotate()\ns = r |> fade(opacity: 45)\noutput(s)\n");
+    CHECK(secondParsed);
+    if (!secondParsed) return;
+    CHECK(RackMoveUnit(h, 1, 1, 0, &why));
+    CHECK(Units(RackModel(h).back().units) == "Fade Rotate");
+    CHECK(h.FindKey("s")->In("geometry")->link.from == h.FindKey("m")->id);
+    CHECK(RoundTrips(h));
+}
+
+TEST(rack_set_layers_removes_all_picks_when_this_layer_is_implicit)
+{
+    Graph g;
+    const bool parsed = Code(&g, "layers = merge(layer(-1), layer(2), layer(3))\ng = layers |> grid(count_x: 4, count_y: 1)\n"
+                  "p = g |> pick(index_table(\"0 1 2\"), from: layers)\na = p |> points(1)\n"
+                  "b = g |> circle(count: 3)\nm = merge(a, b)\n"
+                  "q = m |> pick(index_table(\"0 1 2\"), from: layers)\noutput(q)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    const uint32_t p = g.FindKey("p")->id, q = g.FindKey("q")->id;
+    const uint32_t top = g.FindKey("g")->id, merge = g.FindKey("m")->id;
+    const uint32_t innerTable = g.Find(p)->In("value")->link.from, outerTable = g.Find(q)->In("value")->link.from;
+    LayersSpec spec;
+    spec.rows = {{-1, 1, ""}, {3, 1, ""}};
+    std::string why;
+    const std::string before = Serialize(g);
+    CHECK(!RackSetLayers(g, 0, spec, {0}, &why) && Serialize(g) == before);
+    CHECK(RackSetLayers(g, 0, spec, {0, 2}, &why));
+    for (uint32_t id : {p, q}) {
+        PickLayerSpec pick;
+        CHECK(ReadPickLayer(g, id, &pick) && (pick.n == std::vector<double>{1, 1}));
+    }
+    const Node* innerPick = g.Find(p);
+    const Node* outerPick = g.Find(q);
+    CHECK(innerPick && outerPick);
+    if (!innerPick || !outerPick) return;
+    const uint32_t editedInnerTable = innerPick->In("value")->link.from;
+    const uint32_t editedOuterTable = outerPick->In("value")->link.from;
+    CHECK(!g.Find(innerTable) && !g.Find(outerTable));
+    const Graph twoRows = g;
+    for (const std::vector<int>& origin : {std::vector<int>{0}, std::vector<int>{}}) {
+        g = twoRows;
+        spec.rows = origin.empty() ? std::vector<LayersRow>{} : std::vector<LayersRow>{{-1, 1, ""}};
+        CHECK(RackSetLayers(g, 0, spec, origin, &why));
+        CHECK(!g.FindKey("layers") && !g.Find(p) && !g.Find(q));
+        CHECK(!g.Find(editedInnerTable) && !g.Find(editedOuterTable));
+        CHECK(g.FindKey("a")->In("geometry")->link.from == top);
+        CHECK(g.OutputNode()->In("geometry")->link.from == merge);
+        CHECK(Units(RackModel(g)[0].units) == "Layers Grid Merge[Points | Circle]");
+        CHECK(RoundTrips(g));
+    }
+}

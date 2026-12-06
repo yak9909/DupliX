@@ -4480,8 +4480,14 @@ void TestStep(const std::string& line)
         }
         int axis = -1;
         if (dx5::PartName(input, nullptr, &axis)) input.resize(input.size() - 2);
+        const dx5::Node* titleNode = nullptr;
+        if (!partWord && what == "title" && w.size() == 4) {
+            titleNode = NodeByKey(w[3]);
+            if (!titleNode) return Check(false, "no such node: " + line);
+        }
         const RackHit* found = nullptr;
         for (const RackHit& sh : g_win.rackHits) {
+            if (titleNode && (sh.node != titleNode->id || sh.row == 1)) continue;
             if (sh.what != kind || (index >= 0 && kind != SHit::AddEnd && sh.part != index) || (row >= 0 && sh.row != row)) continue;
             if (!input.empty()) {
                 const dx5::Node* n = G().Find(sh.node);
@@ -5567,7 +5573,15 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             return 0;
         }
         if (w == 'X' && g_win.view == View::Rack && !Held(VK_CONTROL) && !(l & (1L << 30))) {
-            RackRemove(RackSelectedPart());
+            const int part = RackSelectedPart();
+            if (part < 0 && g_win.rackSelected &&
+                std::any_of(g_win.rackHits.begin(), g_win.rackHits.end(), [](const RackHit& hit) {
+                    return hit.what == SHit::PartTitle && hit.part < 0 && hit.node == g_win.rackSelected;
+                })) {
+                Refused("use Nodes to remove a unit inside a lane");
+            } else {
+                RackRemove(part);
+            }
         } else if ((w == VK_DELETE || w == 'X') && g_win.view == View::Nodes) {
             if (Held(VK_CONTROL)) DeletePickedKeepingLinks(w == 'X');
             else DeletePicked();

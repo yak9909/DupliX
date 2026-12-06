@@ -5,6 +5,15 @@ point 120 13
 click
 wait 150
 expect-units 0 layers grid merge set_block rotate scale
+# Clicking a unit inside a lane selects it. X directs the user to Nodes for removal.
+mark
+point rack title p
+click
+key x
+wait 100
+expect-status use Nodes to remove a unit inside a lane
+expect-saves 0
+expect-node p
 point rack part 2 addlane
 click
 wait 150
