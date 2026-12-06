@@ -13,7 +13,8 @@
   - **12/06 5 時: 0b は完了（`69c6022`）。** Claude が確かめた: 核 5,761 件 ALL PASS、src に transform の残りなし、試験は 02 の素通しの規則どおり。Codex の報告: 3 ビルド・台本 9 本 717 件・AE graph 8 bpc・fast_match PASS（報告書 `task-0b-report.md`）。**0c を `t20261206-050753-83`（0b の続き）に送った。**
   - **12/06 5 時半: 0c は実装済み（`40f7803`、核 5,957 件 PASS を Claude も確認）。** 全周の Circle の最初のコピーが真下に来ていた（奇数で上下逆、Polar と食い違い）ので、全周は今どおり真上から・弧だけ中央揃えに直す（筆者の判断、台帳の Ruling）。直しを `t20261206-053235-84` に送った。
   - **12/06 6 時: 0c の直し `t20261206-053235-84` は mycodex の 5 時間枠の上限で中断（再開できるのは 12/06 09:31）。** 直し自体は作業ツリーにある（commit していない: `src/dxg5/dx5_groups.cpp`・`tests/dxg5/test_groups.cpp`・`tests/dxg5/test_nest.cpp`。消さない）。残りは試験の確かめと報告書の「Fix」・commit。
-  - 次の 1 手: 09:31 以降に send_task の `continue_task_id: t20261206-053235-84` で続ける → 結果を確かめる → Task 1（brief 書き済み）以降。HANDOFF の commit は `-- HANDOFF.md` でパスを限る（作業ツリーに Codex の変更があるため）。計画 C の本文は書き直さず、タスクごとの brief に冒頭の節と D28〜D39 を織り込む（台帳の Ruling）。
+  - **12/06 14 時: 0c の直しの続きを `t20261206-140252-85` に送った（mycodex、5 時間枠 0%）。**
+  - 次の 1 手: `t20261206-140252-85` の結果を確かめる（止まっていたら同じ ID を continue_task_id で続ける） → Task 1（brief 書き済み）以降。HANDOFF の commit は `-- HANDOFF.md` でパスを限る（作業ツリーに Codex の変更があるため）。計画 C の本文は書き直さず、タスクごとの brief に冒頭の節と D28〜D39 を織り込む（台帳の Ruling）。
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
 - 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
