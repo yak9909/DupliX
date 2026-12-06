@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-07 1 時台、計画 C の Task 5 が完了。Task 6 から Native で続ける）
+# 引き継ぎメモ（最新: 2026-12-07 2 時台、計画 C の Task 5 と助言役の指摘の直しが完了。Task 6 の brief まで）
 
 ## 再開の手順
 
@@ -21,8 +21,8 @@
   - **12/06 夜: 利用者の指示で、Task 3 から Claude が自分で実装する（executing-plans、Native。Codex Bridge は使わない）。** `t20261206-224140-91` は続けない（変更なし）。
   - **12/06 23 時台: Task 3 は完了（`b0b8411`）。** 報告 `task-3-report.md`。核 6,194 件 ALL PASS（v1 の試験 4 本は `DISABLED_`）、3 ビルド、台本 9 本 730 件、AE graph 8 bpc・fast_match（0 px）PASS。判断 3 つは台帳（merge・place は `|>` のときだけ鎖＝`layers = merge(…)` の key が `layers`。02 に追記。v1 ラックの Layer 部品は Task 8 まで This Layer だけ）。
   - **12/07 0 時台: Task 4 は完了（`83e0bd2`、Selection の核）。** 報告 `task-4-report.md`。核 6,388 件 ALL PASS、3 ビルド、台本 9 本 730 件。判断 3 つは台帳（Intersect＋Invert は Subtract として読む、Index は 02 の裸の `index`＝階層全体の通し番号、要約の語）。
-  - **12/07 1 時台: Task 5 は完了（`5d1c770`、Pick Layer と Set Layer の核）。** 報告 `task-5-report.md`（例で動きを書いた＝予定になかった仕組み 1-1・1-5）。核 6,476 件 ALL PASS、3 ビルド、台本 9 本。書き出しの直し: `from:` で指す merge は独立の文（`layers = merge(…)`）。気になる点: Random と count 2 以上の行と空の欄で重みがずれる（計画 B からの挙動、未修正）。
-  - 次の 1 手: Task 6（ラックのモデル）を Native で。`scripts/task-start … 6` から。**注意: `task-start` は brief のファイルを計画の本文で上書きする**（Task 4 で手書きの brief が消えた）。brief は task-start の後に書き、冒頭の節と D28〜D39 を織り込む（台帳の Ruling）。計画の最後にブランチ全体のレビューを 1 回。
+  - **12/07 1 時台: Task 5 は完了（`5d1c770`、Pick Layer と Set Layer の核）。** 報告 `task-5-report.md`（例で動きを書いた＝予定になかった仕組み 1-1・1-5）。核 6,476 件 ALL PASS、3 ビルド、台本 9 本。助言役の指摘で 3 つ直した: 書き出しで merge・place をいつも 1 つの文に（`01c3cc8`、05 に追記）、`ReadSetLayer` は書く形と同じときだけ読む（`6b59310`）、Weighted Random の重みのずれ（`f29f20d`）。核 6,499 件 ALL PASS。
+  - 次の 1 手: Task 6（ラックのモデル）。`task-start … 6` は実行済み（BASE `ab7871c`）で、brief `task-6-brief.md` は書き直し済み（畳まない・Merge のレーン・グラフを Output からたどる）。助言役の注意: 「グラフをたどる」は 08 の 14 行目（コードの構文から作る）から外れるので台帳に Ruling を書く。途中の結果を 2 か所で使う形（2 つの鎖が同じノードを読む）の試験を足し、どう見せるか決める（08 の 20・35 行目: レーンの形以外は文字のユニット）。**注意: `task-start` は brief を計画の本文で上書きする**（Task 7 以降も、task-start の後に brief を書く）。計画の最後にブランチ全体のレビューを 1 回。
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
 - 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
