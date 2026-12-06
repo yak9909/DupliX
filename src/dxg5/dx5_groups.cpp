@@ -35,9 +35,9 @@ const std::map<std::string, std::string>& Sources()
 })"},
         {"circle", R"(group circle(count: int structural = 12, radius = 300, sweep = 360, geometry: geometry) {
     pts = geometry |> points(count)
-    closed = (e) => abs(sweep) >= 360 - 1e-9
+    closed = (e) => abs(sweep) >= 360
     a = pts |> store("t", count <= 1 ? 0 : (closed ? index / count : index / (count - 1)))
-    b = a |> store("angle", count <= 1 ? 0 : sweep * (t - 0.5))
+    b = a |> store("angle", count <= 1 ? 0 : sweep * (closed ? t : t - 0.5))
     c = b |> store("normal", vec(sin(angle * 0.017453292519943295), -cos(angle * 0.017453292519943295), 0))
     return c |> set_position(normal * radius)
 })"},
@@ -196,14 +196,14 @@ bool Circle(Evaluator& ev, const Node& n, Geometry* out)
     const double r = in.F("radius"), sweep = in.F("sweep");
     if (!in.ok) return false;
     const size_t cnt = ev.Cap((size_t)cnt0);
-    const bool closed = std::fabs(sweep) >= 360 - 1e-9;
+    const bool closed = std::fabs(sweep) >= 360;
     const double steps = static_cast<double>(closed ? cnt0 : cnt0 - 1);
     Geometry g = MakePoints(cnt);
     Attr(g, "angle", Type::Float), Attr(g, "t", Type::Float), Attr(g, "normal", Type::Vector);
     Column &pos = g.attrs["position"], &ang = g.attrs["angle"], &t = g.attrs["t"], &nrm = g.attrs["normal"];
     for (size_t i = 0; i < cnt; i++) {
         const double tt = cnt0 <= 1 ? 0 : static_cast<double>(i) / steps;
-        const double a = cnt0 <= 1 ? 0 : sweep * (tt - 0.5);
+        const double a = cnt0 <= 1 ? 0 : sweep * (closed ? tt : tt - 0.5);
         g.id[i] = ev.ElementId(n, i, "pts");
         ang.f[i] = a;
         t.f[i] = tt;

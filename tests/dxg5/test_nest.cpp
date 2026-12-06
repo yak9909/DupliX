@@ -44,7 +44,7 @@ TEST(circle_in_grid)
         CHECK(r.elements.size() == 6);
         if (r.elements.size() != 6) continue;
         CHECK_NEAR(r.elements[0].pos[0], -50, 1e-9);
-        CHECK_NEAR(r.elements[0].pos[1], 10, 1e-9);  // the closed sweep starts at -180 degrees
+        CHECK_NEAR(r.elements[0].pos[1], -10, 1e-9);
         CHECK_NEAR(r.elements[0].pos[2], 0, 1e-9);
         CHECK_NEAR(r.elements[3].pos[0], 50, 1e-9);
     }

@@ -346,6 +346,23 @@ TEST(circle_sweep_symmetric)
     }
 }
 
+TEST(circle_closed_starts_up)
+{
+    Graph g;
+    const bool read = Read("g = circle(count: 3, radius: 100)\noutput(g)\n", &g);
+    CHECK(read);
+    if (!read) return;
+    for (bool byDefinition : {false, true}) {
+        const auto scene = Evaluate(g, Ctx(byDefinition));
+        CHECK(scene.warnings.empty());
+        CHECK(scene.elements.size() == 3);
+        if (scene.elements.size() != 3) continue;
+        CHECK_NEAR(scene.elements[0].pos[0], 0, 1e-9);
+        CHECK_NEAR(scene.elements[0].pos[1], -100, 1e-9);
+        CHECK(scene.elements[1].pos[0] > 0);
+    }
+}
+
 TEST(align_outward_after_orbit)
 {
     Graph g;
