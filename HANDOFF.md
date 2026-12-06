@@ -74,8 +74,9 @@
 
 ### 次の手（この順）
 
-1. 計画 B を台帳から続ける（12/05 夕から executing-plans。Claude が実装、最後にブランチ全体のレビュー）。
-2. そのあと計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）。
+1. 計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）を台帳 `.superpowers/sdd/2026-12-02-rack-c/progress.md` から続ける: Task 8b → 9 → 10 → ブランチ全体のレビュー（Subagent-driven、実装は Codex Bridge、見た目とレビューは Opus）。
+2. 設計書の統合の残り: 手順 8 の残り（natural-japanese で添削 → 台帳の行と用語の出現の数）→ 手順 9（元の文書を消し、参照を直す）。#24（式の中の裸の名前付きの属性）を 05 に書く。
+3. 計画に入っていない残り: Rotation Math の表示名、後の候補（パスと分割・Grid の数える順・Random の `id:`）、計画 B の Task M の Minor 3 つ、ラックから Set Block を足す。
 
 ### 利用者に伝えること・試してもらうこと
 
