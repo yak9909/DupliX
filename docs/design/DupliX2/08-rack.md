@@ -81,7 +81,7 @@
 | **Orbit** | Rotation X / Y / Z、Selection | `orbit(rotation: …, selection: …)` |
 | **Align Outward** | Selection | `align_outward()` |
 | **Flatten** | なし（全部の階層をまとめる）。コードで `levels:` を書いたときは、範囲を配置の名前の文字で見せる（クリックでコード表示を開く。上の行で選択肢が変わるドロップダウンにしない）。例: 「円 3 つを格子 4 か所」の下に置くと、後ろの Rotate は 12 枚それぞれを回す | `flatten()` |
-| **Rotate** | Rotation X / Y / Z、Local Space、Pivot、Selection | `rotate(rotation: …, local: true, pivot: origin, selection: …)` |
+| **Rotate** | Rotation X / Y / Z、Local Space、Pivot、Selection | `rotate(rotation: …, local: true, pivot: 1, selection: …)` |
 | **Scale** | Scale X / Y / Z（%）、Local Space、Pivot、Selection | `scale(…)` |
 | **Move** | Position X / Y / Z、Selection | `move(…)` |
 | **Fade** | Opacity（%）、Selection | `fade(…)` |
