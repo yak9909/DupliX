@@ -352,3 +352,20 @@ TEST(random_inside_a_shared_g_repeats)
     for (size_t k = 0; k < 6 && same; k++) same &= e[k].opacity == e[6 + k].opacity && e[k].opacity == e[12 + k].opacity;
     CHECK(same);
 }
+
+TEST(layers_merge_is_its_own_statement)
+{
+    // merge takes its inputs as positional arguments (design 02 "|>"): the printer does not pipe into it, also with
+    // no Pick Layer naming it and rack-keyed stages after it
+    const char* code = "layers = merge(layer(1), layer(2))\ng = layers |> grid(count_x: 2, count_y: 1) |> rotate(rotation: vec(0, 0, 30))\noutput(g)\n";
+    Graph g;
+    CHECK(Code(&g, code));
+    const std::string text = GraphToCode(g);
+    std::printf("%s", text.c_str());
+    CHECK(text.find("|> merge") == std::string::npos);
+    CHECK(text.find("layers = merge(layers_a, layers_b)\n") != std::string::npos);
+    Graph back;
+    CHECK(Code(&back, text));
+    std::string why;
+    CHECK(SameGraph(g, back, &why) && GraphToCode(back) == text);
+}

@@ -163,6 +163,15 @@ private:
     std::map<uint32_t, Chain> chains_;  // by the last stage
     std::set<uint32_t> absorbed_;       // the stages before the last (written inside its statement)
 
+    int GeometryInputs(const Node& n) const
+    {
+        const NodeDef* d = DefFor(g_, n.type);
+        int k = 0;
+        if (d)
+            for (const InputDef& in : d->inputs) k += in.type == Type::Geometry;
+        return k;
+    }
+
     bool Chainable(const Node& n) const
     {
         if (!IsGeoNode(g_, n) || IsParam(n) || n.type == "capture" || n.type == "output") return false;
@@ -189,12 +198,6 @@ private:
     {
         chains_.clear(), absorbed_.clear();
         std::map<uint32_t, uint32_t> next, prev;  // x feeds y's first geometry input and nothing else
-        // a merge a pick names with from: is a statement of its own, so the name is in the text (Layers'
-        // `layers = merge(...)` and `pick(..., from: layers)`, design 04): no chain runs on past it. (A placement
-        // named by level: may stay in a chain: its key is the chain's rule name, g_grid.)
-        std::set<std::string> named;
-        for (const Node& n : g_.nodes)
-            if (!n.from.empty()) named.insert(n.from);
         for (const Node& y : g_.nodes) {
             if (!Chainable(y)) continue;
             const NodeDef* d = DefFor(g_, y.type);
@@ -202,7 +205,10 @@ private:
             const InputSlot* s = gi >= 0 ? y.In(d->inputs[gi].name) : nullptr;
             if (!s || !s->link.from || s->link.output != 0) continue;
             const Node* x = g_.Find(s->link.from);
-            if (!x || !Chainable(*x) || Uses(x->id) != 1 || named.count(x->key)) continue;
+            if (!x || !Chainable(*x) || Uses(x->id) != 1) continue;
+            // merge and place take their inputs as positional arguments (design 02 "|>"; the reader's
+            // ChainStages): a statement of their own, so `layers = merge(...)` names the Layers (design 05)
+            if (GeometryInputs(y) >= 2 || GeometryInputs(*x) >= 2) continue;
             next[x->id] = y.id, prev[y.id] = x->id;
         }
         std::set<std::string> names;  // the keys (and the names value statements are written with)
