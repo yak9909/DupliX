@@ -582,10 +582,52 @@ TEST(rack_merge_set_layer_is_left_of_output)
     const Node* merge = g.Find(set->In("geometry")->link.from);
     CHECK(merge && merge->type == "merge");
     CHECK(g.Find(neighbor) != nullptr);
+    const int height = NodeCardHeight((int)set->inputs.size());
     for (const Node& n : g.nodes) {
         if (n.id == id || std::fabs(n.x - set->x) >= kNodeWidth) continue;
-        CHECK(n.y - set->y >= kNodeColumnStep);
+        CHECK(n.y - set->y >= height + kNodeRowHeight);
     }
+}
+
+TEST(rack_merge_set_layer_without_takers)
+{
+    Graph g;
+    const uint32_t outId = AddNodeAt(g, "output", 0, 0);
+    if (!outId) {
+        CHECK(false);
+        return;
+    }
+    // The Output's geometry can be found by name, while the taker scan sees
+    // only the unconnected slot in the position of the defined input.
+    auto& inputs = g.Find(outId)->inputs;
+    inputs.insert(inputs.begin(), InputSlot{});
+    const uint32_t id = RackAddUnit(g, 0, 0, "set_layer", nullptr);
+    const Node* set = g.Find(id);
+    CHECK(set && set->type == "set_source");
+    if (!set) return;
+    const Node* out = g.Find(outId);
+    const Node* merge = g.Find(out->In("geometry")->link.from);
+    CHECK(merge && merge->type == "merge");
+    if (!merge) return;
+    CHECK(set->In("geometry")->link.from == merge->id);
+    CHECK(set->x == out->x - kNodeColumnStep);
+    // Three rows, a 22 px title, 4 px bottom padding, and a one-row gap.
+    CHECK(merge->y - set->y == 106);
+}
+
+TEST(rack_set_block_body_uses_code_statements)
+{
+    Graph g;
+    if (!Code(&g, "g = grid()\nb = g |> each { scale *= 2 }\noutput(b)\n")) {
+        CHECK(false);
+        return;
+    }
+    const auto model = RackModel(g);
+    CHECK(!model.empty());
+    if (model.empty()) return;
+    const RackUnit* block = UnitNamed(model.front().units, "Set Block");
+    CHECK(block && block->canOpen && block->text == "  scale = scale * 2\n");
+    CHECK(block && GraphToCode(g).find("{\n" + block->text + "}") != std::string::npos);
 }
 
 TEST(rack_lanes_add_remove)

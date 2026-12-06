@@ -51,8 +51,8 @@ namespace {
 
 using dx5::MacroKind;
 
-constexpr int kNodeW = dx5::kNodeWidth, kRowH = dx5::kNodeRowHeight;
-constexpr int kTitleH = 22, kPort = 5, kPanelW = 230, kTabH = 26, kStatusH = 20;
+constexpr int kNodeW = dx5::kNodeWidth, kTitleH = dx5::kNodeTitleHeight, kRowH = dx5::kNodeRowHeight;
+constexpr int kPort = 5, kPanelW = 230, kTabH = 26, kStatusH = 20;
 constexpr COLORREF kBg = RGB(30, 30, 32), kGridC = RGB(40, 40, 43), kNodeC = RGB(52, 52, 56), kNodeSel = RGB(70, 70, 78),
                    kTitleGen = RGB(48, 110, 90), kTitleSet = RGB(64, 92, 140), kTitleVal = RGB(90, 78, 120),
                    kTitleOut = RGB(120, 84, 50), kText = RGB(222, 222, 222), kDim = RGB(150, 150, 150),
@@ -378,7 +378,7 @@ RECT CanvasRect()
 }
 // a length of the node view on the screen
 int Z(double v) { return (int)std::lround(v * g_win.zoom); }
-int WorldH(const dx5::Node& n) { return kTitleH + RowsFor(n).count * kRowH + 4; }
+int WorldH(const dx5::Node& n) { return dx5::NodeCardHeight(RowsFor(n).count); }
 dx5::Pt ToGraph(POINT client)
 {
     return {(client.x - g_win.panX) / g_win.zoom, (client.y - kTabH - g_win.panY) / g_win.zoom};
@@ -1935,6 +1935,7 @@ void PaintPanel(HDC dc, const RECT& client)
         if (!mv.empty()) Text(dc, mv, rr, kText, DT_RIGHT);
         else Text(dc, Num(ms.sliderMin, false) + ".." + Num(ms.sliderMax, false), rr, kDim, DT_RIGHT);
     }
+    if (g_win.view == View::Rack) return;
     // the help below the list, wrapped to the panel and cut at its bottom (it was cut off at the side, v4 1.3)
     const int listBottom = g_win.macroRows.empty() ? kTabH + 34 : MacroRow((int)g_win.macroRows.size() - 1).bottom + 12;
     RECT help = {c.right + 10, std::max(listBottom, (int)client.bottom - 248), client.right - 10, client.bottom - 8};

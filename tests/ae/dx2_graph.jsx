@@ -72,7 +72,7 @@ function dx2(id) { return "DupliX2-" + ("000" + id).slice(-4); }  // a parameter
             var e = app.project.items.addComp("E", 400, 300, 1, 3, 30);
             var we = e.layers.addSolid([1, 1, 0], "YellowE", 35, 35, 1, 3);
             we.property("ADBE Effect Parade").addProperty("DupliX2").property(dx2(SEED)).setValue(4);
-            // F: circles in a grid, each copy turned on its own (seed 5: a Set Block with level: leaves)
+            // F (design v5 P1.5f): circles in a grid, each copy turned on its own (seed 5: code with |> and level: leaves)
             var f = app.project.items.addComp("F", 400, 300, 1, 3, 30);
             var cf = f.layers.addSolid([0, 1, 1], "CyanF", 16, 16, 1, 3);
             cf.property("ADBE Effect Parade").addProperty("DupliX2").property(dx2(SEED)).setValue(5);

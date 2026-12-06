@@ -110,7 +110,7 @@ def main() -> int:
         got = b.get((35, 35, 0.0)) or []
         check("E Circle preset: the graph changed too", any(g == want for g in got),
               f"({want[0]}; got {[g[0] for g in got]})")
-        # F: circles in a grid, read from code with a Set Block at the leaf level
+        # F (design v5 P1.5f): circles in a grid, read from code with |> and level: leaves
         tree = graph_of(script_for(5), tmp)
         want = expected(tree, 0, {})
         got = b.get((16, 16, 0.0)) or []

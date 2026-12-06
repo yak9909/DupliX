@@ -38,10 +38,10 @@ set c count 7
 # comp E: what the Overview's Circle button does (the same function), not an editor script
 uipreset Circle
 == seed 5 ==
-# comp F: a circle of 6 in each point of a 2 x 1 grid, each copy turned by a Set Block at the leaf level
+# comp F (design v5 P1.5f, the tree): a circle of 6 in each point of a 2 x 1 grid, each copy turned on its own (level: leaves)
 code
 c = circle(count: 6, radius: 30)
 h = c |> grid(count_x: 2, count_y: 1, spacing_x: 160, spacing_y: 100)
-r = h |> each(level: leaves) { rotation = rot(0, 0, 45) }
+r = h |> set_rotation(rot(0, 0, 45), level: leaves)
 output(r)
 end

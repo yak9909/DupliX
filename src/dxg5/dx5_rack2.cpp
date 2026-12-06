@@ -1151,7 +1151,7 @@ RackUnit StepUnit(const Graph& g, const Node& n, bool mergeRack)
         } else if (depth >= 1) {
             u.kind = RackUnit::Placement;
         } else if (n.body) {
-            u.kind = RackUnit::Group, u.canOpen = true, u.text = GraphToCode(*n.body);
+            u.kind = RackUnit::Group, u.canOpen = true, u.text = SetBlockBodyCode(g, n);
         } else if (depth == 0 && FindUserGroup(g, n.type)) {
             u.kind = RackUnit::Group, u.canOpen = true;
         } else {
@@ -1591,9 +1591,13 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         const Node& anchor = next ? *next : *g.OutputNode();
         const double setX = anchor.x - kNodeColumnStep;
         double setY = anchor.y;
+        constexpr int kNodeVerticalGap = kNodeRowHeight;
+        // Set Source has scalar fields and its geometry input shares the output row.
+        const int rows = (int)FindDef("set_source")->inputs.size();
+        const int clearance = NodeCardHeight(rows) + kNodeVerticalGap;
         // Keep the Set Source above all nodes whose cards extend into this column.
         for (const Node& n : g.nodes)
-            if (std::fabs(n.x - setX) < kNodeWidth) setY = std::min(setY, n.y - kNodeColumnStep);
+            if (std::fabs(n.x - setX) < kNodeWidth) setY = std::min(setY, n.y - clearance);
         id = AddNode(g, "set_source", UniqueKey(g, head + "_set_source"), setX, setY);
         Splice(g, id, above, takers);
         SetLayerSpec s;

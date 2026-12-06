@@ -15,8 +15,10 @@
 namespace dx5 {
 
 inline constexpr int kNodeWidth = 200;
+inline constexpr int kNodeTitleHeight = 22;
 inline constexpr int kNodeRowHeight = 20;
 inline constexpr int kNodeColumnStep = kNodeWidth + kNodeRowHeight;
+constexpr int NodeCardHeight(int rows) { return kNodeTitleHeight + rows * kNodeRowHeight + 4; }
 
 // A macro whose value must be set in After Effects together with the graph (in the same undo step).
 struct MacroWrite {

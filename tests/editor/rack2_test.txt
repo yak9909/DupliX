@@ -26,7 +26,7 @@ key x
 wait 150
 expect-units 0 layers grid set_block rotate scale
 rack-open 0 2
-expect-body 0 2 scale
+expect-body 0 2 scale = scale * 2
 rack-open 0 2
 
 # Select a unit, remove it, and undo. Layers cannot be removed.

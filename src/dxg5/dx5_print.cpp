@@ -101,6 +101,12 @@ public:
         return out + Statements();
     }
 
+    std::string SetBlockBody(const Node& n)
+    {
+        std::string prelude;
+        return EachBody(n, &prelude);
+    }
+
     // the statements in order; a chain of geometry nodes is one |> statement (design v5 20.5.2)
     std::string Statements()
     {
@@ -850,6 +856,15 @@ private:
     // ---- each ----
     std::string EachCall(const Node& n, const std::string& callee, bool piped, std::string* prelude)
     {
+        const std::string body = EachBody(n, prelude);
+        std::string head = callee;
+        if (!n.level.empty()) head += "(level: " + RefText(n.level) + ")";
+        if (!piped) head += " " + GeoName(FieldCtx(n));
+        return head + " {\n" + body + "}";
+    }
+
+    std::string EachBody(const Node& n, std::string* prelude)
+    {
         Printer body(*n.body);
         for (const Node& port : n.body->nodes) {
             if (port.type != "param" && port.type != "param_geo") continue;
@@ -873,10 +888,7 @@ private:
             }
             body.name_[{port.id, 0}] = value;
         }
-        std::string head = callee;
-        if (!n.level.empty()) head += "(level: " + RefText(n.level) + ")";
-        if (!piped) head += " " + GeoName(FieldCtx(n));
-        return head + " {\n" + body.EachStatements() + "}";
+        return body.EachStatements();
     }
 
     std::set<std::string> writtenAliases_;
@@ -1196,6 +1208,11 @@ std::string GraphToCode(const Graph& g)
 {
     Printer p(g);
     return p.Code();
+}
+
+std::string SetBlockBodyCode(const Graph& g, const Node& block)
+{
+    return block.body ? Printer(g).SetBlockBody(block) : std::string{};
 }
 
 std::string ExprText(const Graph& g, uint32_t node, int output)
