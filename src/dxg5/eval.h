@@ -13,8 +13,8 @@ namespace dx5 {
 
 struct EvalContext {
     double time = 0;   // seconds (layer time)
-    // the frame's own time when `time` is a motion blur sample of it (NaN: the same as time). A Choose picks at the
-    // frame's time, so one frame's samples show the same layers (Rack design 4.3)
+    // the frame's own time when `time` is a motion blur sample of it (NaN: the same as time). A pick chooses at the
+    // frame's time, so one frame's samples show the same layers (design 02 "pick")
     double frameTime = std::numeric_limits<double>::quiet_NaN();
     int seed = 0;      // the effect's Random Seed
     std::function<double(int k, double t)> macro;      // Macro k+1 (k = 0..31) at time t

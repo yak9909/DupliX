@@ -402,8 +402,7 @@ int DepthChange(const Graph& g, const Node& n)
     if (const UserGroup* u = FindUserGroup(g, t)) return GroupDepth(*u);
     if (d->group) return d->category == "Generate" ? 1 : d->category == "Set" ? 0 : kNotGG;
     if (t == "points" || t == "repeat" || t == "place") return 1;
-    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "merge" || t == "pick" ||
-        t == "choose")
+    if (t.rfind("set_", 0) == 0 || t == "store" || t == "capture" || t == "delete" || t == "merge" || t == "pick")
         return 0;
     return kNotGG;
 }
@@ -486,13 +485,6 @@ bool InputVisible(const Graph&, const Node& n, int k)
     if (n.type == "merge") {  // the wired inputs and one more (at least a and b: Rack design 6.5 1)
         int last = 0;
         for (int i = 0; i < (int)n.inputs.size(); i++)
-            if (n.inputs[i].link.from) last = i;
-        return k <= std::max(1, last + 1);
-    }
-    if (n.type == "choose") {  // in0..in15 as Merge's (at least in0 and in1); index always
-        if (k >= 16) return true;
-        int last = 0;
-        for (int i = 0; i < 16 && i < (int)n.inputs.size(); i++)
             if (n.inputs[i].link.from) last = i;
         return k <= std::max(1, last + 1);
     }

@@ -560,7 +560,7 @@ std::vector<NodeDef> GroupDefs()
         d.push_back(Group("move", "Move", "Set", {G(), V("position", "geometry"), sel}));
         d.push_back(Group("fade", "Fade", "Set", {G(), F("opacity", 100, 0, 100, "geometry"), sel}));
     }
-    // a Layer: still read by the Choose and an arrangement's geometry (Evaluator::Chosen, PlaceInput) until plan C
+    // a Layer row of the candidates (design 04 "candidates")
     d.push_back(Group("layer", "Layer", "Geometry", {I("layer", -1, -1, 8), I("count", 1, 1, 8)}));
     return d;
 }

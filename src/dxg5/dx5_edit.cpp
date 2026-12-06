@@ -365,28 +365,6 @@ bool MergeRemoveInput(Graph& g, uint32_t merge, const std::string& input)
     return true;
 }
 
-std::string ChooseAddInput(Graph& g, uint32_t choose)
-{
-    const Node* n = g.Find(choose);
-    if (!n || n->type != "choose") return "";
-    int last = -1;
-    for (int i = 0; i < 16 && i < (int)n->inputs.size(); i++)
-        if (n->inputs[i].link.from) last = i;
-    return last + 1 < 16 ? "in" + std::to_string(last + 1) : "";
-}
-
-bool ChooseRemoveInput(Graph& g, uint32_t choose, const std::string& input)
-{
-    Node* n = g.Find(choose);
-    const bool option = input.size() > 2 && input.rfind("in", 0) == 0 &&
-                        std::all_of(input.begin() + 2, input.end(), [](char c) { return c >= '0' && c <= '9'; });
-    if (!n || n->type != "choose" || !option) return false;
-    InputSlot* s = n->In(input);
-    if (!s || !s->link.from) return false;
-    s->link = {};  // the others keep their inputs: their keys (Weighted Random) stay
-    return true;
-}
-
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y)
 {
     return PlaceMacroNodeK(g, ScalarMacroKind(isInt), k, x, y);

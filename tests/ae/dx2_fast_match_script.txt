@@ -22,12 +22,13 @@ q = r |> set_position(vec(-60, 30, 300))
 output(q)
 end
 == seed 15 ==
-# case 4's reference: one element from Layer 1 (one Source: drawn from its own pixels). Picked by a Choose of a
-# Layer in the geometry (Rack design 4, 12/01): the layer must be checked out from the Layer node alone
+# case 4's reference: one element from Layer 1 (one Source: drawn from its own pixels). Picked from the Layers'
+# candidates (design 04): the layer must be checked out from the Layer node alone
 code
-c = choose(layer(1), layer(), index: index_table("0"))
-p = points(count: 1, geometry: c)
-r = p |> set_rotation(rot(20, -25, 5))
+c = merge(layer(1), layer())
+p = c |> points(count: 1)
+q = p |> pick(index_table("0"), from: c)
+r = q |> set_rotation(rot(20, -25, 5))
 output(r)
 end
 == seed 16 ==

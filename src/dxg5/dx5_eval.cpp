@@ -272,128 +272,7 @@ GeoPtr Evaluator::OptionalGeo(const Node& n, const std::string& input)
 
 GeoPtr Evaluator::PlacementInput(const Node& n) { return OptionalGeo(n, "geometry"); }
 
-const Node* Evaluator::SourceNode(const Node& n, const std::string& input, Evaluator** ev)
-{
-    const InputSlot* s = n.In(input);
-    if (!s || !s->link.from) return nullptr;
-    const Node* source = g_.Find(s->link.from);
-    if (outer_ && source && source->type == "param_geo") {
-        return outer_->SourceNode(*outerNode_, source->text, ev);
-    }
-    *ev = this;
-    return source;
-}
-
-std::vector<int> Evaluator::LayerSlots(const Node& layer)
-{
-    const int64_t first = AsInt(Single(layer, "layer")), count = std::clamp<int64_t>(AsInt(Single(layer, "count")), 1, kNumLayers);
-    if (first < 1) return {-1};
-    std::vector<int> r;
-    for (int64_t i = 0; i < count; i++) {
-        const int64_t k = first - 1 + i;
-        if (k < kNumLayers && (ctx_.layersSet >> k & 1)) r.push_back((int)k);
-    }
-    return r;
-}
-
-GeoPtr Evaluator::PlaceInput(const Node& n, const GeoPtr& g)
-{
-    Evaluator* ev = nullptr;
-    const Node* src = SourceNode(n, "geometry", &ev);
-    bool nested = false;
-    for (size_t k = 0; g && k < g->count && !nested; k++) nested = ChildAt(*g, k) != nullptr;
-    if (src && (src->type == "layer" || src->type == "choose") && g && !nested) {
-        // a Layer of several layers alone in geometry is a G of them (a level), as any G
-        if (src->type == "choose" || ev->LayerSlots(*src).size() <= 1) return ev->Chosen(*src, g);
-    }
-    return Place(g, PlacementInput(n));
-}
-
-GeoPtr Evaluator::Chosen(const Node& src, const GeoPtr& g)
-{
-    // the options in input order: a Layer gives one per layer; another G is one (keys: input number * 16 + layer)
-    struct Option {
-        int slot = -1;
-        GeoPtr geo;
-        uint64_t key = 0;
-        bool empty = false;  // a Layer whose field is not set in AE: it keeps its place (the table's numbers and the
-                             // weights stay with their inputs: 12/01 review), shows this layer, and Random never takes it
-    };
-    std::vector<Option> opts;
-    auto layers = [&](Evaluator& ev, const Node& l, uint64_t key) {
-        const std::vector<int> slots = ev.LayerSlots(l);
-        const int64_t first = AsInt(ev.Single(l, "layer")), count = AsInt(ev.Single(l, "count"));
-        if (slots.empty() && first >= 1 && count <= 1) {
-            opts.push_back({-1, nullptr, key * 16, true});
-            return;
-        }
-        for (size_t j = 0; j < slots.size(); j++) opts.push_back({slots[j], nullptr, key * 16 + j, false});
-    };
-    if (src.type == "layer") {
-        layers(*this, src, 0);
-    } else {
-        for (int k = 0; k < 16; k++) {
-            const std::string name = "in" + std::to_string(k);
-            Evaluator* ev = nullptr;
-            const Node* in = SourceNode(src, name, &ev);
-            if (!in) continue;
-            if (in->type == "layer") layers(*ev, *in, (uint64_t)k);
-            else if (GeoPtr x = OptionalGeo(src, name)) opts.push_back({-1, x, (uint64_t)k * 16, false});
-        }
-    }
-    auto out = std::make_shared<Geometry>(*g);
-    const size_t cnt = out->count, m = opts.size();
-    bool any = false;
-    for (const Option& o : opts) any |= !o.empty;
-    if (!m || !cnt || !any) return out;  // nothing to choose from: this layer, as an empty geometry
-    // the number each entry takes (Rack design 4.3: counted over this arrangement's copies)
-    std::vector<int64_t> pick(cnt, 0);
-    if (src.type == "choose") {
-        const InputSlot* ix = src.In("index");
-        const Node* wr = ix && ix->link.from ? g_.Find(ix->link.from) : nullptr;
-        if (wr && wr->type == "weighted_random") {
-            std::vector<uint64_t> keys;
-            std::vector<double> weights = TableOf(*wr);
-            weights.resize(opts.size(), 0);
-            for (size_t i = 0; i < opts.size(); i++) {
-                keys.push_back(opts[i].key);
-                if (opts[i].empty) weights[i] = 0;  // an empty field takes no share
-            }
-            pick = WeightedPick(weights, *out, keys, AsInt(Single(*wr, "seed")));
-        } else if (std::isfinite(ctx_.frameTime) && ctx_.frameTime != ctx_.time) {
-            // a motion blur sample: the number at the frame's time (an evaluator of this graph at that time)
-            EvalContext at = ctx_;
-            at.time = ctx_.frameTime;
-            Evaluator sub(g_, at, res_);
-            if (outer_) sub.BindGroup(outer_, outerNode_);
-            const Column c = sub.Input(src, "index", out);
-            for (size_t k = 0; k < cnt; k++) pick[k] = AsInt(c.Get(c.size() == 1 ? 0 : k));
-        } else {
-            const Column c = Input(src, "index", out);
-            for (size_t k = 0; k < cnt; k++) pick[k] = AsInt(c.Get(c.size() == 1 ? 0 : k));
-        }
-    }
-    Column& source = out->attrs["source"];
-    if (source.size() != cnt) source = MakeColumn(Type::Int, cnt, Value::I(-1));
-    out->attrs["#ord:source"] = MakeColumn(Type::Int, cnt, Value::I((int64_t)NextExec()));
-    std::map<size_t, int32_t> sub;  // option -> its index in subs
-    for (size_t k = 0; k < cnt; k++) {
-        const size_t j = (size_t)(((pick[k] % (int64_t)m) + (int64_t)m) % (int64_t)m);  // wrapped, -1 is the last
-        const Option& o = opts[j];
-        if (!o.geo) {
-            source.i[k] = o.slot;
-            continue;
-        }
-        if (out->child.size() != cnt) out->child.assign(cnt, -1);
-        auto it = sub.find(j);
-        if (it == sub.end()) {
-            it = sub.emplace(j, (int32_t)out->subs.size()).first;
-            out->subs.push_back(o.geo);
-        }
-        out->child[k] = it->second;
-    }
-    return out;
-}
+GeoPtr Evaluator::PlaceInput(const Node& n, const GeoPtr& g) { return Place(g, PlacementInput(n)); }
 
 Column Evaluator::Input(const Node& n, const std::string& input, const GeoPtr& ctx)
 {
@@ -485,13 +364,6 @@ GeoPtr Evaluator::GeoUncached(const Node& n, int output)
         g->level = KeyPath(n);
         for (size_t k = 0; k < cnt; k++) g->id[k] = ElementId(n, k);
         return PlaceInput(n, g);
-    }
-    if (t == "choose") {
-        // alone (not in an arrangement's geometry): one entry at the origin that takes its pick (a Layer is a group now)
-        auto g = std::make_shared<Geometry>(MakePoints(1));
-        g->level = KeyPath(n);
-        g->id[0] = ElementId(n, 0);
-        return Chosen(n, g);
     }
     if (t == "repeat") {
         // the turtle placement: entry i is step^(i + offset) (design v5 20.3); a power with no inverse makes no entry
@@ -959,7 +831,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const GeoPtr& ctx)
         return c;
     }
     if (t == "weighted_random") {
-        // alone (not straight into a Choose). Each row has a key (D24: stored with it; by default its place * 16). With
+        // Each row has a key (D24: stored with it; by default its place * 16). With
         // rows (the layers each row reads), the candidates are made as the layer group makes them: a row of several
         // layers leaves the empty ones out (key + its place among the rest), a row of one keeps its place with weight 0
         std::vector<double> w = TableOf(n);

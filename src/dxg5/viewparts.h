@@ -99,7 +99,7 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why);
 bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input);
 
 inline constexpr const char* kNodeMenuCategories[] = {
-    "Generate", "Set", "Geometry", "Input", "Math", "Utility", "Group", "Zone", "Output"
+    "Generate", "Set", "Geometry", "Input", "Math", "Utility", "Group", "Output"
 };
 std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression, bool nested);
 std::string MacroOwnName(const Graph& g, MacroKind kind, int k);

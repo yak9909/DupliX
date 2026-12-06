@@ -78,14 +78,6 @@ std::vector<NodeDef> Base()
         d.push_back(Def("merge", "Merge", "Geometry", in, {Out("geometry", Type::Geometry)}));
     }
     d.push_back(Def("flatten", "Flatten", "Geometry", {Geo()}, {Out("geometry", Type::Geometry)}));
-    {
-        // each copy of the arrangement that takes it in geometry takes input `index` (wrapped); in0..in15 are fixed keys
-        // (Weighted Random's), unwiring one keeps the others' (as Merge's a..z)
-        std::vector<InputDef> in;
-        for (int k = 0; k < 16; k++) in.push_back(Geo(("in" + std::to_string(k)).c_str()));
-        in.push_back(Field("index", Type::Int, Value::I(0), ""));
-        d.push_back(Def("choose", "Choose", "Geometry", in, {Out("geometry", Type::Geometry)}));
-    }
     d.push_back(Set("set_position", "Set Position", "position", Type::Vector, Value::V({0, 0, 0})));
     d.push_back(Set("set_rotation", "Set Rotation", "rotation", Type::Rotation, Value::R(Quat{})));
     d.back().inputs[1].dims = 3;
@@ -209,7 +201,7 @@ std::vector<NodeDef> Base()
         d.push_back(r);
     }
     {
-        // the numbers a Choose takes (Rack design 4.2), the table in Node::text ("0 0 1 2 2 2"): table[(index +
+        // the numbers a pick takes (design 04 "Set Pick"), the table in Node::text ("0 0 1 2 2 2"): table[(index +
         // offset) mod its length]; index unwired: the copy's number
         NodeDef t = Def("index_table", "Index Table", "Utility",
                         {Field("index", Type::Int, Value::I(0), ""), In("offset", Type::Int, Value::I(0))},

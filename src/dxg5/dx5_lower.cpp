@@ -1240,12 +1240,31 @@ private:
         return nullptr;
     }
 
-    // the chain's stages, innermost first: each fills the next one's first geometry input
+    // the chain's stages, innermost first: each fills the next one's first geometry input. A node of two or more
+    // geometry inputs (merge, place) is written with positional arguments (design 02 "|>"): only what |> puts in
+    // it is a stage before it; a call written as its argument is keyed <its key>_<input>, as its other inputs, so
+    // `layers = merge(layer(1), layer(2))` is the merge `layers` (design 02 "merge as a reference", 04 "candidates")
     void ChainStages(const Expr& e, std::vector<const Expr*>* out) const
     {
         if (!IsGeoCall(e)) return;
-        if (const Expr* inner = FirstGeoArg(e)) ChainStages(*inner, out);
+        const Expr* inner = FirstGeoArg(e);
+        if (inner && !Piped(e) && GeometryInputs(e) >= 2) inner = nullptr;
+        if (inner) ChainStages(*inner, out);
         out->push_back(&e);
+    }
+    static bool Piped(const Expr& e)
+    {
+        for (const auto& a : e.named)
+            if (a.first == "|>") return true;
+        return false;
+    }
+    int GeometryInputs(const Expr& e) const
+    {
+        const NodeDef* d = Def(e.text);
+        int n = 0;
+        if (d)
+            for (const InputDef& in : d->inputs) n += in.type == Type::Geometry;
+        return n;
     }
 
     // |> before something that takes no geometry (a math function, a value): an error where it is written

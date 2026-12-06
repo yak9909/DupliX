@@ -27,17 +27,13 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y);
 std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids);
 // Adds fresh nodes and reconnects their internal wires, centring their positions at (cx, cy).
 std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, double cy, std::string* why);
-// Removes the node, the wires from it, and (an Each zone) the nodes inside it.
+// Removes the node and the wires from it.
 // A caller that reconnects wires can defer view-part cleanup until the reconnection is complete.
 bool RemoveNode(Graph& g, uint32_t id, bool tidyViewParts = true);
 // A Merge's next free input after its last wired one ("c" when a and b are wired; "" when z is taken: Rack design
 // 6.5 1). Removing one unwires it: the others keep their letters, so their elements' ids.
 std::string MergeAddInput(Graph& g, uint32_t merge);
 bool MergeRemoveInput(Graph& g, uint32_t merge, const std::string& input);
-// A Choose's next free input after its last wired one ("in2" when in0 and in1 are wired; "" when in15 is taken), and
-// unwiring one (the others keep theirs: an input's number is its key, Rack design 4.4).
-std::string ChooseAddInput(Graph& g, uint32_t choose);
-bool ChooseRemoveInput(Graph& g, uint32_t choose, const std::string& input);
 // A new Macro (or Int Macro) node for macro k+1 at (x, y), also when one exists (Rack design 6: Input > Macro > M3,
 // a macro dragged from the Macros panel onto the canvas). Its key is m3, else m3_2, ... 0 for k out of range.
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y);
@@ -269,13 +265,12 @@ bool RackPickOf(const Graph& g, int chain, int part, RackPick* pick);
 std::string RackUnitNoun(const Graph& g, int chain, int part);
 
 // ---- the Layer part (Rack design 4.5): the source at the top of a duplication ----
-// Its nodes: Layer nodes (count 1) into a Choose (in0, in1, ... in order) in the top arrangement's geometry, whose index
-// is an Index Table (index unwired: In sequence) or a Weighted Random (Random). Nothing in geometry: This Layer.
+// v1: only This Layer (nothing in geometry) now; its layers were a Choose, which is gone. The new rack's Layers is
+// rack2.h (plan C Task 6); the v1 rack goes in Task 9.
 struct RackLayerRow {
     int layer = -1;  // -1 This Layer, 1..8
     double n = 1;    // In sequence: how many in a row (x); Random: Chance
-    int key = -1;    // Random: the row's Choose input (in<key>), kept when other rows go or come, so only its own
-                     // copies change (Rack design 4.4); -1: the next free one
+    int key = -1;    // Random: the row's key, kept when other rows go or come; -1: the next free one
 };
 struct RackLayerSpec {
     bool random = false;
@@ -285,12 +280,11 @@ struct RackLayerSpec {
 };
 // False when the top is not a Layer part (other nodes there: a "nodes" part).
 bool RackLayer(const Graph& g, int chain, RackLayerSpec* out);
-// The Layer part made anew from the rows (its old nodes go). In sequence: the Choose takes each layer once, in the
-// order they first show, and the table lists the rows' copies; Random: an input and a weight per row.
+// True only for This Layer (no rows, or one This Layer x 1), which is what the part is; other rows are refused.
 bool RackSetLayer(Graph& g, int chain, const RackLayerSpec& spec);
 // The order's first round and the next one's start as 1-based layer numbers: "1 1 2 3 3 3 │ 1 1 2 …" ("" Random).
 std::string RackLayerPreview(const RackLayerSpec& spec, int copies);
-// A "nodes" top made an In sequence Layer part of the Layer nodes it reads (each x 1).
+// Refused (false): it made a Choose of the Layer nodes a "nodes" top reads.
 bool RackResetToSimple(Graph& g, int chain);
 // The Assign Layers part (Rack design 4.5.1, kind "assign"): a Set Source on the leaves under an arrangement, from an
 // Index Table of layer numbers (In sequence: the copy's number; Random: its index from a Weighted Random). It picks

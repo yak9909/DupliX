@@ -1,5 +1,5 @@
 // The pick attribute, the pick Set, the visible content inside the tree, layer(k, count:) as a group (design v5 4.1,
-// 20.6.2; Rack v2 5.1). The scenes of test_choose.cpp made again with Merge + a placement + pick.
+// 20.6.2; Rack v2 5.1). The Choose's scenes and their ids: test_layers.cpp.
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -64,18 +64,13 @@ const char* kRings = "merge(circle(count: 3, radius: 10) |> points(1), circle(co
 
 }  // namespace
 
-TEST(pick_matches_choose_index_table)
+TEST(pick_index_table)
 {
-    const auto c = Elems("c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\ng = grid(count_x: 4, count_y: 1, geometry: c)\noutput(g)\n");
     const auto p = Elems("m = merge(layer(1), layer(2))\ng = grid(count_x: 4, count_y: 1, geometry: m)\np = g |> pick(index_table(\"0 1\"))\noutput(p)\n");
     CHECK(Sources(p) == "1 2 1 2");
-    CHECK(Same(c, p));
-    const auto c3 = Elems("c = choose(layer(1), layer(2), layer(3), index: index_table(\"0 0 1 2 2 2\", offset: 1))\n"
-                          "g = grid(count_x: 7, count_y: 1, geometry: c)\noutput(g)\n");
     const auto p3 = Elems("m = merge(layer(1), layer(2), layer(3))\ng = grid(count_x: 7, count_y: 1, geometry: m)\n"
                           "p = g |> pick(index_table(\"0 0 1 2 2 2\", offset: 1))\noutput(p)\n");
     CHECK(Sources(p3) == "1 2 3 3 3 1 1");
-    CHECK(Same(c3, p3));
 }
 
 TEST(pick_ids_as_empty_elm)
@@ -100,23 +95,18 @@ TEST(pick_merge_function_left_out)
 
 TEST(pick_shared_subtree)
 {
-    const auto c = Elems("c = choose(layer(1), layer(2), index: index_table(\"0 1\"))\nr = circle(count: 6, radius: 10, geometry: c)\n"
-                         "g = grid(count_x: 3, count_y: 3, geometry: r)\noutput(g)\n");
     const auto p = Elems("m = merge(layer(1), layer(2))\nr = circle(count: 6, radius: 10, geometry: m)\nq = r |> pick(index_table(\"0 1\"))\n"
                          "g = grid(count_x: 3, count_y: 3, geometry: q)\noutput(g)\n");
     CHECK(p.size() == 54);
     const std::string s = Sources(p);
     CHECK(s.find('1') != std::string::npos && s.find('2') != std::string::npos);
-    CHECK(Same(c, p));
 }
 
-TEST(pick_weighted_random_matches)
+TEST(pick_weighted_random)
 {
-    const auto c = Elems("c = choose(layer(1), layer(2), index: weighted_random(\"3 1\", seed: 7))\n"
-                         "g = grid(count_x: 80, count_y: 50, geometry: c)\noutput(g)\n");
     const auto e = Elems("m = merge(layer(1), layer(2))\ng = grid(count_x: 80, count_y: 50, geometry: m)\n"
                          "p = g |> pick(weighted_random(\"3 1\", seed: 7))\noutput(p)\n");
-    CHECK(e.size() == 4000 && Same(c, e));
+    CHECK(e.size() == 4000);
     size_t first = 0;
     for (const auto& x : e) first += x.source == 0;
     const double share = (double)first / (double)std::max<size_t>(e.size(), 1);
@@ -163,10 +153,6 @@ TEST(pick_empty_layer_field)
     CHECK(some.find('1') != std::string::npos && some.find('3') != std::string::npos);
     for (size_t k = 0; k < all.size() && k < some.size(); k += 2)
         if (all[k] != '2') CHECK(some[k] == all[k]);
-    // the same as the Choose
-    const char* ch = "c = choose(layer(1), layer(2), layer(3), index: weighted_random(\"30 40 30\", seed: 2))\n"
-                     "g = grid(count_x: 60, count_y: 1, geometry: c)\noutput(g)\n";
-    CHECK(Sources(ch, c) == some && Sources(ch) == all);
     c.layersSet = 0;
     CHECK(Sources(seq, c) == "0 0 0 0 0 0" && Sources(rnd, c).find_first_not_of("0 ") == std::string::npos);
 }
@@ -357,20 +343,6 @@ TEST(layer_group_rows)
     std::string err;
     CHECK(Parse(Serialize(g), &back, &err));
     CHECK(src(Evaluate(back, Ctx8()).elements) == "1 2 3");
-}
-
-TEST(weighted_random_rows_match_choose)
-{
-    EvalContext c = Ctx8();
-    for (uint32_t set : {0xffu, 0x5u}) {
-        c.layersSet = set;
-        const std::string a = Sources("c = choose(layer(1, count: 2), layer(3), index: weighted_random(\"3 1 1\", seed: 5))\n"
-                                      "g = grid(count_x: 40, count_y: 1, geometry: c)\noutput(g)\n", c);
-        const std::string b = Sources("m = merge(layer(1, count: 2), layer(3))\ng = grid(count_x: 40, count_y: 1, geometry: m)\n"
-                                      "p = g |> pick(weighted_random(\"3 1 1\", rows: \"1-2 3\", seed: 5))\noutput(p)\n", c);
-        CHECK(a == b);
-        if (a != b) std::printf("  %s\n  %s\n", a.c_str(), b.c_str());
-    }
 }
 
 // D24: each row's key is a number given when the row was added, stored with it

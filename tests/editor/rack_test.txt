@@ -187,34 +187,14 @@ menu-click Remove
 wait 200
 expect-parts layer grid nodes
 
-# the Layer part: a layer, another, x 3, then Random (the same shares)
-point rack part 0 addrow
-click
-wait 200
-expect-layers 0 seq 1 1x1
-point rack part 0 addrow
-click
-wait 200
-expect-layers 0 seq 1 1x1 2x1
-point rack part 0 row 1 n
-click
-wait 150
-edit 3
-wait 200
-expect-layers 0 seq 1 1x1 2x3
-point rack part 0 order
-click
-wait 200
-menu-click Random
-wait 200
-expect-layers 0 random 0 1x25 2x75
-expect-chains *Grid of Layers
+# (the v1 Layer part's rows were a Choose, which is gone: plan C Task 3. The Layers comes with the new rack.)
+expect-layers 0 seq 1 -1x1
 
 # new copies: a second duplication into a Merge, shown at once; the Merge's own parts
 point rack newchain
 click
 wait 250
-expect-chains Grid of Layers | *Grid of This Layer
+expect-chains Grid of This Layer | *Grid of This Layer
 expect-parts layer grid
 point rack merge
 click
