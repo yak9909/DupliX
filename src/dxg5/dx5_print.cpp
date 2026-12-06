@@ -189,6 +189,12 @@ private:
     {
         chains_.clear(), absorbed_.clear();
         std::map<uint32_t, uint32_t> next, prev;  // x feeds y's first geometry input and nothing else
+        // a merge a pick names with from: is a statement of its own, so the name is in the text (Layers'
+        // `layers = merge(...)` and `pick(..., from: layers)`, design 04): no chain runs on past it. (A placement
+        // named by level: may stay in a chain: its key is the chain's rule name, g_grid.)
+        std::set<std::string> named;
+        for (const Node& n : g_.nodes)
+            if (!n.from.empty()) named.insert(n.from);
         for (const Node& y : g_.nodes) {
             if (!Chainable(y)) continue;
             const NodeDef* d = DefFor(g_, y.type);
@@ -196,7 +202,7 @@ private:
             const InputSlot* s = gi >= 0 ? y.In(d->inputs[gi].name) : nullptr;
             if (!s || !s->link.from || s->link.output != 0) continue;
             const Node* x = g_.Find(s->link.from);
-            if (!x || !Chainable(*x) || Uses(x->id) != 1) continue;
+            if (!x || !Chainable(*x) || Uses(x->id) != 1 || named.count(x->key)) continue;
             next[x->id] = y.id, prev[y.id] = x->id;
         }
         std::set<std::string> names;  // the keys (and the names value statements are written with)

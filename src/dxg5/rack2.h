@@ -67,4 +67,42 @@ int SelectionShared(const Graph& g, uint32_t setNode);
 // The block copied for this Set alone (the others keep the old one). False when it is not shared or broken.
 bool MakeSeparate(Graph& g, uint32_t setNode);
 
+// ---- Pick Layer (08 "Pick Layer"; D28): pick(<value>, from: <the Layers merge>), its rows the Layers' rows ----
+struct PickLayerSpec {
+    bool random = false;
+    int start = 1;          // In sequence: Start at copy (1-based; the table's offset + 1)
+    int seed = 0;           // Random
+    std::vector<double> n;  // per Layers row: x count (In sequence) or Chance (Random); 0 is allowed
+    std::vector<int> keys;  // Random, per Layers row: its key number (D24); empty: the rows' places (row * 16)
+};
+// The value's fixed shape over the Layers' candidates (a layer(k, count: c) row is c of them, spread alike):
+// In sequence index_table("<candidate numbers, x count each>", offset: start - 1); Random
+// weighted_random("<Chance per candidate>", seed:, rows: "<k, k-(k+c-1), 0 for a chain, per row>", keys: "<per row>").
+// False: not a pick from a Layers merge, or not the shape (the unit shows its value as a formula).
+bool ReadPickLayer(const Graph& g, uint32_t pickNode, PickLayerSpec* out);
+// False (graph untouched) when it is not a pick from a Layers merge, or the rows are not the Layers' count.
+bool WritePickLayer(Graph& g, uint32_t pickNode, const PickLayerSpec& spec);
+// A new Pick Layer (In sequence, x 1 per row) right after `after` in its chain: what read `after` reads it.
+// Its key is <the chain's head>_pick. 0: refused.
+uint32_t AddPickLayer(Graph& g, uint32_t after, const std::string& layersKey);
+// The note on a Pick Layer's Order (08): "Pick Layer below re-picks every copy" (a Pick Layer downstream, same
+// from:, no Selection), "Set Layer in Merge sets every copy" (a Set Layer downstream, no Selection), else "".
+std::string PickLayerOverride(const Graph& g, uint32_t pickNode);
+
+// ---- Set Layer (08 "Set Layer", 04 "Set Layer"): the Merge rack's unit, on the outermost level (D29) ----
+struct SetLayerRow {
+    int layer = 1;  // 1..8, -1 This Layer
+    double n = 1;   // x count (In sequence) or Chance (Random)
+};
+struct SetLayerSpec {
+    bool random = false;
+    int start = 1;
+    int seed = 0;
+    std::vector<SetLayerRow> rows;
+};
+// set_source(index_table("<layer - 1, x count each>", offset: start - 1)) or
+// set_source(index_table("<layer - 1 per row>", index: weighted_random("<Chance>", seed:, rows: "<layer per row>")))
+bool ReadSetLayer(const Graph& g, uint32_t setSource, SetLayerSpec* out);
+bool WriteSetLayer(Graph& g, uint32_t setSource, const SetLayerSpec& spec);
+
 }  // namespace dx5

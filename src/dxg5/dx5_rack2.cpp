@@ -629,3 +629,305 @@ bool MakeSeparate(Graph& g, uint32_t setNode)
 }
 
 }  // namespace dx5
+
+// ---- Pick Layer and Set Layer (08 "Pick Layer", "Set Layer") ----
+namespace dx5 {
+
+namespace {
+
+std::vector<double> NumbersOf(const std::string& text)
+{
+    std::vector<double> v;
+    size_t i = 0;
+    while (i < text.size()) {
+        while (i < text.size() && text[i] == ' ') i++;
+        if (i >= text.size()) break;
+        size_t j = i;
+        while (j < text.size() && text[j] != ' ') j++;
+        char* end = nullptr;
+        const std::string tok = text.substr(i, j - i);
+        const double d = std::strtod(tok.c_str(), &end);
+        if (!end || *end) return {};
+        v.push_back(d);
+        i = j;
+    }
+    return v;
+}
+std::string Joined(const std::vector<double>& v)
+{
+    std::string s;
+    for (double x : v) s += (s.empty() ? "" : " ") + Num(x);
+    return s;
+}
+// the table's numbers (the first line; named parts follow it)
+std::string MainText(const std::string& text) { return TextPart(text, ""); }
+
+// the Layers merge a Pick Layer reads, and its rows
+const Node* LayersOf(const Graph& g, const Node& pick, LayersSpec* rows)
+{
+    if (pick.type != "pick" || pick.from.empty() || !pick.level.empty()) return nullptr;
+    const Node* m = g.FindKey(pick.from);
+    if (!m || m->type != "merge") return nullptr;
+    LayersSpec s;
+    for (const char* c = kMergeInputs; *c; c++) {
+        const InputSlot* in = m->In(std::string(1, *c));
+        if (!in || !in->link.from) continue;
+        const Node* x = g.Find(in->link.from);
+        LayersRow r;
+        if (in->link.output != 0 || !x || !RowOf(g, *x, &r)) return nullptr;
+        s.rows.push_back(r);
+    }
+    *rows = s;
+    return m;
+}
+// how many candidates a row is
+int Spread(const LayersRow& r) { return r.chain.empty() && r.layer >= 1 ? r.count : 1; }
+
+struct PickValue {
+    std::string type, text;  // index_table / weighted_random and its text
+    int offset = 0, seed = 0;
+};
+bool PickValueOf(const LayersSpec& layers, const PickLayerSpec& s, PickValue* v)
+{
+    if (s.n.size() != layers.rows.size() || (!s.keys.empty() && s.keys.size() != layers.rows.size())) return false;
+    std::vector<double> nums;
+    if (!s.random) {
+        int cand = 0;
+        for (size_t i = 0; i < layers.rows.size(); i++) {
+            const double n = s.n[i];
+            if (n < 0 || n != std::floor(n)) return false;
+            for (int j = 0; j < Spread(layers.rows[i]); j++, cand++)
+                for (int k = 0; k < (int)n; k++) nums.push_back(cand);
+        }
+        v->type = "index_table", v->text = Joined(nums), v->offset = s.start - 1;
+        return true;
+    }
+    std::string rows, keys;
+    bool defaultKeys = true;
+    for (size_t i = 0; i < layers.rows.size(); i++) {
+        const LayersRow& r = layers.rows[i];
+        if (s.n[i] < 0) return false;
+        for (int j = 0; j < Spread(r); j++) nums.push_back(s.n[i]);
+        std::string row = !r.chain.empty() || r.layer < 1 ? "0" : std::to_string(r.layer);
+        if (r.chain.empty() && r.layer >= 1 && r.count > 1) row += "-" + std::to_string(r.layer + r.count - 1);
+        rows += (rows.empty() ? "" : " ") + row;
+        const int key = s.keys.empty() ? (int)i * 16 : s.keys[i];
+        defaultKeys &= key == (int)i * 16;
+        keys += (keys.empty() ? "" : " ") + std::to_string(key);
+    }
+    v->type = "weighted_random", v->seed = s.seed;
+    v->text = WithTextPart(Joined(nums), "rows", rows);
+    if (!defaultKeys) v->text = WithTextPart(v->text, "keys", keys);
+    return true;
+}
+
+// the node fed by `id`'s geometry output through a geometry input
+std::vector<const Node*> Downstream(const Graph& g, uint32_t id)
+{
+    std::vector<const Node*> out;
+    for (const Node& n : g.nodes) {
+        const NodeDef* d = DefFor(g, n.type);
+        if (!d) continue;
+        for (size_t k = 0; k < n.inputs.size() && k < d->inputs.size(); k++)
+            if (d->inputs[k].type == Type::Geometry && n.inputs[k].link.from == id) out.push_back(&n);
+    }
+    return out;
+}
+
+std::string ChainHeadOf(const Node& n)
+{
+    const std::string k = n.key, t = "_" + n.type;
+    size_t at = k.rfind(t);
+    if (at == std::string::npos || at == 0) return k;
+    const std::string rest = k.substr(at + t.size());
+    if (!rest.empty() && (rest[0] != '_' || rest.find_first_not_of("0123456789", 1) != std::string::npos)) return k;
+    return k.substr(0, at);
+}
+
+}  // namespace
+
+bool ReadPickLayer(const Graph& g, uint32_t pickNode, PickLayerSpec* out)
+{
+    const Node* p = g.Find(pickNode);
+    LayersSpec layers;
+    if (!p || !LayersOf(g, *p, &layers)) return false;
+    const Node* v = From(g, p->In("value"));
+    if (!v) return false;
+    PickLayerSpec s;
+    size_t first = 0;  // each row's first candidate
+    std::vector<size_t> firsts;
+    for (const LayersRow& r : layers.rows) firsts.push_back(first), first += (size_t)Spread(r);
+    if (v->type == "index_table") {
+        int offset = 0;
+        if (!ConstInt(*v, "offset", &offset) || !Constant(v->In("index")) || v->In("index")->link.from) return false;
+        const std::vector<double> t = NumbersOf(MainText(v->text));
+        for (size_t i = 0; i < layers.rows.size(); i++) s.n.push_back((double)std::count(t.begin(), t.end(), (double)firsts[i]));
+        s.start = offset + 1;
+    } else if (v->type == "weighted_random") {
+        if (!ConstInt(*v, "seed", &s.seed)) return false;
+        const std::vector<double> w = NumbersOf(MainText(v->text));
+        for (size_t i = 0; i < layers.rows.size(); i++) s.n.push_back(firsts[i] < w.size() ? w[firsts[i]] : 0);
+        s.random = true;
+        const std::string keys = TextPart(v->text, "keys");
+        if (!keys.empty())
+            for (double k : NumbersOf(keys)) s.keys.push_back((int)k);
+    } else {
+        return false;
+    }
+    // the shape: what this spec writes is what is there
+    PickValue want;
+    if (!PickValueOf(layers, s, &want) || want.type != v->type || want.text != v->text) return false;
+    if (s.random && !s.keys.empty()) {
+        bool def = true;
+        for (size_t i = 0; i < s.keys.size(); i++) def &= s.keys[i] == (int)i * 16;
+        if (def) return false;
+    }
+    *out = s;
+    return true;
+}
+
+bool WritePickLayer(Graph& g, uint32_t pickNode, const PickLayerSpec& spec)
+{
+    Node* p = g.Find(pickNode);
+    LayersSpec layers;
+    PickValue v;
+    if (!p || !LayersOf(g, *p, &layers) || !PickValueOf(layers, spec, &v)) return false;
+    const std::string key = p->key;
+    if (const uint32_t old = p->In("value")->link.from) {
+        p->In("value")->link = {};
+        if (!Uses(g, old)) RemoveNode(g, old);
+    }
+    p = g.Find(pickNode);
+    const uint32_t id = AddNode(g, v.type, UniqueKey(g, key + ".value"), p->x - 240, p->y + 90);
+    Node* n = g.Find(id);
+    n->text = v.text;
+    if (v.type == "index_table") n->In("offset")->value = Value::I(v.offset);
+    else n->In("seed")->value = Value::I(v.seed);
+    g.Find(pickNode)->In("value")->link = {id, 0};
+    return true;
+}
+
+uint32_t AddPickLayer(Graph& g, uint32_t after, const std::string& layersKey)
+{
+    const Node* a = g.Find(after);
+    const Node* m = g.FindKey(layersKey);
+    if (!a || !m || m->type != "merge") return 0;
+    const std::vector<const Node*> next = Downstream(g, after);
+    std::vector<uint32_t> nextIds;
+    for (const Node* n : next) nextIds.push_back(n->id);
+    const uint32_t p = AddNode(g, "pick", UniqueKey(g, ChainHeadOf(*a) + "_pick"), a->x + 220, a->y);
+    g.Find(p)->from = layersKey;
+    g.Find(p)->In("geometry")->link = {after, 0};
+    for (uint32_t id : nextIds) {
+        Node* n = g.Find(id);
+        const NodeDef* d = DefFor(g, n->type);
+        for (size_t k = 0; d && k < n->inputs.size() && k < d->inputs.size(); k++)
+            if (d->inputs[k].type == Type::Geometry && n->inputs[k].link.from == after) n->inputs[k].link = {p, 0};
+    }
+    LayersSpec layers;
+    LayersOf(g, *g.Find(p), &layers);
+    PickLayerSpec s;
+    s.n.assign(layers.rows.size(), 1);
+    if (!WritePickLayer(g, p, s)) {
+        RemoveNode(g, p);
+        return 0;
+    }
+    return p;
+}
+
+std::string PickLayerOverride(const Graph& g, uint32_t pickNode)
+{
+    const Node* p = g.Find(pickNode);
+    if (!p || p->type != "pick" || p->from.empty()) return "";
+    std::vector<uint32_t> todo = {pickNode}, seen;
+    while (!todo.empty()) {
+        const uint32_t id = todo.back();
+        todo.pop_back();
+        if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
+        seen.push_back(id);
+        for (const Node* n : Downstream(g, id)) {
+            const InputSlot* sel = n->In("selection");
+            const bool all = sel && !sel->link.from && !HasAdapter(*sel) && AsFloat(sel->value) != 0;
+            PickLayerSpec ps;
+            SetLayerSpec ss;
+            if (all && n->type == "pick" && n->from == p->from && ReadPickLayer(g, n->id, &ps)) return "Pick Layer below re-picks every copy";
+            if (all && n->type == "set_source" && ReadSetLayer(g, n->id, &ss)) return "Set Layer in Merge sets every copy";
+            todo.push_back(n->id);
+        }
+    }
+    return "";
+}
+
+bool ReadSetLayer(const Graph& g, uint32_t setSource, SetLayerSpec* out)
+{
+    const Node* s = g.Find(setSource);
+    if (!s || s->type != "set_source" || !s->level.empty()) return false;
+    const Node* t = From(g, s->In("source"));
+    if (!t || t->type != "index_table") return false;
+    const std::vector<double> table = NumbersOf(MainText(t->text));
+    SetLayerSpec r;
+    const InputSlot* ix = t->In("index");
+    if (ix && ix->link.from) {
+        const Node* w = From(g, ix);
+        if (!w || w->type != "weighted_random" || !ConstInt(*w, "seed", &r.seed)) return false;
+        const std::vector<double> chances = NumbersOf(MainText(w->text));
+        if (chances.size() != table.size()) return false;
+        r.random = true;
+        for (size_t i = 0; i < table.size(); i++) r.rows.push_back({table[i] < 0 ? -1 : (int)table[i] + 1, chances[i]});
+    } else {
+        int offset = 0;
+        if (!ConstInt(*t, "offset", &offset)) return false;
+        r.start = offset + 1;
+        for (double x : table) {
+            const int layer = x < 0 ? -1 : (int)x + 1;
+            if (!r.rows.empty() && r.rows.back().layer == layer) r.rows.back().n += 1;
+            else r.rows.push_back({layer, 1});
+        }
+    }
+    *out = r;
+    return true;
+}
+
+bool WriteSetLayer(Graph& g, uint32_t setSource, const SetLayerSpec& spec)
+{
+    Node* s = g.Find(setSource);
+    if (!s || s->type != "set_source" || spec.rows.empty()) return false;
+    std::vector<double> table, chances;
+    std::string rows;
+    for (const SetLayerRow& r : spec.rows) {
+        if (r.layer != -1 && (r.layer < 1 || r.layer > kNumLayers)) return false;
+        if (spec.random) {
+            table.push_back(r.layer < 1 ? -1 : r.layer - 1);
+            chances.push_back(std::max(0.0, r.n));
+            rows += (rows.empty() ? "" : " ") + std::to_string(r.layer < 1 ? 0 : r.layer);
+        } else {
+            for (int k = 0; k < std::max(1, (int)std::llround(r.n)); k++) table.push_back(r.layer < 1 ? -1 : r.layer - 1);
+        }
+    }
+    const std::string key = s->key;
+    if (const uint32_t old = s->In("source")->link.from) {
+        const std::vector<uint32_t> block = Block(g, old);
+        s->In("source")->link = {};
+        for (bool changed = true; changed;) {
+            changed = false;
+            for (uint32_t id : block)
+                if (g.Find(id) && !Uses(g, id)) RemoveNode(g, id), changed = true;
+        }
+    }
+    s = g.Find(setSource);
+    const double x = s->x - 240, y = s->y + 90;
+    const uint32_t t = AddNode(g, "index_table", UniqueKey(g, key + ".source"), x, y);
+    g.Find(t)->text = Joined(table);
+    if (spec.random) {
+        const uint32_t w = AddNode(g, "weighted_random", UniqueKey(g, key + ".source.index"), x - 220, y);
+        g.Find(w)->text = WithTextPart(Joined(chances), "rows", rows);
+        g.Find(w)->In("seed")->value = Value::I(spec.seed);
+        g.Find(t)->In("index")->link = {w, 0};
+    } else {
+        g.Find(t)->In("offset")->value = Value::I(spec.start - 1);
+    }
+    g.Find(setSource)->In("source")->link = {t, 0};
+    return true;
+}
+
+}  // namespace dx5
