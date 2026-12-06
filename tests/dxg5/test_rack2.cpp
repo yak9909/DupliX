@@ -1,10 +1,12 @@
 // The rack v2 model (design 08 "作り", "並べてつなぐ", "左の鎖の一覧と、Merge のラック"): units from the |> chains,
 // one unit per step, kinds by depth.
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
 
 #include "dxg5/edit.h"
+#include "dxg5/eval.h"
 #include "dxg5/lang.h"
 #include "dxg5/rack2.h"
 #include "test.h"
@@ -218,4 +220,182 @@ TEST(rack_model_keeps_graph)
         CHECK(Serialize(g) == before);
         CHECK(!RackModel(g).empty());
     }
+}
+
+// ---- edits (Task 7) ----
+namespace {
+std::string Src(const Graph& g)
+{
+    EvalContext c;
+    c.layersSet = 0xff;
+    c.macro = [](int k, double) { return MacroDefault(k); };
+    c.intMacro = [](int k, double) { return IntMacroDefault(k); };
+    std::string s;
+    for (const auto& e : Evaluate(g, c).elements) s += (s.empty() ? "" : " ") + std::to_string(e.source + 1);
+    return s;
+}
+}  // namespace
+
+TEST(rack_remove_layers_refused)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count_x: 3, count_y: 1)\noutput(g)\n"));
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!RackRemoveUnit(g, 0, 0, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+}
+
+TEST(rack_move_unit_down)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count_x: 3, count_y: 1) |> scale(scale: vec(50, 50, 50)) |> fade(opacity: 40)\noutput(g)\n"));
+    std::string why;
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Scale Fade");
+    CHECK(RackCanDrop(g, 0, 2, 4) && !RackCanDrop(g, 0, 2, 2) && !RackCanDrop(g, 0, 2, 3));
+    CHECK(RackMoveUnit(g, 0, 2, 4, &why));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Fade Scale");
+    const std::string code = GraphToCode(g);
+    std::printf("%s", code.c_str());
+    CHECK(code.find("scale: vec(50, 50, 50)") != std::string::npos && code.find("opacity: 40") != std::string::npos);
+}
+
+TEST(rack_cannot_drop_above_layers)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count_x: 3, count_y: 1) |> fade(opacity: 40)\noutput(g)\n"));
+    std::string why;
+    CHECK(!RackCanDrop(g, 0, 2, 0) && !RackCanDrop(g, 0, 0, 3));
+    CHECK(!RackMoveUnit(g, 0, 2, 0, &why));
+    CHECK(RackAddUnit(g, 0, 0, "rotate", &why) == 0);
+}
+
+TEST(rack_add_unit_keys)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count_x: 3, count_y: 1) |> fade(opacity: 40)\noutput(g)\n"));
+    std::string why;
+    const uint32_t r = RackAddUnit(g, 0, 3, "rotate", &why);
+    CHECK(r && g.Find(r) && g.Find(r)->key == "g_rotate");
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Fade Rotate");
+    const uint32_t s = RackAddUnit(g, 0, 2, "scale", &why);
+    CHECK(s && Units(RackModel(g)[0].units) == "Layers Grid Scale Fade Rotate");
+    // the kinds offered
+    const auto kinds = RackAddKindsV2(g, 0);
+    auto has = [&](const char* k) { return std::find(kinds.begin(), kinds.end(), k) != kinds.end(); };
+    CHECK(has("grid") && has("circle") && has("rotate") && has("orbit") && has("flatten") && has("pick_layer") && !has("set_layer"));
+}
+
+TEST(rack_add_placement_on_top)
+{
+    Graph g;
+    CHECK(Code(&g, "layers = merge(layer(1), layer(2))\ng = layers |> grid(count_x: 2, count_y: 1)\noutput(g)\n"));
+    std::string why;
+    CHECK(RackAddUnit(g, 0, 1, "circle", &why) != 0);
+    CHECK(Units(RackModel(g)[0].units) == "Layers Circle Grid");
+    LayersSpec s;
+    CHECK(ReadLayers(g, RackModel(g)[0].units[0].node, &s) && s.rows.size() == 2);
+}
+
+TEST(rack_layers_second_row_adds_pick_layer)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count_x: 4, count_y: 1)\noutput(g)\n"));
+    std::string why;
+    LayersSpec s;
+    s.rows = {{1, 1, ""}};
+    CHECK(RackSetLayers(g, 0, s, {-1}, &why));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid" && Src(g) == "1 1 1 1");
+    s.rows = {{1, 1, ""}, {2, 1, ""}};
+    CHECK(RackSetLayers(g, 0, s, {0, -1}, &why));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Pick Layer");
+    CHECK(Src(g) == "1 2 1 2");
+}
+
+TEST(rack_layers_rows_follow)
+{
+    Graph g;
+    CHECK(Code(&g, "layers = merge(layer(1), layer(2))\ng = layers |> grid(count_x: 60, count_y: 1)\np = g |> pick(0, from: layers)\n"
+                   "q = p |> pick(0, from: layers)\noutput(q)\n"));
+    PickLayerSpec top;
+    top.n = {1, 1};
+    CHECK(WritePickLayer(g, g.FindKey("p")->id, top));
+    PickLayerSpec low;
+    low.random = true, low.seed = 3, low.n = {30, 70};
+    CHECK(WritePickLayer(g, g.FindKey("q")->id, low));
+    SelectionSpec sel;
+    sel.rows = {SelRow{}};
+    sel.rows[0].indices = "0-29";
+    CHECK(WriteSelection(g, g.FindKey("q")->id, sel));
+    const std::string before = Src(g);
+    std::string why;
+    LayersSpec s;
+    s.rows = {{1, 1, ""}, {2, 1, ""}, {3, 1, ""}};
+    CHECK(RackSetLayers(g, 0, s, {0, 1, -1}, &why));
+    PickLayerSpec a, b;
+    CHECK(ReadPickLayer(g, g.FindKey("p")->id, &a) && ReadPickLayer(g, g.FindKey("q")->id, &b));
+    std::printf("  p: %g %g %g  q: %g %g %g\n", a.n[0], a.n[1], a.n[2], b.n[0], b.n[1], b.n[2]);
+    CHECK(a.n == std::vector<double>({1, 1, 1}) && b.n == std::vector<double>({30, 70, 0}));
+    // the random copies keep their layers (the new row takes no share in q)
+    const std::string after = Src(g);
+    CHECK(after.substr(0, 59) == before.substr(0, 59));
+    // reordered: the rows' values and keys go with them
+    s.rows = {{2, 1, ""}, {1, 1, ""}, {3, 1, ""}};
+    CHECK(RackSetLayers(g, 0, s, {1, 0, 2}, &why));
+    CHECK(ReadPickLayer(g, g.FindKey("q")->id, &b) && b.n == std::vector<double>({70, 30, 0}));
+    CHECK(Src(g).substr(0, 59) == before.substr(0, 59));
+    // removed: its values go
+    s.rows = {{2, 1, ""}, {3, 1, ""}};
+    CHECK(RackSetLayers(g, 0, s, {0, 2}, &why));
+    CHECK(ReadPickLayer(g, g.FindKey("q")->id, &b) && b.n == std::vector<double>({70, 0}));
+}
+
+TEST(rack_merge_rack_add_unit)
+{
+    Graph g;
+    CHECK(Code(&g, "g = grid(count_x: 3, count_y: 1)\noutput(g)\n"));
+    std::string why;
+    const int mr = (int)RackModel(g).size() - 1;
+    const auto kinds = RackAddKindsV2(g, mr);
+    auto has = [&](const char* k) { return std::find(kinds.begin(), kinds.end(), k) != kinds.end(); };
+    CHECK(has("set_layer") && !has("pick_layer") && has("rotate"));
+    CHECK(RackAddUnit(g, mr, 0, "rotate", &why) != 0);
+    const auto chains = RackModel(g);
+    std::printf("  %s\n%s", Model(g).c_str(), GraphToCode(g).c_str());
+    CHECK(chains.size() == 2 && chains.back().merge && Units(chains.back().units) == "Rotate");
+    CHECK(GraphToCode(g).find("merge(") != std::string::npos && GraphToCode(g).find("leaves") == std::string::npos);
+    CHECK(RackAddUnit(g, mr, 1, "set_layer", &why) != 0);
+    CHECK(Units(RackModel(g).back().units) == "Rotate Set Layer");
+}
+
+TEST(rack_lanes_add_remove)
+{
+    Graph g;
+    CHECK(Code(&g, "x = grid(count_x: 2, count_y: 1)\na = x |> points(1)\nb = x |> circle(count: 3, radius: 10)\ny = merge(a, b)\n"
+                   "z = y |> circle(count: 4, radius: 100)\noutput(z)\n"));
+    std::string why;
+    CHECK(RackAddLane(g, 0, 2, &why));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Merge[Points | Circle | Points] Circle");
+    CHECK(RackRemoveLane(g, 0, 2, 0, &why));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Grid Merge[Circle | Points] Circle");
+    CHECK(!RackRemoveLane(g, 0, 2, 0, &why) && !why.empty());
+    std::printf("%s", GraphToCode(g).c_str());
+}
+
+TEST(make_local_copy)
+{
+    Graph g;
+    CHECK(Code(&g, "group lift(geometry: geometry) {\n    return geometry |> move(position: vec(0, 10, 0))\n}\n"
+                   "a = grid(count_x: 2, count_y: 1) |> lift()\nb = points(1) |> lift()\nm = merge(a, b)\noutput(m)\n"));
+    std::string name;
+    const Node* call = nullptr;
+    for (const Node& n : g.nodes)
+        if (n.type == "lift" && !call) call = &n;
+    CHECK(call && MakeLocalCopy(g, call->id, &name));
+    std::printf("  %s\n", name.c_str());
+    int lift = 0, copy = 0;
+    for (const Node& n : g.nodes) lift += n.type == "lift", copy += n.type == name;
+    CHECK(!name.empty() && name != "lift" && lift == 1 && copy == 1 && FindUserGroup(g, name));
+    Graph back;
+    CHECK(Code(&back, GraphToCode(g)));
 }

@@ -132,4 +132,26 @@ std::vector<RackChainV2> RackModel(const Graph& g);
 // The units of a group's body when it is a chain (08 "ユニットの中身を見る").
 std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode);
 
+// ---- edits (08 "操作"): chain is an index into RackModel (the last is the Merge rack) ----
+// The kinds "+" offers: placements, Set units, "flatten", "pick_layer" (chains), "set_layer" (the Merge rack), the
+// user's G -> G groups.
+std::vector<std::string> RackAddKindsV2(const Graph& g, int chain);
+// A new unit before unit `at` (units.size(): the bottom); never above the Layers. Its key is <the chain's head>_<kind>.
+// The Merge rack makes the Merge node first when the graph has none. 0: refused (why).
+uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::string* why);
+// The unit's nodes go; what read it reads what it read. The Layers and text units are refused.
+bool RackRemoveUnit(Graph& g, int chain, int unit, std::string* why);
+// Drag: unit `from` to the gap before unit `to` (units.size(): the bottom). No argument of any unit changes.
+bool RackCanDrop(const Graph& g, int chain, int from, int to);
+bool RackMoveUnit(Graph& g, int chain, int from, int to, std::string* why);
+// The Layers rows written; origin[i] is the old row new row i was (-1: new). The chain's Pick Layers follow (08):
+// a new row is x 1 (Random: the others' mean Chance) on the topmost Pick Layer with no Selection, x 0 on the others;
+// a second row added with no Pick Layer in the chain adds one right after the top placement.
+bool RackSetLayers(Graph& g, int chain, const LayersSpec& spec, const std::vector<int>& origin, std::string* why);
+// A Merge unit's lanes: a new one (Points, Count 1) at the bottom; one removed (two stay at least).
+bool RackAddLane(Graph& g, int chain, int unit, std::string* why);
+bool RackRemoveLane(Graph& g, int chain, int unit, int lane, std::string* why);
+// The user's group this call uses, copied under a new name for this call alone (05 "group": Make Local Copy).
+bool MakeLocalCopy(Graph& g, uint32_t groupNode, std::string* newName);
+
 }  // namespace dx5
