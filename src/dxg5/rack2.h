@@ -105,4 +105,31 @@ struct SetLayerSpec {
 bool ReadSetLayer(const Graph& g, uint32_t setSource, SetLayerSpec* out);
 bool WriteSetLayer(Graph& g, uint32_t setSource, const SetLayerSpec& spec);
 
+// ---- the model (08 "作り"): the |> chains into the Merge (or the Output), one unit per step, kinds by depth ----
+struct RackField {
+    std::string input;  // the input's name
+    int axis = -1;      // a vector input: a row per axis
+    std::string label;
+    bool selection = false;
+};
+struct RackUnit {
+    enum Kind { Layers, Placement, Call, Group, Merge, Text } kind = Call;
+    uint32_t node = 0;   // the call's node; Layers: the top placement; Merge: the merge; Text: the step's node
+    std::string name;    // "Grid", "Rotate", "Pick Layer", "Set Layer", "Set Block", a user group's name; Text: ""
+    int depth = 0;       // DepthChange (+1.., 0, -1)
+    std::string text;    // Text: the step's name; Set Block: its body's code; Flatten: its levels
+    std::vector<RackField> fields;
+    bool canOpen = false;                      // Group: its body can be shown
+    std::vector<std::vector<RackUnit>> lanes;  // Merge: each lane's units (08 "並べてつなぐ")
+};
+struct RackChainV2 {
+    std::string name;    // its Label, else "<the last placement> of <the source>"
+    std::string usedIn;  // "used in <chain>" when another chain's Layers takes it
+    std::vector<RackUnit> units;
+    bool merge = false;  // the Merge rack (last, always): from the Merge to the Output
+};
+std::vector<RackChainV2> RackModel(const Graph& g);
+// The units of a group's body when it is a chain (08 "ユニットの中身を見る").
+std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode);
+
 }  // namespace dx5

@@ -949,3 +949,298 @@ bool WriteSetLayer(Graph& g, uint32_t setSource, const SetLayerSpec& spec)
 }
 
 }  // namespace dx5
+
+// ---- the model (08 "作り") ----
+namespace dx5 {
+
+namespace {
+
+const NodeDef* DefOf(const Graph& g, const Node& n) { return DefFor(g, n.type); }
+
+int GeoInputCount(const Graph& g, const Node& n)
+{
+    const NodeDef* d = DefOf(g, n);
+    int k = 0;
+    if (d)
+        for (const InputDef& in : d->inputs) k += in.type == Type::Geometry;
+    return k;
+}
+// the node in n's first geometry input
+const Node* Above(const Graph& g, const Node& n)
+{
+    const NodeDef* d = DefOf(g, n);
+    const int k = d ? d->FirstGeometryInput() : -1;
+    if (k < 0) return nullptr;
+    const InputSlot* s = n.In(d->inputs[(size_t)k].name);
+    return s && s->link.from && s->link.output == 0 ? g.Find(s->link.from) : nullptr;
+}
+// the wires out of a node, and the from: that name it
+int Readers(const Graph& g, const Node& n)
+{
+    int k = Uses(g, n.id);
+    for (const Node& x : g.nodes) k += x.from == n.key;
+    return k;
+}
+
+// an argument the rack shows as a field: unwired, a macro, or a formula that reads macros only
+bool FieldValue(const Graph& g, const InputSlot& s)
+{
+    auto ok = [&](uint32_t from) {
+        const Node* n = g.Find(from);
+        if (!n) return false;
+        if (MacroKindOfNode(n->type) || n->type == "param") return true;  // a group's argument too
+        if (n->type != "expr") return false;
+        for (const InputSlot& in : n->inputs) {
+            if (in.link.from && !MacroKindOfNode(g.Find(in.link.from) ? g.Find(in.link.from)->type : "")) return false;
+            for (const Link& l : in.part)
+                if (l.from) return false;
+        }
+        // the formula reads no element values (only its inputs and numbers)
+        for (const char* word : {"index", "position", "rotation", "scale", "opacity", "source", "count", "time", "at(", "random", "attr", "parent", "id"})
+            if (n->text.find(word) != std::string::npos) return false;
+        return true;
+    };
+    if (s.link.from && !ok(s.link.from)) return false;
+    for (const Link& l : s.part)
+        if (l.from && !ok(l.from)) return false;
+    return true;
+}
+
+std::string Title(const Graph& g, const Node& n)
+{
+    if (n.body) return "Set Block";
+    if (FindUserGroup(g, n.type)) return n.type;
+    const NodeDef* d = DefOf(g, n);
+    return d && !d->label.empty() ? d->label : n.type;
+}
+
+std::vector<RackField> FieldsOf(const Graph& g, const Node& n)
+{
+    std::vector<RackField> f;
+    const NodeDef* d = DefOf(g, n);
+    if (!d) return f;
+    bool selection = false;
+    for (size_t k = 0; k < d->inputs.size(); k++) {
+        const InputDef& in = d->inputs[k];
+        if (in.type == Type::Geometry) continue;
+        if (in.name == "selection") {
+            selection = true;
+            continue;
+        }
+        const std::string label = in.label.empty() ? in.name : in.label;
+        if (in.type == Type::Vector || in.type == Type::Rotation)
+            for (int a = 0; a < 3; a++) f.push_back({in.name, a, label, false});
+        else
+            f.push_back({in.name, -1, label, false});
+    }
+    if (selection) f.push_back({"selection", -1, "Selection", true});
+    return f;
+}
+
+RackUnit TextUnit(const Node& n)
+{
+    RackUnit u;
+    u.kind = RackUnit::Text, u.node = n.id, u.text = n.key;
+    return u;
+}
+
+// one step as a unit (merge rack: picks are text)
+RackUnit StepUnit(const Graph& g, const Node& n, bool mergeRack)
+{
+    const int depth = DepthChange(g, n);
+    if (depth == kNotGG || GeoInputCount(g, n) != 1) return TextUnit(n);
+    RackUnit u;
+    u.node = n.id, u.depth = depth, u.name = Title(g, n);
+    PickLayerSpec pl;
+    SetLayerSpec sl;
+    if (n.type == "pick") {
+        if (mergeRack || !ReadPickLayer(g, n.id, &pl)) return TextUnit(n);
+        u.kind = RackUnit::Call, u.name = "Pick Layer";
+    } else if (n.type == "set_source" && ReadSetLayer(g, n.id, &sl)) {
+        u.kind = RackUnit::Call, u.name = "Set Layer";
+    } else {
+        const NodeDef* d = DefOf(g, n);
+        for (size_t k = 0; d && k < n.inputs.size() && k < d->inputs.size(); k++)
+            if (d->inputs[k].type != Type::Geometry && d->inputs[k].name != "selection" && !FieldValue(g, n.inputs[k])) return TextUnit(n);
+        if (n.type == "flatten") {
+            u.kind = RackUnit::Call;
+            const std::string levels = TextPart(n.text, "levels");
+            u.text = levels.empty() ? n.level : levels;
+        } else if (depth >= 1) {
+            u.kind = RackUnit::Placement;
+        } else if (n.body) {
+            u.kind = RackUnit::Group, u.canOpen = true, u.text = GraphToCode(*n.body);
+        } else if (depth == 0 && FindUserGroup(g, n.type)) {
+            u.kind = RackUnit::Group, u.canOpen = true;
+        } else {
+            u.kind = RackUnit::Call;
+        }
+    }
+    if (u.name != "Pick Layer" && u.name != "Set Layer") u.fields = FieldsOf(g, n);
+    else u.fields = {{"selection", -1, "Selection", true}};
+    if (depth >= 1 && FindUserGroup(g, n.type)) u.canOpen = true;
+    return u;
+}
+
+// a merge whose inputs each start from the same step `from` (the lanes, 08 "並べてつなぐ"): its lanes' units
+bool Lanes(const Graph& g, const Node& m, std::vector<std::vector<RackUnit>>* lanes, const Node** from);
+
+// the units of the chain that ends at `last`, walking up (stop: the top, a step used elsewhere)
+std::vector<RackUnit> ChainUnits(const Graph& g, const Node* last, bool mergeRack, const Node* stopAt = nullptr)
+{
+    std::vector<RackUnit> up;  // bottom first
+    const Node* n = last;
+    const Node* lanesFrom = nullptr;  // the step every lane of the Merge below reads
+    while (n && n != stopAt) {
+        if (n != last && n != lanesFrom && Readers(g, *n) >= 2) {
+            up.push_back(TextUnit(*n));
+            break;
+        }
+        if (n->type == "param_geo") break;
+        if (n->type == "merge") {
+            std::vector<std::vector<RackUnit>> lanes;
+            const Node* from = nullptr;
+            if (Lanes(g, *n, &lanes, &from)) {
+                RackUnit u;
+                u.kind = RackUnit::Merge, u.node = n->id, u.name = "Merge", u.lanes = lanes;
+                up.push_back(u);
+                n = lanesFrom = from;
+                continue;
+            }
+            up.push_back(TextUnit(*n));
+            break;
+        }
+        RackUnit u = StepUnit(g, *n, mergeRack);
+        up.push_back(u);
+        const Node* a = Above(g, *n);
+        if (!mergeRack && u.kind == RackUnit::Placement && !stopAt) {
+            // the top placement: the Layers above it (or a placement above that)
+            LayersSpec ls;
+            if (!a || ReadLayers(g, n->id, &ls)) {
+                RackUnit l;
+                l.kind = RackUnit::Layers, l.node = n->id, l.name = "Layers";
+                up.push_back(l);
+                break;
+            }
+        }
+        n = a;
+    }
+    return std::vector<RackUnit>(up.rbegin(), up.rend());
+}
+
+bool Lanes(const Graph& g, const Node& m, std::vector<std::vector<RackUnit>>* lanes, const Node** from)
+{
+    const Node* start = nullptr;
+    std::vector<const Node*> ends;
+    for (const char* c = kMergeInputs; *c; c++) {
+        const InputSlot* in = m.In(std::string(1, *c));
+        if (!in || !in->link.from) continue;
+        const Node* e = g.Find(in->link.from);
+        // walk up the lane to the first node above that is not its own (a step read by every lane)
+        const Node* x = e;
+        const Node* top = nullptr;
+        while (x && Readers(g, *x) == 1) {
+            top = x;
+            x = Above(g, *x);
+        }
+        if (!x || !top) return false;
+        if (start && x != start) return false;
+        start = x;
+        ends.push_back(e);
+    }
+    if (ends.size() < 2 || !start || Readers(g, *start) != (int)ends.size()) return false;
+    for (const Node* e : ends) lanes->push_back(ChainUnits(g, e, false, start));
+    *from = start;
+    return true;
+}
+
+std::string ChainName(const Graph& g, const std::vector<RackUnit>& units)
+{
+    for (const RackUnit& u : units)
+        if (const Node* n = g.Find(u.node); n && !n->label.empty()) return n->label;
+    std::string arr = "Nodes", source = "Nodes";
+    for (const RackUnit& u : units)
+        if (u.kind == RackUnit::Placement) arr = u.name;
+    if (!units.empty() && units[0].kind == RackUnit::Layers) {
+        LayersSpec s;
+        ReadLayers(g, units[0].node, &s);
+        if (s.rows.size() > 1) source = "Layers";
+        else if (s.rows.empty() || (s.rows[0].chain.empty() && s.rows[0].layer < 1)) source = "This Layer";
+        else if (!s.rows[0].chain.empty()) source = s.rows[0].chain;
+        else source = "Layer " + std::to_string(s.rows[0].layer);
+    }
+    return arr + " of " + source;
+}
+
+}  // namespace
+
+std::vector<RackChainV2> RackModel(const Graph& g)
+{
+    std::vector<RackChainV2> r;
+    const Node* out = g.OutputNode();
+    if (!out) return r;
+    // the trunk from the Output up to the Merge (a merge that is not lanes)
+    std::vector<const Node*> trunk;  // below the Merge, bottom first
+    const Node* merge = nullptr;
+    const Node* n = Above(g, *out);
+    std::vector<std::vector<RackUnit>> lanes;
+    const Node* from = nullptr;
+    for (const Node* x = n; x; x = Above(g, *x)) {
+        if (Readers(g, *x) >= 2) break;
+        LayersSpec ls;
+        if (x->type == "merge" && !trunk.empty() && DepthChange(g, *trunk.back()) >= 1 && ReadLayers(g, trunk.back()->id, &ls))
+            break;  // the Layers of the one chain, not the Merge
+        if (x->type == "merge") {
+            lanes.clear();
+            if (!Lanes(g, *x, &lanes, &from)) merge = x;
+            break;
+        }
+        trunk.push_back(x);
+    }
+    std::vector<const Node*> ends;
+    if (merge) {
+        for (const char* c = kMergeInputs; *c; c++)
+            if (const InputSlot* in = merge->In(std::string(1, *c)); in && in->link.from) ends.push_back(g.Find(in->link.from));
+    } else if (n) {
+        ends.push_back(n);
+        trunk.clear();
+    }
+    for (const Node* e : ends) {
+        RackChainV2 c;
+        c.units = ChainUnits(g, e, false);
+        c.name = ChainName(g, c.units);
+        r.push_back(c);
+    }
+    // used in: a chain whose end is a row of another chain's Layers
+    for (size_t i = 0; i < r.size(); i++)
+        for (size_t j = 0; j < r.size(); j++) {
+            if (i == j || r[j].units.empty() || r[j].units[0].kind != RackUnit::Layers) continue;
+            LayersSpec s;
+            if (!ReadLayers(g, r[j].units[0].node, &s)) continue;
+            for (const LayersRow& row : s.rows)
+                if (!row.chain.empty() && row.chain == ends[i]->key) r[i].usedIn = "used in " + r[j].name;
+        }
+    RackChainV2 m;
+    m.merge = true, m.name = "Merge";
+    for (auto it = trunk.rbegin(); it != trunk.rend(); ++it) m.units.push_back(StepUnit(g, **it, true));
+    r.push_back(m);
+    return r;
+}
+
+std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode)
+{
+    const Node* n = g.Find(groupNode);
+    if (!n) return {};
+    std::shared_ptr<const Graph> body = n->body;
+    if (!body)
+        if (const UserGroup* u = FindUserGroup(g, n->type)) body = u->body;
+    if (!body) return {};
+    const Node* ret = nullptr;
+    for (const Node& x : body->nodes)
+        if (x.type == "group_output") ret = &x;
+    const InputSlot* s = ret && !ret->inputs.empty() ? &ret->inputs[0] : nullptr;
+    if (!s || !s->link.from) return {};
+    return ChainUnits(*body, body->Find(s->link.from), true);
+}
+
+}  // namespace dx5
