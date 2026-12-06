@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-07 4 時台、計画 C の Task 7 が完了。Task 8（エディターの表示）から）
+# 引き継ぎメモ（最新: 2026-12-07 5 時台、計画 C の Task 7 まで完了。Task 8（エディターの表示）の 8a から）
 
 ## 再開の手順
 
@@ -24,7 +24,8 @@
   - **12/07 1 時台: Task 5 は完了（`5d1c770`、Pick Layer と Set Layer の核）。** 報告 `task-5-report.md`（例で動きを書いた＝予定になかった仕組み 1-1・1-5）。核 6,476 件 ALL PASS、3 ビルド、台本 9 本。助言役の指摘で 3 つ直した: 書き出しで merge・place をいつも 1 つの文に（`01c3cc8`、05 に追記）、`ReadSetLayer` は書く形と同じときだけ読む（`6b59310`）、Weighted Random の重みのずれ（`f29f20d`）。核 6,499 件 ALL PASS。
   - **12/07 3 時台: Task 6 は完了（`9ad812e`、ラックのモデル `RackModel`・`RackGroupBody`）。** 報告 `task-6-report.md`。核 6,549 件 ALL PASS、3 ビルド、台本 9 本。判断は台帳（グラフを Output からたどる、2 か所で読む段は読む側の鎖の一番上に Text、Output 直前のレーンの merge は鎖 1 本の Merge のユニット、Text の text は key）。
   - **12/07 4 時台: Task 7 は完了（`06a0bf0`、ラックの編集の核）。** 報告 `task-7-report.md`。核 6,607 件 ALL PASS（3 回）、3 ビルド、台本 9 本。全体のときだけ落ちる試験が 1 本出た（古いポインタ）→ 直して dev-log に記録。
-  - 次の 1 手: Task 8（エディターの表示。`src/v2/dx2_editor_win.cpp` を新しいモデル `RackModel` と Task 4〜7 の核で描き直す。見た目は Opus が撮影の PNG で確かめる＝記憶の「計画の実行の担当」）。`task-start … 8` の後に brief を書き直す（冒頭の節: Rotation の欄なし、Pick Layer・Merge のレーンの見せ方、Merge のラックは `level: leaves` を書かない）。その後（エディターの表示。見た目は Opus が撮影の PNG で確かめる）、Task 9（注記・v1 のラックを消す。`DISABLED_` の 4 本も）、Task 10（まとめと AE の回帰）、最後にブランチ全体のレビュー。**注意: `task-start` は brief を計画の本文で上書きする**（Task 7 以降も、task-start の後に brief を書く）。計画の最後にブランチ全体のレビューを 1 回。
+  - **12/07 5 時台: Task 8 の前に助言役の指摘を直した:** 式の欄の判定を式の読み取りで（`0fa3291`）、ラックの編集の試験に書き出し → 読み直しの確かめ、文字のユニットの文を返す `RackStepCode`（`8da16ee`）。核 6,628 件 ALL PASS。
+  - 次の 1 手: Task 8（エディターの表示）。`task-start … 8` は実行済み（BASE `5a86671`）、brief `task-8-brief.md` は書き直し済み。進め方（助言役）: 8a（`RackModel` などへの付け替え・当たり判定・選択と X・ドラッグ・台本の命令・`rack2_test.txt`）を先に 1 つの commit にし、台帳と HANDOFF を更新してから 8b（見た目、撮影の PNG を Read で確かめる。エディターの `shot rack PATH` だけ使う）。値の欄の仕組み（`RackValueOf`・`RackFormulaShown`・`RackSetValueText`・マクロの色・値のドラッグ・右クリック）は使い続ける。v1 の部品の構造は Task 9 で消す。`dx2_editor_win.cpp` は CRLF: Edit か python の `newline=''` で直し、`sed -i` は使わない。commit の前に `git diff --stat` で差分の大きさを確かめる。`rack_test.txt` の v1 の確かめを外すなら `rack2_test.txt` に移し、`implementer-contract.md` と HANDOFF の台本の一覧を同じ commit で直す。8a で Layers の行が足せるようになったら「利用者に試してもらうこと」に足す。その後
 - ブランチ `feat/mvp`（push 済み、`efa66e6` 以降）。計画 D（ノードの操作）は完了（`e75f610..79ed856`）。台帳 `.superpowers/sdd/2026-12-03-node-ops-d/progress.md`（git の対象外）に判断と後回しの指摘。消さない。利用者の回答（12/03 17 時）: `feat/mvp` はマージせず残し、計画 B・C を続ける。
 - エディターの台本は 9 本: keys・editor・rack・shot・nodeops、old_graph（`-Graph tests/editor/old_graph.txt`）、vec（`-Graph tests/editor/vec_graph.txt`）、nodeops_reroute（`-Graph tests/editor/nodeops_reroute_graph.txt`）、nodeops_each（`-Graph tests/editor/nodeops_each_graph.txt`）。
 - 計画 B の進め方: 台帳 `.superpowers/sdd/2026-12-02-types-b/progress.md` の最後の行から再開する（12/05 夕から executing-plans: brief は executing-plans の `scripts/task-start`、完了は `scripts/task-done`。試験の決まりは `implementer-contract.md` のとおり）。
