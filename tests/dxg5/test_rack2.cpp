@@ -234,6 +234,23 @@ std::string Src(const Graph& g)
     for (const auto& e : Evaluate(g, c).elements) s += (s.empty() ? "" : " ") + std::to_string(e.source + 1);
     return s;
 }
+// the code written out reads back as the same graph (Review Focus 1)
+bool RoundTrips(const Graph& g)
+{
+    const std::string code = GraphToCode(g);
+    Graph back;
+    std::vector<Diag> errs, notes;
+    if (!ApplyCode(back, code, &errs, &notes)) {
+        std::printf("  does not read back: %s\n%s", errs.empty() ? "?" : errs[0].msg.c_str(), code.c_str());
+        return false;
+    }
+    std::string why;
+    if (!SameGraph(g, back, &why)) {
+        std::printf("  not the same: %s\n%s", why.c_str(), code.c_str());
+        return false;
+    }
+    return GraphToCode(back) == code;
+}
 }  // namespace
 
 TEST(rack_remove_layers_refused)
@@ -258,6 +275,7 @@ TEST(rack_move_unit_down)
     const std::string code = GraphToCode(g);
     std::printf("%s", code.c_str());
     CHECK(code.find("scale: vec(50, 50, 50)") != std::string::npos && code.find("opacity: 40") != std::string::npos);
+    CHECK(RoundTrips(g));
 }
 
 TEST(rack_cannot_drop_above_layers)
@@ -284,6 +302,7 @@ TEST(rack_add_unit_keys)
     const auto kinds = RackAddKindsV2(g, 0);
     auto has = [&](const char* k) { return std::find(kinds.begin(), kinds.end(), k) != kinds.end(); };
     CHECK(has("grid") && has("circle") && has("rotate") && has("orbit") && has("flatten") && has("pick_layer") && !has("set_layer"));
+    CHECK(RoundTrips(g));
 }
 
 TEST(rack_add_placement_on_top)
@@ -310,6 +329,7 @@ TEST(rack_layers_second_row_adds_pick_layer)
     CHECK(RackSetLayers(g, 0, s, {0, -1}, &why));
     CHECK(Units(RackModel(g)[0].units) == "Layers Grid Pick Layer");
     CHECK(Src(g) == "1 2 1 2");
+    CHECK(RoundTrips(g));
 }
 
 TEST(rack_layers_rows_follow)
@@ -348,6 +368,7 @@ TEST(rack_layers_rows_follow)
     s.rows = {{2, 1, ""}, {3, 1, ""}};
     CHECK(RackSetLayers(g, 0, s, {0, 2}, &why));
     CHECK(ReadPickLayer(g, g.FindKey("q")->id, &b) && b.n == std::vector<double>({70, 0}));
+    CHECK(RoundTrips(g));
 }
 
 TEST(rack_merge_rack_add_unit)
@@ -366,6 +387,7 @@ TEST(rack_merge_rack_add_unit)
     CHECK(GraphToCode(g).find("merge(") != std::string::npos && GraphToCode(g).find("leaves") == std::string::npos);
     CHECK(RackAddUnit(g, mr, 1, "set_layer", &why) != 0);
     CHECK(Units(RackModel(g).back().units) == "Rotate Set Layer");
+    CHECK(RoundTrips(g));
 }
 
 TEST(rack_lanes_add_remove)
@@ -380,6 +402,7 @@ TEST(rack_lanes_add_remove)
     CHECK(Units(RackModel(g)[0].units) == "Layers Grid Merge[Circle | Points] Circle");
     CHECK(!RackRemoveLane(g, 0, 2, 0, &why) && !why.empty());
     std::printf("%s", GraphToCode(g).c_str());
+    CHECK(RoundTrips(g));
 }
 
 TEST(make_local_copy)
@@ -398,4 +421,20 @@ TEST(make_local_copy)
     CHECK(!name.empty() && name != "lift" && lift == 1 && copy == 1 && FindUserGroup(g, name));
     Graph back;
     CHECK(Code(&back, GraphToCode(g)));
+}
+
+TEST(rack_model_formula_fields)
+{
+    // a formula that reads element values in place (weight, a named attribute) is not a field: that step is text
+    for (const char* f : {"weight * 100", "pick * 50", "attr(\"ix\") * 10", "index * 2"}) {
+        Graph g;
+        CHECK(Code(&g, std::string("g = grid(count_x: 3, count_y: 1) |> fade(opacity: ") + f + ")\noutput(g)\n"));
+        const std::string u = Units(RackModel(g)[0].units);
+        CHECK(u.find("Text(") != std::string::npos);
+        if (u.find("Text(") == std::string::npos) std::printf("  field: %s\n", f);
+    }
+    // macros and numbers only: a field (names that only contain "id" or "count" too)
+    Graph h;
+    CHECK(Code(&h, "g = grid(count_x: 3, count_y: 1, spacing_x: m2 / 2, spacing_y: max(m3, 10) + i1)\noutput(g)\n"));
+    CHECK(Units(RackModel(h)[0].units) == "Layers Grid");
 }

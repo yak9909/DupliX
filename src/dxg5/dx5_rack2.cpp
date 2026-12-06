@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <functional>
 
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
@@ -995,10 +996,29 @@ bool FieldValue(const Graph& g, const InputSlot& s)
             for (const Link& l : in.part)
                 if (l.from) return false;
         }
-        // the formula reads no element values (only its inputs and numbers)
-        for (const char* word : {"index", "position", "rotation", "scale", "opacity", "source", "count", "time", "at(", "random", "attr", "parent", "id"})
-            if (n->text.find(word) != std::string::npos) return false;
-        return true;
+        // the formula reads no element values: its names are only its inputs, wired to macros or unwired (08 "値の欄"),
+        // and its calls only math functions
+        std::vector<FormulaLine> lines;
+        Diag d;
+        if (!ParseFormula(n->text, &lines, &d) || lines.size() != 1 || !lines[0].expr) return false;
+        std::function<bool(const Expr&)> pure = [&](const Expr& e) {
+            switch (e.kind) {
+            case Expr::Num: return true;
+            case Expr::Name: return n->In(e.text) != nullptr;
+            case Expr::Member: return !e.args.empty() && e.args[0]->kind == Expr::Name && pure(*e.args[0]);
+            case Expr::Call:
+                if (!IsMathFunction(e.text) || !e.named.empty()) return false;
+                break;
+            case Expr::Unary:
+            case Expr::Binary:
+            case Expr::Cond: break;
+            default: return false;
+            }
+            for (const auto& a : e.args)
+                if (!pure(*a)) return false;
+            return true;
+        };
+        return pure(*lines[0].expr);
     };
     if (s.link.from && !ok(s.link.from)) return false;
     for (const Link& l : s.part)
