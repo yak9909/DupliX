@@ -401,6 +401,64 @@ void Dump(double t, int w, int h, const dxg::EvalResult& r)
     fclose(fp);
 }
 
+// The last evaluations, by everything a result depends on (dxg5/eval.h: the graph, the time, the seed, the macros, the
+// layers set). AE asks for PreRender many times a frame (the user's Duplix2 test.aep, an Advanced 3D comp: about 100
+// times a frame, each evaluating 289..4900 copies again: 12/08). A graph that read a macro at another time than the
+// frame's is not kept (that value is not in the key).
+struct EvalKey {
+    std::shared_ptr<const dx5::Graph> g;  // held: the pointer is not reused while kept
+    double t = 0;
+    int seed = 0;
+    uint32_t layersSet = 0;
+    MacroSnapshot macros;
+    bool operator==(const EvalKey& o) const
+    {
+        return g == o.g && t == o.t && seed == o.seed && layersSet == o.layersSet && macros.values == o.macros.values &&
+               macros.known == o.macros.known;
+    }
+};
+struct EvalCache {
+    std::mutex mu;
+    std::vector<std::pair<EvalKey, std::shared_ptr<const dxg::EvalResult>>> last;  // newest last
+    std::vector<std::pair<std::shared_ptr<const dx5::Graph>, bool>> readsTime;      // newest last
+};
+EvalCache g_evalCache;
+constexpr size_t kEvalCacheMax = 16;  // a few frames of a few instances (MFR renders several frames at once)
+
+// Can the graph read the time? A Time node or `time` in code is its only way (the macros are read at the frame's time
+// and are in the key). Without it the frame's time is left out of the key: AE asks an Advanced 3D comp's PreRender
+// for every frame of the comp, one after another (12/08). Any "time" in the graph's text counts (a name too).
+bool ReadsTime(const std::shared_ptr<const dx5::Graph>& g)
+{
+    {
+        std::lock_guard<std::mutex> lk(g_evalCache.mu);
+        for (auto& e : g_evalCache.readsTime)
+            if (e.first == g) return e.second;
+    }
+    const bool r = dx5::Serialize(*g).find("time") != std::string::npos;
+    std::lock_guard<std::mutex> lk(g_evalCache.mu);
+    if (g_evalCache.readsTime.size() >= kEvalCacheMax) g_evalCache.readsTime.erase(g_evalCache.readsTime.begin());
+    g_evalCache.readsTime.emplace_back(g, r);
+    return r;
+}
+
+std::shared_ptr<const dxg::EvalResult> CachedEvaluate(const EvalKey& key, const dx5::EvalContext& ctx, const bool* otherTime)
+{
+    static const bool off = GetEnvironmentVariableA("DUPLIX2_NO_EVAL_CACHE", nullptr, 0) > 0;
+    if (!off) {
+        std::lock_guard<std::mutex> lk(g_evalCache.mu);
+        for (auto& e : g_evalCache.last)
+            if (e.first == key) return e.second;
+    }
+    auto r = std::make_shared<const dxg::EvalResult>(dx5::Evaluate(*key.g, ctx));
+    if (!off && !*otherTime) {
+        std::lock_guard<std::mutex> lk(g_evalCache.mu);
+        if (g_evalCache.last.size() >= kEvalCacheMax) g_evalCache.last.erase(g_evalCache.last.begin());
+        g_evalCache.last.emplace_back(key, r);
+    }
+    return r;
+}
+
 }  // namespace
 
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra)
@@ -430,6 +488,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     PF_ParamDef d;
     AEFX_CLR_STRUCT(d);
     if (!PF_CHECKOUT_PARAM(in_data, P_GRAPH, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
+        mark("graphco");
         g = GraphOf(d.u.arb_d.value);
         PF_CHECKIN_PARAM(in_data, &d);
     }
@@ -468,9 +527,11 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
             if (used >> k & 1) values = checkout(kind, k, in_data->current_time, values);
         }
     }
+    bool otherTime = false;  // a macro read at another time than the frame's (the evaluation is not kept)
     auto macroAt = [&](dx5::MacroKind kind, int k, double t) -> MacroSnapshot::Axes {
         if (k < 0 || k >= dx5::MacroDefFor(kind).count) return {};
         if (t == tSec) return now.At(kind, k);
+        otherTime = true;
         return checkout(kind, k, (A_long)std::llround(t * in_data->time_scale), now.At(kind, k));
     };
     auto tripleAt = [&](dx5::MacroKind kind, int k, double t) -> dx5::Vec3 {
@@ -523,7 +584,10 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     ctx.macro3 = [&](int k, double t) { return tripleAt(dx5::MacroKind::Float3, k, t); };
     ctx.layersSet = layersSet;
     mark("checkout");
-    const dxg::EvalResult res = dx5::Evaluate(*g, ctx);
+    EvalKey key;
+    key.g = g, key.t = ReadsTime(g) ? tSec : 0, key.seed = seed, key.layersSet = layersSet, key.macros = now;
+    const std::shared_ptr<const dxg::EvalResult> resP = CachedEvaluate(key, ctx, &otherTime);
+    const dxg::EvalResult& res = *resP;
     mark("eval");
     Dump(tSec, (int)in_result.ref_width, (int)in_result.ref_height, res);
     // what went wrong, for the editor (the Overview has room for one line only)

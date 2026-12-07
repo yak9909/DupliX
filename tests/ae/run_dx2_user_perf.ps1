@@ -15,6 +15,8 @@ $copy = Join-Path $out "user_copy.aep"
 Copy-Item -LiteralPath (Resolve-Path -LiteralPath $Aep).Path $copy -Force
 . (Join-Path $root "spike\tools\ae_bg.ps1")
 . (Join-Path $root "spike\tools\ae_guard.ps1")
+# a run just before may still be closing its AE (12/08: the next run stopped here)
+for ($w = 0; $w -lt 30 -and (Get-Process AfterFX, aerender -ErrorAction SilentlyContinue); $w++) { Start-Sleep -Seconds 1 }
 if (Get-Process AfterFX, aerender -ErrorAction SilentlyContinue) { throw "AfterFX/aerender is already running. Close it first." }
 $null = Repair-AeCrashState
 $exe = "C:\Program Files\Adobe\Adobe After Effects 2025\Support Files\AfterFX.exe"

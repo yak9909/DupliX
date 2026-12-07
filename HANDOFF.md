@@ -1,8 +1,15 @@
-# 引き継ぎメモ（最新: 2026-12-08 3 時、Overview の一枚絵は完了。利用者に試してもらう）
+# 引き継ぎメモ（最新: 2026-12-08 4 時、利用者の aep の重さの直し。5 時間枠 97% で止めた、リセット 07:20）
 
 ## 再開の手順
 
-### いまの状態（12/08 3 時）
+### いまの状態（12/08 4 時）
+
+- **利用者の依頼「DupliX 2 は数を増やすと重い。無印と同じくらい軽く」（`C:\Users\yakuruto\Desktop\Duplix2 test.aep`、元のファイルは開かない）。** 原因と数字は dev-log 6 節の 12/08 3:40 の行。
+  - 直した 1（`2296cbe`、push 済み）: 同じ平面に並ぶコピーで、不透明な断片の下を順位で捨てる（`raster.cpp`・`fast_raster.cu`、無印と共通）。単体 1674 → 46 ms、参照との差 0、GPU も差 0。
+  - 直した 2（この commit）: PreRender の評価の使い回し（`dx2_render.cpp` の `CachedEvaluate`・`ReadsTime`）とグラフの照合（`dx2_arb.cpp` の `GraphOf`）。PreRender 1 回 1.1〜1.5 ms（無印 0.2 ms）。書き出し 1 フレームは DupliX 2 だけ 190〜300 ms、無印だけ 630〜810 ms。
+  - 試験（直し 1・2 の後）: 単体 ALL PASS（84）、GPU ALL PASS、AE の fast_match（CPU・GPU）・occ（CPU）・graph 8・16・drag・drag_live・ecw・fast_mode PASS。**落ちた 3 本は回し直していない:** occ `-Gpu`（Cinema 4D の「レンダリングできません」の警告で止まった）、live（台本が `dump.txt` に書くときファイルが使用中）、macro3（「内部確認に失敗しました {no current context}」、前からある AE の警告）。
+  - **次の 1 手:** この 3 本を 1 本ずつ回し直す（必要なら `DUPLIX2_NO_EVAL_CACHE=1` と比べる）→ 通れば利用者に報告。残りの候補: PreRender ごとのグラフのパラメータの取り出し（AE 側 0.65 ms。revision で済ませるのは、ffx などで graph と revision が食い違う危険があり未着手）。
+  - 裏の AE では GPU が使われない（GPU の AE での数はない）。
 
 - **Overview の一枚絵は完了（`dd337b9`・`1762b1e`）。** 左にロゴ（角丸の四角 3 つ、手前が青）、右に「DupliX 2」。新しいチェックボックス **Show Copy Count**（Overview の直下、Disk ID 192、既定オフ。どれも筆者の判断、07 の表に記載）がオンのときだけコピーの数と問題の 1 行を出し、グラフを評価する。数は描画と同じ上限（10 万）で数える。
   - 計測（dev-log 6 節の 12/08 2:50）: 2000 枚の再生ヘッド移動で cmd 15 はオフ 0.9〜1.6 ms、オン 6〜7.6 ms（前は 15 ms、不透明度ランダムで約 60 ms）。

@@ -87,7 +87,25 @@ std::shared_ptr<const dx5::Graph> GraphOfText(const std::string& text)
     return g;
 }
 
-std::shared_ptr<const dx5::Graph> GraphOf(PF_Handle h) { return GraphOfText(GraphText(h)); }
+// the last graph read on this thread, compared in place (no copy of the text, no hash): PreRender reads the graph
+// about 100 times a frame in an Advanced 3D comp (12/08, the user's Duplix2 test.aep)
+std::shared_ptr<const dx5::Graph> GraphOf(PF_Handle h)
+{
+    thread_local std::string lastText;
+    thread_local std::shared_ptr<const dx5::Graph> lastGraph;
+    auto hs = Handles();
+    if (hs && h && lastGraph) {
+        const A_HandleSize n = hs->host_get_handle_size(h);
+        const char* p = n ? (const char*)hs->host_lock_handle(h) : nullptr;
+        const bool same = p && (size_t)n == lastText.size() && std::memcmp(p, lastText.data(), (size_t)n) == 0;
+        if (p) hs->host_unlock_handle(h);
+        if (same) return lastGraph;
+    }
+    std::string text = GraphText(h);
+    lastGraph = GraphOfText(text);
+    lastText = std::move(text);
+    return lastGraph;
+}
 
 PF_Err HandleArb(PF_InData* in_data, PF_OutData* out_data, PF_ArbParamsExtra* x)
 {
