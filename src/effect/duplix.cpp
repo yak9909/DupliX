@@ -1653,7 +1653,7 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
             RLog("cmd: %d main %d time %d/%u", (int)cmd, (int)rnd::IsMainThread(), (int)in_data->current_time,
                  (unsigned)in_data->time_scale);
     }
-    // DUPLIX_PROFILE=1 (tests/ae/run_perf.ps1): every command's time, as DupliX 2's
+    // DUPLIX_PROFILE=1 (tests/ae/run_dx2_vs_v1_perf.ps1): every command's time, as DupliX 2's
     static const bool s_prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
     struct ProfLog {
         bool on;

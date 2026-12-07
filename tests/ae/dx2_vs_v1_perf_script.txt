@@ -1,4 +1,4 @@
-# the editor scripts of tests/ae/perf.jsx: N copies of the layer scattered as DupliX's Fast (2D) of the same case
+# the editor scripts of tests/ae/dx2_vs_v1_perf.jsx: N copies of the layer scattered as DupliX's Fast (2D) of the same case
 # (position within +-800, +-450, +-600)
 == seed 41 ==
 code

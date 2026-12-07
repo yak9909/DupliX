@@ -75,7 +75,7 @@ constexpr int kTile = 16;
 constexpr int kTilePx = kTile * kTile;
 // Fragment k of a pixel is kFragStride fragments after fragment k - 1: not kTilePx (8 KB, a power of two), whose
 // fragments of one pixel all fell in the same cache sets and evicted one another. With tens of semi-transparent
-// copies on a pixel (2000 copies of random opacity) a frame took 1.7 s (12/07, tests/ae/run_perf.ps1).
+// copies on a pixel (2000 copies of random opacity) a frame took 1.7 s (12/07, tests/ae/run_dx2_vs_v1_perf.ps1).
 constexpr int kFragStride = kTilePx + 2;
 
 // Per-thread working memory for one tile: kMaxFrags fragments per pixel, fragment k of pixel p at

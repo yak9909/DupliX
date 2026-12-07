@@ -94,7 +94,7 @@ public:
         Path([&](DRAWBOT_PathRef p) { RoundPath(p, {r.x + 0.5f, r.y + 0.5f, r.w - 1, r.h - 1}, radius); }, c, false, width);
     }
     // dots of one colour as one path, filled once (winding: their union). One fill per dot took about 30 ms for the
-    // Overview's 2000 dots on AE's main thread at every redraw (12/07, tests/ae/run_perf.ps1)
+    // Overview's 2000 dots on AE's main thread at every redraw (12/07, tests/ae/run_dx2_vs_v1_perf.ps1)
     void Circles(const std::vector<DRAWBOT_PointF32>& centres, float radius, RGBA c)
     {
         if (centres.empty()) return;

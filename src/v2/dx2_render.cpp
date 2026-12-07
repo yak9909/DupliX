@@ -406,7 +406,7 @@ void Dump(double t, int w, int h, const dxg::EvalResult& r)
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra)
 {
     (void)out_data;
-    // DUPLIX_PROFILE=1: the time of each part (tests/ae/run_perf.ps1)
+    // DUPLIX_PROFILE=1: the time of each part (tests/ae/run_dx2_vs_v1_perf.ps1)
     static const bool prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
     auto profLast = std::chrono::steady_clock::now();
     std::string profLine;

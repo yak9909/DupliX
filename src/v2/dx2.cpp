@@ -280,7 +280,7 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
     using namespace dx2;
     PF_Err err = PF_Err_NONE;
     if (in_data && in_data->pica_basicP) g_pica = in_data->pica_basicP;
-    // DUPLIX_PROFILE=1 (tests/ae/run_perf.ps1): every command's time, as DupliX's
+    // DUPLIX_PROFILE=1 (tests/ae/run_dx2_vs_v1_perf.ps1): every command's time, as DupliX's
     static const bool s_prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
     const auto profT0 = std::chrono::steady_clock::now();
     struct ProfLog {

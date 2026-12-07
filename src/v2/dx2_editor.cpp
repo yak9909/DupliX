@@ -387,7 +387,7 @@ void TendSession()
     using PClock = std::chrono::steady_clock;
     const auto q0 = PClock::now();
     // at most every 200 ms: finding the effect and reading its graph take about 2 ms of AE's main thread, and the idle
-    // hook came about 25 times a second (12/07, tests/ae/run_perf.ps1). AE's undo shows in the editor that much later.
+    // hook came about 25 times a second (12/07, tests/ae/run_dx2_vs_v1_perf.ps1). AE's undo shows in the editor that much later.
     static PClock::time_point lastLook{};
     if (q0 - lastLook < std::chrono::milliseconds(200)) return;
     lastLook = q0;
@@ -693,7 +693,7 @@ void MaybeRunTestScript(PF_InData* in_data, int changed, int seed)
     std::lock_guard<std::mutex> lk(g_mu);
     if (!g_queue.empty()) g_queue.back().notBefore = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
     Log("test script: queued (revision %u, %zu macro(s))", (unsigned)s->graph.revision, macros.size());
-    // DUPLIX2_TEST_SCRIPT_CLOSE=1 (tests/ae/run_perf.ps1): the editor closes now (the queued write has its own target)
+    // DUPLIX2_TEST_SCRIPT_CLOSE=1 (tests/ae/run_dx2_vs_v1_perf.ps1): the editor closes now (the queued write has its own target)
     char close[8] = {0};
     if (GetEnvironmentVariableA("DUPLIX2_TEST_SCRIPT_CLOSE", close, sizeof(close)) && close[0] == '1' && s->wnd)
         PostMessageW(s->wnd, WM_CLOSE, 0, 0);
