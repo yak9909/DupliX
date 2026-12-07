@@ -3424,8 +3424,21 @@ void RackChainNameEdit(const RackHit& hit)
 
 void RackChainMenu(POINT client, const RackHit& hit)
 {
-    if (PickMenu(client, {RackMenuItem("Rename", 1)}, false) == 1) RackChainNameEdit(hit);
-    else Redraw();
+    enum { RENAME = 1, REMOVE };
+    const auto model = dx5::RackModel(G());
+    const bool removable = hit.part >= 0 && hit.part < (int)model.size() && !model[hit.part].merge && model[hit.part].usedIn.empty();
+    switch (PickMenu(client, {RackMenuItem("Rename", RENAME), RackMenuItem("Remove", REMOVE, removable)}, false)) {
+    case RENAME: return RackChainNameEdit(hit);
+    case REMOVE: {
+        dx5::Graph g = G();
+        std::string why;
+        if (!dx5::RackRemoveChainV2(g, hit.part, &why)) return Refused(why);
+        g_win.rackSelected = 0;
+        if (g_win.rackChain > hit.part) --g_win.rackChain;
+        return RackCommit(std::move(g), "remove copies");
+    }
+    }
+    Redraw();
 }
 
 template <class F>

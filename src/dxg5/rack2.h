@@ -144,6 +144,9 @@ std::string RackStepCode(const Graph& g, uint32_t node);
 std::vector<std::string> RackAddKindsV2(const Graph& g, int chain);
 int RackAddChainV2(Graph& g);
 bool RackSetChainNameV2(Graph& g, int chain, const std::string& name);
+// The chain leaves the Merge (its input unwired; the others keep their letters) or the Output, and its nodes go
+// with the values only they read. Refused for the Merge rack and for a chain that is a row of another's Layers.
+bool RackRemoveChainV2(Graph& g, int chain, std::string* why);
 // A new unit before unit `at` (units.size(): the bottom). Layers stay at the top with a placement right below them.
 // Its key is <the chain's head>_<kind>. A "merge" unit starts with two Points lanes.
 // The Merge rack makes the Merge node first when the graph has none. 0: refused (why).

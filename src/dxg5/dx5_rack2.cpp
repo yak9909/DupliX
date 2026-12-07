@@ -1549,6 +1549,50 @@ int RackAddChainV2(Graph& g)
     return -1;
 }
 
+bool RackRemoveChainV2(Graph& g, int chain, std::string* why)
+{
+    const std::vector<RackChainV2> model = RackModel(g);
+    if (chain < 0 || chain >= (int)model.size()) return Refuse(why, "no such copies");
+    if (model[(size_t)chain].merge) return Refuse(why, "the Merge stays");
+    if (!model[(size_t)chain].usedIn.empty()) return Refuse(why, "it is a row of another Layers: remove that row first");
+    // the input that takes the chain, as RackModel finds it
+    const Node* out = g.OutputNode();
+    std::vector<const Node*> trunk;
+    const Node* merge = OutputMerge(g, &trunk);
+    uint32_t taker = 0, end = 0;
+    std::string input;
+    if (merge) {
+        int k = 0;
+        for (const char* c = kMergeInputs; *c && !end; c++)
+            if (const InputSlot* in = merge->In(std::string(1, *c)); in && in->link.from && k++ == chain)
+                taker = merge->id, input = std::string(1, *c), end = in->link.from;
+    } else if (chain == 0 && out && out->In("geometry")) {
+        taker = out->id, input = "geometry", end = out->In("geometry")->link.from;
+    }
+    if (!end) return Refuse(why, "no such copies");
+    // everything upstream of the chain's end: what nothing else reads once it is unwired goes
+    std::vector<uint32_t> upstream, todo = {end};
+    while (!todo.empty()) {
+        const uint32_t id = todo.back();
+        todo.pop_back();
+        const Node* n = g.Find(id);
+        if (!n || std::find(upstream.begin(), upstream.end(), id) != upstream.end()) continue;
+        upstream.push_back(id);
+        for (const InputSlot& s : n->inputs) {
+            if (s.link.from) todo.push_back(s.link.from);
+            for (const Link& l : s.part)
+                if (l.from) todo.push_back(l.from);
+        }
+    }
+    g.Find(taker)->In(input)->link = {};
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t id : upstream)
+            if (const Node* n = g.Find(id); n && n->type != "output" && !Readers(g, *n)) RemoveNode(g, id), changed = true;
+    }
+    return true;
+}
+
 bool RackSetChainNameV2(Graph& g, int chain, const std::string& name)
 {
     std::vector<RackUnit> units;

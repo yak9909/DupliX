@@ -871,6 +871,91 @@ TEST(rack_set_chain_name_v2_renames_and_restores_default)
     CHECK(RackModel(g)[0].name == before[0].name);
 }
 
+TEST(rack_remove_chain_v2_takes_its_nodes_and_keeps_shared_ones)
+{
+    Graph g;
+    const bool parsed = Code(&g,
+        "x = grid(count_x: 2, count_y: 1)\n"
+        "a = x |> fade(opacity: 50)\n"
+        "layers = merge(layer(1), layer(2))\n"
+        "b = layers |> circle(count: i1 * 2) |> pick(index_table(\"0 1\"), from: layers)\n"
+        "c = x |> rotate(rotation: vec(0, 0, 30))\n"
+        "d = points(1)\n"
+        "m = merge(a, b, c, d)\n"
+        "output(m)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    const auto before = RackModel(g);
+    CHECK(before.size() == 5);
+    if (before.size() != 5) return;
+    const uint32_t mergeId = g.FindKey("m")->id;
+    std::string why;
+    CHECK(RackRemoveChainV2(g, 1, &why));
+    // b's nodes and its value nodes go; the macro node too, since nothing else reads it
+    CHECK(!g.FindKey("layers") && !g.FindKey("b"));
+    for (const Node& n : g.nodes) CHECK(n.type != "circle" && n.type != "layer" && n.type != "pick" && n.type != "index_table");
+    // the others stay; b's Merge input is unwired and the others keep their letters
+    CHECK(g.FindKey("x") && g.FindKey("a") && g.FindKey("c") && g.FindKey("m"));
+    CHECK(!g.Find(mergeId)->In("b")->link.from && g.Find(mergeId)->In("c")->link.from == g.FindKey("c")->id);
+    const auto after = RackModel(g);
+    CHECK(after.size() == 4 && Units(after[0].units) == Units(before[0].units) &&
+          Units(after[1].units) == Units(before[2].units) && Units(after[2].units) == Units(before[3].units) && after[3].merge);
+    {
+        // the code reads back as the same graph (a read writes the statements in its own order)
+        Graph back;
+        std::vector<Diag> errs, notes;
+        std::string why;
+        CHECK(ApplyCode(back, GraphToCode(g), &errs, &notes) && SameGraph(g, back, &why));
+        CHECK(GraphToCode(g).find("m = merge(a, c: c, d: d)") != std::string::npos);
+    }
+    // the shared x stays while c reads it, and goes with the last chain that reads it
+    CHECK(RackRemoveChainV2(g, 0, &why));
+    CHECK(g.FindKey("x") && !g.FindKey("a"));
+    CHECK(RackRemoveChainV2(g, 0, &why));
+    CHECK(!g.FindKey("x") && !g.FindKey("c") && g.FindKey("d") && g.FindKey("m"));
+    CHECK(RackModel(g).size() == 2 && RackModel(g)[1].merge);
+    // a new chain takes the first free input
+    CHECK(RackAddChainV2(g) == 0 && g.Find(mergeId)->In("a")->link.from);
+}
+
+TEST(rack_remove_chain_v2_refusals)
+{
+    Graph g;
+    const bool parsed = Code(&g,
+        "a = grid(count_x: 2, count_y: 1)\n"
+        "layers = merge(layer(1), a |> points(1))\n"
+        "b = layers |> circle(count: 3) |> pick(index_table(\"0 1\"), from: layers)\n"
+        "m = merge(a, b)\n"
+        "output(m)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    const std::string saved = Serialize(g);
+    std::string why;
+    // a is a row of b's Layers; the Merge rack and missing chains are refused
+    CHECK(!RackRemoveChainV2(g, 0, &why) && !why.empty());
+    CHECK(!RackRemoveChainV2(g, 2, &why) && !RackRemoveChainV2(g, 3, &why) && !RackRemoveChainV2(g, -1, &why));
+    CHECK(Serialize(g) == saved);
+    // b goes; a, which b's Layers read, stays in the Merge
+    CHECK(RackRemoveChainV2(g, 1, &why));
+    CHECK(g.FindKey("a") && !g.FindKey("layers") && !g.FindKey("b"));
+    for (const Node& n : g.nodes) CHECK(n.type != "points");
+    CHECK(RackModel(g).size() == 2 && RackModel(g)[0].usedIn.empty());
+}
+
+TEST(rack_remove_chain_v2_without_a_merge_unwires_the_output)
+{
+    Graph g;
+    const bool parsed = Code(&g, "g = grid(count_x: i1) |> rotate()\noutput(g)\n");
+    CHECK(parsed);
+    if (!parsed) return;
+    std::string why;
+    CHECK(RackRemoveChainV2(g, 0, &why));
+    CHECK(g.OutputNode() && !g.OutputNode()->In("geometry")->link.from);
+    CHECK(g.nodes.size() == 1);
+    CHECK(RackModel(g).size() == 1 && RackModel(g)[0].merge);
+    CHECK(RackAddChainV2(g) == 0);
+}
+
 TEST(rack_set_chain_name_v2_preserves_other_labels)
 {
     Graph g;

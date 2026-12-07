@@ -177,6 +177,34 @@ menu-click Merge
 wait 150
 expect-units 0 layers grid pick_layer merge
 
+# Copies are removed from the list's right-click menu, and come back with Ctrl+Z.
+point rack newchain
+click
+wait 150
+expect-chains Grid of Layers | *Grid of This Layer
+mark
+point rack chain 0
+rclick
+wait 100
+menu-click Remove
+wait 150
+expect-chains *Grid of This Layer
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+wait 150
+expect-chains *Grid of Layers | Grid of This Layer
+point rack chain 1
+rclick
+wait 100
+menu-click Remove
+wait 150
+expect-chains *Grid of Layers
+point rack chain 0
+click
+wait 150
+
 # Without an Output the rack says where to add one.
 expect-rack-message
 point 44 12
