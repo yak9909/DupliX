@@ -1426,6 +1426,29 @@ void PaintRack(HDC dc)
         paint.y += 26;
         g_win.rackDropLine = -1;
         if (g_win.drag == Drag::RackUnit && g_win.moved) {
+            // the dragged unit, from its header down to the next unit's, tinted
+            const RackHit* top = nullptr;
+            const RackHit* next = nullptr;
+            for (const RackHit& h : g_win.rackHits)
+                if (h.what == SHit::DropGap) {
+                    if (h.part == g_win.rackDragFrom) top = &h;
+                    if (h.part == g_win.rackDragFrom + 1) next = &h;
+                }
+            if (top) {
+                const RECT tint = {top->r.left, top->r.top, top->r.right, next ? next->r.top - 6 : paint.y};
+                RECT visible;
+                if (IntersectRect(&visible, &tint, &c)) {
+                    HDC swatch = CreateCompatibleDC(dc);
+                    HBITMAP pixel = CreateCompatibleBitmap(dc, 1, 1);
+                    HGDIOBJ old = SelectObject(swatch, pixel);
+                    SetPixelV(swatch, 0, 0, kLinkC);
+                    GdiAlphaBlend(dc, visible.left, visible.top, visible.right - visible.left, visible.bottom - visible.top,
+                                  swatch, 0, 0, 1, 1, {AC_SRC_OVER, 0, 40, 0});
+                    SelectObject(swatch, old);
+                    DeleteObject(pixel);
+                    DeleteDC(swatch);
+                }
+            }
             const int gap = g_win.rackDropLine = RackDropAt(g_win.now);
             for (const RackHit& h : g_win.rackHits)
                 if (h.what == SHit::DropGap && h.part == gap)
@@ -4549,7 +4572,8 @@ void TestStep(const std::string& line)
     } else if (c == "shot") {
         if (w.size() < 3 || (w[1] != "nodes" && w[1] != "rack")) return Check(false, "expected: shot nodes|rack PATH");
         const bool rack = w[1] == "rack";
-        SetView(rack ? View::Rack : View::Nodes);
+        const View view = rack ? View::Rack : View::Nodes;
+        if (g_win.view != view) SetView(view);  // SetView ends a rack drag: a shot in the same view keeps it
         Check(EditorShot(W(Rest(line, 2)), rack ? 1 : 0), line);
     } else if (c == "expect-file") {
         std::error_code error;
