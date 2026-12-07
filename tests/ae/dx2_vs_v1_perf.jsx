@@ -23,7 +23,7 @@
     }
     // name: v1_<n> or v2_<n> (n: 200, 2000; v2 also "default": a new DupliX 2 as it comes), then flags: _cam (the
     // camera moves: every frame is drawn), _op (DupliX 2: each copy's opacity random), _ed (DupliX 2: the editor the
-    // script opened stays open; else it closes)
+    // script opened stays open; else it closes), _count (DupliX 2: Show Copy Count on)
     function build(name) {
         var v2 = name.indexOf("v2_") == 0, parts = name.split("_"), n = parseInt(parts[1], 10);
         function has(f) { for (var i = 2; i < parts.length; i++) if (parts[i] == f) return true; return false; }
@@ -52,6 +52,7 @@
             var f2 = T.property("ADBE Effect Parade").addProperty("DupliX2");
             if (n == 200) f2.property(dx2(3)).setValue(41);
             if (n == 2000) f2.property(dx2(3)).setValue(has("op") ? 43 : 42);
+            if (has("count")) f2.property(dx2(192)).setValue(1);  // Show Copy Count
         } else {
             var fx = T.property("ADBE Effect Parade").addProperty("DupliX");
             fx.property(dx(37)).setValue(2);  // Fast (2D)

@@ -9,7 +9,7 @@
 // (a NO_DATA row has neither). A PF_PUI_CONTROL area starts 27 px under the row above (an empty title row and a gap)
 // and the next row starts 4 px under it (AE's log, 11/30).
 //
-//   ecw_preview.exe <plugin.aex> <out.png> [--width 300] [--font 12] [--graph <graph text file>] [--show-all]
+//   ecw_preview.exe <plugin.aex> <out.png> [--width 300] [--font 12] [--graph <graph text file>] [--show-all] [--on <checkbox name>]
 //
 // Rows shown: everything AE would show, except that rows the plug-in hides through AEGP at run time (unused macros)
 // cannot be known here: an "Mn" / "In" row is shown when the graph names that macro (--show-all: all). The macros'
@@ -373,6 +373,7 @@ std::wstring ValueText(const PF_ParamDef& d)
             if (k == d.u.pd.value) return Wide(it) + L"  \x25BE";
         break;
     }
+    case PF_Param_CHECKBOX: return d.u.bd.value ? L"[x]" : L"[ ]";
     case PF_Param_LAYER: return L"None  \x25BE";
     case PF_Param_POINT_3D: swprintf(s, 64, L"%.1f, %.1f, %.1f", d.u.point3d_d.x_value, d.u.point3d_d.y_value, d.u.point3d_d.z_value); break;
     default: break;
@@ -385,18 +386,20 @@ std::wstring ValueText(const PF_ParamDef& d)
 int wmain(int argc, wchar_t** argv)
 {
     if (argc < 3) {
-        std::printf("usage: ecw_preview <plugin.aex> <out.png> [--width 300] [--font 12] [--graph <file>] [--show-all]\n");
+        std::printf("usage: ecw_preview <plugin.aex> <out.png> [--width 300] [--font 12] [--graph <file>] [--show-all] [--on <checkbox name>]\n");
         return 2;
     }
     int width = 300;
     bool showAll = false;
     std::wstring graphFile;
+    std::vector<std::wstring> on;  // checkboxes to turn on, by name
     for (int i = 3; i < argc; ++i) {
         const std::wstring a = argv[i];
         if (a == L"--width" && i + 1 < argc) width = _wtoi(argv[++i]);
         else if (a == L"--font" && i + 1 < argc) g_surface.fontSize = (float)_wtof(argv[++i]);
         else if (a == L"--graph" && i + 1 < argc) graphFile = argv[++i];
         else if (a == L"--show-all") showAll = true;
+        else if (a == L"--on" && i + 1 < argc) on.push_back(argv[++i]);
     }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     // the plug-in's own folder is searched for the DLLs it needs
@@ -430,6 +433,9 @@ int wmain(int argc, wchar_t** argv)
         return 1;
     }
     std::printf("%zu parameters\n", g_params.size());
+    for (PF_ParamDef& d : g_params)
+        if (d.param_type == PF_Param_CHECKBOX && std::find(on.begin(), on.end(), Wide(d.PF_DEF_NAME)) != on.end())
+            d.u.bd.value = TRUE;
 
     // the graph text (the Arbitrary Data): from --graph, or the plug-in's default
     std::string graphText;

@@ -110,9 +110,10 @@ struct Builder {
         d.u.pd.u.namesptr = items;
         Add(d, at);
     }
-    void Checkbox(int at, const char* name, bool dflt)
+    void Checkbox(int at, const char* name, bool dflt, bool supervise = false)
     {
-        PF_ParamDef d = Def(name, PF_Param_CHECKBOX, PF_ParamFlag_CANNOT_TIME_VARY);
+        PF_ParamDef d = Def(name, PF_Param_CHECKBOX,
+                            (PF_ParamFlags)(PF_ParamFlag_CANNOT_TIME_VARY | (supervise ? PF_ParamFlag_SUPERVISE : PF_ParamFlag_NONE)));
         d.u.bd.value = d.u.bd.dephault = dflt ? TRUE : FALSE;
         d.u.bd.u.nameptr = "";
         Add(d, at);
@@ -167,6 +168,9 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     char nm[32];
 
     b.Custom(P_OVERVIEW, "Overview", kOverviewHeight);
+    // off by default (the writer's call, 12/08): the Overview then never evaluates the graph. Supervised: a change
+    // draws the Overview again (USER_CHANGED_PARAM's REFRESH_UI)
+    b.Checkbox(P_SHOW_COUNT, "Show Copy Count", false, true);
     b.Popup(P_RENDER_MODE, "Render Mode", kRenderModeItems, RM_FAST, true);
     b.Slider(P_SEED, "Random Seed", 0, 1000000, 0, 1000, 0, true);
 

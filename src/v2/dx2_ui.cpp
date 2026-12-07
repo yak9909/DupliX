@@ -1,6 +1,7 @@
-// DupliX 2 (design v4, 1.1): the Overview in the Effect Controls.
-//   left    a picture of the layout (the graph evaluated now, one dot per copy)
-//   right   the number of copies (the macros' names are on their rows: dx2_rowname.cpp)
+// DupliX 2 (07-ae.md): the Overview in the Effect Controls.
+//   left    one fixed picture, the DupliX 2 logo (drawn with Drawbot's shapes and text; not the layout, never
+//           drawn from the graph, the time or the macros: the user, 12/07)
+//   right   the name, and with Show Copy Count on the number of copies (the graph evaluated now) and the problem line
 //   bottom  Open Editor, and the presets (a click replaces the graph and sets its macros: one undo step)
 #include "v2/dx2.h"
 
@@ -19,11 +20,7 @@ struct RGBA {
     float r, g, b, a;
 };
 
-// one colour per Layer (the Overview's dots); this layer's copies are grey
-const RGBA kLayerColors[kLayers] = {
-    {0.93f, 0.42f, 0.40f, 1}, {0.96f, 0.69f, 0.30f, 1}, {0.93f, 0.86f, 0.38f, 1}, {0.48f, 0.80f, 0.42f, 1},
-    {0.36f, 0.78f, 0.86f, 1}, {0.42f, 0.58f, 0.96f, 1}, {0.66f, 0.48f, 0.92f, 1}, {0.92f, 0.52f, 0.78f, 1},
-};
+const RGBA kAccent = {0.36f, 0.62f, 0.96f, 1};  // the logo's front copy and its "2"
 
 struct Rect {
     float x, y, w, h;
@@ -92,21 +89,6 @@ public:
     void StrokeRound(const Rect& r, float radius, RGBA c, float width = 1)
     {
         Path([&](DRAWBOT_PathRef p) { RoundPath(p, {r.x + 0.5f, r.y + 0.5f, r.w - 1, r.h - 1}, radius); }, c, false, width);
-    }
-    // dots of one colour as one path, filled once (winding: their union). One fill per dot took about 30 ms for the
-    // Overview's 2000 dots on AE's main thread at every redraw (12/07, tests/ae/run_dx2_vs_v1_perf.ps1)
-    void Circles(const std::vector<DRAWBOT_PointF32>& centres, float radius, RGBA c)
-    {
-        if (centres.empty()) return;
-        Path(
-            [&](DRAWBOT_PathRef p) {
-                for (const DRAWBOT_PointF32& ctr : centres) {
-                    s_.path_suiteP->MoveTo(p, ctr.x + radius, ctr.y);
-                    s_.path_suiteP->AddArc(p, &ctr, radius, 0, 360);
-                    s_.path_suiteP->Close(p);
-                }
-            },
-            c, true);
     }
     // text with its baseline at y; cut with "..." past maxWidth (0 = no limit)
     void Text(float x, float y, const std::wstring& s, RGBA c, float size = 0, float maxWidth = 0,
@@ -238,8 +220,16 @@ dxg::EvalResult EvaluateNow(PF_InData* in_data, PF_ParamDef* params[], const dx5
     };
     c.macro3 = [&](int k, double) { return triple(dx5::MacroKind::Float3, k); };
     c.layersSet = LayersSet(in_data);  // read in UPDATE_PARAMS_UI: no AEGP while drawing
-    c.maxElements = 20000;  // the picture: enough to show the shape
-    return dx5::Evaluate(g, c);
+    return dx5::Evaluate(g, c);  // the render's limit on copies: the count and the problems as drawn
+}
+
+// the logo's mark: three copies of a rounded square, stepping down to the right, the front one in the accent colour
+void DrawLogo(Canvas& c, const Rect& box)
+{
+    const float s = box.w * 0.6f, d = (box.w - s) * 0.5f, rad = s * 0.22f;
+    c.FillRound({box.x, box.y, s, s}, rad, c.Shade(0.16f));
+    c.FillRound({box.x + d, box.y + d, s, s}, rad, c.Shade(0.32f));
+    c.FillRound({box.x + 2 * d, box.y + 2 * d, s, s}, rad, kAccent);
 }
 
 void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* params[])
@@ -249,73 +239,51 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
     auto since = [](std::chrono::steady_clock::time_point t) {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
     };
-    const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
-    const dxg::EvalResult r = EvaluateNow(in_data, params, *g);
+    // Show Copy Count off: the graph is not evaluated (the user, 12/07)
+    const bool count = params[P_SHOW_COUNT]->u.bd.value != 0;
+    dxg::EvalResult r;
+    if (count) r = EvaluateNow(in_data, params, *GraphOf(params[P_GRAPH]->u.arb_d.value));
     const double evalMs = since(p0);
     const auto p1 = std::chrono::steady_clock::now();
     struct ProfOut {
-        bool on;
+        bool on, count;
         double evalMs;
         size_t n;
         std::chrono::steady_clock::time_point p1;
         ~ProfOut()
         {
-            if (on)
-                Log("prof: overview %zu copies: eval %.3f ms, draw %.3f ms", n, evalMs,
-                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p1).count());
+            if (!on) return;
+            const double drawMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p1).count();
+            if (count) Log("prof: overview %zu copies: eval %.3f ms, draw %.3f ms", n, evalMs, drawMs);
+            else Log("prof: overview no count: draw %.3f ms", drawMs);
         }
-    } profOut{prof, evalMs, r.elements.size(), p1};
+    } profOut{prof, count, evalMs, r.elements.size(), p1};
 
-    // the picture: the layout fitted into the box, seen straight on
-    const float bottom = f.y + f.h - kPad - kButtonH - kGap;
-    // room for the problem line under the picture when there is one
-    const float warnH = r.warnings.empty() ? 0.0f : c.FontSize() * 1.5f;
-    const float box = std::max(20.0f, std::min(bottom - f.y - kPad - warnH, 96.0f));
-    const Rect pic = {f.x + kPad, f.y + kPad, box, box};
-    c.FillRound(pic, 6, c.Shade(0.08f));
-    if (!r.elements.empty()) {
-        double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
-        for (const dxg::Element& e : r.elements)
-            x0 = std::min(x0, e.pos[0]), y0 = std::min(y0, e.pos[1]), x1 = std::max(x1, e.pos[0]), y1 = std::max(y1, e.pos[1]);
-        const double span = std::max({x1 - x0, y1 - y0, 1e-9});
-        const float inner = box - 14, cx = pic.x + box * 0.5f, cy = pic.y + box * 0.5f;
-        const float scale = (float)(inner / span);
-        const float dot = std::clamp(inner / std::sqrt((float)r.elements.size()) * 0.28f, 1.0f, 4.0f);
-        const size_t step = std::max<size_t>(1, r.elements.size() / 2000);
-        // consecutive dots of the same colour go in one fill (the order and the colours as before)
-        std::vector<DRAWBOT_PointF32> run;
-        RGBA runCol = {};
-        auto same = [](const RGBA& a, const RGBA& b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; };
-        for (size_t i = 0; i < r.elements.size(); i += step) {
-            const dxg::Element& e = r.elements[i];
-            if (!e.visible) continue;
-            RGBA col = e.source >= 0 && e.source < kLayers ? kLayerColors[e.source] : c.Shade(0.75f);
-            col = Canvas::Mix(c.Shade(0.08f), col, (float)std::clamp(e.opacity, 0.15, 1.0));
-            const float x = r.elements.size() == 1 ? cx : cx + (float)((e.pos[0] - (x0 + x1) * 0.5) * scale);
-            const float y = r.elements.size() == 1 ? cy : cy + (float)((e.pos[1] - (y0 + y1) * 0.5) * scale);
-            if (!run.empty() && !same(col, runCol)) c.Circles(run, dot, runCol), run.clear();
-            runCol = col;
-            run.push_back({x, y});
-        }
-        c.Circles(run, dot, runCol);
+    // the logo, left, and the name beside it; the copies and the problem line only with Show Copy Count
+    const float bottom = f.y + f.h - kPad - kButtonH - kGap, fs = c.FontSize();
+    const float warnH = r.warnings.empty() ? 0.0f : fs * 1.5f;  // the problem line's room above the buttons
+    const float top = f.y + kPad, areaH = bottom - top - warnH;
+    const float mark = std::max(20.0f, std::min(areaH - 8, 64.0f));
+    const float midY = top + areaH * 0.5f;
+    DrawLogo(c, {f.x + kPad + 6, midY - mark * 0.5f, mark, mark});
+    const float tx = f.x + kPad + 6 + mark + 14, tw = f.x + f.w - tx - kPad;
+    const float big = fs * 1.9f;
+    if (!count) {
+        c.Text(tx, midY + big * 0.36f, L"DupliX 2", c.Text(), big, tw);
+    } else {
+        c.Text(tx, midY - 2, L"DupliX 2", c.Text(), big, tw);
+        wchar_t line[160];
+        const size_t n = r.elements.size();
+        if (!r.hasOutput)
+            swprintf(line, 160, L"No Output node");
+        else
+            swprintf(line, 160, L"%zu %ls", n, n == 1 ? L"copy" : L"copies");
+        c.Text(tx, midY + fs * 1.5f, line, c.Text(), 0, tw);
     }
-
-    // the summary (the macros' names are on their rows: dx2_rowname.cpp)
-    const float tx = pic.x + box + 10, tw = f.x + f.w - tx - kPad, fs = c.FontSize(), lh = fs * 1.3f;
-    float y = f.y + kPad + fs * 1.2f;
-    c.Text(tx, y, L"DupliX 2", c.Text(), fs * 1.3f, tw);
-    y += lh + 2;
-    wchar_t line[160];
-    const size_t n = r.elements.size();
-    if (!r.hasOutput)
-        swprintf(line, 160, L"No Output node");
-    else
-        swprintf(line, 160, L"%zu %ls", n, n == 1 ? L"copy" : L"copies");
-    c.Text(tx, y, line, c.Text(), 0, tw);
     if (!r.warnings.empty()) {
-        // the whole width under the picture (beside it, it was cut off), and where the rest is
+        // the whole width above the buttons, and where the rest is
         const float wx = f.x + kPad, ww = f.w - 2 * kPad;
-        const std::wstring head = r.warnings.size() == 1 ? L"\x26A0 " : L"\x26A0 " + std::to_wstring(r.warnings.size()) + L" problems (all in the editor): ";
+        const std::wstring head = r.warnings.size() == 1 ? L"\x26A0 " : L"\x26A0 " +std::to_wstring(r.warnings.size()) + L" problems (all in the editor): ";
         c.Text(wx, bottom - 2, head + Wide(r.warnings[0]), {0.95f, 0.6f, 0.3f, 1}, 0, ww);
     }
 

@@ -3,7 +3,8 @@
 # idle hook. The steps: build, view, and scrub (the time moved 5 times, 2 s apart). DUPLIX_PROFILE=1.
 # (saveFrameToPng's time is not measured: mostly the PNG, and a frame that does not change comes from AE's cache)
 #   pwsh tests/ae/run_dx2_vs_v1_perf.ps1 [-Cases v1_2000_cam,v2_2000_cam,...] [-Gpu]
-param([string[]]$Cases = @("v1_2000", "v2_2000", "v2_2000_ed", "v1_2000_cam", "v2_2000_cam", "v2_2000_op", "v2_default"),
+param([string[]]$Cases = @("v1_2000", "v2_2000", "v2_2000_ed", "v1_2000_cam", "v2_2000_cam", "v2_2000_cam_count", "v2_2000_op",
+                           "v2_2000_op_count", "v2_default"),
       [switch]$Gpu, [int]$WaitSec = 6)
 $ErrorActionPreference = "Stop"
 $Cases = @($Cases | ForEach-Object { $_ -split "," } | Where-Object { $_ })
@@ -71,6 +72,7 @@ foreach ($l in Get-Content (Join-Path $out "plugin.log")) {
     elseif ($l -match "prof: overview (\d+) copies: eval ([\d.]+) ms, draw ([\d.]+) ms") {
         Add-To "$step | v2 overview.eval" ([double]$Matches[2]); Add-To "$step | v2 overview.draw" ([double]$Matches[3])
     }
+    elseif ($l -match "prof: overview no count: draw ([\d.]+) ms") { Add-To "$step | v2 overview.draw" ([double]$Matches[1]) }
     elseif ($l -match "prof: prerender t=\d+ copies (\d+):(.*)$") {
         Add-To "$step | v2 pre copies" ([double]$Matches[1])
         foreach ($m in [regex]::Matches($Matches[2], "([a-z+]+) ([\d.]+)")) { Add-To "$step | v2 pre.$($m.Groups[1].Value)" ([double]$m.Groups[2].Value) }
