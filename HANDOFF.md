@@ -2,7 +2,12 @@
 
 ## 再開の手順
 
-### いまの状態（12/07 19 時半）
+### いまの状態（12/07 20 時前、Claude の 5 時間枠 80% で止めた。リセット 21:20）
+
+- **調べている途中: 利用者「Hidden by 3D Layers にチェックを入れても隠れなかった」（12/07 夜）。** 機能は `4855a50` で入っている（`dx2_occ.cpp`・`dx2_render.cpp` の `ReadOccLayers` / `OccludersFor`、Effect Controls の Rendering グループ、Disk ID 106）。AE の試験 `run_dx2_fast_match` の場面 7 は Task 10 で PASS。まだ原因に手を付けていない（systematic-debugging の Phase 1 の最初）。
+  - 次の 1 手: 利用者の場面をまねた AE の試験（見えないデスクトップ、`DUPLIX_LOG` を付ける）で再現し、ログの `occ:` の行を見る。見る所: (1) 起動時の `occ: ... Hidden by 3D Layers is off`（AE の版で BEE.dll の入口が見つからない）か `texture entry points replaced`。(2) 描くときの `occ: N 3D layer(s), M texture(s) kept, K occluder(s)`。N=0 なら `ReadOccLayers` の条件（3D レイヤーは DupliX のレイヤーより**下**で、最初の 2D レイヤーまで。Normal 以外の描画モード・トラックマット・コラップスは除く）。M=0 ならテクスチャの取り込み（classic 3D が要求していない、別のスレッド、Render Mode）。
+  - 無印との違いを見るなら `src/effect/duplix.cpp` の RD_OCCLUDE まわりと `src/hook/bee_hooks.cpp`（HookTex / OccKeep）。
+  - 利用者に聞いていないこと（計測で決めるのが先）: 場面の層の順・Render Mode・AE の版。
 
 - **12/07 夜の利用者の依頼「ラックのドラッグ中を薄くハイライト」は完了。** ドラッグ中のユニット（見出しから次のユニットまで）を水色（`kLinkC`、不透明度 40/255）で塗る。台本の `shot` は表示が同じなら `SetView` を呼ばない（ドラッグが切れないように）。撮影で確かめた（スクラッチパッドの絵。台本の判定は足していない）。台本 10 本 PASS、3 ビルド。利用者に試してもらう。
 
