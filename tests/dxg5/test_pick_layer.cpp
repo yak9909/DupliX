@@ -116,7 +116,7 @@ TEST(pick_layer_selection)
     CHECK(WritePickLayer(g, Id(g, "q"), Seq({0, 1})));
     SelectionSpec s;
     s.rows = {SelRow{}};
-    s.rows[0].indices = "0";
+    s.rows[0].indices = "1";
     CHECK(WriteSelection(g, Id(g, "q"), s));
     CHECK(Sources(g) == "2 1 1 1");
 }

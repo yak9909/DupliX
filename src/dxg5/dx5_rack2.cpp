@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <cassert>
+#include <charconv>
 #include <cctype>
 #include <cmath>
 #include <functional>
+#include <limits>
 
 #include "dxg5/edit.h"
 #include "dxg5/lang.h"
@@ -187,11 +189,21 @@ bool ConstInt(const Node& n, const char* input, int* v)
 }
 bool IsIndex(const Node* n) { return n && n->type == "index" && n->level.empty(); }
 
+// Selection rows show copy numbers from 1. The graph stores indices from 0.
+bool ConstCopyNumber(const Node& n, const char* input, int* number)
+{
+    double index = 0;
+    if (!ConstNum(n, input, &index) || !(index >= 0 && index < std::numeric_limits<int>::max()) || index != std::floor(index))
+        return false;
+    *number = (int)index + 1;
+    return true;
+}
+
 // one item of an Index row: index == k, or index >= lo && index <= hi
 bool IndexItem(const Graph& g, const Node* n, std::string* item)
 {
     int k = 0, lo = 0, hi = 0;
-    if (Op(n, "compare", "eq") && IsIndex(From(g, n->In("a"))) && ConstInt(*n, "b", &k)) {
+    if (Op(n, "compare", "eq") && IsIndex(From(g, n->In("a"))) && ConstCopyNumber(*n, "b", &k)) {
         *item = std::to_string(k);
         return true;
     }
@@ -199,7 +211,7 @@ bool IndexItem(const Graph& g, const Node* n, std::string* item)
     const Node* a = From(g, n->In("a"));
     const Node* b = From(g, n->In("b"));
     if (!Op(a, "compare", "ge") || !Op(b, "compare", "le") || !IsIndex(From(g, a->In("a"))) || !IsIndex(From(g, b->In("a"))) ||
-        !ConstInt(*a, "b", &lo) || !ConstInt(*b, "b", &hi))
+        !ConstCopyNumber(*a, "b", &lo) || !ConstCopyNumber(*b, "b", &hi))
         return false;
     *item = std::to_string(lo) + "-" + std::to_string(hi);
     return true;
@@ -229,9 +241,10 @@ bool Condition(const Graph& g, const Node* n, SelRow* r)
         *r = x;
         return true;
     }
-    if (Op(n, "compare", "eq")) {  // Every: index % every == start
+    if (Op(n, "compare", "eq")) {  // Every: index % every == start - 1
         const Node* m = From(g, n->In("a"));
-        if (Op(m, "math", "mod") && IsIndex(From(g, m->In("a"))) && ConstInt(*m, "b", &x.every) && ConstInt(*n, "b", &x.start)) {
+        if (Op(m, "math", "mod") && IsIndex(From(g, m->In("a"))) && ConstInt(*m, "b", &x.every) && x.every >= 1 &&
+            ConstCopyNumber(*n, "b", &x.start)) {
             x.kind = SelKind::Every;
             *r = x;
             return true;
@@ -303,13 +316,10 @@ bool IndexItems(const std::string& text, std::vector<std::pair<int, int>>* items
         if (c == ',') c = ' ';
     size_t i = 0;
     auto num = [&](int* v) {
-        size_t j = i;
-        if (j < t.size() && (t[j] == '-' || t[j] == '+')) j++;
-        const size_t d = j;
-        while (j < t.size() && t[j] >= '0' && t[j] <= '9') j++;
-        if (j == d || j - d > 9) return false;
-        *v = std::stoi(t.substr(i, j - i));
-        i = j;
+        if (i < t.size() && t[i] == '+') ++i;
+        const auto [end, ec] = std::from_chars(t.data() + i, t.data() + t.size(), *v);
+        if (ec != std::errc{} || *v < 1) return false;
+        i = (size_t)(end - t.data());
         return true;
     };
     while (true) {
@@ -446,10 +456,10 @@ struct BlockWriter {
             for (const auto& [lo, hi] : items) {
                 uint32_t it = 0;
                 if (lo == hi) {
-                    it = Compare("eq", Add("index"), 0, Value::I(lo));
+                    it = Compare("eq", Add("index"), 0, Value::I(lo - 1));
                 } else {
-                    const uint32_t ge = Compare("ge", Add("index"), 0, Value::I(lo));
-                    it = Bool("and", ge, Compare("le", Add("index"), 0, Value::I(hi)));
+                    const uint32_t ge = Compare("ge", Add("index"), 0, Value::I(lo - 1));
+                    it = Bool("and", ge, Compare("le", Add("index"), 0, Value::I(hi - 1)));
                 }
                 acc = acc ? Bool("or", acc, it) : it;
             }
@@ -459,7 +469,7 @@ struct BlockWriter {
             const uint32_t m = Add("math", "mod");
             Wire(Add("index"), 0, m, "a");
             Set(m, "b", Value::I(r.every));
-            return Compare("eq", m, 0, Value::I(r.start));
+            return Compare("eq", m, 0, Value::I(r.start - 1));
         }
         case SelKind::Random: {
             const uint32_t rnd = Add("random");
@@ -534,7 +544,7 @@ bool WriteSelection(Graph& g, uint32_t setNode, const SelectionSpec& spec)
     for (const SelRow& r : spec.rows) {
         std::vector<std::pair<int, int>> items;
         if (r.kind == SelKind::Index && !IndexItems(r.indices, &items)) return false;
-        if (r.kind == SelKind::Every && r.every < 1) return false;
+        if (r.kind == SelKind::Every && (r.every < 1 || r.start < 1)) return false;
         if (r.kind == SelKind::Random && r.seed < 1) return false;
         if (r.kind == SelKind::Position && (r.axis < 0 || r.axis > 2)) return false;
     }
@@ -603,7 +613,10 @@ std::string SelectionSummary(const Graph& g, uint32_t setNode)
         if (r.invert) t += "not ";
         switch (r.kind) {
         case SelKind::Index: t += "Index of " + noun + " = " + r.indices; break;
-        case SelKind::Every: t += "Every " + std::to_string(r.every) + " of " + noun + (r.start ? ", from " + std::to_string(r.start) : ""); break;
+        case SelKind::Every:
+            t += "Every " + std::to_string(r.every) + " of " + noun;
+            if (r.start > 1) t += ", from " + std::to_string(r.start);
+            break;
         case SelKind::Random: t += "Random " + Num(r.percent) + "%"; break;
         case SelKind::Position: t += std::string("Position ") + "XYZ"[r.axis] + " " + Num(r.lo) + " to " + Num(r.hi); break;
         }

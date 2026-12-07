@@ -133,6 +133,49 @@ TEST(selection_list_code_round_trip)
     for (size_t k = 0; k < a.size() && k < b.size(); k++) CHECK(a[k].opacity == b[k].opacity);
 }
 
+TEST(selection_copy_numbers_round_trip_through_zero_based_code)
+{
+    Graph g, back;
+    CHECK(Code(&g, kFade));
+    SelectionSpec s;
+    s.rows = {SelRow{}, Row(SelKind::Every, SelMode::Add)};
+    s.rows[0].indices = "1, 3, 5, 10-20";
+    s.rows[1].start = 3;
+    CHECK(WriteSelection(g, Id(g, "f"), s));
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("compare_eq(index, 0)") != std::string::npos);
+    CHECK(code.find("compare_eq(index, 2)") != std::string::npos);
+    CHECK(code.find("compare_eq(index, 4)") != std::string::npos);
+    CHECK(code.find("compare_ge(index, 9)") != std::string::npos);
+    CHECK(code.find("compare_le(index, 19)") != std::string::npos);
+    CHECK(code.find("compare_eq(math_mod(index, 3), 2)") != std::string::npos);
+    CHECK(Code(&back, code));
+    CHECK(SpecText(ReadSelection(back, Id(back, "f"))) == SpecText(s));
+    CHECK(SelectionSummary(back, Id(back, "f")) == "Index of grid = 1, 3, 5, 10-20 or Every 3 of grid, from 3");
+    CHECK(GraphToCode(back) == code);
+
+    CHECK(Code(&back, "g = grid()\nf = g |> fade(selection: compare_eq(index, 0))\noutput(f)\n"));
+    CHECK(SelectionSummary(back, Id(back, "f")) == "Index of grid = 1");
+    CHECK(Code(&back, "g = grid()\nf = g |> fade(selection: compare_eq(math_mod(index, 3), 0))\noutput(f)\n"));
+    CHECK(SpecText(ReadSelection(back, Id(back, "f"))) == "every intersect 3 1");
+}
+
+TEST(selection_copy_numbers_reject_zero_in_rack_rows)
+{
+    Graph g;
+    CHECK(Code(&g, kFade));
+    const std::string before = Serialize(g);
+    SelectionSpec s;
+    s.rows = {SelRow{}};
+    s.rows[0].indices = "0-2";
+    CHECK(!WriteSelection(g, Id(g, "f"), s));
+    CHECK(Serialize(g) == before);
+    s.rows[0] = Row(SelKind::Every);
+    s.rows[0].start = 0;
+    CHECK(!WriteSelection(g, Id(g, "f"), s));
+    CHECK(Serialize(g) == before);
+}
+
 TEST(selection_empty_is_unwired)
 {
     Graph g;
@@ -243,28 +286,28 @@ TEST(selection_shared_and_separate)
     CHECK(before.size() == 4 && after.size() == 4);
     for (size_t k = 0; k < before.size() && k < after.size(); k++)
         CHECK(before[k].opacity == after[k].opacity && before[k].pos[1] == after[k].pos[1]);
-    s.rows[0].indices = "0";
+    s.rows[0].indices = "1";
     CHECK(WriteSelection(g, Id(g, "m"), s));
     CHECK(SpecText(ReadSelection(g, Id(g, "f"))) == "index intersect 3");
 }
 
 TEST(selection_counts_its_level)
 {
-    // the outermost level by default: the grid's copy 0 (a ring of 4) fades
+    // the outermost level by default: the grid's first copy (a ring of 4) fades
     Graph g;
     CHECK(Code(&g, kFade));
     SelectionSpec s;
     s.rows = {SelRow{}};
-    s.rows[0].indices = "0";
+    s.rows[0].indices = "1";
     CHECK(WriteSelection(g, Id(g, "f"), s));
     CHECK(SelectionNoun(g, Id(g, "f")) == "grid");
     auto e = Evaluate(g, Ctx8()).elements;
     CHECK(e.size() == 12);
     for (size_t k = 0; k < e.size(); k++) CHECK_NEAR(e[k].opacity, k < 4 ? 0.5 : 1, 1e-12);
-    // level: c, the circle's copies numbered over the whole level (design 02 "numbering": index): 0, 4, 8 is each ring's first
+    // level: c, the circle's copies numbered over the whole level: the rack's 1, 5, 9 are each ring's first
     Graph h;
     CHECK(Code(&h, "c = circle(count: 4, radius: 10)\ng = c |> grid(count_x: 3, count_y: 1)\nf = g |> fade(opacity: 50, level: c)\noutput(f)\n"));
-    s.rows[0].indices = "0, 4, 8";
+    s.rows[0].indices = "1, 5, 9";
     CHECK(WriteSelection(h, Id(h, "f"), s));
     CHECK(SelectionNoun(h, Id(h, "f")) == "circle");
     e = Evaluate(h, Ctx8()).elements;
@@ -281,12 +324,12 @@ TEST(selection_counts_its_level)
 
 TEST(selection_pick_from_counts_its_level)
 {
-    // pick(..., from: layers) writes the grid's copies: Index 0 re-picks the grid's copy 0 only
+    // pick(..., from: layers) writes the grid's copies: Index 1 re-picks only the first one
     Graph g;
     CHECK(Code(&g, "layers = merge(layer(1), layer(2))\ng = layers |> grid(count_x: 4, count_y: 1)\np = g |> pick(1, from: layers)\noutput(p)\n"));
     SelectionSpec s;
     s.rows = {SelRow{}};
-    s.rows[0].indices = "0";
+    s.rows[0].indices = "1";
     CHECK(WriteSelection(g, Id(g, "p"), s));
     CHECK(SelectionNoun(g, Id(g, "p")) == "grid");
     std::string src;

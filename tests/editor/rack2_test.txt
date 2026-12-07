@@ -84,7 +84,15 @@ click
 wait 100
 menu-click Index
 wait 150
-expect-summary 0 4 Index of grid = 0
+expect-summary 0 4 Index of grid = 1
+expect-code-has compare_eq(index, 0)
+point rack part 4 addcondition
+click
+wait 100
+menu-click Every
+wait 150
+expect-summary 0 4 Index of grid = 1 and Every 2 of grid
+expect-code-has compare_eq(math_mod(index, 2), 0)
 
 # Leave just Layers and Grid, then add Layer 2 to Layer 1.
 rack-select 0 4

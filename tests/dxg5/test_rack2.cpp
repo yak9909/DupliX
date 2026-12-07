@@ -639,7 +639,7 @@ TEST(rack_layers_rows_follow)
     CHECK(WritePickLayer(g, g.FindKey("q")->id, low));
     SelectionSpec sel;
     sel.rows = {SelRow{}};
-    sel.rows[0].indices = "0-29";
+    sel.rows[0].indices = "1-30";
     CHECK(WriteSelection(g, g.FindKey("q")->id, sel));
     const std::string before = Src(g);
     std::string why;

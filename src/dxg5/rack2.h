@@ -39,8 +39,8 @@ struct SelRow {
     SelKind kind = SelKind::Index;
     SelMode mode = SelMode::Intersect;
     bool invert = false;
-    std::string indices = "0";  // Index: "3", "1, 3, 5", "10-20"
-    int every = 2, start = 0;   // Every: index % every == start
+    std::string indices = "1";  // Index: copy numbers from 1, e.g. "1, 3, 5", "10-20"
+    int every = 2, start = 1;   // Every: index % every == start - 1
     double percent = 50;        // Random: random() < percent / 100
     int seed = 1;               // Random: the Random node's salt (1 or more)
     int axis = 0;               // Position: 0 x, 1 y, 2 z; lo <= position.axis <= hi

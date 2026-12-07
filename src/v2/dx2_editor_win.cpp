@@ -3594,8 +3594,8 @@ void RackEditDone(RackEdit edit, const std::string& text)
             const bool second = hit.input == 1;
             switch (s.kind) {
             case dx5::SelKind::Every:
-                if (second) s.start = std::clamp(i, 0, s.every - 1);
-                else s.every = std::max(1, i), s.start = std::min(s.start, s.every - 1);
+                if (second) s.start = std::clamp(i, 1, s.every);
+                else s.every = std::max(1, i), s.start = std::min(s.start, s.every);
                 break;
             case dx5::SelKind::Random:
                 if (second) s.seed = std::max(1, i);
