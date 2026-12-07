@@ -122,6 +122,7 @@
 | Random | 割合 %、Seed | Random（そのコピーの ID）→ Compare (Less Than) |
 | Position | 軸、最小、最大 | Position → Separate XYZ → Compare ×2 → Boolean Math (AND) |
 
+- **番号は画面では 1 から数える**（Index の番号、Every の開始）。Pick Layer の Start at copy と同じ。コードの `index` は 0 から数えるので、書き出しでは 1 を引く（画面の `1, 3, 5` はコードの `0, 2, 4`）。
 - **行の結び方:** 上から順に評価し、行ごとにモードを持つ。最初の行のモードは使わない。
   - Add: 上までの結果に足す（OR）。
   - Intersect: 上までの結果を絞る（AND）。新しく足した行の既定。
