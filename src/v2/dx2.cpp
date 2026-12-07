@@ -1,6 +1,9 @@
 // DupliX 2 (design v4): the effect's entry point and its parameters (design v4 8.1: the table in dx2_params.h).
 #include "v2/dx2.h"
 
+#include <Windows.h>
+
+#include <chrono>
 #include <cstdio>
 #include <string>
 
@@ -277,6 +280,22 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
     using namespace dx2;
     PF_Err err = PF_Err_NONE;
     if (in_data && in_data->pica_basicP) g_pica = in_data->pica_basicP;
+    // DUPLIX_PROFILE=1 (tests/ae/run_perf.ps1): every command's time, as DupliX's
+    static const bool s_prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+    const auto profT0 = std::chrono::steady_clock::now();
+    struct ProfLog {
+        bool on;
+        PF_Cmd cmd;
+        PF_InData* in;
+        std::chrono::steady_clock::time_point t0;
+        ~ProfLog()
+        {
+            if (on)
+                Log("prof: cmd %d %.3f ms t=%d thread %lu", (int)cmd,
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), in ? (int)in->current_time : -1,
+                    GetCurrentThreadId());
+        }
+    } profLog{s_prof, cmd, in_data, profT0};
     try {
         switch (cmd) {
         case PF_Cmd_GLOBAL_SETUP:

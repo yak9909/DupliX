@@ -2,7 +2,12 @@
 
 ## 再開の手順
 
-### いまの状態（12/07 22 時）
+### いまの状態（12/07 23 時半、Claude の 5 時間枠 81% で止めた。リセット 12/08 02:20）
+
+- **利用者の依頼「DupliX 2 が重い。内訳を調べ、無印と比べ、内部が重いなら最適化」（12/07 夜）: 1 回目の直しは済み、commit・push 済み。** 計測は `tests/ae/run_perf.ps1`（`perf.jsx`、`dx2_perf_script.txt`、`DUPLIX_PROFILE=1` で両プラグインの命令ごとの時間・PreRender の段・Overview・Idle）。数字と原因は dev-log 6 節の 12/07 23:00〜23:12 の行。直す前の出力は `%TEMP%\perf_before.txt`、後は `%TEMP%\perf_after.txt`（消えうる）。
+  - 直した: (1) 描画（`raster.cpp`・`fast_raster.cu`、無印と共通）: 断片の並びの間隔とソートの向き。不透明度ランダム 2000 枚で単体 1748 → 650 ms、AE 6〜9.5 秒 → 1.4〜2.7 秒。(2) Overview の点をまとめて塗る: 主スレッドで 44 → 15 ms（カメラ静止の再生ヘッド移動）。(3) エディターを開いている間の見回りを 200 ms に 1 回（AE の取り消しの反映が最大 0.2 秒遅れる）。
+  - 試験: 3 ビルド＋無印＋単体 ALL PASS＋GPU ALL PASS、核 ALL PASS、AE の fast_match・occ・graph 8・live・drag・drag_live・macro3 PASS。エディターの台本 10 本は回していない（エディターのコードは触っていない）。
+  - 残り（次の 1 手の候補）: 不透明度ランダムの Overview（点ごとに色が違いまとまらない、60 ms 前後）、PreRender の評価（2000 枚で 7〜8 ms、描画のスレッド）、Overview の評価 4 ms（主スレッド）、不透明度ランダムの描画そのもの。利用者に報告して、どこまで進めるかを聞く。
 
 - **利用者「Hidden by 3D Layers にチェックを入れても隠れなかった」の調べ（12/07 夜）。** 新しい AE の試験 `tests/ae/run_dx2_occ.ps1`（`dx2_occ.jsx`、15 場面。`-Gpu`、`-Cases a,b`）で 2 つの原因を見つけた。詳しくは dev-log の 6 節の 12/07 21:40 の行。
   - **直した: DupliX のレイヤー自身が 3D だと隠れなかった。** AE がこのレイヤーのテクスチャの要求の内側で PreRender を何度も呼び、そのたびに取り込みを空にしていた。同じフレームの取り込み中は続けるように直した（`OccFrame`、`dx2_occ.h`）。CPU 15 場面・GPU 5 場面・`run_dx2_fast_match` 8 場面 PASS。無印 DupliX（`bee_hooks.cpp` の `OccCaptureBegin`）も同じ作りで、直していない。

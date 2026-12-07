@@ -406,6 +406,18 @@ void Dump(double t, int w, int h, const dxg::EvalResult& r)
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra)
 {
     (void)out_data;
+    // DUPLIX_PROFILE=1: the time of each part (tests/ae/run_perf.ps1)
+    static const bool prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+    auto profLast = std::chrono::steady_clock::now();
+    std::string profLine;
+    auto mark = [&](const char* name) {
+        if (!prof) return;
+        const auto now = std::chrono::steady_clock::now();
+        char b[64];
+        snprintf(b, sizeof(b), " %s %.3f", name, std::chrono::duration<double, std::milli>(now - profLast).count());
+        profLine += b;
+        profLast = now;
+    };
     auto* pre = new Pre();
     extra->output->pre_render_data = pre;
     extra->output->delete_pre_render_data_func = DeletePre;
@@ -422,6 +434,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         PF_CHECKIN_PARAM(in_data, &d);
     }
     if (!g) g = std::make_shared<dx5::Graph>();
+    mark("graph");
     // the hidden revision, read so that it is one of this frame's inputs: AE draws the frame again when it changes
     // (it does not for the graph data written by the editor: 11/29, tests/ae/run_dx2_live.ps1)
     AEFX_CLR_STRUCT(d);
@@ -464,6 +477,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         const auto a = macroAt(kind, k, t);
         return {a[0], a[1], a[2]};
     };
+    mark("params");
 
     // every layer whole, whatever part of the output is asked for
     PF_RenderRequest req = extra->input->output_request;
@@ -508,7 +522,9 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     ctx.intMacro = [&](int k, double t) { return (int64_t)macroAt(dx5::MacroKind::Int, k, t)[0]; };
     ctx.macro3 = [&](int k, double t) { return tripleAt(dx5::MacroKind::Float3, k, t); };
     ctx.layersSet = layersSet;
+    mark("checkout");
     const dxg::EvalResult res = dx5::Evaluate(*g, ctx);
+    mark("eval");
     Dump(tSec, (int)in_result.ref_width, (int)in_result.ref_height, res);
     // what went wrong, for the editor (the Overview has room for one line only)
     // (keyed by the instance this render's copy came from: the editor's)
@@ -516,9 +532,11 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     ReportProblems(origin, g->revision, res.warnings);
     // the values of the macros the graph reads at this frame, for the editor (a macro wired to a value shows it)
     ReportMacroValues(origin, now);
+    mark("report");
 
     // the camera, the comp and the anchor (without them nothing is drawn, as in DupliX's Fast)
     const bool ok = FastSetup(in_data, in_data->current_time, pre);
+    mark("setup");
     auto build = [&](const dxg::EvalResult& r, std::vector<FastCopy>* out) {
         for (const dxg::Element& e : r.elements) {
             if (!e.visible || !(e.opacity > 0)) continue;
@@ -534,6 +552,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         }
     };
     if (ok) build(res, &pre->copies);
+    mark("build");
 
     // Motion blur (DupliX's BuildMotionBlur): this layer's shutter (0 when its Motion Blur, the comp's or the render
     // settings' is off); the comp's Samples Per Frame, sample i at i / S of the shutter (as AE's 3D motion blur). Each
@@ -624,6 +643,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         }
         if (moved) pre->mb = std::move(samples);
     }
+    mark("occ+mb");
 
     // the comp-sized area in (downsampled) layer px: screen (0, 0) is layer px anchor - comp centre (DupliX's Fast)
     PF_LRect max = {0, 0, 0, 0};
@@ -676,6 +696,8 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
             }
         }
     }
+    mark("guid");
+    if (prof) Log("prof: prerender t=%d copies %zu:%s", (int)in_data->current_time, pre->copies.size(), profLine.c_str());
     const PF_LRect& want = extra->input->output_request.rect;
     PF_LRect res_rect = {std::max(max.left, want.left), std::max(max.top, want.top), std::min(max.right, want.right),
                          std::min(max.bottom, want.bottom)};
@@ -1040,7 +1062,8 @@ PF_Err SmartRender(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderExtra
         }
         static std::atomic<int> logged{0};
         auto ms = [](Clock::duration d) { return std::chrono::duration<double, std::milli>(d).count(); };
-        if (logged.fetch_add(1) < 200)
+        static const bool prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+        if (logged.fetch_add(1) < 200 || prof)
             Log("render: %zu copies drawn of %zu, %d bpc, output %d x %d, own layer %d x %d: checkout %.1f ms, draw %.1f ms", drawn,
                 pre->copies.size(), bpc, (int)outW->width, (int)outW->height, worlds[kOwn] ? (int)worlds[kOwn]->width : 0,
                 worlds[kOwn] ? (int)worlds[kOwn]->height : 0, ms(t1 - t0), ms(Clock::now() - t1));

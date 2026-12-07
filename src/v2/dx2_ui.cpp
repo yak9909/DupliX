@@ -5,6 +5,7 @@
 #include "v2/dx2.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -92,13 +93,18 @@ public:
     {
         Path([&](DRAWBOT_PathRef p) { RoundPath(p, {r.x + 0.5f, r.y + 0.5f, r.w - 1, r.h - 1}, radius); }, c, false, width);
     }
-    void Circle(float cx, float cy, float radius, RGBA c)
+    // dots of one colour as one path, filled once (winding: their union). One fill per dot took about 30 ms for the
+    // Overview's 2000 dots on AE's main thread at every redraw (12/07, tests/ae/run_perf.ps1)
+    void Circles(const std::vector<DRAWBOT_PointF32>& centres, float radius, RGBA c)
     {
+        if (centres.empty()) return;
         Path(
             [&](DRAWBOT_PathRef p) {
-                DRAWBOT_PointF32 ctr = {cx, cy};
-                s_.path_suiteP->AddArc(p, &ctr, radius, 0, 360);
-                s_.path_suiteP->Close(p);
+                for (const DRAWBOT_PointF32& ctr : centres) {
+                    s_.path_suiteP->MoveTo(p, ctr.x + radius, ctr.y);
+                    s_.path_suiteP->AddArc(p, &ctr, radius, 0, 360);
+                    s_.path_suiteP->Close(p);
+                }
             },
             c, true);
     }
@@ -238,8 +244,27 @@ dxg::EvalResult EvaluateNow(PF_InData* in_data, PF_ParamDef* params[], const dx5
 
 void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* params[])
 {
+    static const bool prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+    const auto p0 = std::chrono::steady_clock::now();
+    auto since = [](std::chrono::steady_clock::time_point t) {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+    };
     const std::shared_ptr<const dx5::Graph> g = GraphOf(params[P_GRAPH]->u.arb_d.value);
     const dxg::EvalResult r = EvaluateNow(in_data, params, *g);
+    const double evalMs = since(p0);
+    const auto p1 = std::chrono::steady_clock::now();
+    struct ProfOut {
+        bool on;
+        double evalMs;
+        size_t n;
+        std::chrono::steady_clock::time_point p1;
+        ~ProfOut()
+        {
+            if (on)
+                Log("prof: overview %zu copies: eval %.3f ms, draw %.3f ms", n, evalMs,
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p1).count());
+        }
+    } profOut{prof, evalMs, r.elements.size(), p1};
 
     // the picture: the layout fitted into the box, seen straight on
     const float bottom = f.y + f.h - kPad - kButtonH - kGap;
@@ -257,6 +282,10 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
         const float scale = (float)(inner / span);
         const float dot = std::clamp(inner / std::sqrt((float)r.elements.size()) * 0.28f, 1.0f, 4.0f);
         const size_t step = std::max<size_t>(1, r.elements.size() / 2000);
+        // consecutive dots of the same colour go in one fill (the order and the colours as before)
+        std::vector<DRAWBOT_PointF32> run;
+        RGBA runCol = {};
+        auto same = [](const RGBA& a, const RGBA& b) { return a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a; };
         for (size_t i = 0; i < r.elements.size(); i += step) {
             const dxg::Element& e = r.elements[i];
             if (!e.visible) continue;
@@ -264,8 +293,11 @@ void DrawOverview(Canvas& c, PF_InData* in_data, const Rect& f, PF_ParamDef* par
             col = Canvas::Mix(c.Shade(0.08f), col, (float)std::clamp(e.opacity, 0.15, 1.0));
             const float x = r.elements.size() == 1 ? cx : cx + (float)((e.pos[0] - (x0 + x1) * 0.5) * scale);
             const float y = r.elements.size() == 1 ? cy : cy + (float)((e.pos[1] - (y0 + y1) * 0.5) * scale);
-            c.Circle(x, y, dot, col);
+            if (!run.empty() && !same(col, runCol)) c.Circles(run, dot, runCol), run.clear();
+            runCol = col;
+            run.push_back({x, y});
         }
+        c.Circles(run, dot, runCol);
     }
 
     // the summary (the macros' names are on their rows: dx2_rowname.cpp)

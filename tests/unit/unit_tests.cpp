@@ -2035,6 +2035,22 @@ TEST(raster_tiled_speed_report)
         }
         std::printf("raster speed: 1920x1080, %d copies of 577x680: reference %.1f ms, tiled %.1f ms\n", n, t[0], t[1]);
     }
+    // tests/ae/run_perf.ps1's scene (12/07): 2000 copies of 200 x 200 spread over the picture, opaque and with each
+    // copy's opacity random (many semi-transparent copies on a pixel: past the 64-fragment limit)
+    std::vector<Px8> src2 = MakeSrc8(200, 200);
+    for (Px8& p : src2) p.a = 255;  // an opaque layer, as the AE test's solid
+    rnd::RasterImage s2 = Img(src2, 200, 200, 8);
+    for (double opMin : {100.0, 0.0}) {
+        auto copies = SceneCopies(11, 2000, 200, 200, 800, 0, opMin);
+        double best = 1e9;
+        for (int rep = 0; rep < 2; rep++) {
+            auto c = copies;
+            auto t0 = std::chrono::steady_clock::now();
+            rnd::RasterizeCopies(s2, c.data(), (int)c.size(), 1.0, 1.0, d, hw);
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
+        std::printf("raster speed: 1920x1080, 2000 copies of 200x200, opacity %s: tiled %.1f ms\n", opMin < 100 ? "random" : "100%",
+                    best);    }
 }
 
 // ---- hook tests

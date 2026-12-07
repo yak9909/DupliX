@@ -163,6 +163,14 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
         }
         if (opaque && hw > opaqueIz) opaqueIz = hw;
     }
+    // the copies came nearest first: reversed, about in order for the insertion sort (as raster.cpp's DrawTile)
+    for (int a = 0, b = n - 1; a < b; a++, b--) {
+        const float4 tc = fc[a];
+        const float tz = fz[a];
+        const int tr = fr[a];
+        fc[a] = fc[b], fz[a] = fz[b], fr[a] = fr[b];
+        fc[b] = tc, fz[b] = tz, fr[b] = tr;
+    }
     for (int k = 1; k < n; k++) {
         const float4 tc = fc[k];
         const float tz = fz[k];

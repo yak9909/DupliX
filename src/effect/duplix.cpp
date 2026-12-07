@@ -1653,6 +1653,21 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
             RLog("cmd: %d main %d time %d/%u", (int)cmd, (int)rnd::IsMainThread(), (int)in_data->current_time,
                  (unsigned)in_data->time_scale);
     }
+    // DUPLIX_PROFILE=1 (tests/ae/run_perf.ps1): every command's time, as DupliX 2's
+    static const bool s_prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+    struct ProfLog {
+        bool on;
+        PF_Cmd cmd;
+        PF_InData* in;
+        std::chrono::steady_clock::time_point t0;
+        ~ProfLog()
+        {
+            if (on)
+                RLog("prof: cmd %d %.3f ms t=%d thread %lu", (int)cmd,
+                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count(), in ? (int)in->current_time : -1,
+                     GetCurrentThreadId());
+        }
+    } profLog{s_prof, cmd, in_data, std::chrono::steady_clock::now()};
     try {
         switch (cmd) {
         case PF_Cmd_GLOBAL_SETUP:

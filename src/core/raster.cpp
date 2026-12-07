@@ -73,11 +73,15 @@ struct alignas(16) Frag {
 
 constexpr int kTile = 16;
 constexpr int kTilePx = kTile * kTile;
+// Fragment k of a pixel is kFragStride fragments after fragment k - 1: not kTilePx (8 KB, a power of two), whose
+// fragments of one pixel all fell in the same cache sets and evicted one another. With tens of semi-transparent
+// copies on a pixel (2000 copies of random opacity) a frame took 1.7 s (12/07, tests/ae/run_perf.ps1).
+constexpr int kFragStride = kTilePx + 2;
 
 // Per-thread working memory for one tile: kMaxFrags fragments per pixel, fragment k of pixel p at
-// frags[k * kTilePx + p] (most pixels hold few fragments: their first ones stay together in the cache).
+// frags[k * kFragStride + p] (most pixels hold few fragments: their first ones stay together in the cache).
 struct TileScratch {
-    std::unique_ptr<Frag[]> frags{new Frag[(size_t)kTilePx * kMaxFrags]};  // not initialised (written before read)
+    std::unique_ptr<Frag[]> frags{new Frag[(size_t)kFragStride * kMaxFrags]};  // not initialised (written before read)
     int count[kTilePx];
     float opaqueIz[kTilePx];  // the nearest fully opaque fragment so far (0: none): anything behind it is hidden
     __m128 back[kTilePx];     // fragments evicted past kMaxFrags, composited under one another
@@ -276,7 +280,7 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                         s = _mm_mul_ps(x, _mm_set1_ps(c));
                     }
                 }
-                Frag* fp = frags + p;  // this pixel's fragment k is fp[k * kTilePx]
+                Frag* fp = frags + p;  // this pixel's fragment k is fp[k * kFragStride]
                 int& n = sc.count[p];
                 const bool opaque = _mm_cvtss_f32(s) >= kOpaqueAlpha;
                 if (opaque || n == kMaxFrags) {
@@ -284,7 +288,7 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                     const float cut = std::max(sc.opaqueIz[p], opaque ? iz : 0.f);
                     int m = 0;
                     for (int k = 0; k < n; k++)
-                        if (fp[(k) * kTilePx].iz >= cut) fp[(m++) * kTilePx] = fp[(k) * kTilePx];
+                        if (fp[(k) * kFragStride].iz >= cut) fp[(m++) * kFragStride] = fp[(k) * kFragStride];
                     n = m;
                 }
                 // farther than something already under the back: it goes under the back too (never above a
@@ -293,23 +297,23 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                 if (!toBack && n == kMaxFrags) {  // still full: the farthest (lowest rank on a tie) goes under
                     int far = 0;
                     for (int k = 1; k < n; k++)
-                        if (fp[(k) * kTilePx].iz < fp[(far) * kTilePx].iz || (fp[(k) * kTilePx].iz == fp[(far) * kTilePx].iz && fp[(k) * kTilePx].rank < fp[(far) * kTilePx].rank)) far = k;
-                    const Frag& f = fp[(far) * kTilePx];
+                        if (fp[(k) * kFragStride].iz < fp[(far) * kFragStride].iz || (fp[(k) * kFragStride].iz == fp[(far) * kFragStride].iz && fp[(k) * kFragStride].rank < fp[(far) * kFragStride].rank)) far = k;
+                    const Frag& f = fp[(far) * kFragStride];
                     if (iz < f.iz || (iz == f.iz && rank < f.rank)) {
                         toBack = true;  // this one is the farthest
                     } else {
                         sc.back[p] = Over(sc.back[p], f.c);
                         sc.backNear[p] = std::max(sc.backNear[p], f.iz);
-                        fp[(far) * kTilePx] = fp[(--n) * kTilePx];
+                        fp[(far) * kFragStride] = fp[(--n) * kFragStride];
                     }
                 }
                 if (toBack) {
                     sc.back[p] = Over(sc.back[p], s);
                     sc.backNear[p] = std::max(sc.backNear[p], iz);
                 } else {
-                    fp[(n) * kTilePx].c = s;
-                    fp[(n) * kTilePx].iz = iz;
-                    fp[(n) * kTilePx].rank = rank;
+                    fp[(n) * kFragStride].c = s;
+                    fp[(n) * kFragStride].iz = iz;
+                    fp[(n) * kFragStride].rank = rank;
                     n++;
                 }
                 if (opaque && iz > sc.opaqueIz[p]) {
@@ -330,19 +334,23 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
         P* out = (P*)((char*)dst.data + (size_t)(py0 + yy) * dst.rowBytes) + px0;
         for (int xx = 0; xx < pw; xx++) {
             const int p = yy * kTile + xx;
-            Frag* fp = frags + p;  // this pixel's fragment k is fp[k * kTilePx]
+            Frag* fp = frags + p;  // this pixel's fragment k is fp[k * kFragStride]
             int n = sc.count[p];
+            // the copies came nearest first: reversed, the list is about in order (far to near) for the insertion
+            // sort; as they came it was its worst case, n * n / 2 moves (2000 copies of random opacity: the resolve
+            // 3.8 times as long, 12/07). The order (1 / z, then rank) comes out the same.
+            for (int a = 0, b = n - 1; a < b; a++, b--) std::swap(fp[a * kFragStride], fp[b * kFragStride]);
             for (int k = 1; k < n; k++) {
-                Frag t = fp[(k) * kTilePx];
+                Frag t = fp[(k) * kFragStride];
                 int j = k;
-                for (; j > 0 && (fp[(j - 1) * kTilePx].iz > t.iz || (fp[(j - 1) * kTilePx].iz == t.iz && fp[(j - 1) * kTilePx].rank > t.rank)); j--)
-                    fp[(j) * kTilePx] = fp[(j - 1) * kTilePx];
-                fp[(j) * kTilePx] = t;
+                for (; j > 0 && (fp[(j - 1) * kFragStride].iz > t.iz || (fp[(j - 1) * kFragStride].iz == t.iz && fp[(j - 1) * kFragStride].rank > t.rank)); j--)
+                    fp[(j) * kFragStride] = fp[(j - 1) * kFragStride];
+                fp[(j) * kFragStride] = t;
             }
             __m128 acc = sc.back[p];
             const float cut = sc.opaqueIz[p];
             for (int k = 0; k < n; k++)
-                if (fp[(k) * kTilePx].iz >= cut) acc = Over(fp[(k) * kTilePx].c, acc);
+                if (fp[(k) * kFragStride].iz >= cut) acc = Over(fp[(k) * kFragStride].c, acc);
             // back to straight alpha (transparent: colour 0)
             const float al = _mm_cvtss_f32(acc);
             const float kk = al > 0.f ? 1.f / al : 0.f;

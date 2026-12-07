@@ -383,6 +383,15 @@ void TendSession()
         CloseSession(false);
         return;
     }
+    static const bool prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+    using PClock = std::chrono::steady_clock;
+    const auto q0 = PClock::now();
+    // at most every 200 ms: finding the effect and reading its graph take about 2 ms of AE's main thread, and the idle
+    // hook came about 25 times a second (12/07, tests/ae/run_perf.ps1). AE's undo shows in the editor that much later.
+    static PClock::time_point lastLook{};
+    if (q0 - lastLook < std::chrono::milliseconds(200)) return;
+    lastLook = q0;
+    auto ms = [](PClock::time_point a, PClock::time_point b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
     bool unknown = false;
     EffectRef effect = FindEffect(s->target, &unknown);
     if (unknown) return;  // asked again at the next idle call
@@ -391,11 +400,15 @@ void TendSession()
         return;
     }
     if (QueuedFor(s->target.origin)) return;  // our own write comes first
+    const auto q1 = PClock::now();
     std::string text;
     const bool read = ReadGraphText(effect.get(), &text);
     effect.reset();
+    const auto q2 = PClock::now();
     dx5::Graph g;
-    if (!read || !dx5::Parse(text, &g)) return;
+    const bool parsed = read && dx5::Parse(text, &g);
+    if (prof) Log("prof: tend find %.3f ms, read %.3f ms (%zu bytes), parse %.3f ms", ms(q0, q1), ms(q1, q2), text.size(), ms(q2, PClock::now()));
+    if (!parsed) return;
     if (g.revision != s->graph.revision) {
         Log("editor: the graph changed outside the editor: revision %u -> %u (reloaded)", (unsigned)s->graph.revision,
             (unsigned)g.revision);
@@ -546,7 +559,17 @@ static void Idle(A_long* max_sleep);
 A_Err IdleHook(AEGP_GlobalRefcon, AEGP_IdleRefcon, A_long* max_sleep)
 {
     try {
+        static const bool prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+        const auto t0 = std::chrono::steady_clock::now();
+        ULONG64 c0 = 0, c1 = 0;
+        if (prof) QueryThreadCycleTime(GetCurrentThread(), &c0);
         Idle(max_sleep);
+        if (prof) {
+            QueryThreadCycleTime(GetCurrentThread(), &c1);
+            const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+            // the cycles this thread ran (a wall time much longer than them: the thread waited, not our work)
+            if (ms >= 0.5) Log("prof: idle %.3f ms, %.0f k cycles", ms, (c1 - c0) / 1000.0);
+        }
     } catch (const std::exception& e) {
         Log("idle: exception: %s", e.what());
     } catch (...) {
@@ -564,7 +587,13 @@ static void Idle(A_long* max_sleep)
         lastBeat = std::chrono::steady_clock::now();
         Log("idle: alive (editor %s)", g_session ? (g_session->wnd ? "open" : "closing") : "none");
     }
+    static const bool prof = GetEnvironmentVariableA("DUPLIX_PROFILE", nullptr, 0) > 0;
+    const auto p0 = std::chrono::steady_clock::now();
     WriteDue(beat);
+    if (prof) {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - p0).count();
+        if (ms >= 0.5) Log("prof: idle writes %.3f ms", ms);
+    }
     bool unknown = false;
     // the undo waits for the next idle call while the project cannot be read
     if (g_undo && (!g_session || FindEffect(g_session->target, &unknown) || !unknown)) {
@@ -664,6 +693,10 @@ void MaybeRunTestScript(PF_InData* in_data, int changed, int seed)
     std::lock_guard<std::mutex> lk(g_mu);
     if (!g_queue.empty()) g_queue.back().notBefore = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
     Log("test script: queued (revision %u, %zu macro(s))", (unsigned)s->graph.revision, macros.size());
+    // DUPLIX2_TEST_SCRIPT_CLOSE=1 (tests/ae/run_perf.ps1): the editor closes now (the queued write has its own target)
+    char close[8] = {0};
+    if (GetEnvironmentVariableA("DUPLIX2_TEST_SCRIPT_CLOSE", close, sizeof(close)) && close[0] == '1' && s->wnd)
+        PostMessageW(s->wnd, WM_CLOSE, 0, 0);
 }
 
 }  // namespace dx2

@@ -1,0 +1,21 @@
+# the editor scripts of tests/ae/perf.jsx: N copies of the layer scattered as DupliX's Fast (2D) of the same case
+# (position within +-800, +-450, +-600)
+== seed 41 ==
+code
+p = points(count: 200)
+s = p |> set_position(vec(random() * 1600 - 800, random(salt: 0x10) * 900 - 450, random(salt: 0x20) * 1200 - 600))
+output(s)
+end
+== seed 43 ==
+code
+p = points(count: 2000)
+s = p |> set_position(vec(random() * 1600 - 800, random(salt: 0x10) * 900 - 450, random(salt: 0x20) * 1200 - 600))
+o = s |> set_opacity(random(salt: 0x30))
+output(o)
+end
+== seed 42 ==
+code
+p = points(count: 2000)
+s = p |> set_position(vec(random() * 1600 - 800, random(salt: 0x10) * 900 - 450, random(salt: 0x20) * 1200 - 600))
+output(s)
+end
