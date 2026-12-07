@@ -1,13 +1,16 @@
-# 引き継ぎメモ（最新: 2026-12-07 19 時半、計画 C は完了。次は利用者の確認と、下の「次の手」）
+# 引き継ぎメモ（最新: 2026-12-07 22 時、Hidden by 3D Layers の調べ。利用者の回答待ち）
 
 ## 再開の手順
 
-### いまの状態（12/07 20 時前、Claude の 5 時間枠 80% で止めた。リセット 21:20）
+### いまの状態（12/07 22 時）
 
-- **調べている途中: 利用者「Hidden by 3D Layers にチェックを入れても隠れなかった」（12/07 夜）。** 機能は `4855a50` で入っている（`dx2_occ.cpp`・`dx2_render.cpp` の `ReadOccLayers` / `OccludersFor`、Effect Controls の Rendering グループ、Disk ID 106）。AE の試験 `run_dx2_fast_match` の場面 7 は Task 10 で PASS。まだ原因に手を付けていない（systematic-debugging の Phase 1 の最初）。
-  - 次の 1 手: 利用者の場面をまねた AE の試験（見えないデスクトップ、`DUPLIX_LOG` を付ける）で再現し、ログの `occ:` の行を見る。見る所: (1) 起動時の `occ: ... Hidden by 3D Layers is off`（AE の版で BEE.dll の入口が見つからない）か `texture entry points replaced`。(2) 描くときの `occ: N 3D layer(s), M texture(s) kept, K occluder(s)`。N=0 なら `ReadOccLayers` の条件（3D レイヤーは DupliX のレイヤーより**下**で、最初の 2D レイヤーまで。Normal 以外の描画モード・トラックマット・コラップスは除く）。M=0 ならテクスチャの取り込み（classic 3D が要求していない、別のスレッド、Render Mode）。
-  - 無印との違いを見るなら `src/effect/duplix.cpp` の RD_OCCLUDE まわりと `src/hook/bee_hooks.cpp`（HookTex / OccKeep）。
-  - 利用者に聞いていないこと（計測で決めるのが先）: 場面の層の順・Render Mode・AE の版。
+- **利用者「Hidden by 3D Layers にチェックを入れても隠れなかった」の調べ（12/07 夜）。** 新しい AE の試験 `tests/ae/run_dx2_occ.ps1`（`dx2_occ.jsx`、15 場面。`-Gpu`、`-Cases a,b`）で 2 つの原因を見つけた。詳しくは dev-log の 6 節の 12/07 21:40 の行。
+  - **直した: DupliX のレイヤー自身が 3D だと隠れなかった。** AE がこのレイヤーのテクスチャの要求の内側で PreRender を何度も呼び、そのたびに取り込みを空にしていた。同じフレームの取り込み中は続けるように直した（`OccFrame`、`dx2_occ.h`）。CPU 15 場面・GPU 5 場面・`run_dx2_fast_match` 8 場面 PASS。無印 DupliX（`bee_hooks.cpp` の `OccCaptureBegin`）も同じ作りで、直していない。
+  - **直していない: コンポのレンダラーが Advanced 3D だと隠れない。** テクスチャの入口が呼ばれない（クラシック 3D・Cinema 4D は隠れる）。対応には AE の内部の新しい調べが要る。
+  - **記録: DupliX のレイヤーが 3D だと、Fast (2D) の絵を AE がもう一度 3D で動かし、コピーが小さく出る**（直す前から。設計書に決まりがない）。試験は `self3d_ref` との差を記録として出す（合否に入れない）。
+  - 利用者の AE 25.6 の設定では、新しいコンポの既定はクラシック 3D（`ADBE Escher`）。
+  - **利用者に聞いていること:** (1) 隠れなかったコンポのレンダラー（コンポジション設定の「3D レンダラー」）。(2) DupliX のレイヤーの 3D スイッチ。(3) DupliX のレイヤーと 3D レイヤーの間に 2D レイヤーがあるか。(4) Advanced 3D に対応するか。(5) レイヤーが 3D のときの描き方を決めるか。
+  - 次の 1 手: 回答を待つ。Advanced 3D に対応するなら、IDA で Calder の 3D レイヤーの描き方を調べる（記憶 `ida-dump-to-files`）。
 
 - **12/07 夜の利用者の依頼「ラックのドラッグ中を薄くハイライト」は完了。** ドラッグ中のユニット（見出しから次のユニットまで）を水色（`kLinkC`、不透明度 40/255）で塗る。台本の `shot` は表示が同じなら `SetView` を呼ばない（ドラッグが切れないように）。撮影で確かめた（スクラッチパッドの絵。台本の判定は足していない）。台本 10 本 PASS、3 ビルド。利用者に試してもらう。
 

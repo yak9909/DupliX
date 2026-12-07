@@ -34,6 +34,7 @@ AEGP_PluginID g_occPluginId = 0;
 std::atomic<bool> g_on{false};
 
 thread_local bool t_capture = false;
+thread_local OccFrame t_frame;  // the frame t_capture keeps for
 thread_local std::vector<OccTexture> t_kept;
 
 AEGP_WorldSuite3* WorldSuite()
@@ -85,6 +86,14 @@ AEGP_WorldH CopyOfWorld(AEGP_WorldH src)
 // a layer's own texture (not a sub-layer's) while a render of this effect on this thread wants them
 void Keep(void* trace, void** world, const double* m3)
 {
+    if (OccTrace() && trace) {
+        char* tv = *(char**)((char*)trace + bee::kTraceArtLayer);
+        const void* tl = tv ? *(void**)(tv + bee::kArtLayerToLayer) : nullptr;
+        const void* tc = tl ? g_layerGetComp(tl) : nullptr;
+        Log("occ trace: texture layer %d comp %d sub %d world %d capture %d thread %lu", tl ? g_layerGetId(tl) : -1,
+            tc ? g_itemGetId(tc) : -1, tv ? *(int*)(tv + bee::kArtLayerToSubIndex) : -9, (int)(world && *world), (int)t_capture,
+            GetCurrentThreadId());
+    }
     if (!t_capture || !trace || !world || !*world || !m3) return;
     char* v = *(char**)((char*)trace + bee::kTraceArtLayer);
     const void* layer = v ? *(void**)(v + bee::kArtLayerToLayer) : nullptr;
@@ -111,8 +120,17 @@ void Keep(void* trace, void** world, const double* m3)
     }
 }
 
+void TraceEnter(void* trace)
+{
+    if (!OccTrace() || !trace) return;
+    char* tv = *(char**)((char*)trace + bee::kTraceArtLayer);
+    const void* tl = tv ? *(void**)(tv + bee::kArtLayerToLayer) : nullptr;
+    Log("occ trace: texture enter layer %d capture %d thread %lu", tl ? g_layerGetId(tl) : -1, (int)t_capture, GetCurrentThreadId());
+}
+
 int HookTex(void* ctx, void* trace, unsigned u, double* v2, double* rect, void** world, double* m3)
 {
+    TraceEnter(trace);
     const int r = g_nextTex(ctx, trace, u, v2, rect, world, m3);
     if (!r) Keep(trace, world, m3);
     return r;
@@ -121,6 +139,7 @@ int HookTex(void* ctx, void* trace, unsigned u, double* v2, double* rect, void**
 int HookTexRc(void* ctx, void* trace, unsigned u, short sh, double* v2, double* rect, void* opts, void* mrect, void** world,
               double* m3)
 {
+    TraceEnter(trace);
     const int r = g_nextTexRc(ctx, trace, u, sh, v2, rect, opts, mrect, world, m3);
     if (!r) Keep(trace, world, m3);
     return r;
@@ -188,6 +207,12 @@ bool InstallOccHooks(SPBasicSuite* pica, AEGP_PluginID pluginId)
 
 bool OccHooksOn() { return g_on; }
 
+bool OccTrace()
+{
+    static const bool on = GetEnvironmentVariableA("DUPLIX_OCC_TRACE", nullptr, 0) > 0;
+    return on;
+}
+
 void OccDispose(std::vector<OccTexture>& v)
 {
     AEGP_WorldSuite3* ws = WorldSuite();
@@ -196,9 +221,10 @@ void OccDispose(std::vector<OccTexture>& v)
     v.clear();
 }
 
-void OccCaptureBegin()
+void OccCaptureBegin(const OccFrame& frame)
 {
-    OccDispose(t_kept);
+    if (!(t_capture && t_frame == frame)) OccDispose(t_kept);
+    t_frame = frame;
     t_capture = true;
 }
 

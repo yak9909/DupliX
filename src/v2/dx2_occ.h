@@ -21,9 +21,25 @@ struct OccTexture {
 // GlobalSetup (AE's main thread). False when AEGPDriver's entry points or BEE's helpers are not there.
 bool InstallOccHooks(SPBasicSuite* pica, AEGP_PluginID pluginId);
 bool OccHooksOn();
-// PreRender: this thread's kept textures are emptied and the next ones kept; SmartRender takes them (and stops keeping).
-void OccCaptureBegin();
+// Which frame a capture is for: the comp, the time and the downsample of the PreRender that began it.
+struct OccFrame {
+    int compItemId = 0;
+    long long time = 0;
+    unsigned scale = 0;
+    double dsX = 0, dsY = 0;
+    bool operator==(const OccFrame& o) const
+    {
+        return compItemId == o.compItemId && time == o.time && scale == o.scale && dsX == o.dsX && dsY == o.dsY;
+    }
+};
+// PreRender: the next textures on this thread are kept; SmartRender takes them (and stops keeping). The ones kept so far
+// are emptied, except while this thread keeps them for the same frame: with this effect's layer 3D, AE asks its texture
+// after the 3D layers' and runs its PreRender (several times) and SmartRender inside that request (run_dx2_occ.ps1,
+// self3d), so a new start there would drop the 3D layers' textures of this very frame.
+void OccCaptureBegin(const OccFrame& frame);
 void OccCaptureTake(std::vector<OccTexture>* out);
 void OccDispose(std::vector<OccTexture>& v);
+// DUPLIX_OCC_TRACE=1 (tests/ae/run_dx2_occ.ps1): one log line per PreRender, draw and texture the entry points see
+bool OccTrace();
 
 }  // namespace dx2

@@ -544,7 +544,17 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         const bool on = d.u.bd.value != 0;
         PF_CHECKIN_PARAM(in_data, &d);
         if (on) ReadOccLayers(in_data, pre);
-        if (!pre->occ.empty()) OccCaptureBegin();
+        if (!pre->occ.empty()) {
+            OccFrame fr;
+            fr.compItemId = pre->compItemId, fr.time = in_data->current_time, fr.scale = (unsigned)in_data->time_scale;
+            fr.dsX = pre->dsX, fr.dsY = pre->dsY;
+            OccCaptureBegin(fr);
+        }
+        if (OccTrace())
+            Log("occ trace: prerender comp %d t=%d/%d on %d, %zu 3D layer(s), thread %lu", pre->compItemId, (int)in_data->current_time,
+                (int)in_data->time_scale, (int)on, pre->occ.size(), GetCurrentThreadId());
+    } else if (OccTrace()) {
+        Log("occ trace: prerender t=%d setup %d hooks %d: not read", (int)in_data->current_time, (int)ok, (int)OccHooksOn());
     }
     // The copies follow this layer's shutter; a 3D layer in front moves when its own Motion Blur and the comp's are on
     // (AE blurs it so): blurred then even when the copies are still (DupliX's BuildMotionBlur)
@@ -883,7 +893,10 @@ bool DrawFast(PF_InData* in_data, const Pre& pre, PF_EffectWorld* const* worlds,
     *drawn = lists.n;
     if (!pre.occ.empty()) {
         static std::atomic<int> logged{0};
-        if (logged.fetch_add(1) < 20)
+        if (OccTrace())
+            Log("occ trace: draw comp %d %dx%d, %zu 3D layer(s), %zu texture(s) kept, %zu occluder(s), thread %lu", pre.compItemId,
+                (int)outW->width, (int)outW->height, pre.occ.size(), kept.texs.size(), lists.nOcc, GetCurrentThreadId());
+        else if (logged.fetch_add(1) < 20)
             Log("occ: %zu 3D layer(s), %zu texture(s) kept, %zu occluder(s) in %zu sample(s)", pre.occ.size(), kept.texs.size(),
                 lists.nOcc, lists.samples.size());
     }
@@ -972,6 +985,9 @@ PF_Err SmartRenderGpu(PF_InData* in_data, PF_OutData* out_data, PF_SmartRenderEx
         KeptTextures kept(in_data, pre);  // Hidden by 3D Layers (AE's CPU worlds: uploaded once for all the samples)
         SampleLists lists;
         BuildLists(*pre, sw, sh, offX, false, kept.tex, &lists);
+        if (OccTrace() && !pre->occ.empty())
+            Log("occ trace: draw (gpu) comp %d %dx%d, %zu 3D layer(s), %zu texture(s) kept, %zu occluder(s), thread %lu", pre->compItemId,
+                (int)outW->width, (int)outW->height, pre->occ.size(), kept.texs.size(), lists.nOcc, GetCurrentThreadId());
         auto aborted = [in_data]() { return in_data->inter.abort && PF_ABORT(in_data) != PF_Err_NONE; };
         rnd::GpuRasterStatus st = rnd::GpuRasterizeSamples(info.contextPV, info.command_queuePV, gin, gout, lists.samples.data(),
                                                            (int)lists.samples.size(), pre->dsX, pre->dsY, aborted, &al);
