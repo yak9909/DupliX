@@ -337,7 +337,7 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
             MaybeTestRename(in_data, params, ((PF_UserChangedParamExtra*)extra)->param_index,
                             params && params[P_SEED] ? params[P_SEED]->u.sd.value : 0);
             UpdateParamsUI(in_data, params);
-            out_data->out_flags |= PF_OutFlag_REFRESH_UI;  // the Overview shows the layers and the seed
+            out_data->out_flags |= PF_OutFlag_REFRESH_UI;  // the Overview: Show Copy Count, and the count when it is on
             break;
         case PF_Cmd_ARBITRARY_CALLBACK:
             err = HandleArb(in_data, out_data, (PF_ArbParamsExtra*)extra);

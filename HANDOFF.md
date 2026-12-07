@@ -6,14 +6,14 @@
 
 - **Overview の一枚絵は完了（`dd337b9`・`1762b1e`）。** 左にロゴ（角丸の四角 3 つ、手前が青）、右に「DupliX 2」。新しいチェックボックス **Show Copy Count**（Overview の直下、Disk ID 192、既定オフ。どれも筆者の判断、07 の表に記載）がオンのときだけコピーの数と問題の 1 行を出し、グラフを評価する。数は描画と同じ上限（10 万）で数える。
   - 計測（dev-log 6 節の 12/08 2:50）: 2000 枚の再生ヘッド移動で cmd 15 はオフ 0.9〜1.6 ms、オン 6〜7.6 ms（前は 15 ms、不透明度ランダムで約 60 ms）。
-  - 試験: AE の ecw・macro3（古いレイアウトの aep の値とキーも Disk ID で戻る）・rownames・fast_match・live・occ・graph 8 PASS。macro3 の I1 の index の期待値を 113 に直した（Show Copy Count が前に入ったため。Disk ID は同じ）。`ecw_preview` に `--on <チェックボックス名>` を足して絵を確かめた。
+  - 試験: AE の ecw（Effect Controls を開いたままチェックを入れる・外すと、そのたびに Overview が数える・数えないで描き直される、を足した）・macro3（古いレイアウトの aep の値とキーも Disk ID で戻る）・rownames・fast_match・live・occ・graph 8 PASS。macro3 の I1 の index の期待値を 113 に直した（Show Copy Count が前に入ったため。Disk ID は同じ）。`ecw_preview` に `--on <チェックボックス名>` を足して絵を確かめた（問題の 1 行が出る絵は見ていない。位置の計算は前と同じ）。
   - 利用者に伝えること: 既定オフ（重さのため）でよいか、置き場所（Overview の直下）とロゴの見た目。
   - 次の 1 手: 利用者の回答を待つ。ほかは下の「Hidden by 3D Layers」の回答待ちと、性能の残り（PreRender の評価・不透明度ランダムの描画）。
 
 - **利用者の依頼「DupliX 2 が重い。内訳を調べ、無印と比べ、内部が重いなら最適化」（12/07 夜）: 1 回目の直しは済み、commit・push 済み。** 計測は `tests/ae/run_dx2_vs_v1_perf.ps1`（`dx2_vs_v1_perf.jsx`、`dx2_vs_v1_perf_script.txt`、`DUPLIX_PROFILE=1` で両プラグインの命令ごとの時間・PreRender の段・Overview・Idle）。数字と原因は dev-log 6 節の 12/07 23:00〜23:12 の行。直す前の出力は `%TEMP%\perf_before.txt`、後は `%TEMP%\perf_after.txt`（消えうる）。
   - 直した: (1) 描画（`raster.cpp`・`fast_raster.cu`、無印と共通）: 断片の並びの間隔とソートの向き。不透明度ランダム 2000 枚で単体 1748 → 650 ms、AE 6〜9.5 秒 → 1.4〜2.7 秒。(2) Overview の点をまとめて塗る: 主スレッドで 44 → 15 ms（カメラ静止の再生ヘッド移動）。(3) エディターを開いている間の見回りを 200 ms に 1 回（AE の取り消しの反映が最大 0.2 秒遅れる）。
   - 試験: 3 ビルド＋無印＋単体 ALL PASS＋GPU ALL PASS、核 ALL PASS、AE の fast_match・occ・graph 8・live・drag・drag_live・macro3 PASS。エディターの台本 10 本は回していない（エディターのコードは触っていない）。
-  - 残り（次の 1 手の候補）: PreRender の評価（2000 枚で 7〜8 ms、描画のスレッド）、Overview の評価 4 ms（主スレッド）、不透明度ランダムの描画そのもの。利用者に報告して、どこまで進めるかを聞く。
+  - 残り（次の 1 手の候補）: PreRender の評価（2000 枚で 7〜8 ms、描画のスレッド）、Overview の評価 4〜5.6 ms（主スレッド、Show Copy Count がオンのときだけ）、不透明度ランダムの描画そのもの。利用者に報告して、どこまで進めるかを聞く。
 
 - **利用者「Hidden by 3D Layers にチェックを入れても隠れなかった」の調べ（12/07 夜）。** 新しい AE の試験 `tests/ae/run_dx2_occ.ps1`（`dx2_occ.jsx`、15 場面。`-Gpu`、`-Cases a,b`）で 2 つの原因を見つけた。詳しくは dev-log の 6 節の 12/07 21:40 の行。
   - **直した: DupliX のレイヤー自身が 3D だと隠れなかった。** AE がこのレイヤーのテクスチャの要求の内側で PreRender を何度も呼び、そのたびに取り込みを空にしていた。同じフレームの取り込み中は続けるように直した（`OccFrame`、`dx2_occ.h`）。CPU 15 場面・GPU 5 場面・`run_dx2_fast_match` 8 場面 PASS。無印 DupliX（`bee_hooks.cpp` の `OccCaptureBegin`）も同じ作りで、直していない。
