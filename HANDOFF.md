@@ -1,8 +1,17 @@
-# 引き継ぎメモ（最新: 2026-12-07 5 時台、計画 C の Task 7 まで完了。Task 8（エディターの表示）の 8a から）
+# 引き継ぎメモ（最新: 2026-12-07 17 時台、計画 C は完了。次は利用者の確認と、下の「次の手」）
 
 ## 再開の手順
 
-### 今どこまで
+### いまの状態（12/07 17 時台）
+
+- **計画 C（ラック v2）は完了（`2db8f2e..9491cf4`、push 済み）。** 全体のレビュー（Opus）の直しは Codex `372553a`・`9491cf4`、範囲を絞った再レビューで 10 件中 9 件が直った。核 6,619 件 ALL PASS、エディターの台本 10 本 767 件 PASS、3 ビルド。AE は Task 10 で graph 8/16/32・live・fast_match・macro3 PASS（直しの後の AE は回していない）。
+- **Claude が決めたことの一覧（日本語）:** `.superpowers/sdd/2026-12-02-rack-c/rulings-ja.md`（36 件、台帳の `Ruling:` の全部）。利用者に見てもらい、違うものは直す。
+- **利用者の決定（12/07）:** ラックの Selection の番号は画面では 1 から（08 に記載、実装 `9491cf4`）。
+- **保留（全体のレビューの 3）:** ラックでレーンの中にユニットを足す・替える操作がない。08 の「中央に 1 つ ＋ 円に 3 つ」はラックだけでは作れない（Merge とレーン 2 本は「＋」から作れる）。
+- 後回しの Minor は台帳 `progress.md` の `minor (deferred)` の行（全体のレビューで「後でよい」と振り分け済み）。
+- `feat/mvp` はマージしない（12/03 の指示）。台帳のフォルダーは消さない。
+
+### 経緯（今どこまで）
 
 - **12/05 夜の依頼（いま進めている）: 設計書と助言者の思想の照合。** 助言者の会話記録は利用者の手元にあり、GitHub に入れない。まとめは `.superpowers/design-merge/jogensha-shisou.md`、照合の結果は同じフォルダーの `jogensha-check.md`（どちらも git の対象外）。照合の結果は利用者に報告済みで、設計書と decisions はまだ変えていない。利用者の補足（12/05 夜）: pick・level・Iterate は助言者の案出しの段階で、よりよい案を採る。それを受けて `jogensha-check.md` の「案出しの段階のもの」に勧めを書いた。利用者の回答（12/05 夜）: 「全部おすすめで。助言者が決めていない所は今のまま。AI が決めた所は承認と扱わない」。→ 設計書 01〜06・08・09・マスターと decisions D28〜D35 に入れた（`2c563b8..a1827f9`、どれも「筆者の判断」）。承認と扱わない一覧は `.superpowers/design-merge/new-concepts-2026-12-05.md` の 4 節（今のままにした所も含む）。勧めの一覧と他のソフトの調べは `jogensha-check.md` の「勧めの一覧」。計画 C の冒頭に「12/05 夜の設計の変更」の節（新しい Task 0 ＝ 核の直し、Pick Layer、畳まない、レーン）を足した（`6145342`）。後の候補（パスと分割・Grid の数える順・Random の `id:`）は計画に入れていない。続けて int3 をなくし（D36、利用者）、配置の引数を形だけにした（D37、筆者。レビュー役に相談済み）（`06ec522`・`f43f671`）。計画 C の Task 0 の 5・6 に入れた。さらに Transform をなくし、Rotate・Scale に Pivot を足した（D38、利用者）。Task 0 の 7。flatten の範囲とラックの Flatten の行を補った（D39、筆者。Task 0 の 8）。
   - **12/05 23 時: 計画 B の Task 9 は完了（`fbe05b3..0509a8a`）。** 固定の値の試験 `tests/dxg5/test_fixed.cpp`（経路の ID・Random・Weighted Random）。3 ビルド、核 5,705 件、台本 9 本、AE 5 本（graph 8 bpc・live・fast_match・macro3・rownames）PASS。最終の絵 `build/test/editor/shots/b_final_nodes.png`・`b_final_rack.png`。全体のレビュー（Opus、範囲 `7db4c32..0509a8a`）を頼んだ。
@@ -80,7 +89,8 @@
 
 ### 次の手（この順）
 
-1. 計画 C（`docs/superpowers/plans/2026-12-02-rack-c.md`）を台帳 `.superpowers/sdd/2026-12-02-rack-c/progress.md` から続ける: Task 8b → 9 → 10 → ブランチ全体のレビュー（Subagent-driven、実装は Codex Bridge、見た目とレビューは Opus）。
+1. 利用者に試用してもらう（下の「利用者に伝えること」と、ラックの Layers の行・Merge のレーン・Selection の番号）。`rulings-ja.md` の確認。
+   - 保留の「レーンの中にユニットを足す・替える」を作るかは利用者に聞く（作るなら小さな計画を書いて Subagent-driven、実装は Codex Bridge、見た目とレビューは Opus）。
 2. 設計書の統合の残り: 手順 8 の残り（natural-japanese で添削 → 台帳の行と用語の出現の数）→ 手順 9（元の文書を消し、参照を直す）。#24（式の中の裸の名前付きの属性）を 05 に書く。
 3. 計画に入っていない残り: Rotation Math の表示名、後の候補（パスと分割・Grid の数える順・Random の `id:`）、計画 B の Task M の Minor 3 つ、ラックから Set Block を足す。
 
