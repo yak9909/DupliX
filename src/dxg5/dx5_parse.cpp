@@ -377,7 +377,8 @@ struct Parser {
     bool Statement(Stmt* s)
     {
         s->pos = Peek().pos;
-        s->note = Peek().note;
+        s->notePos = Peek().notePos;
+        s->note.swap(t[i].note);
         if (IsWord("each")) {
             i++;
             return EachRest(s) && EndOfStatement();
@@ -387,8 +388,10 @@ struct Parser {
             s->kind = Stmt::If;
             s->value = ParseE();
             if (!s->value || !Block(&s->body)) return false;
-            if (IsWord("else")) {
-                i++;
+            size_t k = 0;
+            while (Peek(k).kind == Token::Newline) k++;
+            if (IsWord("else", k)) {
+                i += k + 1;
                 if (IsWord("if")) {
                     Stmt inner;
                     if (!Statement(&inner)) return false;
@@ -495,7 +498,7 @@ struct Parser {
 
 }  // namespace
 
-bool ParseProgram(const std::string& src, Program* out, Diag* err)
+bool ParseProgram(const std::string& src, Program* out, Diag* err, std::vector<Diag>* notes)
 {
     Parser p;
     if (!Lex(src, &p.t, err)) return false;
@@ -510,6 +513,9 @@ bool ParseProgram(const std::string& src, Program* out, Diag* err)
         }
         prog.stmts.push_back(std::move(s));
     }
+    if (notes)
+        for (const Token& token : p.t)
+            if (!token.note.empty()) notes->push_back({token.notePos, "This comment is not attached to a statement."});
     *out = std::move(prog);
     return true;
 }

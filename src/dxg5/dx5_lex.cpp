@@ -13,6 +13,7 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
     int lastNoteLine = 0;
     bool lineStart = true;
     std::string note;
+    Pos notePos;
     std::vector<int> braces;  // the ( depth outside each open {
     size_t i = 0;
     const size_t n = s.size();
@@ -33,8 +34,13 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
     };
     auto push = [&](Token::Kind k, std::string t, Pos p) {
         Token token{k, std::move(t), p};
-        if (k != Token::End && k != Token::Newline && lineStart && lastNoteLine && p.line == lastNoteLine + 1)
-            token.note = std::move(note);
+        if (lastNoteLine && k != Token::Newline) {
+            if (k == Token::End || (lineStart && p.line == lastNoteLine + 1)) {
+                token.note = std::move(note);
+                token.notePos = notePos;
+            }
+            lastNoteLine = 0;
+        }
         out->push_back(std::move(token));
     };
     while (i < n) {
@@ -56,7 +62,10 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
                 if (first < last && s[first] == ' ') ++first;
                 if (last > first && s[last - 1] == '\r') --last;
                 if (lastNoteLine && line == lastNoteLine + 1) note += '\n';
-                else note.clear();
+                else {
+                    note.clear();
+                    notePos = p;
+                }
                 note.append(s, first, last - first);
                 lastNoteLine = line;
             }

@@ -49,6 +49,7 @@ struct Stmt {
     Kind kind = ExprStmt;
     Pos pos;
     std::string note;              // consecutive line comments immediately before this statement
+    Pos notePos;
     // Assign: the targets (1 or 2: `g_b, b = capture(...)`); Compound: [target]; Each: [output] or []; Group: [name]
     std::vector<std::string> names;
     std::string op;                // Compound: "+=", "-=", "*=", "/="
@@ -63,7 +64,7 @@ struct Program {
     std::vector<Stmt> stmts;
 };
 
-bool ParseProgram(const std::string& src, Program* out, Diag* err);
+bool ParseProgram(const std::string& src, Program* out, Diag* err, std::vector<Diag>* notes = nullptr);
 bool ParseExpr(const std::string& src, std::unique_ptr<Expr>* out, Diag* err);
 
 // ---- the lexer (dx5_lex.cpp) ----
@@ -73,6 +74,7 @@ struct Token {
     std::string text;
     Pos pos;
     std::string note;  // present on the first token after a run of standalone line comments
+    Pos notePos;
 };
 // Newlines inside ( ) are dropped (a call may span lines). `//` and `/* */` are comments.
 bool Lex(const std::string& src, std::vector<Token>* out, Diag* err);

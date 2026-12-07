@@ -139,12 +139,13 @@ std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode, Graph* b
 std::string RackStepCode(const Graph& g, uint32_t node);
 
 // ---- edits (08 "操作"): chain is an index into RackModel (the last is the Merge rack) ----
-// The kinds "+" offers: placements, Set units, "flatten", "pick_layer" (chains), "set_layer" (the Merge rack), the
-// user's G -> G groups.
+// The kinds "+" offers: placements, Set units, "flatten", "merge" and "pick_layer" (chains),
+// "set_layer" (the Merge rack), and the user's G -> G groups.
 std::vector<std::string> RackAddKindsV2(const Graph& g, int chain);
 int RackAddChainV2(Graph& g);
 bool RackSetChainNameV2(Graph& g, int chain, const std::string& name);
-// A new unit before unit `at` (units.size(): the bottom); never above the Layers. Its key is <the chain's head>_<kind>.
+// A new unit before unit `at` (units.size(): the bottom). Layers stay at the top with a placement right below them.
+// Its key is <the chain's head>_<kind>. A "merge" unit starts with two Points lanes.
 // The Merge rack makes the Merge node first when the graph has none. 0: refused (why).
 uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::string* why);
 // The unit's nodes go; what read it reads what it read. The Layers and text units are refused.

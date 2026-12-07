@@ -5,6 +5,7 @@ point 120 13
 click
 wait 150
 expect-units 0 layers grid merge set_block rotate scale
+expect-value-boxes-aligned
 # Clicking a unit inside a lane selects it. X directs the user to Nodes for removal.
 mark
 point rack title p
@@ -25,6 +26,23 @@ rack-select 0 2
 key x
 wait 150
 expect-units 0 layers grid set_block rotate scale
+# Move Up and Move Down both refuse to put a Set directly below Layers.
+point rack part 2 title
+rclick
+wait 100
+menu-hover Move Up
+wait 100
+expect-menu-hot none
+key esc
+wait 100
+point rack part 1 title
+rclick
+wait 100
+menu-hover Move Down
+wait 100
+expect-menu-hot none
+key esc
+wait 100
 rack-open 0 2
 expect-body 0 2 scale = scale * 2
 rack-open 0 2
@@ -136,6 +154,20 @@ wait 100
 menu-click Index
 wait 150
 expect-override 0 2
+
+# The chain's plus menu adds a Merge unit with two Points lanes.
+point rack chain 0
+click
+wait 150
+point rack addend
+click
+wait 100
+menu-hover Arrangement
+wait 450
+expect-menu-item Merge yes
+menu-click Merge
+wait 150
+expect-units 0 layers grid pick_layer merge
 
 # Without an Output the rack says where to add one.
 expect-rack-message

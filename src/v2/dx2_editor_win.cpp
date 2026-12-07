@@ -212,6 +212,7 @@ struct Win {
     int rackScroll = 0, rackHeight = 0;
     std::vector<RackHit> rackHits;
     std::vector<bool> rackShades;
+    std::vector<RECT> rackValueBoxes;
     std::string rackMessage;  // the rack's notice when it has nothing to show (tests)
     std::set<uint32_t> rackOpened, rackSelections;
     uint32_t rackSelected = 0;
@@ -1071,6 +1072,7 @@ struct RackPainter {
     {
         Shade(left);
         const RECT vr = {valueX, y + 2, std::min(right - 6, valueX + kRackValueW), y + kSInH - 2};
+        g_win.rackValueBoxes.push_back(vr);
         FillRect(dc, vr, v.formula ? kRackFormulaBox : kRackBox);
         int tx = vr.left + 6;
         if (v.macro) {
@@ -1374,6 +1376,7 @@ void PaintRack(HDC dc)
 {
     g_win.rackHits.clear();
     g_win.rackShades.clear();
+    g_win.rackValueBoxes.clear();
     const RECT c = CanvasRect();
     HRGN clip = CreateRectRgn(c.left, c.top, c.right, c.bottom);
     SelectClipRgn(dc, clip);
@@ -3333,7 +3336,7 @@ void RackAddMenu(POINT client, int at)
         const std::string name = kind == "pick_layer" ? "Pick Layer" : kind == "set_layer" ? "Set Layer" : def ? def->label : kind;
         MenuItem item = RackMenuItem(name, i + 1);
         item.alias = kind;
-        (def && def->category == "Generate" ? arrangement : change).sub.push_back(item);
+        (kind == "merge" || (def && def->category == "Generate") ? arrangement : change).sub.push_back(item);
     }
     const int id = PickMenu(client, {arrangement, change}, true);
     if (id < 1 || id > (int)kinds.size()) return Redraw();
@@ -4214,6 +4217,7 @@ void FitAll()
 //   shot nodes|rack PATH | expect-file PATH | expect-part KEY INPUT AXIS FROMKEY|none
 //   point KEY adapter-top INPUT | expect-popout KEY INPUT yes|no
 //   expect-menu-levels N | expect-menu-hot TEXT|none | expect-no-menu
+//   expect-value-boxes-aligned: all visible rack value boxes share the same left edge.
 //   expect-title KEY TEXT | expect-title-color KEY REFERENCE
 //   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value", "none", or "from KEY")
 //   expect-value KEY INPUT.x|y|z NUMBER
@@ -4655,6 +4659,19 @@ void TestStep(const std::string& line)
     } else if (c == "rack-select" || c == "rack-drag" || c == "rack-open" || c == "expect-units" ||
                c == "expect-summary" || c == "expect-row-shade" || c == "expect-override" || c == "expect-layer-preview" || c == "expect-body") {
         TestRackStep(line, w);
+    } else if (c == "expect-value-boxes-aligned") {
+        UpdateWindow(g_win.wnd);
+        const RECT viewport = CanvasRect();
+        size_t count = 0;
+        LONG left = 0;
+        bool aligned = true;
+        for (const RECT& box : g_win.rackValueBoxes) {
+            RECT visible;
+            if (!IntersectRect(&visible, &box, &viewport)) continue;
+            if (count++ == 0) left = box.left;
+            else aligned &= box.left == left;
+        }
+        Check(g_win.view == View::Rack && count >= 2 && aligned, line + " (" + std::to_string(count) + " visible boxes)");
     } else if (c == "expect-rack-message") {
         if (g_win.view != View::Rack) SetView(View::Rack);
         UpdateWindow(g_win.wnd);

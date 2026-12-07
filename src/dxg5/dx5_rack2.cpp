@@ -2,6 +2,7 @@
 #include "dxg5/rack2.h"
 
 #include <algorithm>
+#include <cassert>
 #include <cctype>
 #include <cmath>
 #include <functional>
@@ -59,6 +60,8 @@ bool RowOf(const Graph& g, const Node& n, LayersRow* row)
 
 const char* kMergeInputs = "abcdefghijklmnopqrstuvwxyz";
 
+bool FindLaneEnds(const Graph& g, const Node& m, std::vector<const Node*>& ends, const Node*& start);
+
 }  // namespace
 
 bool ReadLayers(const Graph& g, uint32_t topPlacement, LayersSpec* out)
@@ -90,6 +93,11 @@ bool ReadLayers(const Graph& g, uint32_t topPlacement, LayersSpec* out)
         if (in->link.output != 0 || !x || !RowOf(g, *x, &r)) return false;
         s.rows.push_back(r);
     }
+    // Two Points lanes with Count 1 can also look like rows of Layers.
+    // When they share the previous step exclusively, they are a Merge unit.
+    std::vector<const Node*> ends;
+    const Node* start = nullptr;
+    if (FindLaneEnds(g, *src, ends, start)) return false;
     *out = s;
     return true;
 }
@@ -1251,14 +1259,12 @@ bool Lanes(const Graph& g, const Node& m, std::vector<std::vector<RackUnit>>* la
 
 const Node* ChainLabelNode(const Graph& g, const std::vector<RackUnit>& units)
 {
-    for (const RackUnit& u : units)
-        if (const Node* n = g.Find(u.node); n && !n->label.empty()) return n;
-    return nullptr;
+    return units.empty() ? nullptr : g.Find(units.back().node);
 }
 
 std::string ChainName(const Graph& g, const std::vector<RackUnit>& units)
 {
-    if (const Node* n = ChainLabelNode(g, units)) return n->label;
+    if (const Node* n = ChainLabelNode(g, units); n && !n->label.empty()) return n->label;
     std::string arr = "Nodes", source = "Nodes";
     for (const RackUnit& u : units)
         if (u.kind == RackUnit::Placement) arr = u.name;
@@ -1366,12 +1372,47 @@ namespace dx5 {
 
 namespace {
 
+void RemoveUnitAndValues(Graph& g, uint32_t node)
+{
+    const Node* n = g.Find(node);
+    if (!n) return;
+    std::vector<uint32_t> values;
+    for (const InputSlot& s : n->inputs)
+        for (const Link& link : {s.link, s.part[0], s.part[1], s.part[2]}) {
+            if (!link.from) continue;
+            const auto block = Block(g, link.from);
+            values.insert(values.end(), block.begin(), block.end());
+        }
+    if (const InputSlot* sel = n->In("selection"); sel && sel->link.from && Users(g, sel->link.from).size() == 1) {
+        SelectionSpec none;
+        WriteSelection(g, node, none);
+    }
+    RemoveNode(g, node);
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (uint32_t id : values)
+            if (g.Find(id) && !Uses(g, id)) RemoveNode(g, id), changed = true;
+    }
+}
+
 void RemoveLaneUnits(Graph& g, const std::vector<RackUnit>& units)
 {
-    for (const RackUnit& u : units) {
+    for (auto it = units.rbegin(); it != units.rend(); ++it) {
+        const RackUnit& u = *it;
+        RemoveUnitAndValues(g, u.node);
         for (const auto& lane : u.lanes) RemoveLaneUnits(g, lane);
-        RemoveNode(g, u.node);
     }
+}
+
+void AddPointsLane(Graph& g, uint32_t merge, int lane, uint32_t from)
+{
+    const Node* m = g.Find(merge);
+    const std::string input(1, kMergeInputs[lane]);
+    const uint32_t p = AddNode(g, "points", UniqueKey(g, m->key + "_" + input),
+                               m->x - kNodeColumnStep, m->y + 70.0 * lane);
+    g.Find(p)->In("count")->value = Value::I(1);
+    g.Find(p)->In("geometry")->link = {from, 0};
+    g.Find(merge)->In(input)->link = {p, 0};
 }
 
 // the node whose output goes on down from a unit (Layers: the merge above the top placement, or 0)
@@ -1500,8 +1541,7 @@ bool RackSetChainNameV2(Graph& g, int chain, const std::string& name)
     std::vector<RackUnit> units;
     bool merge = false;
     if (!UnitsOf(g, chain, &units, &merge) || merge || units.empty()) return false;
-    const Node* labeled = ChainLabelNode(g, units);
-    Node* node = g.Find(labeled ? labeled->id : units.back().node);
+    Node* node = g.Find(units.back().node);
     if (!node) return false;
     node->label = name;
     return true;
@@ -1515,6 +1555,7 @@ std::vector<std::string> RackAddKindsV2(const Graph& g, int chain)
     std::vector<std::string> k;
     for (const NodeDef& d : AllDefs())
         if (d.group && d.category == "Generate") k.push_back(d.name);
+    if (!mergeRack) k.push_back("merge");
     for (const char* s : {"orbit", "align_outward", "rotate", "scale", "move", "fade", "flatten"})
         if (FindDef(s)) k.push_back(s);
     k.push_back(mergeRack ? "set_layer" : "pick_layer");
@@ -1534,8 +1575,15 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
     if (!UnitsOf(g, chain, &units, &mergeRack)) return Refuse(why, "no such chain"), 0;
     const size_t first = mergeRack ? 0 : 1;
     if (at < (int)first || at > (int)units.size()) return Refuse(why, "nothing goes above the Layers"), 0;
+    if (at == 1 && !units.empty() && units.front().kind == RackUnit::Layers) {
+        Node probe;
+        probe.type = kind;
+        if (DepthChange(g, probe) < 1 || GeoInputCount(g, probe) != 1)
+            return Refuse(why, "only a placement goes below the Layers"), 0;
+    }
     if (kind == "pick_layer" && mergeRack) return Refuse(why, "a Pick Layer has no candidates in the Merge"), 0;
     if (kind == "set_layer" && !mergeRack) return Refuse(why, "Set Layer goes in the Merge"), 0;
+    if (kind == "merge" && mergeRack) return Refuse(why, "a Merge unit goes in a chain"), 0;
     if (kind == "pick_layer" && LayersKey(g, units).empty()) return Refuse(why, "the Layers has one row: nothing to pick"), 0;
     std::string head = HeadOfChain(g, units);
     uint32_t above = 0;
@@ -1548,6 +1596,7 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         const Node* base = OutputMerge(g, &trunk);
         uint32_t merge = base ? base->id : 0;
         if (!merge) {
+            assert(at == 0);  // Without an output Merge, its rack has no units.
             const uint32_t src = out->In("geometry")->link.from;
             merge = AddNode(g, "merge", UniqueKey(g, "merge"), out->x - kNodeColumnStep, out->y);
             g.Find(merge)->In("a")->link = {src, 0};
@@ -1571,6 +1620,8 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         above = OutOf(g, units[(size_t)at - 1]);
         takers = TakersBelow(g, units, (size_t)at, above);
         if (takers.empty()) return Refuse(why, "cannot put a unit there"), 0;
+        if (kind == "merge" && (!above || Readers(g, *g.Find(above)) != (int)takers.size()))
+            return Refuse(why, "the Merge lanes need an unshared previous step"), 0;
     }
     const Node* ref = g.Find(above ? above : units.empty() ? 0 : units[0].node);
     const double x = ref ? ref->x + kNodeColumnStep : 0, y = ref ? ref->y : 0;
@@ -1606,8 +1657,17 @@ uint32_t RackAddUnit(Graph& g, int chain, int at, const std::string& kind, std::
         return id;
     }
     if (!DefFor(g, kind)) return Refuse(why, "unknown kind"), 0;
-    id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
-    Splice(g, id, above, takers);
+    if (kind == "merge") {
+        // The lanes use the preceding step's column. Start below its card.
+        const double laneY = y + NodeCardHeight((int)ref->inputs.size()) + kNodeRowHeight;
+        id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, laneY);
+        AddPointsLane(g, id, 0, above);
+        AddPointsLane(g, id, 1, above);
+        for (const auto& [node, input] : takers) g.Find(node)->In(input)->link = {id, 0};
+    } else {
+        id = AddNode(g, kind, UniqueKey(g, head + "_" + kind), x, y);
+        Splice(g, id, above, takers);
+    }
     return id;
 }
 
@@ -1618,6 +1678,9 @@ bool RackRemoveUnit(Graph& g, int chain, int unit, std::string* why)
     if (!UnitsOf(g, chain, &units, &mergeRack) || unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
     const RackUnit& u = units[(size_t)unit];
     if (u.kind == RackUnit::Layers) return Refuse(why, "the Layers stay");
+    if (unit == 1 && units.front().kind == RackUnit::Layers &&
+        (units.size() == 2 || units[2].kind != RackUnit::Placement))
+        return Refuse(why, "the Layers need a placement directly below them");
     if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
     if (u.kind == RackUnit::Merge) {
         const Node* from = nullptr;
@@ -1626,32 +1689,12 @@ bool RackRemoveUnit(Graph& g, int chain, int unit, std::string* why)
         for (Node& x : g.nodes)
             for (InputSlot& s : x.inputs)
                 if (s.link.from == u.node) s.link = {from ? from->id : 0u, 0};
+        RemoveUnitAndValues(g, u.node);
         for (const auto& lane : u.lanes) RemoveLaneUnits(g, lane);
-        RemoveNode(g, u.node);
         return true;
     }
     Unsplice(g, u.node);
-    // its value nodes go with it (a Pick Layer's table, a Selection block, a Set Layer's table)
-    const std::vector<uint32_t> values = [&] {
-        std::vector<uint32_t> v;
-        for (const InputSlot& s : g.Find(u.node)->inputs)
-            for (const Link& link : {s.link, s.part[0], s.part[1], s.part[2]}) {
-                if (!link.from) continue;
-                const auto block = Block(g, link.from);
-                v.insert(v.end(), block.begin(), block.end());
-            }
-        return v;
-    }();
-    if (const InputSlot* sel = g.Find(u.node)->In("selection"); sel && sel->link.from && Users(g, sel->link.from).size() == 1) {
-        SelectionSpec none;
-        WriteSelection(g, u.node, none);
-    }
-    RemoveNode(g, u.node);
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (uint32_t id : values)
-            if (g.Find(id) && !Uses(g, id)) RemoveNode(g, id), changed = true;
-    }
+    RemoveUnitAndValues(g, u.node);
     return true;
 }
 
@@ -1664,6 +1707,10 @@ bool RackCanDrop(const Graph& g, int chain, int from, int to)
     if (u.kind == RackUnit::Layers || u.kind == RackUnit::Text || u.kind == RackUnit::Merge) return false;
     const int first = mergeRack ? 0 : 1;
     if (to < first || to > (int)units.size() || to == from || to == from + 1) return false;
+    if (units.front().kind == RackUnit::Layers) {
+        if (to == 1 && u.kind != RackUnit::Placement) return false;
+        if (from == 1 && units[2].kind != RackUnit::Placement) return false;
+    }
     // not into a text unit's place: a text unit's step keeps its own input
     if (to < (int)units.size() && units[(size_t)to].kind == RackUnit::Text) return false;
     return true;
@@ -1794,17 +1841,12 @@ bool RackAddLane(Graph& g, uint32_t node, std::string* why)
         if (s && !s->link.from) input = std::string(1, *c);
     }
     if (input.empty() || !from) return Refuse(why, "no more lanes");
-    const uint32_t fromId = from->id;  // AddNode below may move the nodes: keep ids, not pointers
     // the next input after the last wired one
     int last = -1;
     for (int i = 0; kMergeInputs[i]; i++)
         if (const InputSlot* s = m->In(std::string(1, kMergeInputs[i])); s && s->link.from) last = i;
     if (!kMergeInputs[last + 1]) return Refuse(why, "no more lanes");
-    input = std::string(1, kMergeInputs[last + 1]);
-    const uint32_t p = AddNode(g, "points", UniqueKey(g, m->key + "_" + input), m->x - 220, m->y + 70.0 * (last + 1));
-    g.Find(p)->In("count")->value = Value::I(1);
-    g.Find(p)->In("geometry")->link = {fromId, 0};
-    g.Find(node)->In(input)->link = {p, 0};
+    AddPointsLane(g, node, last + 1, from->id);
     return true;
 }
 

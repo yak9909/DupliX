@@ -571,7 +571,4 @@ TEST(rotmath_renamed)
         CHECK(Parse(saved, &back));
         CHECK(back.Find(id) && back.Find(id)->type == "rotmath" && back.Find(id)->text == "rot");
     }
-    Graph old;
-    CHECK(!Parse("DupliX graph 9\nnextid 2\nnode 1 rotate 0 0 r op=rot\n", &old));
-    CHECK(!Parse("DupliX graph " + std::to_string(kFormatVersion) + "\nnode 1 rotate 0 0 r op=rot\n", &old));
 }

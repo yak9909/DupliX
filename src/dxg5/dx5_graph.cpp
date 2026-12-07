@@ -783,7 +783,6 @@ bool ReadGroupBlock(const std::string& text, size_t& pos, Graph& body, std::vect
             InputDef in;
             in.name = words[1], in.type = WordType(words[2]), in.structural = words[3] == "1", in.field = words[4] == "1";
             in.softMin = 0, in.softMax = 100;
-            if (words[5].compare(0, 2, "j:") == 0) return false;
             if (words[5] != "-") ParseValue(words[5], &in.dflt);
             if (in.type != Type::Geometry && in.field) in.context = fieldContext;
             ins.push_back(in);
@@ -868,8 +867,6 @@ bool ParseBody(const std::string& text, Graph* gp)
                 for (size_t k = 6; k < t.size(); k++) {
                     const std::string& o = t[k];
                     if (o.rfind("op=", 0) == 0 && IsMathFamily(n.type)) n.text = o.substr(3);
-                    else if (o.rfind("op=", 0) == 0 && n.type == "rotate") return false;
-                    else if (o.rfind("zone=", 0) == 0) return false;
                     else if (o.rfind("salt=", 0) == 0) ParseInt(o.substr(5), &n.salt, 16);
                     else if (o.rfind("setting=", 0) == 0) ParseInt(o.substr(8), &n.setting);
                     else if (o.rfind("level=", 0) == 0) n.level = o.substr(6);
@@ -889,8 +886,6 @@ bool ParseBody(const std::string& text, Graph* gp)
             s.name = t[2];
             bool ok = n != nullptr;
             if (ok && t[3] == "const") {
-                // A removed saved-value tag is an error. Keep other unreadable records as before.
-                if (t[4].compare(0, 2, "j:") == 0) return false;
                 ok = ParseValue(t[4], &s.value);
             } else if (ok && t[3] == "link" && t.size() >= 6) {
                 ok = ParseInt(t[4], &s.link.from) && ParseInt(t[5], &s.link.output);

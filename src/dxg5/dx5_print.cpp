@@ -720,7 +720,7 @@ private:
         std::vector<uint32_t> todo;
         for (const Node& n : g_.nodes) {
             if (n.type == "param" || n.type == "param_geo") name_[{n.id, 0}] = n.text;
-            if ((!IsMacro(n) || !n.label.empty()) && !Inlined(n) && !IsParam(n)) todo.push_back(n.id);
+            if (!IsMacro(n) && !Inlined(n) && !IsParam(n)) todo.push_back(n.id);
         }
         // dependencies through inlined nodes
         std::map<uint32_t, std::set<uint32_t>> deps;

@@ -189,6 +189,55 @@ TEST(note_in_group_and_set_block)
     CHECK(Read(printed, &back) && GraphToCode(back) == printed);
 }
 
+TEST(note_without_a_statement_warns)
+{
+    const std::string code =
+        "a = points(1)\n"
+        "// on a pipe\n"
+        "  |> rotate()\n"
+        "b = each a {\n"
+        "  if index == 0 {\n"
+        "    opacity = 0.5\n"
+        "    // before close\n"
+        "  }\n"
+        "  // before else\n"
+        "  else {\n"
+        "    opacity = 1\n"
+        "  }\n"
+        "}\n"
+        "// alias note\n"
+        "c = b\n"
+        "// constant note\n"
+        "v = 3\n"
+        "output(c)\n"
+        "// end note\n";
+    Graph g;
+    std::vector<Diag> errs, notes;
+    CHECK(CodeToGraph(code, Graph(), &g, &errs, &notes));
+    CHECK(errs.empty());
+    CHECK(notes.size() == 6);
+    for (int line : {2, 7, 9, 14, 16, 19}) {
+        bool warned = false;
+        for (const Diag& note : notes)
+            warned |= note.pos.line == line;
+        CHECK(warned);
+    }
+    CHECK(g.OutputNode() && g.OutputNode()->label.empty());
+}
+
+TEST(note_on_macro_warns_and_does_not_print_a_self_assignment)
+{
+    Graph g;
+    std::vector<Diag> errs, notes;
+    const std::string code = "// spread\nm1 = m1\na = circle(radius: m1)\noutput(a)\n";
+    CHECK(CodeToGraph(code, Graph(), &g, &errs, &notes));
+    CHECK(errs.empty() && notes.size() == 1);
+    CHECK(!notes.empty() && notes[0].pos.line == 1);
+    const std::string printed = GraphToCode(g);
+    CHECK(printed.find("// spread") == std::string::npos && printed.find("m1 = m1") == std::string::npos);
+    CHECK(printed.find("radius: m1") != std::string::npos);
+}
+
 TEST(note_on_group_return_chain)
 {
     Graph g, back;
@@ -333,11 +382,7 @@ TEST(int3_refused)
 {
     Graph g;
     std::vector<Diag> errors, notes;
-    // Neither the removed constructor nor the removed saved-value tag is supported.
     CHECK(!CodeToGraph("g = points(int3(1, 2, 3).x)\noutput(g)\n", Graph(), &g, &errors, &notes));
-    const std::string saved = "DupliX graph " + std::to_string(kFormatVersion) +
-        "\nnode 1 points 0 0 g\nin 1 count const j:1,2,3\n";
-    CHECK(!Parse(saved, &g));
 }
 
 TEST(q_s_removed)

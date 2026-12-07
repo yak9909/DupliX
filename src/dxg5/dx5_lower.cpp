@@ -137,6 +137,7 @@ public:
     // A user's group: its body lowered on its own (it sees its parameters only, and the groups before it).
     bool DefineGroup(const Stmt& s)
     {
+        LabelStatement(0, s);
         const std::string& name = s.names[0];
         if (ReservedName(name)) return Err(s.pos, "a group cannot be named " + name + ": the name is taken by a node, a function or a formula");
         if (FindUserGroup(g_, name)) return Err(s.pos, "the group " + name + " is defined twice");
@@ -1477,10 +1478,16 @@ private:
         return true;
     }
 
-    void LabelStatement(uint32_t id, const Stmt& s)
+    void LabelStatement(uint32_t id, const Stmt& s, uint32_t firstNode = 0)
     {
-        if (!s.note.empty())
-            if (Node* n = g_.Find(id)) n->label = s.note;
+        if (s.note.empty()) return;
+        Node* n = g_.Find(id);
+        if (n && MacroKindOfNode(n->type))
+            Note(s.notePos, "This comment cannot be attached to a macro.");
+        else if (n && id >= firstNode)
+            n->label = s.note;
+        else
+            Note(s.notePos, "This comment is on a statement that does not create a node.");
     }
 
     bool Top(const Stmt& s)
@@ -1545,7 +1552,7 @@ private:
         const uint32_t firstNode = g_.nextId;
         auto bind = [&](const std::string& name, const Ref& r) {
             // A bare alias does not introduce a node of its own.
-            if (r.node >= firstNode) LabelStatement(r.node, s);
+            LabelStatement(r.node, s, firstNode);
             return Bind(name, r);
         };
         if (s.names.size() == 2) {
@@ -1741,7 +1748,7 @@ private:
                 lambda.attrs = &a;
                 const uint32_t firstNode = g_.nextId;
                 if (!Value_(*s.value->args[0], z.key + ".field." + name, lambda, &r)) return false;
-                if (r.node >= firstNode) LabelStatement(r.node, s);
+                LabelStatement(r.node, s, firstNode);
                 r.fromFormula = false;
                 z.locals[name] = r;
                 return true;
@@ -1884,7 +1891,7 @@ bool CodeToGraph(const std::string& code, const Graph& previous, Graph* out, std
 {
     Program p;
     Diag d;
-    if (!ParseProgram(code, &p, &d)) {
+    if (!ParseProgram(code, &p, &d, notes)) {
         if (errors) errors->push_back(d);
         return false;
     }

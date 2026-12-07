@@ -477,6 +477,128 @@ TEST(rack_add_unit_keys)
     CHECK(RoundTrips(g));
 }
 
+TEST(rack_layers_require_a_first_placement)
+{
+    Graph original;
+    if (!Code(&original, "g = grid() |> rotate()\noutput(g)\n")) {
+        CHECK(false);
+        return;
+    }
+    CHECK(Units(RackModel(original)[0].units) == "Layers Grid Rotate");
+    const std::string before = Serialize(original);
+    std::string why;
+    Graph g = original;
+    CHECK(!RackCanDrop(g, 0, 2, 1));
+    CHECK(!RackMoveUnit(g, 0, 2, 1, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+    g = original;
+    why.clear();
+    CHECK(!RackCanDrop(g, 0, 1, 3));
+    CHECK(!RackMoveUnit(g, 0, 1, 3, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+    g = original;
+    why.clear();
+    CHECK(!RackRemoveUnit(g, 0, 1, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+    g = original;
+    why.clear();
+    CHECK(!RackAddUnit(g, 0, 1, "rotate", &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+
+    if (!Code(&g, kGrid)) {
+        CHECK(false);
+        return;
+    }
+    CHECK(!RackRemoveUnit(g, 0, 1, &why));
+    CHECK(RackAddUnit(g, 0, 2, "circle", &why));
+    CHECK(RackCanDrop(g, 0, 1, 3));
+    CHECK(RackRemoveUnit(g, 0, 1, &why));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Circle");
+}
+
+TEST(rack_add_merge_unit_builds_two_lanes)
+{
+    Graph g;
+    if (!Code(&g, "g = points(1)\nf = g |> fade(opacity: 60)\noutput(f)\n")) {
+        CHECK(false);
+        return;
+    }
+    const auto kinds = RackAddKindsV2(g, 0);
+    CHECK(std::find(kinds.begin(), kinds.end(), "merge") != kinds.end());
+    const uint32_t start = g.FindKey("g")->id;
+    const uint32_t merge = RackAddUnit(g, 0, 2, "merge", nullptr);
+    CHECK(merge && Units(RackModel(g)[0].units) == "Layers Points Merge[Points | Points] Fade");
+    const Node* m = g.Find(merge);
+    if (!m) return;
+    const Node* center = g.Find(m->In("a")->link.from);
+    const Node* other = g.Find(m->In("b")->link.from);
+    CHECK(center && other && center->id != other->id);
+    if (!center || !other) return;
+    for (const Node* lane : {center, other}) {
+        CHECK(lane->type == "points" && AsInt(lane->In("count")->value) == 1);
+        CHECK(lane->In("geometry")->link.from == start);
+    }
+    // Create Circle in the rack and wire it in place of the second Points lane.
+    const uint32_t second = other->id;
+    const uint32_t ring = RackAddUnit(g, 0, 3, "circle", nullptr);
+    CHECK(ring && Units(RackModel(g)[0].units) == "Layers Points Merge[Points | Points] Circle Fade");
+    if (!ring) return;
+    CHECK(RackSetValueText(g, ring, "count", "3", nullptr));
+    CHECK(RackSetValueText(g, ring, "radius", "10", nullptr));
+    g.Find(ring)->In("geometry")->link = {start, 0};
+    g.Find(merge)->In("b")->link = {ring, 0};
+    g.FindKey("f")->In("geometry")->link = {merge, 0};
+    CHECK(RemoveNode(g, second));
+    CHECK(Units(RackModel(g)[0].units) == "Layers Points Merge[Points | Circle] Fade");
+    const auto copies = Evaluate(g, CtxS()).elements;
+    CHECK(copies.size() == 4);
+    size_t atCenter = 0, onRing = 0;
+    for (const auto& copy : copies) {
+        const double radius = std::hypot(copy.pos[0], copy.pos[1]);
+        atCenter += radius < 1e-8;
+        onRing += std::fabs(radius - 10) < 1e-8;
+    }
+    CHECK(atCenter == 1 && onRing == 3);
+    CHECK(RoundTrips(g));
+}
+
+TEST(rack_merge_flatten_rotates_each_copy_in_place)
+{
+    Graph base;
+    if (!Code(&base, "c = circle(count: 3, radius: 10)\ng = c |> grid(count_x: 2, count_y: 2, spacing_x: 100, spacing_y: 80)\noutput(g)\n")) {
+        CHECK(false);
+        return;
+    }
+    const int rack = (int)RackModel(base).size() - 1;
+    const auto original = Evaluate(base, CtxS()).elements;
+    double rotation[9];
+    dxg::RotationXYZ(0, 0, 30, rotation);
+    for (const bool flatten : {false, true}) {
+        Graph g = base;
+        if (flatten) CHECK(RackAddUnit(g, rack, 0, "flatten", nullptr));
+        const uint32_t rotate = RackAddUnit(g, rack, flatten ? 1 : 0, "rotate", nullptr);
+        CHECK(rotate && RackSetValueText(g, rotate, "rotation.z", "30", nullptr));
+        CHECK(Units(RackModel(g).back().units) == (flatten ? "Flatten Rotate" : "Rotate"));
+        const auto copies = Evaluate(g, CtxS()).elements;
+        CHECK(copies.size() == 12 && original.size() == 12);
+        if (copies.size() != 12 || original.size() != 12) continue;
+        for (size_t first = 0; first < copies.size(); first += 3) {
+            double cx = 0, cy = 0;
+            for (size_t i = first; i < first + 3; ++i)
+                cx += original[i].pos[0] / 3, cy += original[i].pos[1] / 3;
+            for (size_t i = first; i < first + 3; ++i) {
+                const double x = original[i].pos[0], y = original[i].pos[1];
+                const double expectedX = flatten ? x : cx + rotation[0] * (x - cx) + rotation[1] * (y - cy);
+                const double expectedY = flatten ? y : cy + rotation[3] * (x - cx) + rotation[4] * (y - cy);
+                CHECK(std::fabs(copies[i].pos[0] - expectedX) < 1e-8);
+                CHECK(std::fabs(copies[i].pos[1] - expectedY) < 1e-8);
+                CHECK(std::fabs(copies[i].basis[0] - rotation[0]) < 1e-8);
+                CHECK(std::fabs(copies[i].basis[3] - rotation[3]) < 1e-8);
+            }
+        }
+    }
+}
+
 TEST(rack_add_placement_on_top)
 {
     Graph g;
@@ -756,16 +878,19 @@ TEST(rack_set_chain_name_v2_preserves_other_labels)
         CHECK(false);
         return;
     }
-    g.FindKey("r")->label = "first label";
-    g.FindKey("f")->label = "second label";
-    CHECK(RackModel(g)[0].name == "first label");
+    const std::string defaultName = RackModel(g)[0].name;
+    g.FindKey("r")->label = "intermediate note";
+    CHECK(RackModel(g)[0].name == defaultName);
+    g.FindKey("f")->label = "last label";
+    CHECK(RackModel(g)[0].name == "last label");
     CHECK(RackSetChainNameV2(g, 0, "Stars"));
     CHECK(RackModel(g)[0].name == "Stars");
     CHECK(g.FindKey("g")->label.empty());
-    CHECK(g.FindKey("r")->label == "Stars");
-    CHECK(g.FindKey("f")->label == "second label");
+    CHECK(g.FindKey("r")->label == "intermediate note");
+    CHECK(g.FindKey("f")->label == "Stars");
     CHECK(RackSetChainNameV2(g, 0, ""));
-    CHECK(RackModel(g)[0].name == "second label");
+    CHECK(RackModel(g)[0].name == defaultName);
+    CHECK(g.FindKey("r")->label == "intermediate note");
 }
 
 TEST(rack_field_preserves_author_label)
@@ -858,6 +983,10 @@ TEST(rack_lanes_addressed_by_node_remove_nested_units)
     CHECK(parsed);
     if (!parsed) return;
     const uint32_t inner = g.FindKey("inner")->id, outer = g.FindKey("outer")->id;
+    const uint32_t a = g.FindKey("a")->id;
+    CHECK(LinkMacro(g, a, "count", true, 1));
+    const uint32_t value = g.Find(a)->In("count")->link.from;
+    CHECK(value != 0);
     std::string why;
     CHECK(RackAddLane(g, inner, &why));
     CHECK(g.FindKey("inner_c") && g.Find(inner)->In("c")->link.from == g.FindKey("inner_c")->id);
@@ -865,9 +994,11 @@ TEST(rack_lanes_addressed_by_node_remove_nested_units)
     Graph withoutMerge = g;
     CHECK(RackRemoveUnit(withoutMerge, 0, 2, &why));
     CHECK(!withoutMerge.Find(inner) && !withoutMerge.Find(outer) && !withoutMerge.FindKey("d") && !withoutMerge.FindKey("e"));
+    CHECK(!withoutMerge.Find(value));
     CHECK(Units(RackModel(withoutMerge)[0].units) == "Layers Grid");
     CHECK(RackRemoveLane(g, outer, 0, &why));
     CHECK(!g.FindKey("a") && !g.FindKey("inner") && !g.FindKey("inner_c") && !g.FindKey("d") && !g.FindKey("e"));
+    CHECK(!g.Find(value));
     CHECK(g.FindKey("g") && g.FindKey("b") && g.FindKey("c"));
     CHECK(Units(RackModel(g)[0].units) == "Layers Grid Merge[Circle | Points]");
     const std::string before = Serialize(g);
