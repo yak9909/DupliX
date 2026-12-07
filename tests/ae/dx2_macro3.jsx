@@ -99,7 +99,7 @@
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         } else if (step === "setup") {
             var scene = fixture("Macro3", 23, 27);
-            check(field(scene.fx, 70).propertyIndex, 112, "I1 parameter index");
+            check(field(scene.fx, 70).propertyIndex, 113, "I1 parameter index");  // after Show Copy Count (12/08)
             var axes = ["X", "Y", "Z"];
             for (var k = 0; k < 8; ++k) {
                 for (var a = 0; a < 3; ++a) {
@@ -143,7 +143,7 @@
         } else if (step === "previous") {
             // This instance opened a copy of the fixture recorded with the previous layout.
             var previous = current();
-            check(field(previous.fx, 70).propertyIndex, 112, "saved I1 parameter index");
+            check(field(previous.fx, 70).propertyIndex, 113, "saved I1 parameter index");
             scalarFixtures(previous.fx, "saved");
             app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES);
         } else {
