@@ -575,6 +575,31 @@ int main()
         std::printf("gpu_overflow_order: max %.4f (8-bit units)\n", r.maxDiff);
         CHECK(r.maxDiff < 0.01f);
     }
+    // gpu_one_plane: DupliX 2's grid (copies on one plane, every 5th half transparent); under an opaque copy on its
+    // plane the lower ranks are dropped (12/08). And its speed at 1920x1080 (the user's Duplix2 test.aep: 17 x 17
+    // copies 40 px apart of a 413 x 393 picture)
+    {
+        auto grid = [](int n, double gap, double cx, double cy, int w, int h) {
+            std::vector<rnd::RasterCopy> c;
+            for (int i = 0; i < n * n; i++) {
+                const double tx = -(cx - w / 2.0 + (i % n - n / 2) * gap), ty = -(cy - h / 2.0 + (i / n - n / 2) * gap);
+                c.push_back({{1, 0, 0, 0, 1, 0, tx, ty, 1}, i % 5 == 0 ? 0.5 : 1.0, 0});
+            }
+            return c;
+        };
+        Compare c = Run(ctx, src, sw, sh, grid(17, 4, 80, 60, sw, sh), 160, 120, 0, 0, 1.0, 0, nullptr);
+        std::printf("gpu_one_plane: max %.3f mean %.4f >2: %.4f%% drawn %zu\n", c.maxDiff, c.Mean(), 100 * c.Frac(), c.drawn);
+        CHECK(c.drawn > 0 && c.Mean() <= 0.1f && c.Frac() <= 0.001f);
+        auto big = Source(413, 393);
+        double ms = 0, best = 1e9;
+        for (int rep = 0; rep < 2; rep++) {
+            c = Run(ctx, big, 413, 393, grid(17, 40, 960, 540, 413, 393), 1920, 1080, 0, 0, 1.0, 0, &ms);
+            best = std::min(best, ms);
+        }
+        std::printf("gpu speed: 1920x1080, a 17x17 grid of 413x393 on one plane: %.1f ms, max diff %.3f mean %.4f\n", best,
+                    c.maxDiff, c.Mean());
+        CHECK(c.Mean() <= 0.1f && c.Frac() <= 0.001f);
+    }
     // gpu_no_copies: all transparent
     {
         Compare c = Run(ctx, src, sw, sh, {}, 64, 64, 0, 0, 1.0, 0, nullptr);

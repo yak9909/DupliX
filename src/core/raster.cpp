@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <climits>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -83,7 +84,11 @@ constexpr int kFragStride = kTilePx + 2;
 struct TileScratch {
     std::unique_ptr<Frag[]> frags{new Frag[(size_t)kFragStride * kMaxFrags]};  // not initialised (written before read)
     int count[kTilePx];
-    float opaqueIz[kTilePx];  // the nearest fully opaque fragment so far (0: none): anything behind it is hidden
+    // the nearest fully opaque fragment so far (1 / z, 0: none; and its rank): anything behind it is hidden, and so is
+    // anything at the same 1 / z with a lower rank (copies on one plane: DupliX 2's grid; without the rank none was
+    // dropped and every copy's fragment was kept: 289 copies took 1.7 s instead of 37 ms, 12/08, Duplix2 test.aep)
+    float opaqueIz[kTilePx];
+    int opaqueRank[kTilePx];
     __m128 back[kTilePx];     // fragments evicted past kMaxFrags, composited under one another
     float backNear[kTilePx];  // the nearest 1 / z in back (0: empty): anything farther also goes under it
     // the occluders at this tile's pixels: 1 / z (0: none there) and premultiplied colour x Opacity (0..1, lane 0 =
@@ -201,7 +206,7 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
         return;
     }
     for (int i = 0; i < kTilePx; i++)
-        sc.count[i] = 0, sc.opaqueIz[i] = 0.f, sc.back[i] = _mm_setzero_ps(), sc.backNear[i] = 0.f;
+        sc.count[i] = 0, sc.opaqueIz[i] = 0.f, sc.opaqueRank[i] = INT_MIN, sc.back[i] = _mm_setzero_ps(), sc.backNear[i] = 0.f;
     if (oc.n) OccludersAtTile<P>(oc, px0, py0, pw, ph, dsX, dsY, dst, sc);
     const float inv = 1.f / Traits<P>::kMax;
     const __m128 invv = _mm_set1_ps(inv), ones = _mm_set1_ps(1.f);
@@ -214,10 +219,14 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
     const double stepX = 1.0 / dsX;
     Frag* frags = sc.frags.get();
     float tileMinOpaque = 0.f;  // min of opaqueIz over the tile's pixels (0 while any pixel has none)
+    int tileMinRank = INT_MIN;  // min of opaqueRank over the tile's pixels
     int opaquePx = 0;
     for (int j = tl.start[tile]; j < tl.start[tile + 1]; j++) {
         const int ci = tl.index[j];
-        if (opaquePx == pw * ph && pc.nearIz[ci] < tileMinOpaque) continue;  // behind every pixel's opaque front
+        // behind every pixel's opaque front; or no nearer than it anywhere and under it on its plane (copies on one plane)
+        if (opaquePx == pw * ph &&
+            (pc.nearIz[ci] < tileMinOpaque || (pc.nearIz[ci] <= tileMinOpaque && pc.rank[ci] < tileMinRank)))
+            continue;
         const RasterCopy& cp = pc.copies[ci];
         // the part of src this copy reads (an atlas: RasterCopy's clip)
         const bool clipped = cp.clipX1 >= 0;
@@ -236,7 +245,8 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                 if (!(hw > 0)) continue;
                 const int p = yy * kTile + xx;
                 const float iz = (float)hw;
-                if (iz < sc.opaqueIz[p]) continue;  // hidden behind this pixel's opaque fragment
+                // hidden behind this pixel's opaque fragment (or under it on its plane)
+                if (iz < sc.opaqueIz[p] || (iz == sc.opaqueIz[p] && rank < sc.opaqueRank[p])) continue;
                 const double iw = 1.0 / hw;
                 const double bx = ha * iw * dsX - 0.5 - src.originX, by = hb * iw * dsY - 0.5 - src.originY;
                 if (!(bx > cx0 - 1 && by > cy0 - 1 && bx < cx1 && by < cy1)) continue;
@@ -284,11 +294,15 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                 int& n = sc.count[p];
                 const bool opaque = _mm_cvtss_f32(s) >= kOpaqueAlpha;
                 if (opaque || n == kMaxFrags) {
-                    // drop what is now hidden (behind an opaque fragment, this one included)
-                    const float cut = std::max(sc.opaqueIz[p], opaque ? iz : 0.f);
+                    // drop what is now hidden (behind an opaque fragment, this one included; on its plane, a lower rank)
+                    float cut = sc.opaqueIz[p];
+                    int cutRank = sc.opaqueRank[p];
+                    if (opaque && (iz > cut || (iz == cut && rank > cutRank))) cut = iz, cutRank = rank;
                     int m = 0;
-                    for (int k = 0; k < n; k++)
-                        if (fp[(k) * kFragStride].iz >= cut) fp[(m++) * kFragStride] = fp[(k) * kFragStride];
+                    for (int k = 0; k < n; k++) {
+                        const Frag& f = fp[(k) * kFragStride];
+                        if (f.iz > cut || (f.iz == cut && f.rank >= cutRank)) fp[(m++) * kFragStride] = f;
+                    }
                     n = m;
                 }
                 // farther than something already under the back: it goes under the back too (never above a
@@ -316,17 +330,21 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
                     fp[(n) * kFragStride].rank = rank;
                     n++;
                 }
-                if (opaque && iz > sc.opaqueIz[p]) {
+                if (opaque && (iz > sc.opaqueIz[p] || (iz == sc.opaqueIz[p] && rank > sc.opaqueRank[p]))) {
                     if (sc.opaqueIz[p] == 0.f) opaquePx++;
                     sc.opaqueIz[p] = iz;
+                    sc.opaqueRank[p] = rank;
                     newOpaque = true;
                 }
             }
         }
         if (newOpaque && opaquePx == pw * ph) {
-            tileMinOpaque = sc.opaqueIz[0];
+            tileMinOpaque = sc.opaqueIz[0], tileMinRank = sc.opaqueRank[0];
             for (int yy = 0; yy < ph; yy++)
-                for (int xx = 0; xx < pw; xx++) tileMinOpaque = std::min(tileMinOpaque, sc.opaqueIz[yy * kTile + xx]);
+                for (int xx = 0; xx < pw; xx++) {
+                    tileMinOpaque = std::min(tileMinOpaque, sc.opaqueIz[yy * kTile + xx]);
+                    tileMinRank = std::min(tileMinRank, sc.opaqueRank[yy * kTile + xx]);
+                }
         }
     }
     // resolve: per pixel, far to near (insertion sort; the lists are short)
@@ -349,8 +367,11 @@ void DrawTile(const RasterImage& src, const PreparedCopies& pc, int tile, double
             }
             __m128 acc = sc.back[p];
             const float cut = sc.opaqueIz[p];
-            for (int k = 0; k < n; k++)
-                if (fp[(k) * kFragStride].iz >= cut) acc = Over(fp[(k) * kFragStride].c, acc);
+            const int cutRank = sc.opaqueRank[p];
+            for (int k = 0; k < n; k++) {
+                const Frag& f = fp[(k) * kFragStride];
+                if (f.iz > cut || (f.iz == cut && f.rank >= cutRank)) acc = Over(f.c, acc);
+            }
             // back to straight alpha (transparent: colour 0)
             const float al = _mm_cvtss_f32(acc);
             const float kk = al > 0.f ? 1.f / al : 0.f;

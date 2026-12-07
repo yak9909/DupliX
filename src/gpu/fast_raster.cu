@@ -89,7 +89,9 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
     float fz[MAX_FRAGS];
     int fr[MAX_FRAGS];
     int n = 0;
+    // the nearest opaque fragment (1 / z and rank): behind it, or on its plane with a lower rank, is hidden (raster.cpp)
     float opaqueIz = 0.f;
+    int opaqueRank = -2147483647 - 1;  // below every rank (no headers in this kernel)
     float4 back = make_float4(0.f, 0.f, 0.f, 0.f);
     float backNear = 0.f;  // the nearest 1 / z under the back: anything farther goes under it too
     const float px = (float)x, py = (float)y;
@@ -97,7 +99,7 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
     for (int j = tileStart[tile]; j < j1; j++) {
         const GCopy& c = copies[tileIndex[j]];
         const float hw = px * c.h[2] + py * c.h[5] + c.h[8];
-        if (!(hw > 0.f) || hw < opaqueIz) continue;
+        if (!(hw > 0.f) || hw < opaqueIz || (hw == opaqueIz && c.rank < opaqueRank)) continue;
         const float iw = 1.f / hw;
         const float bx = (px * c.h[0] + py * c.h[3] + c.h[6]) * iw, by = (px * c.h[1] + py * c.h[4] + c.h[7]) * iw;
         if (!(bx > (float)c.cx0 - 1.f && by > (float)c.cy0 - 1.f && bx < (float)c.cx1 && by < (float)c.cy1)) continue;
@@ -134,10 +136,12 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
         }
         const bool opaque = s.w >= OPAQUE_ALPHA;
         if (opaque || n == MAX_FRAGS) {
-            const float cut = fmaxf(opaqueIz, opaque ? hw : 0.f);
+            float cut = opaqueIz;
+            int cutRank = opaqueRank;
+            if (opaque && (hw > cut || (hw == cut && c.rank > cutRank))) cut = hw, cutRank = c.rank;
             int m = 0;
             for (int k = 0; k < n; k++)
-                if (fz[k] >= cut) fc[m] = fc[k], fz[m] = fz[k], fr[m] = fr[k], m++;
+                if (fz[k] > cut || (fz[k] == cut && fr[k] >= cutRank)) fc[m] = fc[k], fz[m] = fz[k], fr[m] = fr[k], m++;
             n = m;
         }
         bool toBack = hw < backNear;
@@ -161,7 +165,7 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
             fc[n] = s, fz[n] = hw, fr[n] = c.rank;
             n++;
         }
-        if (opaque && hw > opaqueIz) opaqueIz = hw;
+        if (opaque && (hw > opaqueIz || (hw == opaqueIz && c.rank > opaqueRank))) opaqueIz = hw, opaqueRank = c.rank;
     }
     // the copies came nearest first: reversed, about in order for the insertion sort (as raster.cpp's DrawTile)
     for (int a = 0, b = n - 1; a < b; a++, b--) {
@@ -182,7 +186,7 @@ extern "C" __global__ void FastRaster(const float4* __restrict__ src, int srcPit
     }
     float4 acc = back;
     for (int k = 0; k < n; k++)
-        if (fz[k] >= opaqueIz) acc = Over(fc[k], acc);
+        if (fz[k] > opaqueIz || (fz[k] == opaqueIz && fr[k] >= opaqueRank)) acc = Over(fc[k], acc);
     if (accumMode) {
         float4& a = accum[y * dstPitch + x];
         const float4 w4 = make_float4(acc.x * accumW, acc.y * accumW, acc.z * accumW, acc.w * accumW);

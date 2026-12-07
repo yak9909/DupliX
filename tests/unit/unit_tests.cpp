@@ -1930,6 +1930,38 @@ TEST(raster_matches_reference)
     CHECK(worst <= 1);
 }
 
+// copies on one plane (the same 1 / z at every pixel: DupliX 2's grid), opaque discs with transparent corners, some
+// half transparent: the tiled rasterizer drops what is under an opaque copy by rank (12/08) and must draw what the
+// reference (every fragment composited) draws
+TEST(raster_one_plane_matches_reference)
+{
+    const int sw = 41, sh = 39, w = 160, h = 120;
+    std::vector<Px8> src = MakeSrc8(sw, sh);
+    for (int y = 0; y < sh; y++)
+        for (int x = 0; x < sw; x++) {
+            const double ex = (x - 20.0) / 20.0, ey = (y - 19.0) / 19.0;
+            src[(size_t)y * sw + x].a = ex * ex + ey * ey <= 1 ? 255 : 0;
+        }
+    int worst = 0;
+    for (int variant = 0; variant < 3; variant++) {
+        std::vector<rnd::RasterCopy> copies;
+        for (int i = 0; i < 17 * 17; i++) {
+            const double op = variant == 0 ? 1.0 : (i % 5 == 0 ? 0.5 : 1.0);
+            rnd::RasterCopy c = Copy(op, 0, 1, -(60 + (i % 17 - 8) * 4.0), -(40 + (i / 17 - 8) * 4.0));
+            if (variant == 2) c.depth = (i * 7) % 3;  // a few depth groups: ranks within each
+            copies.push_back(c);
+        }
+        std::vector<Px8> a((size_t)w * h), b((size_t)w * h);
+        rnd::RasterImage s = Img(src, sw, sh, 8), da = Img(a, w, h, 8), db = Img(b, w, h, 8);
+        auto c1 = copies, c2 = copies;
+        rnd::RasterizeCopies(s, c1.data(), (int)c1.size(), 1.0, 1.0, da, 4);
+        rnd::RasterizeCopiesReference(s, c2.data(), (int)c2.size(), 1.0, 1.0, db, 4);
+        worst = std::max(worst, MaxDiff8(a, b, 1.f));
+    }
+    std::printf("  one plane, tiled vs reference: max diff %d (8 bpc units)\n", worst);
+    CHECK(worst <= 1);
+}
+
 TEST(raster_overflow_64)
 {
     // 100 semi-transparent copies on the same pixels, depths interleaved: over the 64-fragment limit
@@ -2051,6 +2083,34 @@ TEST(raster_tiled_speed_report)
         }
         std::printf("raster speed: 1920x1080, 2000 copies of 200x200, opacity %s: tiled %.1f ms\n", opMin < 100 ? "random" : "100%",
                     best);    }
+    // the user's scene (12/08, Duplix2 test.aep): DupliX 2's default grid, 17 x 17 copies 40 px apart of a 413 x 393
+    // picture with transparent corners (an opaque disc), all on one plane (the same 1 / z at every pixel); and the same
+    // copies at slightly different depths (the homography scaled: the same picture, another 1 / z)
+    std::vector<Px8> src3 = MakeSrc8(413, 393);
+    for (int y = 0; y < 393; y++)
+        for (int x = 0; x < 413; x++) {
+            const double ex = (x - 206.0) / 206.0, ey = (y - 196.0) / 196.0;
+            src3[(size_t)y * 413 + x].a = ex * ex + ey * ey <= 1 ? 255 : 0;
+        }
+    rnd::RasterImage s3 = Img(src3, 413, 393, 8);
+    for (int spread = 0; spread < 2; spread++) {
+        std::vector<rnd::RasterCopy> grid;
+        for (int i = 0; i < 289; i++) {
+            rnd::RasterCopy c = Copy(1.0, 0, 1, -(960 - 206 + (i % 17 - 8) * 40.0), -(540 - 196 + (i / 17 - 8) * 40.0));
+            if (spread)
+                for (double& h : c.screenToSrc) h *= 1 + 0.001 * ((i * 7919) % 289);
+            grid.push_back(c);
+        }
+        double best = 1e9;
+        for (int rep = 0; rep < 2; rep++) {
+            auto c = grid;
+            auto t0 = std::chrono::steady_clock::now();
+            rnd::RasterizeCopies(s3, c.data(), (int)c.size(), 1.0, 1.0, d, hw);
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+        }
+        std::printf("raster speed: 1920x1080, a 17x17 grid of 413x393 discs 40 px apart, %s: tiled %.1f ms\n",
+                    spread ? "depths apart" : "one plane", best);
+    }
 }
 
 // ---- hook tests
