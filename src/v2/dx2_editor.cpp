@@ -272,9 +272,8 @@ bool DoWrite(const Write& w)
         if (rs) ss->AEGP_DisposeStream(rs);
     }
     int macrosSet = 0, macroStreams = 0;
-    static const bool noMacroWrite = GetEnvironmentVariableA("DUPLIX2_TEST_NO_MACRO_WRITE", nullptr, 0) > 0;  // tests
     for (const dx5::MacroWrite& m : w.macros) {
-        if (noMacroWrite || eGraph || m.k < 0 || m.k >= dx5::MacroDefFor(m.kind).count) continue;
+        if (eGraph || m.k < 0 || m.k >= dx5::MacroDefFor(m.kind).count) continue;
         const bool triple = dx5::IsMacro3(m.kind);
         const int count = triple ? 3 : 1;
         const double values[] = {m.value3.x, m.value3.y, m.value3.z};
@@ -308,11 +307,8 @@ bool DoWrite(const Write& w)
         auto show = [&](int index) {
             AEGP_StreamRefH s = Stream(effect.get(), index);
             if (!s) return;
-            static const bool noAegpShow = GetEnvironmentVariableA("DUPLIX2_TEST_SHOW_NO_AEGP", nullptr, 0) > 0 ||
-                                           GetEnvironmentVariableA("DUPLIX2_TEST_NO_WRITE_SHOW", nullptr, 0) > 0 ||
-                                           GetEnvironmentVariableA("DUPLIX2_TEST_HIDE_UI_ONLY", nullptr, 0) > 0;  // tests
-            static const bool undoable = GetEnvironmentVariableA("DUPLIX2_TEST_SHOW_UNDOABLE", nullptr, 0) > 0;  // tests
-            if (!noAegpShow && ds && !ds->AEGP_SetDynamicStreamFlag(s, AEGP_DynStreamFlag_HIDDEN, undoable, FALSE)) shown++;
+            // AE twirls the layer open in the Timeline here (12/08, run_dx2_twirl.ps1; the user keeps it so)
+            if (ds && !ds->AEGP_SetDynamicStreamFlag(s, AEGP_DynStreamFlag_HIDDEN, FALSE, FALSE)) shown++;
             ss->AEGP_DisposeStream(s);
         };
         if (usedM) show(P_MACRO_TOPIC);

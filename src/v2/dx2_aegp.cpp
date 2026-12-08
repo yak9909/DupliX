@@ -184,28 +184,21 @@ bool ApplyHidden(PF_InData* in_data, PF_ParamDef* params[], const Streams& st, c
     Suite<AEGP_DynamicStreamSuite4> ds(in_data->pica_basicP, kAEGPDynamicStreamSuite, kAEGPDynamicStreamSuiteVersion4);
     Suite<PF_ParamUtilsSuite3> pu(in_data->pica_basicP, kPFParamUtilsSuite, kPFParamUtilsSuiteVersion3);
     if (!ds) return false;
-    // tests (run_dx2_twirl.ps1): a row shown without one of the two ways, to tell which one twirls a panel open
-    static const bool noUiShow = GetEnvironmentVariableA("DUPLIX2_TEST_SHOW_NO_UI", nullptr, 0) > 0;
-    static const bool noAegpShow = GetEnvironmentVariableA("DUPLIX2_TEST_SHOW_NO_AEGP", nullptr, 0) > 0;
+    // Showing a hidden row through AEGP makes AE twirl the layer open in the Timeline; only AEGP's HIDDEN hides a row
+    // (PF_PUI_INVISIBLE set later does not), and showing it otherwise did not stop the twirl (12/08, run_dx2_twirl.ps1;
+    // the user keeps it so)
     std::vector<int> done;
     for (int i : change) {
-        static const bool uiOnly = GetEnvironmentVariableA("DUPLIX2_TEST_HIDE_UI_ONLY", nullptr, 0) > 0;  // tests: never AEGP
-        const bool skipUi = !want[i] && noUiShow, skipAegp = (!want[i] && noAegpShow) || uiOnly;
-        if (!skipUi && pu && params && params[i] && params[i]->param_type != PF_Param_GROUP_END && i != P_GRAPH) {
+        if (pu && params && params[i] && params[i]->param_type != PF_Param_GROUP_END && i != P_GRAPH) {
             PF_ParamDef d = *params[i];
             if (want[i]) d.ui_flags |= PF_PUI_INVISIBLE;
             else d.ui_flags &= ~PF_PUI_INVISIBLE;
             pu->PF_UpdateParamUI(in_data->effect_ref, i, &d);
             params[i]->ui_flags = d.ui_flags;
         }
-        if (skipAegp) {
-            done.push_back(i);
-            continue;
-        }
         AEGP_StreamRefH s = st.Get(i);
         if (!s) continue;  // a group's end has no stream
-        static const bool undoable = GetEnvironmentVariableA("DUPLIX2_TEST_SHOW_UNDOABLE", nullptr, 0) > 0;  // tests
-        if (!ds->AEGP_SetDynamicStreamFlag(s, AEGP_DynStreamFlag_HIDDEN, undoable, want[i] ? TRUE : FALSE)) done.push_back(i);
+        if (!ds->AEGP_SetDynamicStreamFlag(s, AEGP_DynStreamFlag_HIDDEN, FALSE, want[i] ? TRUE : FALSE)) done.push_back(i);
         st.Dispose(s);
     }
     std::lock_guard<std::mutex> lk(g_mu);

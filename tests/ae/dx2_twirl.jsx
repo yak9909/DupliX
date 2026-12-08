@@ -26,6 +26,26 @@
             s.selected = true;
             var id = app.findMenuCommandId("Effect Controls");
             if (id) app.executeCommand(id);
+        } else if (step == "setup_two") {
+            // two DupliX 2 on one layer and nothing else (both fit in the Effect Controls); B gets the Circle preset
+            app.newProject();
+            var c = app.project.items.addComp("T", 400, 300, 1, 4, 30);
+            var s = c.layers.addSolid([1, 0, 0], "S", 40, 40, 1, 4);
+            var p = s.property("ADBE Effect Parade");
+            p.addProperty("DupliX2").name = "A";
+            p.addProperty("DupliX2").name = "B";
+            c.openInViewer();
+            s.selected = true;
+            var id = app.findMenuCommandId("Effect Controls");
+            if (id) app.executeCommand(id);
+            c.layer("S").property("ADBE Effect Parade").property("B").property("DupliX2-0003").setValue(5);
+        } else if (step == "move_b") {
+            // B first (the top of the Effect Controls), the panel shown again
+            var c = comp(), s = c.layer("S");
+            s.property("ADBE Effect Parade").property("B").moveTo(1);
+            s.selected = true;
+            var id = app.findMenuCommandId("Effect Controls");
+            if (id) app.executeCommand(id);
         } else if (step.indexOf("seed_") == 0) {
             var fx = comp().layer("S").property("ADBE Effect Parade").property(1);
             fx.property("DupliX2-0003").setValue(parseInt(step.substring(5), 10));

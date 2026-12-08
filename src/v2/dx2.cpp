@@ -62,12 +62,12 @@ struct Builder {
         PF_ParamDef d = Def("", PF_Param_GROUP_END);
         Add(d, at);
     }
-    // the macros' sliders come up twirled closed (the user, 12/08: a macro the editor adds must not open anything)
-    static constexpr PF_ParamFlags kClosed = PF_ParamFlag_COLLAPSE_TWIRLY;
     void Slider(int at, const char* name, int vmin, int vmax, int smin, int smax, int dflt, bool supervise = false,
-                PF_ParamFlags more = PF_ParamFlag_NONE)
+                bool closed = false)
     {
-        PF_ParamDef d = Def(name, PF_Param_SLIDER, (PF_ParamFlags)((supervise ? PF_ParamFlag_SUPERVISE : PF_ParamFlag_NONE) | more));
+        PF_ParamDef d = Def(name, PF_Param_SLIDER,
+                            (PF_ParamFlags)((supervise ? PF_ParamFlag_SUPERVISE : PF_ParamFlag_NONE) |
+                                            (closed ? PF_ParamFlag_COLLAPSE_TWIRLY : PF_ParamFlag_NONE)));
         d.u.sd.valid_min = vmin;
         d.u.sd.valid_max = vmax;
         d.u.sd.slider_min = smin;
@@ -87,7 +87,9 @@ struct Builder {
     void Float(int at, const char* name, double vmin, double vmax, double smin, double smax, double dflt,
                PF_ParamUIFlags ui = PF_PUI_NONE)
     {
-        PF_ParamDef d = Def(name, PF_Param_FLOAT_SLIDER, kClosed);  // only the macros are float sliders
+        // the macros' sliders come up twirled closed (the user, 12/08: a macro the editor adds must not open its
+        // slider; set later through PF_UpdateParamUI it was not taken). Only the macros are float sliders
+        PF_ParamDef d = Def(name, PF_Param_FLOAT_SLIDER, PF_ParamFlag_COLLAPSE_TWIRLY);
         d.ui_flags = ui;
         d.u.fs_d.valid_min = (PF_FpShort)vmin;
         d.u.fs_d.valid_max = (PF_FpShort)vmax;
@@ -229,7 +231,7 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "I%d", k + 1);
-        b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k), false, Builder::kClosed);
+        b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k), false, true);
     }
     b.End(P_INT_TOPIC_END);
     // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's

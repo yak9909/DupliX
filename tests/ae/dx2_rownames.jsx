@@ -72,10 +72,25 @@
             app.executeCommand(16);  // Undo: A is back
             openEcw(c3);
             log("edit ok");
+        } else if (step === "top") {
+            // B2 is first now: the Effect Controls shown afresh from the top (another layer's, then S's). AE scrolls
+            // them to what an undo brings back (A); with the macros' sliders closed nothing else brought B2's rows
+            // into the short panel of the test's AE (12/08)
+            var c4 = comp();
+            for (var i4 = 1; i4 <= c4.numLayers; i4++) c4.layer(i4).selected = false;
+            c4.layer("E0").selected = true;
+            var id4 = app.findMenuCommandId("Effect Controls");
+            if (id4) app.executeCommand(id4);
+            openEcw(c4);
+            log("top ok");
         } else if (step === "rename") {
             // A's graph changes while the Effect Controls stay open (the test script: Circle on seed 6): its rows
             // must be drawn again with the new names
-            comp().layer("S").property("ADBE Effect Parade").property("A").property("Random Seed").setValue(6);
+            // A first and the panel shown again, so A's rows are in the test AE's short panel (top: 12/08)
+            var c5 = comp();
+            c5.layer("S").property("ADBE Effect Parade").property("A").moveTo(1);
+            openEcw(c5);
+            c5.layer("S").property("ADBE Effect Parade").property("A").property("Random Seed").setValue(6);
             log("rename ok");
         } else if (step === "final") {
             exprs("final");

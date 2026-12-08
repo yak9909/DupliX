@@ -50,6 +50,8 @@ try {
     Start-Sleep -Seconds $WaitSec
     Send-Step "edit" 60
     Start-Sleep -Seconds $WaitSec
+    Send-Step "top" 60
+    Start-Sleep -Seconds $WaitSec
     Send-Step "rename" 60
     Start-Sleep -Seconds ($WaitSec + 3)  # the preset is written 1.5 s later, when AE is idle
     Send-Step "final" 60
