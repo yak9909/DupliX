@@ -14,6 +14,7 @@
 #include <intrin.h>
 
 #include <atomic>
+#include <map>
 #include <mutex>
 #include <set>
 #include <string>
@@ -62,9 +63,46 @@ size_t CopyText(const wchar_t* s, size_t len, wchar_t* out, size_t cap)
     return n;
 }
 
+// DUPLIX2_TEXT_PROBE=2 (tests, run_dx2_twirl.ps1): every text laid out is counted by the panel that lays it out (the
+// Timeline: Properties Palette.aex on the stack; the Effect Controls: AfterFXLib.dll without it), and TextProbeFlush
+// logs the counts and starts again. Which rows a panel draws between two flushes shows what it has twirled open.
+bool g_count = false;
+std::map<std::pair<std::string, std::wstring>, int>* g_counts = nullptr;
+
+const char* PanelOnStack()
+{
+    void* frames[40] = {};
+    const USHORT got = RtlCaptureStackBackTrace(2, 40, frames, nullptr);
+    bool fx = false;
+    for (USHORT i = 0; i < got; i++) {
+        HMODULE mod = nullptr;
+        char path[MAX_PATH];
+        if (!GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                                (LPCSTR)frames[i], &mod) ||
+            !mod || !GetModuleFileNameA(mod, path, MAX_PATH))
+            continue;
+        const char* b = strrchr(path, '\\');
+        b = b ? b + 1 : path;
+        if (!_stricmp(b, "Properties Palette.aex")) return "timeline";
+        fx |= !_stricmp(b, "AfterFXLib.dll");
+    }
+    return fx ? "afterfxlib" : "other";
+}
+
+void Count(const wchar_t* s, size_t len)
+{
+    wchar_t buf[200];
+    const size_t n = CopyText(s, len, buf, 200);
+    if (!n) return;
+    const char* panel = PanelOnStack();
+    std::lock_guard<std::mutex> lk(g_seenLock);
+    if (g_counts) (*g_counts)[{panel, std::wstring(buf, n)}]++;
+}
+
 void Note(const char* from, const wchar_t* s, size_t len)
 {
     if (!s || !g_on.load(std::memory_order_relaxed)) return;
+    if (g_count) return;  // counted in HookLayout instead
     wchar_t buf[200];
     const size_t n = CopyText(s, len, buf, 200);
     if (!n) return;
@@ -133,7 +171,11 @@ HRESULT STDMETHODCALLTYPE HookLayout(IDWriteFactory* f, const WCHAR* s, UINT32 l
                                      IDWriteTextLayout** out)
 {
     Note("DWrite CreateTextLayout", s, len);
-    NoteStack(s, len);
+    if (g_count) {
+        if (s && g_on.load(std::memory_order_relaxed)) Count(s, len);
+    } else {
+        NoteStack(s, len);
+    }
     return ((LayoutFn)g_layout.original)(f, s, len, fmt, w, h, out);
 }
 
@@ -195,8 +237,9 @@ void Remove(Slot& s)
 void InstallTextProbe()
 {
     char v[4] = {};
-    if (GetEnvironmentVariableA("DUPLIX2_TEXT_PROBE", v, sizeof(v)) != 1 || v[0] != '1' || g_on) return;
+    if (GetEnvironmentVariableA("DUPLIX2_TEXT_PROBE", v, sizeof(v)) != 1 || (v[0] != '1' && v[0] != '2') || g_on) return;
     g_seen = new std::set<std::wstring>();
+    if (v[0] == '2') g_count = true, g_counts = new std::map<std::pair<std::string, std::wstring>, int>();
     g_on = true;
     const HMODULE fx = GetModuleHandleA("AfterFXLib.dll");
     const bool ds = fx && Install(g_drawString, FindImport(fx, "dvaui.dll", kDrawStringName), (void*)&HookDrawString);
@@ -212,6 +255,24 @@ void InstallTextProbe()
 }
 
 bool TextProbeOn() { return g_on.load(std::memory_order_relaxed); }
+
+void TextProbeFlush(const char* label)
+{
+    if (!g_count || !g_on) return;
+    std::map<std::pair<std::string, std::wstring>, int> c;
+    {
+        std::lock_guard<std::mutex> lk(g_seenLock);
+        if (g_counts) c.swap(*g_counts);
+    }
+    Log("text count: == %s (%zu texts)", label, c.size());
+    for (const auto& e : c) {
+        char u8[800];
+        const int m = WideCharToMultiByte(CP_UTF8, 0, e.first.second.c_str(), (int)e.first.second.size(), u8, sizeof(u8) - 1,
+                                          nullptr, nullptr);
+        u8[m > 0 ? m : 0] = 0;
+        Log("text count: %s [%s] x%d", e.first.first.c_str(), u8, e.second);
+    }
+}
 
 void RemoveTextProbe()
 {

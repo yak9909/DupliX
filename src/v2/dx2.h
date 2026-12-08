@@ -140,6 +140,7 @@ constexpr int kOverviewHeight = 132;
 void InstallTextProbe();
 void RemoveTextProbe();
 bool TextProbeOn();
+void TextProbeFlush(const char* label);  // DUPLIX2_TEXT_PROBE=2: the texts counted per panel since the last, logged
 
 // ---- the macros' names on their rows in the Effect Controls (dx2_rowname.cpp): GLOBAL_SETUP / GLOBAL_SETDOWN;
 // each instance registers its macros' names from UI commands (true: they changed, the rows must be drawn again) and

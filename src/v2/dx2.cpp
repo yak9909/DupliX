@@ -62,11 +62,12 @@ struct Builder {
         PF_ParamDef d = Def("", PF_Param_GROUP_END);
         Add(d, at);
     }
+    // the macros' sliders come up twirled closed (the user, 12/08: a macro the editor adds must not open anything)
+    static constexpr PF_ParamFlags kClosed = PF_ParamFlag_COLLAPSE_TWIRLY;
     void Slider(int at, const char* name, int vmin, int vmax, int smin, int smax, int dflt, bool supervise = false,
-                PF_ParamUIFlags ui = PF_PUI_NONE)
+                PF_ParamFlags more = PF_ParamFlag_NONE)
     {
-        PF_ParamDef d = Def(name, PF_Param_SLIDER, supervise ? PF_ParamFlag_SUPERVISE : PF_ParamFlag_NONE);
-        d.ui_flags = ui;
+        PF_ParamDef d = Def(name, PF_Param_SLIDER, (PF_ParamFlags)((supervise ? PF_ParamFlag_SUPERVISE : PF_ParamFlag_NONE) | more));
         d.u.sd.valid_min = vmin;
         d.u.sd.valid_max = vmax;
         d.u.sd.slider_min = smin;
@@ -86,7 +87,7 @@ struct Builder {
     void Float(int at, const char* name, double vmin, double vmax, double smin, double smax, double dflt,
                PF_ParamUIFlags ui = PF_PUI_NONE)
     {
-        PF_ParamDef d = Def(name, PF_Param_FLOAT_SLIDER);
+        PF_ParamDef d = Def(name, PF_Param_FLOAT_SLIDER, kClosed);  // only the macros are float sliders
         d.ui_flags = ui;
         d.u.fs_d.valid_min = (PF_FpShort)vmin;
         d.u.fs_d.valid_max = (PF_FpShort)vmax;
@@ -228,7 +229,7 @@ PF_Err ParamsSetup(PF_InData* in_data, PF_OutData* out_data)
     b.Topic(P_INT_TOPIC, "Int Macros", false);
     for (int k = 0; k < kIntMacros; k++) {
         snprintf(nm, sizeof(nm), "I%d", k + 1);
-        b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k));
+        b.Slider(IntParam(k), nm, -1000000, 1000000, 0, 100, (int)dx5::IntMacroDefault(k), false, Builder::kClosed);
     }
     b.End(P_INT_TOPIC_END);
     // the editor's writes count up here: a change of this number makes AE draw the frame again (the graph data's
@@ -332,6 +333,11 @@ extern "C" DllExport PF_Err EffectMain(PF_Cmd cmd, PF_InData* in_data, PF_OutDat
             if (UpdateParamsUI(in_data, params)) out_data->out_flags |= PF_OutFlag_REFRESH_UI;
             break;
         case PF_Cmd_USER_CHANGED_PARAM:
+            if (((PF_UserChangedParamExtra*)extra)->param_index == P_SEED && params && params[P_SEED]) {
+                char label[32];
+                snprintf(label, sizeof(label), "seed %d", (int)params[P_SEED]->u.sd.value);
+                TextProbeFlush(label);  // tests (DUPLIX2_TEXT_PROBE=2): what each panel drew before this seed
+            }
             MaybeRunTestScript(in_data, ((PF_UserChangedParamExtra*)extra)->param_index,
                                params && params[P_SEED] ? params[P_SEED]->u.sd.value : 0);
             MaybeTestRename(in_data, params, ((PF_UserChangedParamExtra*)extra)->param_index,
