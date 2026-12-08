@@ -22,9 +22,16 @@ $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_live_script.txt"
 $env:DUPLIX2_IDLE_LOG = "1"
 $ae = Start-AeHidden -Exe $exe -Arguments ""
 Remove-Item env:DUPLIX_LOG, env:DUPLIX2_DUMP, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX2_IDLE_LOG -ErrorAction SilentlyContinue
+# the plugin writes dump.txt at each PreRender: a line added just then found it in use (12/08): tried again
+function Add-Mark([string]$line) {
+    for ($r = 0; $r -lt 50; $r++) {
+        try { Add-Content (Join-Path $out "dump.txt") $line -ErrorAction Stop; return } catch { Start-Sleep -Milliseconds 20 }
+    }
+    throw "dump.txt stayed in use"
+}
 function Send-Step([string]$step, [int]$sec) {
     Set-Content -Encoding utf8NoBOM (Join-Path $out "step.txt") $step
-    Add-Content (Join-Path $out "dump.txt") "== step $step"
+    Add-Mark "== step $step"
     $null = Send-AeScript -Ae $ae -Exe $exe -Jsx $jsx -Done (Join-Path $out "step_done_$step.txt") -TimeoutSec $sec
 }
 try {
@@ -37,7 +44,7 @@ try {
     Start-Sleep -Seconds 3
     Send-Step "setup" 60
     # nobody asks for a frame now: a PreRender here is the comp viewer drawing the edit by itself
-    Add-Content (Join-Path $out "dump.txt") "== step viewer"
+    Add-Mark "== step viewer"
     Start-Sleep -Seconds $WaitSec  # the idle hook writes the edit meanwhile
     Send-Step "edited" 60
     Start-Sleep -Seconds 2
