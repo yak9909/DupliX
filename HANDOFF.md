@@ -1,8 +1,19 @@
-# 引き継ぎメモ（最新: 2026-12-10、設計書を新しい決定に書き直した。利用者の確認待ち）
+# 引き継ぎメモ（最新: 2026-12-10 9 時前、設計書は承認済み。次は計画 E を書く）
 
 ## 再開の手順
 
-### いまの状態（12/10、設計書を書き直した。利用者の確認待ち）
+### いまの状態（12/10 9 時前、5 時間枠 75% で止めた）
+
+- **利用者が設計書と下の 5 つの問いを全部承認した（12/10、「よいと思います」）。** 承認の記録は `afa7179`（D46 の見出し、02・04 の筆者の印を外した）。
+- **次の 1 手: 計画 E を書く（writing-plans）→ 確認を待たずに Subagent-driven（実装は Codex、レビューは Opus）。** 利用者は離席中で、選択肢を出しても答えられない。利用者の判断が要らない作業は全部進めてよい。
+- **方式（助言役と決めた。計画に書く）:** 新しい核を `src/dxg6/` に並べて作る（案 2）。名前空間は `dx5` のまま（切り替えで include を直すだけにする）。新しい核を作っている間は `src/dxg5`・`src/v2` を触らない（Global Constraints に書く）。計画は境目で 3 本に分ける:
+  - **E（今書く）:** 新しい核。グラフと保存、コードの読み書き（`;`・`=>`・`@`・`@{ }`・`layer[k]`・`this`・`map(level:, …)`・`iterate(count:, …)`）、木と評価（葉の Layer の値・数で指す階層・map の掛け方・同じ式は同じ結果・key ＝ 関数名 ＋ seed）、組み込みのグループ。試験は新しい `dxg6_test` だけ。最初のタスクで `tools/build.ps1` に `-Target dxg6`、`tests/dxg6/dxg6_test.vcxproj`（dxg5_test と同じ形で `..\..\src\dxg6\*.cpp`）、台帳 `.superpowers/sdd/2026-12-10-core-e/` と `implementer-contract.md` を作る。決定で変わらない値の試験（ID の式の固定値・変換の分け方・配置の位置・`groupsByDefinition` の一致）を持ち越す。
+  - **F（E の後）:** 核の中の編集のモデル（RackModel・edit・nodeops・viewparts）を新しい核の上に。UI なしで試験。
+  - **G（F の後）:** AE（render・arb）とエディターの描画を一度に切り替え、AE の試験を回して dxg5 を消す。
+- **調べたこと（計画に使う）:** 共有できそうなのは `value.h`・`xform.h`（依存なし）と `dx5_value.cpp`・`dx5_xform.cpp`・`dx5_lex.cpp`（字句は `@`・`;`・`=>` を足す要あり）くらい。`geometry.h` は `source`（`kSourceUnset`・`IsOrderedAttr`）と文字列の階層（level・aliases・levelSets）を持つので新しく書く。dxg5 の外で核を使うのは `src/v2/dx2_editor_win.cpp`（約 6,000 行、CRLF）・`dx2_render.cpp`・`dx2_editor.cpp`・`dx2_arb.cpp`・`dx2.h`・`dx2_params.h`。Node は key・salt・level（文字列）・from・space・body（Set Block）を持つ。グループの本体は param / param_geo / group_output のノードを持つグラフ（map・iterate・merge のレーンの中身にも使える）。
+- 利用枠の見張り: 5 時間枠は 75% で止める（利用者が 12/10 に設定）。週間枠は 95%。
+
+### 前の状態（12/10、設計書を書き直した）
 
 - **設計書 `docs/design/DupliX2.md` と `DupliX2/01〜09`・`decisions.md` を、12/08〜12/10 の決定（E 案・map の C・葉は Layer の値・階層は数・key ＝ 関数名 ＋ seed など）に書き直した（`c9af56a..0b60d68`）。** 02・03・04・05・08 は丸ごと書き直し、01・06・07・09・マスターは部分の直し。決定の一覧は decisions の D40〜D46（D46 は筆者の判断の一覧、D40 の上に予定になかった新しい仕組みの一覧）。
   - 正本にした決定の一覧: `.superpowers/design-merge/jogensha-decisions-2026-12-09.html` の「決まったこと」。レビュー役の `reviewer-e-map-2026-12-09.md` は道しるべとしてだけ使った（C-2・C-3 と「値は式を 2 回」は決定で覆ったので写していない）。
