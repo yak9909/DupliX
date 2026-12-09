@@ -77,7 +77,7 @@
 | `opacity` | Float | 0〜1 |
 | `pick` | Int | 中の候補のどれを使うか（02 の「pick」）。なしのときに読むと −1。`@{ }` では書けない |
 | `L`・`conv` | 3×3・Xform | エントリの変換（読むだけ。02 の「変換の持ち方」） |
-| `world.position`・`world.rotation`・`world.scale` | | 経路の積から作る、レイヤーの座標の値 |
+| `@world.position`・`@world.rotation`・`@world.scale` | | 経路の積から作る、レイヤーの座標の値 |
 | `visible` | Bool | 描くか |
 | `weight` | Float | 効き目 |
 | `t_i` | Float | 開始時刻（秒。04 の「Emitter」） |

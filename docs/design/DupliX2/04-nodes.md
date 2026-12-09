@@ -130,7 +130,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 
 **筆者の判断**
 
-- `pick(値: Int の Field = 0, selection: Bool の Field = true)`。上流でいちばん近い候補の merge の結果を中身に持つエントリの、属性 `pick` を書く（02）。
+- `pick(値: Int の Field = 0, selection: Bool の Field = true)`。上流でいちばん近い候補の merge（`|>` の左から受け取らない merge）の結果を中身に持つエントリの、属性 `pick` を書く（02）。
 - 表示名は Set Pick（読む側の入力のノード Pick と、追加のメニューで見分けるため）。ラックでは Pick Layer（08）。
 - 番号の作り方: Sequence（Index Table: 回数の表を展開した番号の列、Start at copy）、Random（Weighted Random: Chance と Seed、rendezvous hashing）、Input（任意の Int の Field）。
 - **Index Table:** 欄 Index（書かなければコピーの番号）・Offset。出力は `表[(Index + Offset) mod 表の長さ]`。
@@ -169,7 +169,7 @@ merge(layer[0], layer[1])
 ## 番号の付け方（`order:`）
 
 - 番号の付け方 `order:` は map と Sort が持つ（原文 374・386 行。02 の「map」）。map の `order:` は中で読む `@index` の付け方を変え、並びは変えない。Sort の `order:` は並びを変える。
-- Stagger・Cascade などは順番の欄を持たず、`@index` を読む。順番を変えるときは map に入れて `order:` を書く（`map(stagger(…), order: -@index)`）。
+- Stagger・Cascade などは順番の欄を持たず、`@index` を読む。順番を変えるときは map に入れて `order:` を書く（`map(order: -@index, stagger(…))`）。
 - ラックの map・Sort の Order の欄は、`order:` の決まった形を選ぶもの。**筆者の判断**
 
 | Order | `order:` |

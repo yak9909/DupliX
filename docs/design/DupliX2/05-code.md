@@ -24,11 +24,11 @@ ring(count: i1)
 | `名前 = 式;` | Expression ノード（下の「Expression ノード」） |
 | `f(a: 1, b: 2)` | ユニット・ノード `f`。位置の引数は欄の定義の順 |
 | `a \|> f(…)` | `f(a, …)`（02 の「`\|>` と合成」） |
-| `@{ @x = 式; @y = 式 }` | Set Attributes（03）。Selection は `set_attr(@{ … }, selection: 式)` |
+| `@{ @x = 式; @y = 式 }` | Set Attributes（03）。Selection は `set_attr(selection: 式, @{ … })` |
 | `@名前` | 属性を読む（02 の「Field の中の名前」） |
 | `layer`・`layer[k]` | Layer の値（02 の「G の形」） |
 | `merge(…)`・`ident`・`place(t)` | 02 の「merge」「配置」 |
-| `map(…, level: k, order: 式)`・`iterate(…, count: n)` | 02 の「map」「iterate」 |
+| `map(level: k, order: 式, …)`・`iterate(count: n, …)` | 02 の「map」「iterate」 |
 | `this` | 受け取った並び全体（02 の「map」） |
 | `a + b * sin(x)` など、演算子を使った式 | 欄の値（ノードにならない） |
 | `math_add(a, b)`・`math_sin(x)` など、演算子ごとの名前で呼ぶ形 | 演算のノード（04） |
@@ -36,6 +36,7 @@ ring(count: i1)
 | `c ? a : b` | Switch |
 | `// …`・`/* … */` | 注記（下の「ノードとコードの片方だけにある情報」） |
 
+- 中に鎖を持つユニット（map・iterate・set_attr）は、名前の引数を先に書き、中の鎖や `@{ }` を最後の引数に書く（原文 279 行の `map(level: 2, e => e)`）。
 - 欄の中に直接書いた式は、その欄の値で、ノードにならない（原文 397〜398 行の Expression ノードは名前を付けた式だけ）。
 - 引数の型が合わないとき、構造の入力に Field を渡したとき、輪になるとき（`a = b + 1; b = a * 2;`）、描く本体がないか 2 つあるときは、読み取りが行と列を付けて拒む。グラフは変えない。
 - 文の名前は 1 つのコードの中で 1 回だけ定義できる。組み込みのグループ・基本のノードと同じ名前は誤り。
