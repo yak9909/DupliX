@@ -3,6 +3,12 @@
 - ここにある commit の番号のうち、2026-12-02 夜以降のものは、12/03 の履歴の書き換えで変わっている。
 - 今の状態は HANDOFF.md を見ること。
 
+## 再開の手順の過去の節 12/10（助言者の思想の論点は全部決まった。次は設計書）
+
+- **論点の図解 `.superpowers/design-merge/jogensha-decisions-2026-12-09.html`（git の対象外）の「決まったこと」の表が、決定の一覧の正本。** 選んでほしいことは残っていない。おまかせは 5・9・13・19（答えなし＝おすすめのまま）。
+  - 12/10 の決定: 1・10・11・7（葉の中身は Layer の値）・20（入れ子のラック）・23〜27・15＝A（候補を merge で束ねて pick）・22＝C（原文の型で分ける）・22-1＝A・22-2＝A・28＝A・29＝A・14・25＝B。
+- 次の 1 手は設計書を書く（docs/design/DupliX2/ の 01〜09 と decisions）。直し先はレビュー役の一覧 `.superpowers/design-merge/reviewer-e-map-2026-12-09.md` の末尾。→ 12/10 に書いた（HANDOFF の冒頭）。
+
 ## 再開の手順の過去の節 12/10 の経過（利用者「週間枠の止めは気にせず進めて」）
 
 - 生成は前のセッションのスクラッチパッド `C:\Users\yakuruto\AppData\Local\Temp\claude\s\831868700262\scratchpad\`（`new_tpl.html`・`gen_new.py`・図は `words_fig.py` → `words_figs.py.out`。直す前の写し `decisions_backup_1210a.html`）。
