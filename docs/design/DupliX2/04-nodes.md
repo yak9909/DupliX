@@ -160,8 +160,6 @@ merge(layer[0], layer[1])
 
 ### Set Layer
 
-**筆者の判断**
-
 - `set_layer(値: Int の Field)` は、扱う階層の各エントリの下の葉の Layer の値を書き換える（−1 ＝ `layer`、0〜7 ＝ `layer[0]`〜`layer[7]`）。書き換えるエントリより内側は、その階層まで展開する。
 - ラックの Set Layer は、これに `index_table`（In sequence）か `index_table(…, index: weighted_random(…, rows: …))`（Random）をつないだ決まった形。空の欄のレイヤーの重みは上の「候補」と同じ。
 - ラックで使う所は 08（merge のレーンの中）。

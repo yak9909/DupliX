@@ -261,7 +261,7 @@
 - 27: 貼り付けたノードは元と同じ乱数になり、重なる（09 の「貼り付けで key を新しく付ける」を置き換え）。
 - Orbit の B 案（12/08）: Rotate はジオメトリ全体を回し、各コピーをその場で回すときは map に入れる。これで D38 の Pivot（Each Copy / Origin）は要らなくなり、外した（外したのは**筆者の判断**。Each Copy ＝ map の中、Origin ＝ map の外）。
 
-## D46. 決定の間を埋めたもの（2026-12-10、筆者の判断）
+## D46. 決定の間を埋めたもの（2026-12-10、筆者の判断。下の 5 つ（source と Set Layer・Set Attributes 1 つ・`pick` の書く先・配置の欄・D45 の Pivot）は利用者が 12/10 に承認）
 
 - 属性 `source` と Set Source をなくした。どのレイヤーを描くかは葉の Layer の値で決まり、Set Layer は葉の Layer の値を書き換えるユニット（`set_layer`）にした（04）。
 - Set Position などの属性ごとのノードと Store をなくし、Set Attributes 1 つにした（原文 295 行。6 の決定から）。
