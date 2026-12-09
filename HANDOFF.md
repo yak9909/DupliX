@@ -2,6 +2,11 @@
 
 ## 再開の手順
 
+### 12/10 の経過（利用者「週間枠の止めは気にせず進めて」）
+
+- 生成は前のセッションのスクラッチパッド `C:\Users\yakuruto\AppData\Local\Temp\claude\s\831868700262\scratchpad\`（`new_tpl.html`・`gen_new.py`・図は `words_fig.py` → `words_figs.py.out`。直す前の写し `decisions_backup_1210a.html`）。
+- 済み: (1) 答えを「決まったこと」へ移し、その枠を外した (2) merge・place・ident の解説 `#words`（`#w-merge`・`#w-ident`・`#w-place`）とリンク。残り: (3) 15 の枠 `#q15` (4) 22 の確かめた結果と 29 の枠 `#q29` (5) 28 の書き直し（図 `q28A`・`q28B` は生成済み）→ 撮影 → 利用者に 22 の返事。
+
 ### いまの状態（12/09 夜、図解を刷新した）
 
 - **利用者「複雑で見づらい。どこからどこまでが何番目かわからない。刷新して」→ 新しい 1 枚 `.superpowers/design-merge/jogensha-decisions-2026-12-09.html` を作った**（撮影で確認、1100px と 500px）。旧版 `jogensha-21-explainer-2026-12-08.html` は経緯の資料として残し、今後は新しいほうを直す。生成はスクラッチパッドの `new_tpl.html`・`gen_new.py`（CSS と図は旧版から取る。消えうる。消えたら HTML を直接直す）。
