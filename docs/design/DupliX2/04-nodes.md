@@ -82,7 +82,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 | 分類 | ノード |
 |---|---|
 | ジオメトリを作る | Points（数だけ作る。位置は原点）・Ident、Path（AE のマスクを読む）、Mask Vertices、Layer Alpha、Polyhedron（表を引く）、Scatter（偏りの少ない乱数の列） |
-| 要素を書き換える | Set Attributes（`@{ }`）・`pick`（Set Pick）・Set Layer・Set Weight |
+| 要素を書き換える | Set Attributes（`@{ }`）・`pick`（Set Pick）・Set Layer |
 | 並びを変える | Merge、Place、Flatten、Delete、Sort・Shuffle、Morph・Pair・Move To Target |
 | 中に鎖を持つ | Map、Iterate（02） |
 | 配置 | Repeat（`repeat(count, step: Xform, offset:)`）、Along（パスに沿って配る） |
