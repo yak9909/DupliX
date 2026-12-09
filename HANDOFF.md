@@ -5,7 +5,9 @@
 ### 12/10 の経過（利用者「週間枠の止めは気にせず進めて」）
 
 - 生成は前のセッションのスクラッチパッド `C:\Users\yakuruto\AppData\Local\Temp\claude\s\831868700262\scratchpad\`（`new_tpl.html`・`gen_new.py`・図は `words_fig.py` → `words_figs.py.out`。直す前の写し `decisions_backup_1210a.html`）。
-- 済み: (1) 答えを「決まったこと」へ移し、その枠を外した (2) merge・place・ident の解説 `#words`（`#w-merge`・`#w-ident`・`#w-place`）とリンク。残り: (3) 15 の枠 `#q15` (4) 22 の確かめた結果と 29 の枠 `#q29` (5) 28 の書き直し（図 `q28A`・`q28B` は生成済み）→ 撮影 → 利用者に 22 の返事。
+- **済み（撮影で確認、1100・500px）:** (1) 答えを「決まったこと」へ移し、その枠を外した (2) merge・place・ident の解説 `#words`（`#w-merge`・`#w-ident`・`#w-place`）とリンク (3) 15 の枠 `#q15`（A 候補を束ねて pick＝Claude のおすすめ／B 中身の Layer の値を `@layer` で書き換える）(4) 22 に「C を確かめた結果」5 点（@index の決まりの案・this などは並び全体・Sort/Shuffle は知らせる・29 へ・7＝B で原文 239 がそのまま成り立つ）と 29 の枠 `#q29`（A コードは今のまま＋ラックの見出し＋変わったら知らせる＝Claude のおすすめ／B コードに印 `map(inside: …)`）(5) 28 を図付きで書き直し（A 中身＝レビュー役のおすすめ／B 要素／C 誤り）。おまかせの 15 の行は外した。lint・calques 済み。生成は `python gen_new.py`（スクラッチパッド、上のパス）、撮影は `shoot_new.py`。
+- **利用者の答え待ち:** 15（A/B）、22（確かめた結果を踏まえて C でよいか。1〜3 の決まりの案も）、29（A/B）、28（A〜C）。
+- **次の 1 手:** 答えを「決まったこと」へ移す → 全部決まったら設計書（docs/design/DupliX2/ と decisions。直し先は `reviewer-e-map-2026-12-09.md` の末尾と下の「設計書を書くときに足すこと」。22 の決まりの案・this・Sort/Shuffle・15・29・28 も入れる）→ writing-plans。
 
 ### いまの状態（12/09 夜、図解を刷新した）
 
