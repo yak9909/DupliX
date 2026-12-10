@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <memory>
 #include <set>
 
@@ -23,6 +24,7 @@ struct FormulaSockets {
     Diag error;
     std::string name;
     std::vector<std::string> inputs, outputs;
+    bool tuple = false;  // `name = (x: e, y: e)`
 };
 
 FormulaSockets ReadFormula(const Graph& g, uint32_t self, const std::string& text)
@@ -48,10 +50,11 @@ FormulaSockets ReadFormula(const Graph& g, uint32_t self, const std::string& tex
         for (const auto& a : x.named) walk(*a.second);
     };
     walk(*st.value);
-    if (st.value->kind == Expr::Tuple)
+    s.tuple = st.value->kind == Expr::Tuple;
+    if (s.tuple)
         for (const auto& part : st.value->named) s.outputs.push_back(part.first);
     else
-        s.outputs.push_back("value");
+        s.outputs.push_back(st.name);  // one output, named as the statement (OutputsOf)
     s.ok = true;
     return s;
 }
@@ -75,6 +78,259 @@ uint32_t FindOrphanMacroNode(const Graph& g, const Node& expr, MacroKind kind, i
     return nearest;
 }
 
+// ---- fields: what varies per element (design 03) ----
+
+bool IsFieldValue(const Graph& g, const Node& n, int output, int depth);
+
+bool FormulaIsField(const Graph& g, const Node* self, const Expr& e, int depth);
+
+// the value an input gives: its wire (when it counts), its components' wires, or its formula
+bool InputIsField(const Graph& g, const Node& n, int k, int depth)
+{
+    const InputSlot& s = n.inputs[k];
+    if (s.link.from && LinkActive(g, n, k))
+        if (const Node* from = g.Find(s.link.from); from && IsFieldValue(g, *from, s.link.output, depth + 1)) return true;
+    for (const Link& part : s.part)
+        if (part.from)
+            if (const Node* from = g.Find(part.from); from && IsFieldValue(g, *from, part.output, depth + 1)) return true;
+    if (!s.link.from && !s.expr.empty()) {
+        std::unique_ptr<Expr> e;
+        Diag d;
+        if (ParseExpr(s.expr, &e, &d) && FormulaIsField(g, nullptr, *e, depth + 1)) return true;
+    }
+    return false;
+}
+
+const Node* ExprNamed(const Graph& g, const std::string& name)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == "expr" && ExprName(n) == name) return &n;
+    return nullptr;
+}
+
+// as the reader's IsField (dx6_read.cpp), with an Expression's inputs and the graph's value statements
+bool FormulaIsField(const Graph& g, const Node* self, const Expr& e, int depth)
+{
+    if (depth > 256) return false;
+    switch (e.kind) {
+    case Expr::Attr: return e.text != "count" && e.text != "iteration";
+    case Expr::Name: {
+        if (self)
+            for (int k = 0; k < (int)self->inputs.size(); k++)
+                if (self->inputs[k].name == e.text) return InputIsField(g, *self, k, depth);
+        const Node* v = ExprNamed(g, e.text);
+        return v && v != self && IsFieldValue(g, *v, 0, depth + 1);
+    }
+    case Expr::Call:
+        if (e.text == "random" || e.text == "rank" || e.text == "accumulate" || e.text == "index_table" ||
+            e.text == "weighted_random")
+            return true;
+        if (e.text == "bounds" || e.text == "reduce") return false;
+        if (e.text == "at") return e.args.size() >= 2 && FormulaIsField(g, self, *e.args[1], depth + 1);
+        if (const NodeDef* d = DefFor(g, e.text); d && !d->outputs.empty() && d->outputs[0].type == Type::Geometry)
+            return false;
+        break;
+    default: break;
+    }
+    for (const auto& a : e.args)
+        if (FormulaIsField(g, self, *a, depth + 1)) return true;
+    for (const auto& a : e.named)
+        if (FormulaIsField(g, self, *a.second, depth + 1)) return true;
+    return false;
+}
+
+// a pure function of its inputs: a field when a used input is
+bool IsPureFunction(const std::string& t)
+{
+    return IsMathFamily(t) || t == "affine" || t == "decompose" || t == "combine_xyz" || t == "separate_xyz";
+}
+
+bool IsFieldValue(const Graph& g, const Node& n, int output, int depth)
+{
+    if (depth > 256) return false;
+    const std::string& t = n.type;
+    if (t == "expr") {
+        Program p;
+        Diag d;
+        if (!ParseProgram(n.text + ";", &p, &d) || p.stmts.size() != 1 || !p.stmts[0].value) return false;
+        const Expr& v = *p.stmts[0].value;
+        if (v.kind == Expr::Tuple)
+            return output >= 0 && output < (int)v.named.size() && FormulaIsField(g, &n, *v.named[output].second, depth + 1);
+        return FormulaIsField(g, &n, v, depth + 1);
+    }
+    if (t == "attr") return n.text != "count" && n.text != "iteration";
+    if (t == "random" || t == "rank" || t == "accumulate" || t == "index_table" || t == "weighted_random") return true;
+    if (t == "param") return true;  // a group's parameter: the body cannot know what the call gives (F3)
+    if (t == "at") {
+        const InputSlot* s = n.In("index");
+        return s && InputIsField(g, n, (int)(s - n.inputs.data()), depth);
+    }
+    if (!IsPureFunction(t)) return false;  // single values (time, macros, bounds, reduce, ...) and geometry
+    for (int k = 0; k < (int)n.inputs.size(); k++)
+        if (InputVisible(g, n, k) && InputIsField(g, n, k, depth)) return true;
+    return false;
+}
+
+// does a field coming into this input make the node's outputs fields?
+bool Propagates(const Graph& g, const Node& n, const std::string& input)
+{
+    if (n.type == "expr") return n.In(input) != nullptr;
+    if (n.type == "at") return input == "index";
+    (void)g;
+    return IsPureFunction(n.type);
+}
+
+bool RequiresSingleValue(const InputDef* d) { return d && (d->structural || !d->field); }
+
+// following the outputs that would become fields (also into vector components): the first input that takes single
+// values, as "grid.count_x cannot vary per element (through math)"; "" none. outputMap: a formula's outputs that stay.
+std::string DownstreamFieldRefusal(const Graph& g, const Node& through, const std::vector<int>* outputMap = nullptr)
+{
+    std::vector<uint32_t> pending = {through.id};
+    std::set<uint32_t> seen = {through.id};
+    while (!pending.empty()) {
+        const uint32_t from = pending.back();
+        pending.pop_back();
+        const auto feeds = [&](const Link& link) {
+            if (link.from != from) return false;
+            return !outputMap || from != through.id ||
+                   (link.output >= 0 && link.output < (int)outputMap->size() && (*outputMap)[link.output] >= 0);
+        };
+        for (const Node& n : g.nodes) {
+            for (int k = 0; k < (int)n.inputs.size(); k++) {
+                const InputSlot& s = n.inputs[k];
+                const bool whole = feeds(s.link) && LinkActive(g, n, k);
+                const auto part = std::find_if(std::begin(s.part), std::end(s.part), feeds);
+                if (!whole && part == std::end(s.part)) continue;
+                if (RequiresSingleValue(InputDefOf(g, n, s.name))) {
+                    const std::string suffix = whole ? "" : std::string(".") + "xyz"[part - std::begin(s.part)];
+                    return n.type + "." + s.name + suffix + " cannot vary per element (through " + through.type + ")";
+                }
+                if (Propagates(g, n, s.name) && seen.insert(n.id).second) pending.push_back(n.id);
+            }
+        }
+    }
+    return "";
+}
+
+bool Feeds(const Graph& g, uint32_t source, uint32_t target)
+{
+    std::vector<uint32_t> todo = {source};
+    std::set<uint32_t> seen;
+    while (!todo.empty()) {
+        const uint32_t id = todo.back();
+        todo.pop_back();
+        if (id == target) return true;
+        if (!seen.insert(id).second) continue;
+        const Node* node = g.Find(id);
+        if (!node) continue;
+        for (const InputSlot& s : node->inputs) {
+            if (s.link.from) todo.push_back(s.link.from);
+            for (const Link& part : s.part)
+                if (part.from) todo.push_back(part.from);
+        }
+    }
+    return false;
+}
+
+// A vector input's component named by `input` ("position.x").
+struct PartRef {
+    InputSlot* slot = nullptr;
+    int axis = -1;
+    const InputDef* def = nullptr;
+};
+
+bool ResolvePart(Graph& g, uint32_t id, const std::string& input, PartRef* r)
+{
+    Node* n = g.Find(id);
+    if (!n) return false;
+    std::string base;
+    int axis = -1;
+    if (!PartName(input, &base, &axis)) return false;
+    InputSlot* s = n->In(base);
+    const InputDef* d = InputDefOf(g, *n, base);
+    if (!s || !d || axis >= d->dims) return false;
+    if (n->type == "vmath") {
+        if (!IsXYZ(MathInputType(g, *n, (int)(s - n->inputs.data())))) return false;
+    } else if (!d->HasXYZComponents()) {
+        return false;
+    }
+    *r = {s, axis, d};
+    return true;
+}
+
+Link* InputLinkOf(Graph& g, Node& node, const std::string& input, PartRef& resolved)
+{
+    if (ResolvePart(g, node.id, input, &resolved)) return &resolved.slot->part[resolved.axis];
+    resolved.slot = node.In(input);
+    return resolved.slot ? &resolved.slot->link : nullptr;
+}
+
+std::string FieldConnectionRefusal(const Graph& g, uint32_t from, int output, const Node& to, const PartRef& target,
+                                   const InputDef* def, const std::string& input)
+{
+    const Node* a = g.Find(from);
+    if (!a || !IsFieldValue(g, *a, output, 0)) return "";
+    if (RequiresSingleValue(def)) return input + " cannot vary per element";
+    if (target.axis < 0 && !InputVisible(g, to, (int)(target.slot - to.inputs.data()))) return "";  // not read
+    return Propagates(g, to, target.slot->name) ? DownstreamFieldRefusal(g, to) : "";
+}
+
+// view parts that point at nodes, inputs or reroutes that are gone (until plan F2's TidyViewParts)
+void DropDeadViewParts(Graph& g)
+{
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t k = 0; k < g.reroutes.size(); k++) {
+            const Reroute& r = g.reroutes[k];
+            const bool dead = (r.fromReroute ? !g.FindReroute(r.fromReroute) : r.fromNode && !g.Find(r.fromNode)) ||
+                              (r.toNode && !g.Find(r.toNode));
+            if (dead) {
+                g.reroutes.erase(g.reroutes.begin() + (long)k);
+                again = true;
+                break;
+            }
+        }
+    }
+    for (Node& n : g.nodes)
+        for (InputSlot& s : n.inputs)
+            for (Link* l : {&s.link, &s.part[0], &s.part[1], &s.part[2]})
+                if (l->via && (!l->from || !g.FindReroute(l->via))) l->via = 0;
+    for (Frame& f : g.frames) {
+        f.nodes.erase(std::remove_if(f.nodes.begin(), f.nodes.end(), [&](uint32_t id) { return !g.Find(id); }), f.nodes.end());
+        f.reroutes.erase(std::remove_if(f.reroutes.begin(), f.reroutes.end(), [&](uint32_t id) { return !g.FindReroute(id); }),
+                         f.reroutes.end());
+    }
+    // a frame with nothing in it goes; its children move to its parent
+    for (bool again = true; again;) {
+        again = false;
+        for (size_t k = 0; k < g.frames.size(); k++) {
+            const Frame& f = g.frames[k];
+            bool child = false;
+            for (const Frame& c : g.frames) child = child || c.parent == f.id;
+            if (!f.nodes.empty() || !f.reroutes.empty() || child) continue;
+            const uint32_t id = f.id, parent = f.parent;
+            g.frames.erase(g.frames.begin() + (long)k);
+            for (Frame& c : g.frames)
+                if (c.parent == id) c.parent = parent;
+            again = true;
+            break;
+        }
+    }
+}
+
+int FreeMacroK(const Graph& g, MacroKind kind)
+{
+    const MacroDef& def = MacroDefFor(kind);
+    uint32_t taken = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == def.nodeType && n.setting >= 1 && n.setting <= def.count) taken |= 1u << (n.setting - 1);
+    const MacroSetting* settings = MacroSettings(g, kind);
+    for (int k = 0; k < def.count; k++)
+        if (!(taken >> k & 1) && settings[k].name.empty()) return k;
+    return -1;
+}
+
 InputSlot NewExprInput(const std::string& name)
 {
     InputSlot x;
@@ -86,6 +342,276 @@ InputSlot NewExprInput(const std::string& name)
 }
 
 }  // namespace
+
+// ---- nodes and wires ----
+
+bool IsField(const Graph& g, uint32_t node, int output)
+{
+    const Node* n = g.Find(node);
+    return n && IsFieldValue(g, *n, output, 0);
+}
+
+uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y, uint32_t owner, int lane)
+{
+    if (!DefFor(g, type) && !FindMathOpByCodeName(type)) return 0;
+    if (type == "output" && g.OutputNode()) return 0;
+    if (owner && !g.Find(owner)) return 0;
+    MacroKind kind;
+    uint32_t id = 0;
+    if (MacroKindOfNode(type, &kind)) {
+        // a new Macro node takes a free macro and names it, so the macros panel lists it
+        const int k = FreeMacroK(g, kind);
+        if (k < 0) return 0;
+        MacroSettings(g, kind)[k].name = std::string(MacroDefFor(kind).label) + " " + std::to_string(k + 1);
+        id = PlaceMacroNodeK(g, kind, k, x, y);
+    } else {
+        id = AddNode(g, type, x, y);
+    }
+    if (Node* n = g.Find(id)) n->owner = owner, n->lane = lane;
+    return id;
+}
+
+bool RemoveNode(Graph& g, uint32_t id, bool tidyViewParts)
+{
+    if (!g.Find(id)) return false;
+    g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& n) { return n.id == id; }), g.nodes.end());
+    for (Node& n : g.nodes)
+        for (InputSlot& s : n.inputs) {
+            if (s.link.from == id) s.link = {};
+            for (Link& part : s.part)
+                if (part.from == id) part = {};
+        }
+    if (tidyViewParts) DropDeadViewParts(g);
+    return true;
+}
+
+bool MoveNode(Graph& g, uint32_t id, double x, double y)
+{
+    Node* n = g.Find(id);
+    if (!n) return false;
+    n->x = x, n->y = y;
+    return true;
+}
+
+Link* InputLink(Graph& g, uint32_t to, const std::string& input)
+{
+    Node* node = g.Find(to);
+    PartRef resolved;
+    return node ? InputLinkOf(g, *node, input, resolved) : nullptr;
+}
+
+bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string& input, std::string* why)
+{
+    auto no = [&](const std::string& w) {
+        if (why) *why = w;
+        return false;
+    };
+    const Node* a = g.Find(from);
+    Node* b = g.Find(to);
+    if (!a || !b || from == to) return no("no such node");
+    if (!LinkAllowed(g, from, to)) return no("Can't connect across a Map, Iterate or Merge lane");
+    PartRef target;
+    Link* link = InputLinkOf(g, *b, input, target);
+    if (!link) return no(b->type + " has no input " + input);
+    if (output < 0 || output >= (int)OutputsOf(g, *a).size()) return no(a->type + " has no output " + std::to_string(output));
+    const Type ot = OutputType(g, *a, output);
+    if (target.axis >= 0) {
+        // a wire into one component: the adapter
+        if (!TypeFits(ot, Type::Float)) return no(std::string("type mismatch: ") + input + " wants a number, got " + TypeName(ot));
+        if (Feeds(g, from, to)) return no("that would make a loop");
+        const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, target.def, input);
+        if (!refusal.empty()) return no(refusal);
+        *link = {from, output, 0};
+        target.slot->link = {};
+        DropDeadViewParts(g);
+        return true;
+    }
+    const InputDef* in = InputDefOf(g, *b, input);
+    const Type it = in ? in->type : Type::Any;
+    if (!TypeFits(ot, it)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(it) + ", got " + TypeName(ot));
+    if (ot != Type::Geometry) {
+        const std::string r = LinkRefusal(g, to, input, ot);
+        if (!r.empty()) return no(r);
+    }
+    if (Feeds(g, from, to)) return no("that would make a loop");
+    if (ot != Type::Geometry) {
+        const std::string refusal = FieldConnectionRefusal(g, from, output, *b, target, in, input);
+        if (!refusal.empty()) return no(refusal);
+    }
+    *link = {from, output, 0};
+    target.slot->expr.clear();
+    for (Link& p : target.slot->part) p = {};  // a whole vector takes off the components' wires
+    DropDeadViewParts(g);
+    return true;
+}
+
+bool SupportsVectorRows(const Graph& g, const Node& n, int k)
+{
+    if (k < 0 || k >= (int)n.inputs.size() || n.type == "expr") return false;
+    if (n.type == "vmath") return MathInputType(g, n, k) == Type::Vector;
+    if (IsMathFamily(n.type)) return false;
+    const InputDef* in = InputDefOf(g, n, n.inputs[k].name);
+    return in && in->HasXYZComponents();
+}
+
+namespace {
+
+bool ScalarType(Type t) { return t == Type::Float || t == Type::Int || t == Type::Bool; }
+
+bool ScalarOutput(const Graph& g, const Node& n, int output, std::map<uint32_t, bool>& checked)
+{
+    const Type type = OutputType(g, n, output);
+    if (type != Type::Any || n.type != "math") return ScalarType(type);
+    // Math's operators are polymorphic: scalar operands give a scalar result
+    const MathOpDef* m = MathOpOf(n);
+    if (!m || m->arity > (int)n.inputs.size()) return false;
+    const auto [result, firstVisit] = checked.emplace(n.id, false);
+    if (!firstVisit) return result->second;
+    for (int k = 0; k < m->arity; k++) {
+        const InputSlot& s = n.inputs[k];
+        if (HasAdapter(s)) return false;
+        if (!s.link.from) {
+            if (!ScalarType(s.value.type)) return false;
+        } else {
+            const Node* from = g.Find(s.link.from);
+            if (!from || !ScalarOutput(g, *from, s.link.output, checked)) return false;
+        }
+    }
+    return result->second = true;
+}
+
+}  // namespace
+
+bool IsScalarOutput(const Graph& g, uint32_t node, int output)
+{
+    const Node* n = g.Find(node);
+    if (!n || output < 0 || output >= (int)OutputsOf(g, *n).size()) return false;
+    std::map<uint32_t, bool> checked;
+    return OutputType(g, *n, output) != Type::Bool && ScalarOutput(g, *n, output, checked);
+}
+
+bool ShowsRows(const Graph& g, const Node& n, int k) { return SupportsVectorRows(g, n, k) && !n.inputs[k].link.from; }
+
+bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why)
+{
+    Node* n = g.Find(id);
+    if (!n || !IsMathFamily(n->type)) {
+        if (why) *why = "not a math node";
+        return false;
+    }
+    const MathOpDef* next = FindMathOp(n->type, op);
+    if (!next) {
+        if (why) *why = n->type + " has no operation " + op;
+        return false;
+    }
+    // an operator change can make a stored wire count again
+    Node proposed = *n;
+    proposed.text = op;
+    if (IsFieldValue(g, proposed, 0, 0) && !IsField(g, id, 0)) {
+        const std::string refusal = DownstreamFieldRefusal(g, *n);
+        if (!refusal.empty()) {
+            if (why) *why = refusal;
+            return false;
+        }
+    }
+    const MathOpDef* previous = MathOpOf(*n);
+    for (int k = 0; k < next->arity && k < (int)n->inputs.size(); ++k) {
+        InputSlot& s = n->inputs[k];
+        if (s.link.from || HasAdapter(s)) continue;
+        const Type type = next->inTypes[k];
+        const bool wasVisible = previous && k < previous->arity;
+        if (wasVisible ? type == previous->inTypes[k] : type == Type::Any || type == s.value.type) continue;
+        s.value = Value{};
+        if (type != Type::Any) s.value.type = type;
+    }
+    n->text = op;
+    return true;
+}
+
+bool Disconnect(Graph& g, uint32_t to, const std::string& input)
+{
+    if (PartRef pr; ResolvePart(g, to, input, &pr)) {
+        if (!pr.slot->part[pr.axis].from) return false;
+        pr.slot->part[pr.axis] = {};
+        DropDeadViewParts(g);
+        return true;
+    }
+    Node* n = g.Find(to);
+    InputSlot* s = n ? n->In(input) : nullptr;
+    if (!s || (!s->link.from && !HasAdapter(*s))) return false;
+    s->link = {};
+    for (Link& p : s->part) p = {};
+    DropDeadViewParts(g);
+    return true;
+}
+
+bool SetRotationParts(InputSlot& input, const std::array<std::optional<double>, 3>& constants)
+{
+    if (std::none_of(constants.begin(), constants.end(), [](const auto& angle) { return angle.has_value(); })) return true;
+    Vec3 angles = XYZComponents(input.value);
+    double* axes[] = {&angles.x, &angles.y, &angles.z};
+    bool hasWires = false;
+    for (int axis = 0; axis < 3; ++axis) {
+        if (constants[axis]) *axes[axis] = *constants[axis];
+        else if (input.part[axis].from) *axes[axis] = 0, hasWires = true;
+    }
+    if (hasWires && !FitsRotationAdapter(angles.y, angles.z)) return false;
+    input.value = Value::R(QuatXYZ(angles.x, angles.y, angles.z));
+    for (int axis = 0; axis < 3; ++axis)
+        if (constants[axis]) input.part[axis] = {};
+    return true;
+}
+
+std::string LinkRefusal(const Graph& g, uint32_t id, const std::string& input, Type from)
+{
+    const Node* n = g.Find(id);
+    if (!n) return "no such node";
+    int k = -1;
+    for (int i = 0; i < (int)n->inputs.size(); i++)
+        if (n->inputs[i].name == input) k = i;
+    Type want = MathInputType(g, *n, k);
+    if (want == Type::Any)
+        if (const InputDef* d = InputDefOf(g, *n, input)) want = d->type;
+    if (TypeFits(from, want, MathInputType(g, *n, k) != Type::Any)) return "";
+    const MathOpDef* m = MathOpOf(*n);
+    return input + " of " + (m ? m->op : n->type) + " is a " + TypeName(want) + ": a " + TypeName(from) + " cannot go in";
+}
+
+bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
+{
+    Node* n = g.Find(id);
+    if (!n) return false;
+    PartRef pr;
+    const bool part = ResolvePart(g, id, input, &pr);
+    if (!part) {
+        if (!n->In(input)) return false;
+        const InputDef* d = InputDefOf(g, *n, input);
+        if (d && (d->type == Type::Geometry || !d->choices.empty())) return false;
+    }
+    // a statement name no one has: <type>_<input>, then _2, _3, ...
+    std::string base = n->type + "_" + input;
+    std::replace(base.begin(), base.end(), '.', '_');
+    std::string name = base;
+    for (int k = 2; ExprNamed(g, name) || FindUserGroup(g, name) || FindDef(name); k++) name = base + "_" + std::to_string(k);
+    const double x = n->x - kNodeColumnStep, y = n->y;
+    const uint32_t owner = n->owner;
+    const int lane = n->lane;
+    const uint32_t ex = AddNodeAt(g, "expr", x, y, owner, lane);
+    if (!ex) return false;
+    g.Find(ex)->text = name + " = 0";
+    if (part) {
+        ResolvePart(g, id, input, &pr);
+        pr.slot->part[pr.axis] = {ex, 0};
+        pr.slot->link = {};
+    } else {
+        InputSlot* s = g.Find(id)->In(input);
+        s->link = {ex, 0};
+        s->expr.clear();
+        for (Link& p : s->part) p = {};
+    }
+    DropDeadViewParts(g);
+    return true;
+}
 
 // ---- Expression nodes ----
 
@@ -113,10 +639,32 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
         else if (!MacroName(name)) inputs.push_back(NewExprInput(name));
     }
     // the wires follow the output names that stay
+    // (one output before and after: it stays, also when the statement's name changes)
     std::vector<int> outputMap;
-    for (const OutputDef& out : OutputsOf(g, *n)) {
+    const std::vector<OutputDef> before = OutputsOf(g, *n);
+    Program single;
+    Diag none;
+    const bool wasSingle = before.size() == 1 && ParseProgram(n->text + ";", &single, &none) && single.stmts.size() == 1 &&
+                           single.stmts[0].value && single.stmts[0].value->kind != Expr::Tuple;
+    const bool isSingle = !s.tuple;
+    for (const OutputDef& out : before) {
         const auto it = std::find(s.outputs.begin(), s.outputs.end(), out.name);
         outputMap.push_back(it == s.outputs.end() ? -1 : (int)(it - s.outputs.begin()));
+    }
+    if (wasSingle && isSingle) outputMap = {0};
+    // a formula that makes an output a field: refused when that field would reach an input of single values
+    Node proposed = *n;
+    proposed.inputs = inputs;
+    proposed.text = text;
+    for (int k = 0; k < (int)outputMap.size(); k++) {
+        const int now = outputMap[k];
+        if (now < 0 || !IsFieldValue(g, proposed, now, 0)) continue;
+        const std::string refusal = DownstreamFieldRefusal(g, *n, &outputMap);
+        if (!refusal.empty()) {
+            if (why) *why = refusal;
+            return false;
+        }
+        break;
     }
     n->inputs = std::move(inputs);
     n->text = text;

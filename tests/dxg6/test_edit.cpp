@@ -144,3 +144,292 @@ TEST(expr_formula_refused_keeps_graph)
     CHECK(why.rfind("line 1 col", 0) == 0);
     CHECK(Serialize(g) == before);
 }
+
+// ---- Task 2: nodes and wires (from tests/dxg5/test_edit.cpp and test_vecin.cpp; reasons name node types, not keys) ----
+
+namespace {
+
+uint32_t AddAttr(Graph& g, const std::string& name)
+{
+    const uint32_t id = AddNodeAt(g, "attr", 0, 0);
+    g.Find(id)->text = name;
+    return id;
+}
+
+// a 5 x 5 grid drawn, and its node
+Graph GridGraph(uint32_t* grid)
+{
+    Graph g = Read("grid(count_x: 5, count_y: 5);");
+    *grid = FindType(g, "grid");
+    return g;
+}
+
+}  // namespace
+
+TEST(connect_rejects)
+{
+    Graph g;
+    const uint32_t p = AddNodeAt(g, "points", 0, 0);
+    const uint32_t idx = AddAttr(g, "index");
+    const uint32_t m1 = AddNodeAt(g, "move", 0, 0);
+    const uint32_t m2 = AddNodeAt(g, "move", 0, 0);
+    std::string why;
+    CHECK(!Connect(g, idx, 0, p, "count", &why) && why.find("cannot vary per element") != std::string::npos);
+    CHECK(!Connect(g, idx, 0, m1, "geometry", &why));
+    CHECK(!Connect(g, p, 0, m1, "position", &why));
+    CHECK(Connect(g, p, 0, m1, "geometry", &why));
+    CHECK(Connect(g, m1, 0, m2, "geometry", &why));
+    CHECK(!Connect(g, m2, 0, m1, "geometry", &why) && why.find("loop") != std::string::npos);
+    CHECK(Disconnect(g, m2, "geometry"));
+    CHECK(RemoveNode(g, m1));
+    CHECK(!g.Find(m1));
+}
+
+TEST(field_through_math_refused_late)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t math = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    std::string why;
+    CHECK(Connect(g, math, 0, grid, "count_x", &why));
+    const std::string before = Serialize(g);
+    CHECK(!Connect(g, index, 0, math, "a", &why));
+    CHECK(why == "grid.count_x cannot vary per element (through math)");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(field_through_math_chain_refused)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t first = AddNodeAt(g, "math", 0, 0);
+    const uint32_t second = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    std::string why;
+    CHECK(Connect(g, second, 0, grid, "count_x", &why));
+    CHECK(Connect(g, first, 0, second, "a", &why));
+    CHECK(!Connect(g, index, 0, first, "a", &why));
+    CHECK(why == "grid.count_x cannot vary per element (through math)");
+}
+
+TEST(field_through_combine_refused)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t combine = AddNodeAt(g, "combine_xyz", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    const uint32_t axis = AddNodeAt(g, "separate_xyz", 0, 0);
+    std::string why;
+    CHECK(Connect(g, combine, 0, axis, "vector", &why));
+    CHECK(Connect(g, axis, 0, grid, "count_x", &why));
+    CHECK(!Connect(g, index, 0, combine, "x", &why));
+    CHECK(why.find("grid.count_x cannot vary per element") == 0);
+}
+
+TEST(field_into_math_feeding_field_input_ok)
+{
+    Graph g;
+    const uint32_t move = AddNodeAt(g, "move", 0, 0);
+    const uint32_t math = AddNodeAt(g, "vmath", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    std::string why;
+    CHECK(Connect(g, math, 0, move, "position", &why));
+    CHECK(Connect(g, index, 0, math, "a", &why));
+    CHECK(IsField(g, math, 0));
+}
+
+TEST(expr_formula_adds_field_refused)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    std::string why;
+    CHECK(SetFormula(g, expr, "c = 2", &why));
+    CHECK(Connect(g, expr, 0, grid, "count_x", &why));
+    const std::string before = Serialize(g);
+    CHECK(!SetFormula(g, expr, "c = @index + 1", &why));
+    CHECK(why.find("grid.count_x cannot vary per element") != std::string::npos);
+    CHECK(g.Find(expr)->text == "c = 2");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(expr_formula_adds_field_after_removing_wired_output_ok)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    std::string why;
+    CHECK(SetFormula(g, expr, "c = (old: 2)", &why));
+    CHECK(Connect(g, expr, 0, grid, "count_x", &why));
+    CHECK(SetFormula(g, expr, "c = (value: @index + 1)", &why));
+    CHECK(IsField(g, expr, 0));
+    CHECK(g.Find(grid)->In("count_x")->link.from == 0);
+}
+
+TEST(float_refused_by_rotation)
+{
+    Graph g;
+    const uint32_t from = AddNodeAt(g, "time", 0, 0);
+    const uint32_t to = AddNodeAt(g, "affine", 220, 0);
+    CHECK(!TypeFits(Type::Float, Type::Rotation));
+    CHECK(!Connect(g, from, 0, to, "rotation", nullptr));
+}
+
+TEST(field_through_whole_vector_refused)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t math = AddNodeAt(g, "vmath", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    const uint32_t axis = AddNodeAt(g, "separate_xyz", 0, 0);
+    std::string why;
+    CHECK(Connect(g, math, 0, axis, "vector", &why));
+    CHECK(Connect(g, axis, 0, grid, "count_x", &why));
+    const std::string before = Serialize(g);
+    CHECK(!Connect(g, index, 0, math, "a", &why));
+    CHECK(why.find("grid.count_x cannot vary per element") == 0);
+    CHECK(Serialize(g) == before);
+}
+
+TEST(field_through_inactive_math_link_ok)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t first = AddNodeAt(g, "math", 0, 0);
+    const uint32_t second = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    std::string why;
+    CHECK(Connect(g, second, 0, grid, "count_x", &why));
+    CHECK(Connect(g, first, 0, second, "b", &why));
+    CHECK(SetMathOp(g, second, "sin", &why));
+    CHECK(!LinkActive(g, *g.Find(second), 1));
+    CHECK(Connect(g, index, 0, first, "a", &why));
+    CHECK(IsField(g, first, 0));
+    CHECK(!IsField(g, second, 0));
+    const std::string before = Serialize(g);
+    CHECK(!SetMathOp(g, second, "add", &why));
+    CHECK(why == "grid.count_x cannot vary per element (through math)");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(field_connected_to_hidden_math_input_refused_on_activation)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t math = AddNodeAt(g, "math", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    std::string why;
+    CHECK(SetMathOp(g, math, "sin", &why));
+    CHECK(Connect(g, math, 0, grid, "count_x", &why));
+    CHECK(Connect(g, index, 0, math, "b", &why));
+    CHECK(g.Find(math)->In("b")->link.from == index);
+    CHECK(!LinkActive(g, *g.Find(math), 1));
+    CHECK(!IsField(g, math, 0));
+    const std::string before = Serialize(g);
+    CHECK(!SetMathOp(g, math, "add", &why));
+    CHECK(why == "grid.count_x cannot vary per element (through math)");
+    CHECK(Serialize(g) == before);
+}
+
+TEST(field_through_expression_refused)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t math = AddNodeAt(g, "math", 0, 0);
+    const uint32_t expr = AddNodeAt(g, "expr", 0, 0);
+    const uint32_t index = AddAttr(g, "index");
+    std::string why;
+    CHECK(SetFormula(g, expr, "c = factor + 2", &why));
+    CHECK(Connect(g, expr, 0, grid, "count_x", &why));
+    CHECK(Connect(g, math, 0, expr, "factor", &why));
+    CHECK(!Connect(g, index, 0, math, "a", &why));
+    CHECK(why == "grid.count_x cannot vary per element (through math)");
+}
+
+TEST(vecin_whole_wire_takes_off_components)
+{
+    Graph g = Read("grid(count_x: 3, count_y: 3) |> move(position: vec(1, 2, 1));");
+    const uint32_t move = FindType(g, "move");
+    const uint32_t t = AddNodeAt(g, "time", 0, 0);
+    std::string why;
+    CHECK(Connect(g, t, 0, move, "position.y", &why));
+    CHECK(HasAdapter(*g.Find(move)->In("position")));
+    const uint32_t vm = AddNodeAt(g, "vmath", 0, 0);
+    CHECK(SetMathOp(g, vm, "add", &why));
+    CHECK(Connect(g, vm, 0, move, "position", &why));
+    const InputSlot* c = g.Find(move)->In("position");
+    CHECK(c && c->link.from == vm && !HasAdapter(*c));
+}
+
+TEST(scalar_links_whole_vector)
+{
+    Graph g;
+    const uint32_t m = AddNodeAt(g, "math", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    const uint32_t move = AddNodeAt(g, "move", 200, 0);
+    const uint32_t ix = AddAttr(g, "index");
+    std::string why;
+    CHECK(Connect(g, m, 0, move, "position", &why));
+    const InputSlot& s = *g.Find(move)->In("position");
+    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
+    const uint32_t counts = AddNodeAt(g, "grid", 400, 0);
+    CHECK(!Connect(g, ix, 0, counts, "count_x", &why));
+    CHECK(!why.empty());
+    CHECK(!Connect(g, m, 1, move, "position", &why));
+    CHECK(!why.empty());
+    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
+}
+
+TEST(scalar_replaces_whole_vector)
+{
+    Graph g;
+    const uint32_t v = AddNodeAt(g, "combine_xyz", 0, 0);
+    const uint32_t m = AddNodeAt(g, "math", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    const uint32_t move = AddNodeAt(g, "move", 200, 0);
+    CHECK(Connect(g, v, 0, move, "position", nullptr));
+    const InputSlot& s = *g.Find(move)->In("position");
+    CHECK(s.link.from == v && !HasAdapter(s));
+    CHECK(Connect(g, m, 0, move, "position", nullptr));
+    CHECK(s.link.from == m && s.link.output == 0 && !HasAdapter(s));
+}
+
+TEST(connect_refuses_across_containers)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> map(rotate(rotation: vec(0, 0, 30)));");
+    const uint32_t grid = FindType(g, "grid"), rotate = FindType(g, "rotate");
+    CHECK(g.Find(rotate) && g.Find(rotate)->owner != 0);
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!Connect(g, grid, 0, rotate, "geometry", &why));
+    CHECK(!why.empty());
+    CHECK(Serialize(g) == before);
+}
+
+TEST(add_node_in_container)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> map(rotate(rotation: vec(0, 0, 30)));");
+    const uint32_t map = FindType(g, "map");
+    const uint32_t move = AddNodeAt(g, "move", 0, 0, map, 0);
+    CHECK(g.Find(move) && g.Find(move)->owner == map && g.Find(move)->lane == 0);
+}
+
+TEST(remove_node_drops_wires_and_frames)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> move(position: vec(1, 2, 3));");
+    const uint32_t grid = FindType(g, "grid"), move = FindType(g, "move");
+    Frame f;
+    f.id = g.nextId++;
+    f.nodes = {grid};
+    g.frames.push_back(f);
+    Reroute r;
+    r.id = g.nextId++;
+    r.fromNode = grid;
+    g.reroutes.push_back(r);
+    g.Find(move)->In("geometry")->link.via = r.id;
+    CHECK(RemoveNode(g, grid));
+    CHECK(!g.Find(move)->In("geometry")->link.from && !g.Find(move)->In("geometry")->link.via);
+    CHECK(g.frames.empty());
+    CHECK(g.reroutes.empty());
+}
