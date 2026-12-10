@@ -7,7 +7,10 @@
 - **済んだこと（どれも push 済み、`dxg6_test` 2882 件 ALL PASS）:**
   - 計画 E と E2（速さ）。台帳 `.superpowers/sdd/2026-12-10-core-e/`・`.superpowers/sdd/2026-12-11-speed/`。
   - **E2 Task 7: Rotate を速くした（`a7938e5`）。** 回転は速い道で行列のまま掛ける（ToQuat なし）、列を写さず move、全要素を書く列はそのまま入れる。直す前と交互に計って: Rotate(Field) 約 12 → 5 ms/個、Rotate(定数) 約 5.5 → 2 ms/個、混ぜた例 約 0.6 倍（負荷の低いときは中央値 47.5 ms。目安 10 ms には届かない）。回転した値の下の桁だけ変わる（最大 8.4e-15）。golden は遅い道でハッシュを固定し、速い道は `Close` で比べる。別の Opus のレビュー済み（Critical 0。Important 1 は Ruling で残した: 回転した値をちょうどの境で比べると visible などが変わりうる）。
-- **次の 1 手: 利用者に数を報告し（済んでいなければ）、計画 F を書いて確認を待たずに実行。** 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。
+- **次の 1 手: 計画 F1 を書いて確認を待たずに実行。** 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
+- **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
+  - 分け方（Ruling）: **F1** 編集の操作（`edit.h` の基本・プリセット・`RunScript`）、**F2** Frame・Reroute・線の操作（`viewparts.h`・`dx5_nodeops.cpp`）、**F3** グループと中を開く編集（`dx5_edit_groups.cpp`、Map・Iterate・Merge を開く）、**F4** ラックのモデル（`rack2.h`、設計書 08）。どれも計画を別に書く。
+  - **F1 で核も変わる:** 新しい核の Expression ノードは入口を持たず、式の名前を直接読む（`dx6_field.cpp` の `EvalExpr` の Name）。設計書 05 の「知らない名前とマクロは入口のソケット、確定で Macro ノードをつなぐ」と、書き出しで入口のノードを式の名前に畳む決まりは、まだない。
 - 利用枠の見張り: 5 時間枠は **80%** で止める（利用者 12/11 夜。アカウント全体）。週間枠は 95%。
 - **この後の計画（計画 E の冒頭の分け方）:**
   - **F:** 核の中の編集のモデル（`edit.h`・`rack2.h`・`viewparts.h`・プリセット）を新しい核 `src/dxg6` の上に作り直す。画面（UI）なしの試験で確かめる。設計書 07〜09 を読む範囲。
