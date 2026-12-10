@@ -111,9 +111,13 @@ GeoIn Evaluator::ApplyUnit(const Node& u, const GeoIn& input, const FieldScope& 
 {
     const FieldScope saved = scope_;
     scope_ = scope;
+    Scoped here;
+    Scoped* const outer = scoped_;
+    scoped_ = &here;
     inputFor_[u.id] = input;
     const GeoIn out = GeoUncached(u, 0);
     inputFor_.erase(u.id);
+    scoped_ = outer;
     scope_ = saved;
     return out;
 }

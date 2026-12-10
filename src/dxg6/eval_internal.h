@@ -137,8 +137,15 @@ private:
     FieldScope scope_;                       // what the geometry nodes' fields read (map and iterate set it)
     std::map<uint32_t, GeoIn> receivedFor_;
     std::map<uint32_t, GeoIn> inputFor_;     // ApplyUnit: the unit's geometry input for a while
-    std::map<std::tuple<uint32_t, int, const void*, int>, GeoIn> geo_;
+    using GeoCache = std::map<std::tuple<uint32_t, int, const void*, int>, GeoIn>;
+    GeoCache geo_;
     std::vector<GeoPtr> keep_;  // trees whose addresses are cache keys stay alive
+    // while ApplyUnit runs: the results of the nodes inside containers, for this copy or round only (final review C2)
+    struct Scoped {
+        GeoCache geo;
+        std::vector<GeoPtr> keep;
+    };
+    Scoped* scoped_ = nullptr;
     dxg::EvalResult& res_;
     std::map<std::string, std::unique_ptr<Expr>> parsed_;
     std::map<std::string, ValueStmt> values_;

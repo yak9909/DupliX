@@ -127,6 +127,23 @@ TEST(iterate_branches)
     if (r.size() == 1) CHECK(r[0].pos[0] == 0 + 1 + 2);
 }
 
+// final review C2: a merge inside map or iterate: its lanes receive the copy's content (or the round's input), each copy
+// and each round its own
+TEST(map_merge_lanes_receive_content)
+{
+    CHECK(Run("circle(count: 2) |> points(3) |> map(merge(ident, ident));").size() == 12);
+    CHECK(Run("circle(count: 2) |> points(3) |> map(points(2) |> merge(ident, ident));").size() == 24);
+    const auto e = Run("layer[0] |> points(3) |> map(merge(points(@index), ident));");
+    CHECK(e.size() == 6);
+    for (const auto& x : e) CHECK(x.source == 0);
+}
+
+TEST(iterate_merge_each_round)
+{
+    CHECK(Run("points(1) |> iterate(count: 3, merge(ident, points(2)));").size() == 27);
+    CHECK(Run("points(1) |> iterate(count: 3, points(2) |> merge(ident, ident));").size() == 64);
+}
+
 TEST(iterate_cap)
 {
     std::vector<std::string> w;

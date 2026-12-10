@@ -68,6 +68,8 @@ GeoIn Evaluator::Received(const Node& n)
         const Node* c = g_.Find(x->owner);
         if (!c) break;
         if (c->type == "merge") {
+            // a merge that map or iterate is applying now: its lanes receive what the merge is given (final review C2)
+            if (auto o = inputFor_.find(c->id); o != inputFor_.end()) return o->second;
             const InputSlot* s = c->In("geometry");
             if (s && s->link.from) return GeoOf(s->link.from, s->link.output);
         }
@@ -91,8 +93,11 @@ GeoIn Evaluator::GeoOf(uint32_t node, int output)
     if (!n) return GeoIn{std::make_shared<Geometry>()};
     const GeoIn rec = Received(*n);
     const auto key = std::make_tuple(node, output, Identity(rec), rec.layerValue ? rec.layer : -2);
-    auto it = geo_.find(key);
-    if (it != geo_.end()) return it->second;
+    // a node inside a container, while map or iterate applies a unit: its result is that copy's or that round's only
+    const bool scoped = n->owner && scoped_;
+    auto& cache = scoped ? scoped_->geo : geo_;
+    auto it = cache.find(key);
+    if (it != cache.end()) return it->second;
     GeoIn out;
     if (std::find(stack_.begin(), stack_.end(), node) != stack_.end()) {
         Warn("a loop at " + n->type);
@@ -102,8 +107,8 @@ GeoIn Evaluator::GeoOf(uint32_t node, int output)
         out = GeoUncached(*n, output);
         stack_.pop_back();
     }
-    if (rec.geo) keep_.push_back(rec.geo);
-    geo_[key] = out;
+    if (rec.geo) (scoped ? scoped_->keep : keep_).push_back(rec.geo);
+    cache[key] = out;
     return out;
 }
 
