@@ -94,6 +94,16 @@ TEST(geo_pick_fan_lanes_of_different_depth)
     for (size_t k = 0; k < e.size(); k++) CHECK(e[k].source == (int)(k % 2));
 }
 
+// final review minor 2: one stage past the cap is not cut before a Delete; the output is (design 02 "上限")
+TEST(geo_stage_not_cut_before_delete)
+{
+    std::vector<std::string> w;
+    CHECK(Run("points(200000) |> delete(selection: @index < 150000);", TestCtx(), &w).size() == 50000);
+    CHECK(!Has(w, "cut to"));
+    CHECK(Run("points(200000);", TestCtx(), &w).size() == 100000);
+    CHECK(Has(w, "cut to"));
+}
+
 TEST(geo_pick_without_target_is_problem)
 {
     std::vector<std::string> w;

@@ -31,9 +31,12 @@ void Evaluator::Warn(const std::string& w)
 
 size_t Evaluator::Cap(size_t n)
 {
-    if (n > ctx_->maxElements) {
+    // one stage keeps up to 10 times the cap (for memory); the drawn cut is the output's, in flatten order (design 02
+    // "上限"), so a Delete after a stage still sees its copies (final review minor 2)
+    const size_t stage = ctx_->maxElements > SIZE_MAX / 10 ? SIZE_MAX : ctx_->maxElements * 10;
+    if (n > stage) {
         Warn("cut to " + std::to_string(ctx_->maxElements) + " elements");
-        return ctx_->maxElements;
+        return stage;
     }
     return n;
 }
