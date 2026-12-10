@@ -4,12 +4,15 @@
 // (plan E, decision 1).
 #include "dxg6/lang.h"
 
+#include "dxg6/geometry.h"
+
 #include <algorithm>
 #include <charconv>
 #include <cstdlib>
 #include <functional>
 #include <map>
 #include <set>
+#include <tuple>
 
 namespace dx5 {
 
@@ -226,7 +229,11 @@ private:
         const std::string& n = e.text;
         if (s.group)
             for (const Param& p : s.group->params)
-                if (p.name == n) return true;
+                if (p.name == n) {
+                    // 02: the group's Seed is mixed into the units inside; reading it would mix it twice
+                    if (n == "seed") return Fail(e.pos, "グループの本体の中で引数 seed は読めない（中の乱数に混ざる）");
+                    return true;
+                }
         if (!s.group && values_.count(n)) return true;
         if (IsBuiltinValue(n)) return true;
         return Fail(e.pos, "知らない名前: " + n);
@@ -401,13 +408,105 @@ private:
         return Fail(e.pos, range ? "levels: は 1 以上の数か k1..k2" : "level: は 1 以上の数か leaves");
     }
 
-    bool SetsText(const Scope& s, const Expr& block, bool inMap, std::string* text)
+    // ---- the named attributes upstream (final review minor 1) ----
+    // The named attributes the geometry from node `from` (0: what container `owner` gives its chain) can hold, into
+    // `out`. False when the reader cannot tell: the start of a group's body (`body`), an iterate's rounds.
+    bool Written(const Graph& g, uint32_t from, uint32_t owner, bool body, std::set<std::string>* out,
+                 std::set<std::tuple<const Graph*, uint32_t, uint32_t>>& seen, int depth = 0)
+    {
+        if (depth > 256) return false;
+        if (!seen.insert({&g, from, owner}).second) return true;
+        if (!from) {
+            if (!owner) return !body;  // the drawn body receives layer
+            const Node* c = g.Find(owner);
+            if (!c || c->type == "iterate") return false;
+            const InputSlot* in = c->In("geometry");
+            return Written(g, in && in->link.from ? in->link.from : 0, c->owner, body, out, seen, depth + 1);
+        }
+        const Node* n = g.Find(from);
+        if (!n) return false;
+        if (n->type == "iterate") return false;
+        auto input = [&](const char* name) {
+            const InputSlot* in = n->In(name);
+            return Written(g, in && in->link.from ? in->link.from : 0, n->owner, body, out, seen, depth + 1);
+        };
+        if (n->type == "set_attr")
+            for (size_t at = 0; at < n->text.size();) {
+                const size_t end = std::min(n->text.find('\n', at), n->text.size());
+                const size_t eq = n->text.find(" = ", at);
+                if (n->text[at] == '@' && eq < end) out->insert(n->text.substr(at + 1, eq - at - 1));
+                at = end + 1;
+            }
+        if (n->type == "merge" || n->type == "map") {
+            bool ok = true;
+            for (uint32_t r : n->results) ok = (!r || Written(g, r, 0, body, out, seen, depth + 1)) && ok;
+            return input("geometry") && ok;
+        }
+        if (n->type == "place") return input("template") && input("geometry");
+        const NodeDef* d = DefFor(g, n->type);
+        if (d && d->group) {
+            // the body's writes, then what the call receives
+            std::shared_ptr<const Graph> b;
+            uint32_t result = 0;
+            if (const UserGroup* u = FindUserGroup(g, n->type)) b = u->body, result = u->result;
+            else if (!BuiltinGroupBody(n->type, &b, &result)) return false;
+            std::set<std::tuple<const Graph*, uint32_t, uint32_t>> inner;
+            if (!b || !Written(*b, result, 0, false, out, inner, depth + 1)) return false;
+        }
+        const int k = d ? d->FirstGeometryInput() : -1;
+        if (k < 0) return d != nullptr;  // a source (layer, layer_range): no named attributes
+        return input(d->inputs[k].name.c_str());
+    }
+
+    // the named attributes an expression reads over the entries it is evaluated on (not inside at / bounds / reduce,
+    // which read another geometry)
+    static void NamedReads(const Expr& e, std::vector<const Expr*>* out)
+    {
+        if (e.kind == Expr::Call && (e.text == "at" || e.text == "bounds" || e.text == "reduce")) return;
+        if (e.kind == Expr::Attr) out->push_back(&e);
+        for (const auto& a : e.args) NamedReads(*a, out);
+        for (const auto& a : e.named) NamedReads(*a.second, out);
+    }
+    static bool IsNumberAttr(const std::string& a)
+    {
+        return a == "index" || a == "id" || a == "count" || a == "pick" || a == "iteration" || a == "L" ||
+               a.rfind("index.", 0) == 0 || a.rfind("count.", 0) == 0;
+    }
+
+    // `up`: the unit before the block (0: the chain's start in container `owner`)
+    bool SetsText(const Scope& s, const Expr& block, bool inMap, uint32_t up, uint32_t owner, std::string* text)
     {
         bool ok = true;
         std::string t;
+        std::set<std::string> lines, written;
+        bool known = false, checked = false;
         for (size_t k = 0; k < block.sets.size(); k++) {
-            ok = Names(s, *block.sets[k].second) && Seeds(s, *block.sets[k].second, inMap) && ok;
-            t += (k ? "\n@" : "@") + block.sets[k].first + " = " + PrintExpr(*block.sets[k].second);
+            const std::string& a = block.sets[k].first;
+            const Expr& value = *block.sets[k].second;
+            // 03: one line per attribute; the numbers and pick are not written
+            if (!lines.insert(a).second) ok = Fail(value.pos, "同じ属性を 2 行で書いている: @" + a);
+            if (IsNumberAttr(a) || a.rfind("parent.", 0) == 0 || (a.rfind("world.", 0) == 0 && a != "world.position"))
+                ok = Fail(value.pos, "@" + a + " には書けない");
+            ok = Names(s, value) && Seeds(s, value, inMap) && ok;
+            std::vector<const Expr*> reads;
+            NamedReads(value, &reads);
+            for (const Expr* r : reads) {
+                const std::string& n = r->text;
+                // 02: no parent at the outermost level of the drawn body
+                if (n.rfind("parent.", 0) == 0 && !owner && !s.group && !inMap)
+                    ok = Fail(r->pos, "いちばん外の階層には親がない: @" + n);
+                if (IsNumberAttr(n) || FindBuiltin(n) || n == "x" || n == "y" || n == "z" || n == "conv" ||
+                    n.rfind("world.", 0) == 0 || n.rfind("parent.", 0) == 0)
+                    continue;
+                // 02: a named attribute nothing upstream writes, where the reader can tell
+                if (!checked) {
+                    std::set<std::tuple<const Graph*, uint32_t, uint32_t>> seen;
+                    known = Written(*s.g, up, owner, s.group != nullptr, &written, seen);
+                    checked = true;
+                }
+                if (known && !written.count(n)) ok = Fail(r->pos, "@" + n + " を書く所が上流にない");
+            }
+            t += (k ? "\n@" : "@") + a + " = " + PrintExpr(value);
         }
         *text = t;
         return ok;
@@ -470,7 +569,7 @@ private:
         if (name == "merge") return Merge(s, e, id, up, owner, lane, inMap) ? id : 0;
         if (e.kind == Expr::SetBlock) {
             std::string text;
-            if (!SetsText(s, e, inMap, &text)) return 0;
+            if (!SetsText(s, e, inMap, up, owner, &text)) return 0;
             s.g->Find(id)->text = text;
             return id;
         }
@@ -509,7 +608,7 @@ private:
             const Expr& block = *e.args.back();
             if (block.kind != Expr::SetBlock || Upstream(block)) return Fail0(block.pos, "set_attr の最後の引数は @{ }");
             std::string text;
-            if (!SetsText(s, block, inMap, &text)) return 0;
+            if (!SetsText(s, block, inMap, up, owner, &text)) return 0;
             s.g->Find(id)->text = text;
         }
         if (chainLast) {

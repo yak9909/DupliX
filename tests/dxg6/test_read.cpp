@@ -260,3 +260,28 @@ TEST(read_set_block_and_math_nodes)
     const Graph r = Read("layer_range(1, count: 3) |> grid();");
     CHECK(First(r, "layer_range") && First(r, "grid")->In("geometry")->link.from == First(r, "layer_range")->id);
 }
+
+// final review minor 1: forms the spec makes read errors
+TEST(read_refuses_spec_errors)
+{
+    // 03: the same attribute on two lines of a block; pick (and the other numbers) cannot be written
+    CHECK(Has(ReadError("points(1) |> @{ @x = 1; @x = 2 };"), "2 行"));
+    CHECK(Has(ReadError("points(1) |> @{ @pick = 1 };"), "書けない"));
+    CHECK(Has(ReadError("points(1) |> @{ @index = 1 };"), "書けない"));
+    CHECK(ReadError("points(1) |> @{ @world.position = vec(1, 2, 3) };") == "");
+    // 02: a group's body does not read its parameter seed
+    CHECK(Has(ReadError("h = (seed: 0) => points(3) |> @{ @x = random(seed: seed) };\nh();"), "seed"));
+    // 02: a named attribute nothing upstream writes, where the reader can tell
+    CHECK(Has(ReadError("points(1) |> @{ @x = @qq };"), "qq"));
+    CHECK(ReadError("points(1) |> @{ @qq = 1 } |> @{ @x = @qq };") == "");
+    CHECK(ReadError("grid() |> @{ @x = @ix + @u };") == "");
+    CHECK(ReadError("circle() |> grid() |> @{ @x = @angle };") == "");
+    CHECK(ReadError("ring = () => circle() |> @{ @w = 1 };\nring() |> @{ @x = @w + @t };") == "");
+    CHECK(ReadError("points(2) |> @{ @qq = 1 } |> merge(ident, points(3)) |> @{ @x = @qq };") == "");
+    CHECK(ReadError("points(2) |> map(@{ @qq = 1 }) |> @{ @x = @qq };") == "");
+    CHECK(ReadError("h = () => @{ @x = @qq };\npoints(1) |> @{ @qq = 2 } |> h();") == "");  // a body: cannot tell
+    CHECK(ReadError("points(1) |> iterate(count: 2, @{ @x = @qq } |> @{ @qq = 1 });") == "");  // rounds: cannot tell
+    // 02: @parent at the outermost level
+    CHECK(Has(ReadError("points(1) |> @{ @x = @parent.x };"), "parent"));
+    CHECK(ReadError("points(2) |> grid() |> map(level: 2, @{ @x = @parent.x });") == "");
+}

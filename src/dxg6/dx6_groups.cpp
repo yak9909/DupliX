@@ -126,6 +126,14 @@ std::vector<std::string> BuiltinDefinitionErrors()
     return out;
 }
 
+bool BuiltinGroupBody(const std::string& name, std::shared_ptr<const Graph>* body, uint32_t* result)
+{
+    const Body* b = Template(name);
+    if (!b) return false;
+    *body = b->graph, *result = b->result;
+    return true;
+}
+
 const std::string* GroupSource(const std::string& name)
 {
     auto it = Sources().find(name);

@@ -29,4 +29,8 @@ std::string PrintExpr(const Expr& e);
 // A number as written: Int without a point or exponent (hex 0x.. too), otherwise Float.
 Value NumberValue(const std::string& text);
 
+// A built-in group's definition as a graph (dx6_groups.cpp): its body and the node giving its result. False for a
+// name without a definition.
+bool BuiltinGroupBody(const std::string& name, std::shared_ptr<const Graph>* body, uint32_t* result);
+
 }  // namespace dx5
