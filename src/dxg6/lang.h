@@ -22,6 +22,11 @@ std::string GraphToCode(const Graph& g);
 // formulas of the inputs they feed. `why`: the first difference.
 bool SameGraph(const Graph& a, const Graph& b, std::string* why);
 
+// The names in a formula written into an input (design 05 "名前の解き方", plan F1): the graph's value statements
+// (Expression nodes; not inside a group's body), the group's parameters `params` (inside one; null outside), the
+// built-in values and the functions. False, with why ("知らない名前: spread"), for any other name.
+bool CheckFormulaNames(const Graph& g, const Expr& e, const std::vector<std::string>* params, std::string* why);
+
 // A constant expression's value (numbers, true / false, a minus, vec(...) of constants). False for anything else.
 bool EvalConst(const Expr& e, Value* out);
 // An expression in the code's fixed form (one space around binary operators, parentheses only where needed).

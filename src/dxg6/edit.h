@@ -53,6 +53,16 @@ bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why);
 // "Connect Expression": a new Expression node (`<type>_<input> = 0`) to the input's left, wired into it.
 bool ConnectExpression(Graph& g, uint32_t id, const std::string& input);
 
+// ---- values (design 09 "入力欄") ----
+// Sets an unwired value (the wire and the input's formula are taken off). Structural inputs are rounded, choices
+// kept in range; a vector's component ("position.x") sets that component.
+bool SetConst(Graph& g, uint32_t id, const std::string& input, double v);
+// Text typed into an input: a number or a formula of numbers ("360 / 12") is the value; any other formula stays in
+// the input as its formula (design 05: it is no node). Refused (graph untouched, with why) for a formula that does
+// not read, an unknown name, a field into an input of single values (also further down), or a formula into one
+// component.
+bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::string& text, std::string* why);
+
 // ---- Expression nodes (design 05 "Expression ノード") ----
 // An Expression node's formula `name = formula` (or `name = (x: e, y: e)`), applied on commit. Refused (graph
 // untouched, why = "line L col C: ...") when it does not read, or when its name is another statement's. Its inputs

@@ -1,4 +1,6 @@
 // Plan F1: the editor's operations on the new core (src/dxg6/edit.h).
+#include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -432,4 +434,174 @@ TEST(remove_node_drops_wires_and_frames)
     CHECK(!g.Find(move)->In("geometry")->link.from && !g.Find(move)->In("geometry")->link.via);
     CHECK(g.frames.empty());
     CHECK(g.reroutes.empty());
+}
+
+// ---- Task 3: values and formulas typed into inputs ----
+
+TEST(clean_float)
+{
+    CHECK(CleanFloat(0.1 + 0.2) == 0.3);
+    CHECK(CleanFloat(0.09999999999999995) == 0.1);
+    CHECK(CleanFloat(1.0 - 9 * 0.1) == 0.1);
+    CHECK(CleanFloat(0.3 - 3 * 0.1) == 0);
+    CHECK(CleanFloat(-1e-17) == 0 && !std::signbit(CleanFloat(-1e-17)));
+    CHECK(CleanFloat(-0.0) == 0 && !std::signbit(CleanFloat(-0.0)));
+    CHECK(CleanFloat(123.456) == 123.456);
+    CHECK(CleanFloat(0.00001) == 0.00001);
+}
+
+TEST(num_no_exponent)
+{
+    CHECK(Num(0.1) == "0.1");
+    CHECK(Num(0.00001) == "0.00001");
+    CHECK(Num(-0.0) == "0");
+    CHECK(Num(100) == "100");
+    CHECK(Num(1234567.5) == "1234567.5");
+    double back = 0;
+    CHECK(std::sscanf(Num(1e20).c_str(), "%lf", &back) == 1 && back == 1e20);
+}
+
+TEST(set_const_is_clean)
+{
+    uint32_t id = 0;
+    Graph g = GridGraph(&id);
+    CHECK(SetConst(g, id, "spacing_x", 1.0 + -9 * 0.1));
+    CHECK(g.Find(id)->In("spacing_x")->value.f == 0.1);
+    CHECK(SetConst(g, id, "spacing_x", 0.3 + -3 * 0.1));
+    CHECK(g.Find(id)->In("spacing_x")->value.f == 0);
+    std::string why;
+    CHECK(SetConstText(g, id, "spacing_x", "0.1 + 0.2", &why));
+    CHECK(g.Find(id)->In("spacing_x")->value.f == 0.3);
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("spacing_x: 0.3") != std::string::npos);
+    CHECK(code.find("0000000") == std::string::npos && code.find("e-") == std::string::npos);
+    CHECK(SetConstText(g, id, "spacing_x", "0.00001", &why));
+    CHECK(GraphToCode(g).find("spacing_x: 0.00001") != std::string::npos);
+}
+
+TEST(set_text_number)
+{
+    uint32_t id = 0;
+    Graph g = GridGraph(&id);
+    std::string why;
+    CHECK(SetConstText(g, id, "spacing_x", "360 / 12", &why));
+    const InputSlot* s = g.Find(id)->In("spacing_x");
+    CHECK(s->value.f == 30 && s->expr.empty() && !s->link.from);
+}
+
+TEST(set_text_formula_stays_in_input)
+{
+    uint32_t id = 0;
+    Graph g = GridGraph(&id);
+    const size_t nodes = g.nodes.size();
+    std::string why;
+    CHECK(SetConstText(g, id, "spacing_x", "m2  *2", &why));
+    CHECK(g.Find(id)->In("spacing_x")->expr == "m2 * 2");
+    CHECK(g.nodes.size() == nodes);
+    CHECK(GraphToCode(g).find("spacing_x: m2 * 2") != std::string::npos);
+    CHECK(SetConst(g, id, "spacing_x", 50));
+    CHECK(g.Find(id)->In("spacing_x")->expr.empty());
+}
+
+TEST(set_text_refuses_unknown_name)
+{
+    uint32_t id = 0;
+    Graph g = GridGraph(&id);
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!SetConstText(g, id, "spacing_x", "spread * 2", &why));
+    CHECK(why.find("spread") != std::string::npos);
+    CHECK(Serialize(g) == before);
+}
+
+TEST(set_text_refuses_field_into_single_value)
+{
+    uint32_t id = 0;
+    Graph g = GridGraph(&id);
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!SetConstText(g, id, "count_x", "@index", &why));
+    CHECK(why.find("cannot vary per element") != std::string::npos);
+    CHECK(Serialize(g) == before);
+    // a field into a field input is fine
+    Graph h = Read("grid(count_x: 2, count_y: 2) |> move(position: vec(1, 2, 3));");
+    const uint32_t move = FindType(h, "move");
+    CHECK(SetConstText(h, move, "position", "vec(@index, 0, 0)", &why));
+}
+
+TEST(set_const_rounds_structural)
+{
+    uint32_t id = 0;
+    Graph g = GridGraph(&id);
+    CHECK(SetConst(g, id, "count_x", 2.5));
+    CHECK(g.Find(id)->In("count_x")->value.i == 3);
+    CHECK(SetConst(g, id, "count_x", -2.5));
+    CHECK(g.Find(id)->In("count_x")->value.i == -3);
+}
+
+TEST(vecin_component_edits)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> move(position: vec(1, 2, 3));");
+    const uint32_t move = FindType(g, "move");
+    CHECK(SetConst(g, move, "position.y", 7));
+    CHECK(g.Find(move)->In("position")->value.v.y == 7);
+    const uint32_t t = AddNodeAt(g, "time", 0, 0);
+    std::string why;
+    CHECK(Connect(g, t, 0, move, "position.x", &why));
+    CHECK(g.Find(move)->In("position")->part[0].from == t);
+    CHECK(Disconnect(g, move, "position.x"));
+    CHECK(!g.Find(move)->In("position")->part[0].from);
+}
+
+TEST(unlink_last_part_drops_adapter)
+{
+    Graph g;
+    const uint32_t m = AddNodeAt(g, "math", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    const uint32_t move = AddNodeAt(g, "move", 200, 0);
+    CHECK(SetConst(g, move, "position.x", 12));
+    CHECK(SetConst(g, move, "position.y", 34));
+    CHECK(SetConst(g, move, "position.z", 56));
+    for (const char* part : {"position.x", "position.y", "position.z"})
+        CHECK(Connect(g, m, 0, move, part, nullptr));
+    const InputSlot& s = *g.Find(move)->In("position");
+    CHECK(Disconnect(g, move, "position.x"));
+    CHECK(HasAdapter(s));
+    CHECK(Disconnect(g, move, "position.y"));
+    CHECK(HasAdapter(s));
+    CHECK(Disconnect(g, move, "position.z"));
+    CHECK(!HasAdapter(s) && !s.link.from);
+    CHECK(s.value.type == Type::Vector && s.value.v.x == 12 && s.value.v.y == 34 && s.value.v.z == 56);
+}
+
+TEST(vmath_vector_inputs_show_rows)
+{
+    Graph g;
+    const uint32_t v = AddNodeAt(g, "vmath", 200, 0);
+    const uint32_t m = AddNodeAt(g, "math", 0, 0);
+    CHECK(SetMathOp(g, m, "add", nullptr));
+    CHECK(SetMathOp(g, v, "add", nullptr));
+    CHECK(ShowsRows(g, *g.Find(v), 0));
+    CHECK(ShowsRows(g, *g.Find(v), 1));
+    CHECK(SetMathOp(g, v, "len", nullptr));
+    CHECK(SetConst(g, v, "a", 2));
+    CHECK(SetConst(g, v, "a.x", 9));
+    const Value& edited = g.Find(v)->In("a")->value;
+    CHECK(edited.type == Type::Vector && edited.v.x == 9 && edited.v.y == 2 && edited.v.z == 2);
+    CHECK(ShowsRows(g, *g.Find(v), 0));
+    CHECK(!ShowsRows(g, *g.Find(v), 1));
+    CHECK(!ShowsRows(g, *g.Find(m), 0));
+    for (const char* part : {"a.x", "a.y", "a.z"})
+        CHECK(Connect(g, m, 0, v, part, nullptr));
+    CHECK(Disconnect(g, v, "a.x"));
+    CHECK(SetConst(g, v, "a.x", 9));
+    const InputSlot& s = *g.Find(v)->In("a");
+    CHECK(s.value.v.x == 9 && s.part[1].from == m && s.part[2].from == m);
+    CHECK(!Connect(g, v, 0, m, "a", nullptr));
+    Graph loaded;
+    CHECK(Parse(Serialize(g), &loaded, nullptr));
+    const Node* node = loaded.Find(v);
+    CHECK(node && node->In("a") && node->In("a")->part[1].from == m);
+    CHECK(RemoveNode(g, m));
+    CHECK(!HasAdapter(s));
 }

@@ -8,6 +8,7 @@
 #include <set>
 
 #include "dxg6/edit.h"
+#include "dxg6/eval_internal.h"
 #include "dxg6/lang.h"
 
 namespace dx5 {
@@ -76,6 +77,45 @@ uint32_t FindOrphanMacroNode(const Graph& g, const Node& expr, MacroKind kind, i
         if (!nearest || distance < nearestDistance) nearest = n.id, nearestDistance = distance;
     }
     return nearest;
+}
+
+// a formula of numbers only ("360 / 12", "vec(1, 2, 3) * 2", "sin(30)") as its value; false when it reads a name, an
+// attribute or anything that is not a pure function
+bool FoldConst(const Expr& e, Value* out)
+{
+    if (EvalConst(e, out)) return true;
+    static const std::map<std::string, std::string> binary = {
+        {"+", "add"}, {"-", "sub"}, {"*", "mul"}, {"/", "div"}, {"%", "mod"}, {"**", "pow"}, {"==", "eq"},
+        {"!=", "ne"}, {"<", "lt"},  {"<=", "le"}, {">", "gt"},  {">=", "ge"}, {"&&", "and"}, {"||", "or"}};
+    std::string op, err;
+    Value a[4];
+    int n = 0;
+    switch (e.kind) {
+    case Expr::Unary: op = e.text == "-" ? "neg" : "not"; break;
+    case Expr::Binary: {
+        auto it = binary.find(e.text);
+        if (it == binary.end()) return false;
+        op = it->second;
+        break;
+    }
+    case Expr::Cond: {
+        Value c;
+        return FoldConst(*e.args[0], &c) && FoldConst(*e.args[AsFloat(c) != 0 ? 1 : 2], out);
+    }
+    case Expr::Call: {
+        static const std::set<std::string> notPure = {"random", "at", "accumulate", "rank", "bounds", "reduce",
+                                                      "layer_set", "index_table", "weighted_random", "affine"};
+        if (!e.named.empty() || notPure.count(e.text)) return false;
+        const MathOpDef* m = FindMathOpByCodeName(e.text);
+        op = m ? m->impl : e.text;
+        break;
+    }
+    default: return false;
+    }
+    if (e.args.size() > 4) return false;
+    for (const auto& x : e.args)
+        if (!FoldConst(*x, &a[n++])) return false;
+    return MathOp(op, a, n, out, &err);
 }
 
 // ---- fields: what varies per element (design 03) ----
@@ -611,6 +651,106 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
     }
     DropDeadViewParts(g);
     return true;
+}
+
+// ---- values ----
+
+bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
+{
+    if (PartRef pr; ResolvePart(g, id, input, &pr)) {
+        if (!std::isfinite(v)) return false;
+        v = CleanFloat(v);
+        if (pr.slot->value.type == Type::Rotation && HasAdapter(*pr.slot)) {
+            std::array<std::optional<double>, 3> constants{};
+            constants[pr.axis] = v;
+            return SetRotationParts(*pr.slot, constants);
+        }
+        SetXYZComponent(pr.slot->value, pr.axis, pr.def->structural ? (double)RoundHalfAway(v) : v);
+        pr.slot->part[pr.axis] = {};
+        pr.slot->expr.clear();
+        return true;
+    }
+    Node* n = g.Find(id);
+    InputSlot* s = n ? n->In(input) : nullptr;
+    if (!s || !std::isfinite(v)) return false;
+    v = CleanFloat(v);  // the decimal the edit stands for (a drag of 0.1 steps, a typed 0.1 + 0.2)
+    const InputDef* d = InputDefOf(g, *n, input);
+    if ((d && (d->type == Type::Xform || d->type == Type::Rotation)) ||
+        MathInputType(g, *n, static_cast<int>(s - n->inputs.data())) == Type::Xform)
+        return false;
+    Value x = Value::F(v);
+    if (d) {
+        if (!d->choices.empty()) {
+            const int64_t cnt = 1 + std::count(d->choices.begin(), d->choices.end(), '|');
+            x = Value::I(std::clamp<int64_t>(RoundHalfAway(v), 0, cnt - 1));
+        } else if (d->type == Type::Int || d->structural) {
+            x = Value::I(RoundHalfAway(v));
+        } else if (d->type == Type::Vector) {
+            x = Value::V({v, v, v});
+        } else if (d->type == Type::Bool) {
+            x = Value::B(v != 0);
+        }
+    }
+    s->value = x;
+    s->link = {};
+    s->expr.clear();
+    for (Link& p : s->part) p = {};
+    DropDeadViewParts(g);
+    return true;
+}
+
+bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::string& text, std::string* why)
+{
+    auto no = [&](const std::string& w) {
+        if (why) *why = w;
+        return false;
+    };
+    Node* n = g.Find(id);
+    PartRef pr;
+    const bool part = ResolvePart(g, id, input, &pr);
+    if (!n || (!n->In(input) && !part)) return no("no such input");
+    std::unique_ptr<Expr> e;
+    Diag d;
+    if (!ParseExpr(text, &e, &d)) return no("col " + std::to_string(d.pos.col) + ": " + d.msg);
+    Value v;
+    if (!FoldConst(*e, &v)) {
+        // a formula: it stays in the input (design 05, D45-25)
+        if (part) return no("write vec(...) in " + pr.slot->name + " for a formula");
+        if (!CheckFormulaNames(g, *e, nullptr, why)) return false;
+        const InputDef* def = InputDefOf(g, *n, input);
+        if (FormulaIsField(g, nullptr, *e, 0)) {
+            if (RequiresSingleValue(def)) return no(input + " cannot vary per element");
+            const int k = static_cast<int>(n->In(input) - n->inputs.data());
+            if (InputVisible(g, *n, k) && Propagates(g, *n, input)) {
+                const std::string refusal = DownstreamFieldRefusal(g, *n);
+                if (!refusal.empty()) return no(refusal);
+            }
+        }
+        InputSlot* s = n->In(input);
+        s->expr = PrintExpr(*e);
+        s->link = {};
+        for (Link& p : s->part) p = {};
+        DropDeadViewParts(g);
+        return true;
+    }
+    if (part) {
+        if (IsXYZ(v.type) || v.type == Type::Xform || v.type == Type::Rotation) return no(input + " is one number");
+        return SetConst(g, id, input, AsFloat(v)) || no("cannot set " + input);
+    }
+    const InputDef* def = InputDefOf(g, *n, input);
+    if (IsXYZ(v.type) || v.type == Type::Xform || (def && def->type == Type::Rotation && v.type == Type::Rotation)) {
+        InputSlot* s = n->In(input);
+        Value c;
+        if (def && !Convert(v, def->type, &c)) return no(std::string("type mismatch: ") + input + " wants " + TypeName(def->type));
+        s->value = def ? c : v;
+        if (s->value.type == Type::Vector) s->value.v = {CleanFloat(s->value.v.x), CleanFloat(s->value.v.y), CleanFloat(s->value.v.z)};
+        s->link = {};
+        s->expr.clear();
+        for (Link& p : s->part) p = {};
+        DropDeadViewParts(g);
+        return true;
+    }
+    return SetConst(g, id, input, AsFloat(v)) || no("cannot set " + input);
 }
 
 // ---- Expression nodes ----

@@ -989,4 +989,41 @@ bool CodeToGraph(const std::string& code, const Graph& previous, Graph* out, std
     return true;
 }
 
+bool CheckFormulaNames(const Graph& g, const Expr& e, const std::vector<std::string>* params, std::string* why)
+{
+    auto no = [&](const std::string& w) {
+        if (why) *why = w;
+        return false;
+    };
+    switch (e.kind) {
+    case Expr::Name: {
+        const std::string& n = e.text;
+        if (params && std::find(params->begin(), params->end(), n) != params->end()) {
+            if (n == "seed") return no("グループの本体の中で引数 seed は読めない（中の乱数に混ざる）");
+            return true;
+        }
+        bool value = false;
+        if (!params)
+            for (const Node& x : g.nodes) value = value || (x.type == "expr" && x.text.substr(0, x.text.find(' ')) == n);
+        if (!value && !IsBuiltinValue(n)) return no("知らない名前: " + n);
+        return true;
+    }
+    case Expr::Call:
+        if (!IsExprFunction(e.text) && !FindMathOpByCodeName(e.text) && !(DefFor(g, e.text) && !NotCallable(e.text)))
+            return no("知らない名前: " + e.text);
+        break;
+    case Expr::Str: return no("文字列はここに書けない");
+    case Expr::SetBlock: return no("@{ } はここに書けない");
+    default: break;
+    }
+    const bool table = e.kind == Expr::Call && (e.text == "index_table" || e.text == "weighted_random");
+    for (const auto& a : e.args)
+        if (!(table && a->kind == Expr::Str && &a == &e.args[0]) && !CheckFormulaNames(g, *a, params, why)) return false;
+    for (const auto& a : e.named)
+        if (!(table && a.second->kind == Expr::Str && (a.first == "rows" || a.first == "keys")) &&
+            !CheckFormulaNames(g, *a.second, params, why))
+            return false;
+    return true;
+}
+
 }  // namespace dx5
