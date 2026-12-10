@@ -246,12 +246,13 @@ bool Evaluator::NativeGroup(const Node& n, GeoIn* out)
         const int64_t cx = I("count_x"), cy = I("count_y");
         g = Make(std::clamp<int64_t>(cx, 0, 1000000) * std::clamp<int64_t>(cy, 0, 1000000));
         const size_t cnt = g->count;
-        const Column sx = Input(n, "spacing_x", *g, sc), sy = Input(n, "spacing_y", *g, sc);
+        // each block's fields read what the blocks before it wrote (final review I5)
         Column &ix = Named(*g, "ix", Type::Int), &iy = Named(*g, "iy", Type::Int);
+        for (size_t i = 0; i < cnt; i++) ix.i[i] = FloorModI((int64_t)i, cx), iy.i[i] = FloorDivI((int64_t)i, cx);
+        const Column sx = Input(n, "spacing_x", *g, sc), sy = Input(n, "spacing_y", *g, sc);
         Column &u = Named(*g, "u", Type::Float), &v = Named(*g, "v", Type::Float);
         Column& p = g->attrs.at("position");
         for (size_t i = 0; i < cnt; i++) {
-            ix.i[i] = FloorModI((int64_t)i, cx), iy.i[i] = FloorDivI((int64_t)i, cx);
             u.f[i] = Div((double)ix.i[i], (double)std::max<int64_t>(cx - 1, 1));
             v.f[i] = Div((double)iy.i[i], (double)std::max<int64_t>(cy - 1, 1));
             p.v[i].x = ((double)ix.i[i] - Div((double)(cx - 1), 2)) * AsFloat(sx.Get(i));
@@ -261,29 +262,38 @@ bool Evaluator::NativeGroup(const Node& n, GeoIn* out)
         const int64_t count = I("count");
         g = Make(count);
         const size_t cnt = g->count;
-        const Column sweep = Input(n, "sweep", *g, sc), radius = Input(n, "radius", *g, sc);
-        Column &tc = Named(*g, "t", Type::Float), &ac = Named(*g, "angle", Type::Float), &nc = Named(*g, "normal", Type::Vector);
+        // sweep is read in the blocks of @t and of @angle, radius in the last one (final review I5)
+        const Column sweepT = Input(n, "sweep", *g, sc);
+        Column& tc = Named(*g, "t", Type::Float);
+        for (size_t i = 0; i < cnt; i++) {
+            const bool closed = std::fabs(AsFloat(sweepT.Get(i))) >= 360;
+            tc.f[i] = count <= 1 ? 0.0 : (closed ? Div((double)i, (double)count) : Div((double)i, (double)(count - 1)));
+        }
+        const Column sweepA = Input(n, "sweep", *g, sc);
+        Column &ac = Named(*g, "angle", Type::Float), &nc = Named(*g, "normal", Type::Vector);
+        for (size_t i = 0; i < cnt; i++) {
+            const double sw = AsFloat(sweepA.Get(i));
+            ac.f[i] = count <= 1 ? 0.0 : sw * (std::fabs(sw) >= 360 ? tc.f[i] : tc.f[i] - 0.5);
+            nc.v[i] = {std::sin(ac.f[i] * kD), -std::cos(ac.f[i] * kD), 0};
+        }
+        const Column radius = Input(n, "radius", *g, sc);
         Column& p = g->attrs.at("position");
         for (size_t i = 0; i < cnt; i++) {
-            const double sw = AsFloat(sweep.Get(i));
-            const bool closed = std::fabs(sw) >= 360;
-            const double tt = count <= 1 ? 0.0 : (closed ? Div((double)i, (double)count) : Div((double)i, (double)(count - 1)));
-            const double angle = count <= 1 ? 0.0 : sw * (closed ? tt : tt - 0.5);
-            const Vec3 normal{std::sin(angle * kD), -std::cos(angle * kD), 0};
             const double r = AsFloat(radius.Get(i));
-            tc.f[i] = tt, ac.f[i] = angle, nc.v[i] = normal;
-            p.v[i] = {normal.x * r, normal.y * r, normal.z * r};
+            p.v[i] = {nc.v[i].x * r, nc.v[i].y * r, nc.v[i].z * r};
         }
     } else if (t == "polar") {
         const int64_t rings = I("rings"), count = I("count");
         g = Make(rings * count);
         const size_t cnt = g->count;
-        const Column radius = Input(n, "radius", *g, sc), step = Input(n, "step", *g, sc);
         Column &rc = Named(*g, "ring", Type::Int), &ic = Named(*g, "ix", Type::Int), &ac = Named(*g, "angle", Type::Float);
-        Column& p = g->attrs.at("position");
         for (size_t i = 0; i < cnt; i++) {
             rc.i[i] = FloorDivI((int64_t)i, count), ic.i[i] = FloorModI((int64_t)i, count);
             ac.f[i] = Div((double)(360 * ic.i[i]), (double)count);
+        }
+        const Column radius = Input(n, "radius", *g, sc), step = Input(n, "step", *g, sc);
+        Column& p = g->attrs.at("position");
+        for (size_t i = 0; i < cnt; i++) {
             const double reach = AsFloat(radius.Get(i)) + (double)rc.i[i] * AsFloat(step.Get(i));
             p.v[i] = {reach * std::sin(ac.f[i] * kD), -reach * std::cos(ac.f[i] * kD), 0};
         }
@@ -291,13 +301,15 @@ bool Evaluator::NativeGroup(const Node& n, GeoIn* out)
         const int64_t count = I("count"), shape = I("shape");
         g = Make(count);
         const size_t cnt = g->count;
-        const Column radius = Input(n, "radius", *g, sc);
         Column &ac = Named(*g, "angle", Type::Float), &tc = Named(*g, "t", Type::Float), &hc = Named(*g, "h", Type::Float);
-        Column& p = g->attrs.at("position");
         for (size_t i = 0; i < cnt; i++) {
             ac.f[i] = (double)i * 137.50776405003785;
             tc.f[i] = Div((double)i + 0.5, (double)count);
             hc.f[i] = 1 - 2 * tc.f[i];
+        }
+        const Column radius = Input(n, "radius", *g, sc);
+        Column& p = g->attrs.at("position");
+        for (size_t i = 0; i < cnt; i++) {
             const double r = AsFloat(radius.Get(i)), a = ac.f[i] * kD, h = hc.f[i];
             if (shape == 0) p.v[i] = {r * Sqrt(tc.f[i]) * std::sin(a), -r * Sqrt(tc.f[i]) * std::cos(a), 0};
             else p.v[i] = {r * Sqrt(1 - h * h) * std::sin(a), -r * h, r * Sqrt(1 - h * h) * std::cos(a)};
@@ -306,16 +318,18 @@ bool Evaluator::NativeGroup(const Node& n, GeoIn* out)
         const int64_t rows = I("rows"), cols = I("cols");
         g = Make(rows * cols + 2);
         const size_t cnt = g->count;
-        const Column radius = Input(n, "radius", *g, sc);
         Column &rc = Named(*g, "row", Type::Int), &ic = Named(*g, "ix", Type::Int);
         Column &lat = Named(*g, "lat", Type::Float), &lon = Named(*g, "lon", Type::Float);
-        Column& p = g->attrs.at("position");
         for (size_t i = 0; i < cnt; i++) {
             const int64_t k = (int64_t)i;
             rc.i[i] = k == 0 ? 0 : (k > rows * cols ? rows + 1 : FloorDivI(k - 1, cols) + 1);
             ic.i[i] = k == 0 ? 0 : (k > rows * cols ? 0 : FloorModI(k - 1, cols));
             lat.f[i] = Div((double)(180 * rc.i[i]), (double)(rows + 1));
             lon.f[i] = Div((double)(360 * ic.i[i]), (double)cols);
+        }
+        const Column radius = Input(n, "radius", *g, sc);
+        Column& p = g->attrs.at("position");
+        for (size_t i = 0; i < cnt; i++) {
             const double r = AsFloat(radius.Get(i));
             p.v[i] = {r * std::sin(lat.f[i] * kD) * std::sin(lon.f[i] * kD), -r * std::cos(lat.f[i] * kD),
                       r * std::sin(lat.f[i] * kD) * std::cos(lon.f[i] * kD)};

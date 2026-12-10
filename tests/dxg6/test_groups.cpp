@@ -89,6 +89,15 @@ TEST(groups_native_equals_definition)
         "grid() |> map(align_outward());",
         "points(2) |> grid(count_x: 3, count_y: 1) |> map(level: 2, circle(count: @index.0 + 1));",
         "points(1) |> iterate(count: 3, map(level: leaves, line(count: 2)));",
+        // final review I5: fields that read the attributes the definition's earlier blocks wrote
+        "circle(count: 4, radius: 100 + @t * 50);",
+        "circle(count: 4, radius: 100 + @angle);",
+        "circle(count: 5, sweep: 360 - @t * 400);",
+        "grid(count_x: 3, count_y: 2, spacing_x: 10 + @ix * 5, spacing_y: 10 + @iy * 3);",
+        "polar(rings: 2, count: 3, radius: 50 + @angle, step: 10 + @ring + @ix);",
+        "fibonacci(count: 6, radius: 100 + @t * 10 + @h + @angle);",
+        "sphere(rows: 2, cols: 3, radius: 100 + @lat + @lon + @row + @ix);",
+        "line(count: 3, offset: vec(10 + @t, 0, 0));",
     };
     for (const char* c : codes) CHECK(Same(c));
 }
