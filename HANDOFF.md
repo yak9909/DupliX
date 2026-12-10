@@ -1,12 +1,12 @@
-# 引き継ぎメモ（最新: 2026-12-10 夜、計画 E の Task 6 まで完了）
+# 引き継ぎメモ（最新: 2026-12-10 夜、計画 E の Task 9 まで完了）
 
 ## 再開の手順
 
 ### いまの状態（12/10 夜）
 
 - **実行の仕方: Native（executing-plans、Claude が自分で実装）。** 利用者の指示（12/10「Subagent-Drive ではなく Native で」）。サブエージェントは立てない（最後の全体レビューだけ別の Opus）。5 時間枠の止めは利用者の指示で「なし」（週間枠 95% は残す）。
-- **計画 E は Task 1〜6 が完了**（Task 3 `3712ca3`、Task 4 `ffb36ed`、Task 5 `0b63bfe`、Task 6 `306b980`。dxg6_test 1232 件 ALL PASS）。判断は台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md` の各 Task の Ruling。**再開したら台帳の最後の `Task N: complete` の次から**（`task-start` で brief と BASE を出す）。
-- **次の 1 手: Task 7（ジオメトリのノードと Output）。** `tests/dxg6/helpers.h` に Run・TestCtx（Ruling 2）を足すのを忘れずに。今の `Evaluator::Geo` は仮（警告を出して空を返す）。
+- **計画 E は Task 1〜9 が完了**（Task 7 `4e46fba`、Task 8 `0ced4dd`、Task 9 `4d08895`。dxg6_test 1685 件 ALL PASS）。判断は台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md` の各 Task の Ruling。**再開したら台帳の最後の `Task N: complete` の次から**（`task-start` で brief と BASE を出す）。
+- **次の 1 手: Task 10（コードの書き出しと往復）→ Task 11（まとめ・設計書への追記）→ 全体レビュー（別の Opus）。**
 - 利用者に聞いていること（回答待ち）: 計画で決めたこと 7（`origin`）でよいか。
 
 ### その前（12/10 午後、Task 2 まで完了して中断）
