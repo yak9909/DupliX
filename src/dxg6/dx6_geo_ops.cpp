@@ -124,7 +124,9 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
     out->viewPaths = g->viewPaths;
     const size_t cnt = out->count;
     std::vector<char> sel(cnt);
-    for (size_t k = 0; k < cnt; k++) sel[k] = AsFloat(selCol.Get(k)) != 0;
+    if (selCol.size() == 1) std::fill(sel.begin(), sel.end(), AsFloat(selCol.Get(0)) != 0);  // plan E2: once
+    else
+        for (size_t k = 0; k < cnt; k++) sel[k] = AsFloat(selCol.Get(k)) != 0;
     uint64_t exec = 0;
     for (const Line& l : lines) {
         const std::string& a = l.name;
@@ -135,10 +137,18 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
         if (a == "x" || a == "y" || a == "z") {
             Column& p = ColumnOf(*out, "position", Type::Vector);
             const int axis = a[0] - 'x';
-            each([&](size_t k, const Value& v) {
-                const double x = AsFloat(v);
-                (axis == 0 ? p.v[k].x : axis == 1 ? p.v[k].y : p.v[k].z) = x;
-            });
+            const Column& src = l.value;
+            if (src.type == Type::Float && (src.size() == 1 || src.size() >= cnt)) {
+                // AsFloat of a Float is the number itself (plan E2)
+                const size_t step = src.size() == 1 ? 0 : 1;
+                for (size_t k = 0; k < cnt; k++)
+                    if (sel[k]) (axis == 0 ? p.v[k].x : axis == 1 ? p.v[k].y : p.v[k].z) = src.f[k * step];
+            } else {
+                each([&](size_t k, const Value& v) {
+                    const double x = AsFloat(v);
+                    (axis == 0 ? p.v[k].x : axis == 1 ? p.v[k].y : p.v[k].z) = x;
+                });
+            }
         } else if (a == "conv") {
             each([&](size_t k, const Value& v) { SetEntryTransform(*out, k, Decompose(AsXform(v))); });
         } else if (a == "world.position") {
