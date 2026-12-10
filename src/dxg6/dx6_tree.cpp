@@ -834,7 +834,7 @@ LevelView ViewLevel(const GeoPtr& g, int level, size_t cap)
 }
 
 GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep,
-                  const std::string& wrote)
+                  const std::string& wrote, const std::function<void(Geometry&, size_t, size_t)>& onRow)
 {
     if (v.whole) {
         auto out = std::make_shared<Geometry>(modified);
@@ -843,7 +843,7 @@ GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified,
         if (keep) out->Filter(*keep);
         return out;
     }
-    return LevelWriter(v, modified, keep, wrote).Rebuild(g, 1);
+    return LevelWriter(v, modified, keep, wrote, onRow).Rebuild(g, 1);
 }
 
 // ---- pick (design 02 "pick") ----

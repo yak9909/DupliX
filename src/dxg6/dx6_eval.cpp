@@ -78,6 +78,8 @@ GeoIn Evaluator::Received(const Node& n)
 
 GeoIn Evaluator::InputGeo(const Node& n, const std::string& input)
 {
+    if (input == "geometry")
+        if (auto o = inputFor_.find(n.id); o != inputFor_.end()) return o->second;
     const InputSlot* s = n.In(input);
     if (s && s->link.from) return GeoOf(s->link.from, s->link.output);
     return Received(n);

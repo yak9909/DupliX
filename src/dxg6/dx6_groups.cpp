@@ -150,6 +150,7 @@ GeoIn Evaluator::GroupCall(const Node& n)
     // the body's chain receives what the call receives; its parameters read the call's inputs
     Evaluator sub(*body, *ctx_, res_);
     sub.BindGroup(this, &n);
+    sub.scope_ = scope_;
     sub.SetBase(InputGeo(n));
     return sub.GeoOf(result, 0);
 }

@@ -19,8 +19,14 @@ namespace dx5 {
 struct FieldScope {
     const Geometry* self = nullptr;  // `this`: the level's entries as a whole (null: the ctx itself)
     Vec3 origin;                     // `origin`: (0, 0, 0) outside map; inside, the copy's position
+    const std::vector<Vec3>* origins = nullptr;  // map's units on each copy: each copy's own position (per row)
     int64_t iteration = 0;           // @iteration
+    bool inIterate = false;          // inside an iterate: the placements' ids take the round (plan E, decision 5)
     const std::vector<int64_t>* index = nullptr;  // @index as map's `order:` numbers it (null: the flatten order)
+    // inside a map, the copy a structural input reads (design 02: "外側の map のコピーの番号を読む"): one row, and its
+    // number as map gives it
+    const Geometry* outerRow = nullptr;
+    const std::vector<int64_t>* outerIndex = nullptr;
 };
 
 // What a geometry output gives: a tree, or a Layer value (design 02 "G の形": `layer`, `layer[k]`). A Layer value
@@ -102,6 +108,13 @@ private:
     const Geometry* GeoArg(const Expr& e, const Geometry& ctx, const FieldScope& scope);
     Column FieldUncached(const Node& n, int output, const Geometry& ctx, const FieldScope& scope);
     GeoIn GeoUncached(const Node& n, int output);
+    // map and iterate (dx6_map.cpp)
+    GeoIn MapNode(const Node& n);
+    GeoIn IterateNode(const Node& n);
+    // unit u applied to `input` with `scope` (not cached: map applies a chain one unit at a time)
+    GeoIn ApplyUnit(const Node& u, const GeoIn& input, const FieldScope& scope);
+    // does unit `type` write each copy (Entry -> Entry) rather than work inside it (design 02 "map")?
+    bool EachCopy(const std::string& type, int depth = 0) const;
     GeoPtr SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scope);
     GeoPtr Pick(const Node& n, const GeoPtr& g, const FieldScope& scope);
     GeoPtr SetLayerNode(const Node& n, const GeoPtr& g, const FieldScope& scope);
@@ -110,7 +123,9 @@ private:
     const Graph& g_;
     const EvalContext* ctx_;  // a pick's fields read the frame's time (another context for a while)
     GeoIn base_{nullptr, true, -1};
+    FieldScope scope_;                       // what the geometry nodes' fields read (map and iterate set it)
     std::map<uint32_t, GeoIn> receivedFor_;
+    std::map<uint32_t, GeoIn> inputFor_;     // ApplyUnit: the unit's geometry input for a while
     std::map<std::tuple<uint32_t, int, const void*, int>, GeoIn> geo_;
     std::vector<GeoPtr> keep_;  // trees whose addresses are cache keys stay alive
     dxg::EvalResult& res_;

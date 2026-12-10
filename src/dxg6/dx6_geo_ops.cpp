@@ -27,10 +27,11 @@ void SetEntryTransform(Geometry& g, size_t k, const Trsl& trsl)
 }
 
 // n copies made by `fn`: entry i's own id is MixId(KeyHash(fn, 0), i) (plan E, decision 5); each copy holds `in`
-std::shared_ptr<Geometry> Copies(size_t n, const std::string& fn, const GeoIn& in)
+std::shared_ptr<Geometry> Copies(size_t n, const std::string& fn, const GeoIn& in, const FieldScope& scope)
 {
     auto g = std::make_shared<Geometry>(MakePoints(n));
-    const uint64_t key = KeyHash(fn, 0);
+    uint64_t key = KeyHash(fn, 0);
+    if (scope.inIterate) key = dxg::MixId(key, static_cast<uint64_t>(scope.iteration + 1));  // round r: plan E, decision 5
     for (size_t i = 0; i < n; i++) g->id[i] = dxg::MixId(key, i);
     if (in.layerValue) {
         if (in.layer != -1) g->layer.assign(n, static_cast<int8_t>(in.layer));
@@ -231,7 +232,7 @@ GeoIn Evaluator::GeoUncached(const Node& n, int output)
 {
     (void)output;
     const std::string& t = n.type;
-    const FieldScope scope;
+    const FieldScope& scope = scope_;
     if (t == "layer") return GeoIn{nullptr, true, std::clamp(n.setting, -1, kNumLayers - 1)};
     if (t == "layer_range") {
         // count layers from k; with more than one, the empty fields are left out (design 04 "Layers")
@@ -250,7 +251,7 @@ GeoIn Evaluator::GeoUncached(const Node& n, int output)
         const GeoIn in = InputGeo(n);
         const int64_t want = t == "ident" ? 1 : std::max<int64_t>(0, AsInt(Single(n, "count", scope)));
         const size_t cnt = Cap(static_cast<size_t>(want));
-        auto g = Copies(cnt, t, in);
+        auto g = Copies(cnt, t, in, scope);
         if (t == "repeat") {
             // entry i is step^(i + offset) (design 02): step is evaluated per copy
             const Column step = Input(n, "step", *g, scope);
@@ -309,6 +310,8 @@ GeoIn Evaluator::GeoUncached(const Node& n, int output)
         out->Filter(keep);
         return GeoIn{out};
     }
+    if (t == "map") return MapNode(n);
+    if (t == "iterate") return IterateNode(n);
     if (t == "set_attr") return GeoIn{SetAttr(n, AsTree(InputGeo(n)), scope)};
     if (t == "pick") return GeoIn{Pick(n, AsTree(InputGeo(n)), scope)};
     if (t == "set_layer") return GeoIn{SetLayerNode(n, AsTree(InputGeo(n)), scope)};

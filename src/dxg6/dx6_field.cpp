@@ -243,7 +243,7 @@ Value Evaluator::EvalSingle(const Node& owner, const InputSlot& in, const FieldS
     const NodeDef* d = Def(owner.type);
     const int k = d ? d->Input(in.name) : -1;
     const InputDef* def = k >= 0 ? &d->inputs[k] : nullptr;
-    const Column c = EvalField(owner, in, none, scope);
+    const Column c = EvalField(owner, in, scope.outerRow ? *scope.outerRow : none, scope);
     if (c.size() != 1) {
         Warn(owner.type + "." + in.name + " は要素ごとに変えられない");
         return def ? def->dflt : Value::F(0);
@@ -355,7 +355,14 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
         // 3. built-in values
         if (n == "time") return One(Value::F(ctx_->time));
         if (n == "random_seed") return One(Value::I(ctx_->seed));
-        if (n == "origin") return One(Value::V(scope.origin));
+        if (n == "origin") {
+            if (scope.origins && scope.origins->size() == cnt) {
+                Column c = MakeColumn(Type::Vector, cnt, Value::V({}));
+                c.v = *scope.origins;
+                return c;
+            }
+            return One(Value::V(scope.origin));
+        }
         MacroKind kind;
         int k = 0;
         if (MacroName(n, &kind, &k)) return One(ReadMacro(*ctx_, kind, k));
@@ -411,6 +418,11 @@ Column Evaluator::Attribute(const std::string& name, const Node& owner, const Ge
         return c;
     };
     if (name == "index") {
+        if (scope.outerRow == &ctx && scope.outerIndex && scope.outerIndex->size() == cnt) {
+            Column c = MakeColumn(Type::Int, cnt, Value::I(0));
+            c.i = *scope.outerIndex;
+            return c;
+        }
         if (scope.index && scope.index->size() == cnt) {
             Column c = MakeColumn(Type::Int, cnt, Value::I(0));
             c.i = *scope.index;

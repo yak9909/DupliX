@@ -1,0 +1,140 @@
+// Plan E Task 8: map and iterate (design 02 "map", "iterate").
+#include <cmath>
+#include <set>
+#include <string>
+
+#include "helpers.h"
+#include "test.h"
+
+using namespace dx5;
+
+namespace {
+
+bool Has(const std::vector<std::string>& w, const std::string& part)
+{
+    for (const std::string& s : w)
+        if (s.find(part) != std::string::npos) return true;
+    return false;
+}
+// the angle of the copy's x axis around z, in degrees
+double TurnZ(const dxg::Element& e) { return std::atan2(e.basis[3], e.basis[0]) * 180 / 3.14159265358979323846; }
+
+}  // namespace
+
+TEST(map_count_reads_outer_copy)
+{
+    const auto e = Run("layer[0] |> points(3) |> map(points(@index));");
+    CHECK(e.size() == 3);
+    for (const auto& x : e) CHECK(x.source == 0);
+}
+
+TEST(map_inner_reads_received_copies)
+{
+    const auto e = Run("points(3) |> map(points(2) |> move(position: vec(@index * 20, 0, 0)));");
+    CHECK(e.size() == 6);
+    for (size_t k = 0; k < e.size(); k++) CHECK(e[k].pos[0] == (k % 2) * 20.0);
+    // a unit that writes each copy, then one inside it
+    const auto r = Run("grid(count_x: 2, count_y: 1, spacing_x: 100) |> map(rotate(rotation: vec(0, 0, 90)) |> points(2));");
+    CHECK(r.size() == 4);
+    if (r.size() == 4) CHECK_NEAR(r[0].pos[0], -50, 1e-9);
+}
+
+TEST(map_set_equals_plain_set)
+{
+    const auto a = Run("grid(count_x: 3, count_y: 2) |> map(@{ @y = @y + @index });");
+    const auto b = Run("grid(count_x: 3, count_y: 2) |> @{ @y = @y + @index };");
+    CHECK(a.size() == 6 && b.size() == 6);
+    for (size_t k = 0; k < a.size() && k < b.size(); k++) {
+        CHECK(a[k].id == b[k].id);
+        for (int i = 0; i < 3; i++) CHECK(a[k].pos[i] == b[k].pos[i]);
+    }
+}
+
+TEST(map_rotate_in_place)
+{
+    const auto plain = Run("grid(count_x: 3, count_y: 1);");
+    const auto in = Run("grid(count_x: 3, count_y: 1) |> map(rotate(rotation: vec(0, 0, 30)));");
+    const auto out = Run("grid(count_x: 3, count_y: 1) |> rotate(rotation: vec(0, 0, 30));");
+    CHECK(in.size() == 3 && out.size() == 3 && plain.size() == 3);
+    for (size_t k = 0; k < in.size() && k < plain.size(); k++) {
+        CHECK_NEAR(in[k].pos[0], plain[k].pos[0], 1e-9);
+        CHECK_NEAR(in[k].pos[1], plain[k].pos[1], 1e-9);
+        CHECK_NEAR(TurnZ(in[k]), 30, 1e-9);
+    }
+    if (out.size() == 3) {
+        CHECK_NEAR(TurnZ(out[2]), 30, 1e-9);
+        CHECK_NEAR(out[2].pos[1], 50, 1e-9);  // (100, 0) turned 30 degrees
+    }
+}
+
+TEST(map_value_from_body)
+{
+    const auto e = Run("tilt = @index * 15;\ngrid(count_x: 3, count_y: 1) |> map(rotate(rotation: vec(0, 0, tilt)));");
+    CHECK(e.size() == 3);
+    for (size_t k = 0; k < e.size(); k++) CHECK_NEAR(TurnZ(e[k]), 15.0 * k, 1e-9);
+    // read in a merge's lane too
+    const auto m = Run("tilt = @index * 15;\nmerge(grid(count_x: 3, count_y: 1) |> rotate(rotation: vec(0, 0, tilt)), points(1));");
+    CHECK(m.size() == 4);
+    if (m.size() == 4) CHECK_NEAR(TurnZ(m[2]), 30, 1e-9);
+}
+
+TEST(map_level_leaves_and_number)
+{
+    const auto base = Run("circle(count: 3) |> grid(count_x: 2, count_y: 1);");
+    const auto a = Run("circle(count: 3) |> grid(count_x: 2, count_y: 1) |> map(level: 2, @{ @x = @x + @index.0 * 1000 });");
+    const auto b = Run("circle(count: 3) |> grid(count_x: 2, count_y: 1) |> map(level: leaves, @{ @x = @x + @index.0 * 1000 });");
+    CHECK(base.size() == 6 && a.size() == 6 && b.size() == 6);
+    for (size_t k = 0; k < a.size() && k < base.size() && k < b.size(); k++) {
+        CHECK_NEAR(a[k].pos[0] - base[k].pos[0], (k / 3) * 1000.0, 1e-9);
+        CHECK_NEAR(b[k].pos[0], a[k].pos[0], 1e-9);
+        CHECK(a[k].id == base[k].id);
+    }
+}
+
+TEST(map_order_changes_index_not_order)
+{
+    const auto e = Run("points(3) |> map(order: -@index, @{ @x = @index });");
+    CHECK(e.size() == 3);
+    if (e.size() == 3) CHECK(e[0].pos[0] == 2 && e[1].pos[0] == 1 && e[2].pos[0] == 0);
+}
+
+TEST(map_selection_skips)
+{
+    const auto e = Run("points(4) |> map(selection: @index < 2, points(3));");
+    CHECK(e.size() == 8);
+    const auto s = Run("points(4) |> map(selection: @index >= 2, @{ @x = 5 });");
+    CHECK(s.size() == 4);
+    if (s.size() == 4) CHECK(s[0].pos[0] == 0 && s[1].pos[0] == 0 && s[2].pos[0] == 5 && s[3].pos[0] == 5);
+}
+
+TEST(map_this)
+{
+    const auto e = Run("points(3) |> @{ @x = @index * 10 } |> map(@{ @y = at(this, @index - 1).x });");
+    CHECK(e.size() == 3);
+    if (e.size() == 3) CHECK(e[0].pos[1] == 0 && e[1].pos[1] == 0 && e[2].pos[1] == 10);
+}
+
+TEST(iterate_branches)
+{
+    const auto e = Run("points(1) |> iterate(count: 4, map(level: leaves, points(2) |> move(position: vec(@iteration * 10, 0, 0))));");
+    CHECK(e.size() == 16);
+    std::set<uint64_t> ids;
+    for (const auto& x : e) ids.insert(x.id);
+    CHECK(ids.size() == 16);
+    // @iteration counts the rounds from 0
+    const auto r = Run("points(1) |> iterate(count: 3, @{ @x = @x + @iteration });");
+    CHECK(r.size() == 1);
+    if (r.size() == 1) CHECK(r[0].pos[0] == 0 + 1 + 2);
+}
+
+TEST(iterate_cap)
+{
+    std::vector<std::string> w;
+    const auto e = Run("points(10) |> iterate(count: 10, map(level: leaves, points(10)));", TestCtx(), &w);
+    CHECK(e.size() == 100000);
+    int cuts = 0;
+    for (const std::string& s : w)
+        if (s.find("cut to") != std::string::npos) cuts++;
+    CHECK(cuts == 1);
+    CHECK(Has(w, "cut to"));
+}

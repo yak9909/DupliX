@@ -1,6 +1,8 @@
 // DupliX 2 (design 02): the tree: path ids, sharing, flattening, levels by number, pick and numbering.
 #pragma once
 
+#include <functional>
+
 #include "dxg6/geometry.h"
 
 namespace dx5 {
@@ -59,8 +61,10 @@ LevelView ViewLevel(const GeoPtr& g, int level, size_t cap = static_cast<size_t>
 // rebuilt (each path its own copy); deeper levels stay shared. Ids stay the entries' own. With `keep`, rows whose
 // keep is 0 are removed (a parent whose children all go keeps an empty level, not a leaf). A named attribute read
 // from an outer level goes back only where the operation changed it, unless it is `wrote` (the one it set).
+// onRow(out, k, row): called after view row `row` is written into entry k of `out` (map puts the copy's content back).
 GeoPtr WriteLevel(const GeoPtr& g, const LevelView& v, const Geometry& modified, const std::vector<char>* keep = nullptr,
-                  const std::string& wrote = "");
+                  const std::string& wrote = "",
+                  const std::function<void(Geometry&, size_t, size_t)>& onRow = {});
 
 // ---- pick (design 02 "pick") ----
 // The visible content candidate floormod(pick, n) of `cands` gives: its entry c's visible content with c's transform and
