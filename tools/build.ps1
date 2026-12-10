@@ -7,10 +7,11 @@
 #   pwsh tools/build.ps1 -Target all
 #   pwsh tools/build.ps1 -Target p0      # spike\P0Graph -> dev_plugins\DupliXP0.aex (design v4 P0 spike)
 #   pwsh tools/build.ps1 -Target dxg5    # tests\dxg5 -> build\dxg5\dxg5_test.exe (design v5's dx5 core)
+#   pwsh tools/build.ps1 -Target dxg6    # tests\dxg6 -> build\dxg6\dxg6_test.exe (Plan E core, no After Effects)
 #   pwsh tools/build.ps1 -Target editor  # src\editor_app -> build\editor\DupliX2Editor.exe (the editor without AE)
 #   pwsh tools/build.ps1 -Target aefonts # tools\aefonts -> build\aefonts\aefonts.dll (tests: AE with fewer fonts)
 #   pwsh tools/build.ps1 -Target ecw     # tests\ecw -> build\ecw\ecw_preview.exe (the Effect Controls drawn without AE)
-param([ValidateSet("effect", "v2", "p0", "unit", "dump", "gpu", "dxg5", "editor", "aefonts", "ecw", "all")][string]$Target = "effect",
+param([ValidateSet("effect", "v2", "p0", "unit", "dump", "gpu", "dxg5", "dxg6", "editor", "aefonts", "ecw", "all")][string]$Target = "effect",
       [string]$Configuration = "Release")  # the user's AE loads dev_plugins\DupliX.aex: Release unless debugging
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
@@ -24,7 +25,7 @@ function Invoke-Build([string]$proj, [string]$outDir) {
     if ($LASTEXITCODE -ne 0) { throw "msbuild failed: $proj ($LASTEXITCODE)" }
 }
 
-$targets = if ($Target -eq "all") { @("effect", "v2", "unit", "dump", "gpu", "dxg5", "editor", "aefonts") } else { @($Target) }
+$targets = if ($Target -eq "all") { @("effect", "v2", "unit", "dump", "gpu", "dxg5", "dxg6", "editor", "aefonts") } else { @($Target) }
 # The CUDA kernel as PTX embedded in a header (src/gpu/fast_raster_ptx.h), for the effect and the GPU test.
 if ($targets -contains "effect" -or $targets -contains "gpu") { & (Join-Path $PSScriptRoot "build_ptx.ps1") }
 foreach ($t in $targets) {
@@ -50,6 +51,7 @@ foreach ($t in $targets) {
         "dump" { Invoke-Build (Join-Path $root "tests\tools\duplix_dump.vcxproj") (Join-Path $root "build\dump") }
         "gpu" { Invoke-Build (Join-Path $root "tests\gpu\gpu_test.vcxproj") (Join-Path $root "build\gpu") }
         "dxg5" { Invoke-Build (Join-Path $root "tests\dxg5\dxg5_test.vcxproj") (Join-Path $root "build\dxg5") }
+        "dxg6" { Invoke-Build (Join-Path $root "tests\dxg6\dxg6_test.vcxproj") (Join-Path $root "build\dxg6") }
         "editor" { Invoke-Build (Join-Path $root "src\editor_app\editor_app.vcxproj") (Join-Path $root "build\editor") }
         "ecw" {
             # tests\ecw\ecw_preview.cpp -> build\ecw\ecw_preview.exe (the Effect Controls' custom UI drawn without AE)
