@@ -2,6 +2,7 @@
 #pragma once
 
 #include <functional>
+#include <unordered_map>
 
 #include "dxg6/geometry.h"
 
@@ -52,10 +53,16 @@ struct LevelView {
     bool cut = false;                 // the cap left some of the level's entries out of the view
     int level = 1;                    // the viewed level: 1 the outermost, 0 the leaves
     std::vector<std::string> outward; // named attributes some row read from an outer level
+    // ViewHolders: the entries whose child is `holdDepth` levels deep, the outermost on each path (0: by `level`)
+    int holdDepth = 0;
+    std::shared_ptr<std::unordered_map<const Geometry*, int>> depths;  // Depth of the subtrees seen
 };
 // Level `level` (1 the outermost, 0 the leaves). Paths without that level are not viewed (they pass through). At most
 // `cap` rows (flatten order); the entries past it are not viewed and stay as they were.
 LevelView ViewLevel(const GeoPtr& g, int level, size_t cap = static_cast<size_t>(-1));
+// The entries that hold a geometry `holdDepth` levels deep (pick: the entries that received the candidate merge's
+// result, at whatever depth each path has them; final review I1). Written back with WriteLevel / WritePick.
+LevelView ViewHolders(const GeoPtr& g, int holdDepth, size_t cap = static_cast<size_t>(-1));
 
 // `modified` has the rows of v.flat (same count and order). The levels from the root down to the viewed one are
 // rebuilt (each path its own copy); deeper levels stay shared. Ids stay the entries' own. With `keep`, rows whose

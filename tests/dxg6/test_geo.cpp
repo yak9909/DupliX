@@ -86,6 +86,14 @@ TEST(geo_pick_writes_to_nearest_candidate_merge)
     CHECK(Run("merge(layer[0], layer[1]) |> grid(count_x: 6, count_y: 1);").size() == 12);
 }
 
+// final review I1: fan lanes of different depth: pick writes on the entries that hold the candidates, in each lane
+TEST(geo_pick_fan_lanes_of_different_depth)
+{
+    const auto e = Run("merge(layer[0], layer[1]) |> merge(ident, circle(count: 3) |> line(count: 2)) |> pick(@index % 2);");
+    CHECK(e.size() == 7);
+    for (size_t k = 0; k < e.size(); k++) CHECK(e[k].source == (int)(k % 2));
+}
+
 TEST(geo_pick_without_target_is_problem)
 {
     std::vector<std::string> w;

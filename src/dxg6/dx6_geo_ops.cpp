@@ -189,13 +189,13 @@ GeoPtr Evaluator::Pick(const Node& n, const GeoPtr& g, const FieldScope& scope)
         if (k < 0 || !cur->owner) break;  // a source, or the start of the body
         cur = g_.Find(cur->owner);
     }
-    int level = 0;
-    if (merge) level = Depth(*g) - Depth(*Geo(merge->id, 0));
-    if (level < 1) {
+    // the entries that hold the merge's result, on each path at its own depth (final review I1)
+    LevelView view;
+    if (merge) view = ViewHolders(g, Depth(*Geo(merge->id, 0)), ctx_->maxElements);
+    if (!merge || !view.flat || view.flat->count == 0) {
         Warn("pick: 候補を受け取る配置がありません");
         return g;
     }
-    const LevelView view = ViewLevel(g, level, ctx_->maxElements);
     // the values and the Selection at the frame's time (design 02 "選ぶ時刻")
     EvalContext frame = *ctx_;
     if (!std::isnan(frame.frameTime)) frame.time = frame.frameTime;

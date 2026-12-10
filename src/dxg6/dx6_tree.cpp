@@ -536,17 +536,21 @@ GeoPtr FlattenRange(const GeoPtr& g, int outer, int inner, size_t cap, bool* cut
     return FlattenFrom(g, 1, outer, counter, collapsed, cap, cut);
 }
 
+namespace {
+int DepthIn(const Geometry& x, std::unordered_map<const Geometry*, int>& memo)
+{
+    if (auto m = memo.find(&x); m != memo.end()) return m->second;
+    int d = 1;
+    for (size_t k = 0; k < x.count; ++k)
+        if (const GeoPtr& c = ChildAt(x, k)) d = std::max(d, 1 + DepthIn(*c, memo));
+    return memo[&x] = d;
+}
+}  // namespace
+
 int Depth(const Geometry& g)
 {
     std::unordered_map<const Geometry*, int> memo;
-    std::function<int(const Geometry&)> depth = [&](const Geometry& x) -> int {
-        if (auto m = memo.find(&x); m != memo.end()) return m->second;
-        int d = 1;
-        for (size_t k = 0; k < x.count; ++k)
-            if (const GeoPtr& c = ChildAt(x, k)) d = std::max(d, 1 + depth(*c));
-        return memo[&x] = d;
-    };
-    return depth(g);
+    return DepthIn(g, memo);
 }
 
 // ---- levels by number (design 02 "階層の数") ----
@@ -564,6 +568,10 @@ bool IsNamed(const std::string& name)
 // entry k of g, at `depth`, is in the view: level 0 is the leaves, otherwise the entries at that depth
 bool IsTarget(const Geometry& g, size_t k, int depth, const LevelView& view)
 {
+    if (view.holdDepth > 0) {
+        const GeoPtr& c = ChildAt(g, k);
+        return c && DepthIn(*c, *view.depths) == view.holdDepth;
+    }
     return view.level == 0 ? !ChildAt(g, k) : depth == view.level;
 }
 
@@ -830,6 +838,24 @@ LevelView ViewLevel(const GeoPtr& g, int level, size_t cap)
     v.flat = g;
     v.level = std::max(level, 0);
     if (!g || v.level == 1 || (v.level == 0 && !HasChildren(*g))) return v;
+    return ViewRows(g, std::move(v), cap);
+}
+
+LevelView ViewHolders(const GeoPtr& g, int holdDepth, size_t cap)
+{
+    LevelView v;
+    v.flat = g;
+    if (!g) return v;
+    v.depths = std::make_shared<std::unordered_map<const Geometry*, int>>();
+    // every outermost entry holds one: the outermost level as it is
+    bool all = g->count > 0;
+    for (size_t k = 0; all && k < g->count; ++k) {
+        const GeoPtr& c = ChildAt(*g, k);
+        all = c && DepthIn(*c, *v.depths) == holdDepth;
+    }
+    if (all) return v;
+    v.level = 0;  // walk every path down (IsTarget stops at the holders)
+    v.holdDepth = holdDepth;
     return ViewRows(g, std::move(v), cap);
 }
 
