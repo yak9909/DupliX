@@ -45,6 +45,8 @@ Value ReadMacro(const EvalContext& ctx, MacroKind kind, int k);
 // Element-wise operations of the math nodes and the expressions ("add", "sin", ...): a, b, c are values of one
 // element. False when the types do not fit (`err` says why).
 bool MathOp(const std::string& op, const Value* args, int n, Value* out, std::string* err);
+// The fields' operations take MathOp element by element only (a test compares it with the column-wise way, plan E2).
+extern bool g_genericApplyOnly;
 
 // The built-in groups' definitions that do not read (dx6_groups.cpp; a test keeps it empty).
 std::vector<std::string> BuiltinDefinitionErrors();

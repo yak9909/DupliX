@@ -6,6 +6,7 @@
 #include <string>
 
 #include "dxg6/eval.h"
+#include "dxg6/eval_internal.h"
 #include "dxg6/graph.h"
 #include "helpers.h"
 #include "test.h"
@@ -77,4 +78,26 @@ TEST(golden_speed_work_changes_nothing)
         if (h != c.want) std::printf("  golden 0x%016" PRIx64 "ull: %s\n", h, c.code.substr(0, 60).c_str());
         CHECK(h == c.want);
     }
+}
+
+// plan E2 Task 4: the column-wise operations give the bits MathOp gives, for every type pairing they take
+TEST(golden_fast_apply_equals_mathop)
+{
+    const char* code =
+        "grid(count_x: 7, count_y: 3, spacing_x: 0.37, spacing_y: 1.3)"
+        " |> @{ @a = @index - 9; @b = @index % 4; @f = @x * 3.1 - 1; @t = @index > 5; @v = vec(@x, -@y, @index) }"
+        " |> @{ @x = @a + @b + @a * @b + @a - @b + min(@a, @b) + max(@a, 2) + @a / @b + @a % @b + @a % 0 + -@a % 3;"
+        "       @y = @f + @a + @f * @b + @f / 0 + @f % 0.7 + @f % 0 + min(@f, @a) + max(@t, @f) + sin(@a) + cos(@f) + -@f;"
+        "       @z = (@a < @b) + (@f <= 0) + (@t > 0) + (@a >= @f) + @t + @t * 3;"
+        "       @position = @v * 2 + @v - vec(1, 2, 3) * @f + min(@v, 0.5) + max(@v, @v * -1) + @v % 0.3 + -@v + @v / @a;"
+        "       @scale = vec((@v * @f).x, sep_y(@v), (@v / 0).z + 1) + rot(@f, 10, @a) * @v;"
+        "       @rotation = rot(@a, @f, 30) * rot(@index, 0, 0) * rot(1, 2, 3) };";
+    const Graph g = Read(code);
+    const dxg::EvalResult fast = Evaluate(g, TestCtx());
+    g_genericApplyOnly = true;
+    const dxg::EvalResult slow = Evaluate(g, TestCtx());
+    g_genericApplyOnly = false;
+    CHECK(fast.elements.size() == 21 && slow.elements.size() == 21);
+    CHECK(HashOf(fast) == HashOf(slow));
+    CHECK(fast.warnings == slow.warnings);
 }

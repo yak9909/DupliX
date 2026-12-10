@@ -10,6 +10,8 @@
 
 namespace dx5 {
 
+bool g_genericApplyOnly = false;
+
 namespace {
 
 // a column holding these values (mixed Int and Float become Float; a Vector among scalars makes all Vectors)
@@ -52,17 +54,168 @@ std::string OpName(const std::string& s, bool unary)
 }
 
 // an operation element by element (a column of 1 is spread)
+// ---- plan E2 Task 4: the common operations column by column, with MathOp's arithmetic (dx6_math.cpp) exactly ----
+bool IsScalarType(Type t) { return t == Type::Float || t == Type::Int || t == Type::Bool; }
+bool IsIntType(Type t) { return t == Type::Int || t == Type::Bool; }
+// element e of a scalar column as MathOp reads it (AsFloat)
+inline double F(const Column& c, size_t e)
+{
+    const size_t k = c.size() == 1 ? 0 : e;
+    return c.type == Type::Float ? c.f[k] : (double)c.i[k];
+}
+inline Vec3 V(const Column& c, size_t e)  // AsVec: a scalar spread to all three
+{
+    const size_t k = c.size() == 1 ? 0 : e;
+    if (c.type == Type::Vector) return c.v[k];
+    const double x = c.type == Type::Float ? c.f[k] : (double)c.i[k];
+    return {x, x, x};
+}
+
+template <class Fn>
+bool FastArith(const Column& a, const Column& b, size_t size, bool intKeeps, Fn f, Column* out)
+{
+    if (a.type == Type::Vector || b.type == Type::Vector) {
+        if (!(IsScalarType(a.type) || a.type == Type::Vector) || !(IsScalarType(b.type) || b.type == Type::Vector)) return false;
+        *out = MakeColumn(Type::Vector, size, Value::V({}));
+        for (size_t e = 0; e < size; e++) {
+            const Vec3 x = V(a, e), y = V(b, e);
+            out->v[e] = {f(x.x, y.x), f(x.y, y.y), f(x.z, y.z)};
+        }
+        return true;
+    }
+    if (!IsScalarType(a.type) || !IsScalarType(b.type)) return false;
+    if (intKeeps && IsIntType(a.type) && IsIntType(b.type)) {
+        // Int stays Int when every result is finite (otherwise the generic way mixes Int and Float as MathOp does)
+        Column c = MakeColumn(Type::Int, size, Value::I(0));
+        for (size_t e = 0; e < size; e++) {
+            const double r = f(F(a, e), F(b, e));
+            if (!std::isfinite(r)) return false;
+            c.i[e] = (int64_t)std::llround(r);
+        }
+        *out = std::move(c);
+        return true;
+    }
+    *out = MakeColumn(Type::Float, size, Value::F(0));
+    for (size_t e = 0; e < size; e++) out->f[e] = f(F(a, e), F(b, e));
+    return true;
+}
+
+template <class Fn>
+bool FastFloatUnary(const Column& a, size_t size, Fn f, Column* out)
+{
+    if (a.type == Type::Vector) {
+        *out = MakeColumn(Type::Vector, size, Value::V({}));
+        for (size_t e = 0; e < size; e++) {
+            const Vec3 x = V(a, e);
+            out->v[e] = {f(x.x), f(x.y), f(x.z)};
+        }
+        return true;
+    }
+    if (!IsScalarType(a.type)) return false;
+    *out = MakeColumn(Type::Float, size, Value::F(0));
+    for (size_t e = 0; e < size; e++) out->f[e] = f(F(a, e));
+    return true;
+}
+
+bool FastApply(const std::string& op, const std::vector<Column>& args, size_t size, Column* out)
+{
+    const size_t n = args.size();
+    if (!size) return false;
+    for (const Column& c : args)
+        if (c.size() != 1 && c.size() < size) return false;  // Get would clamp: the generic way
+    if (n == 2) {
+        const Column &a = args[0], &b = args[1];
+        if (op == "add") return FastArith(a, b, size, true, [](double p, double q) { return p + q; }, out);
+        if (op == "sub") return FastArith(a, b, size, true, [](double p, double q) { return p - q; }, out);
+        if (op == "mul") {
+            if (a.type == Type::Rotation && (b.type == Type::Rotation || b.type == Type::Vector)) {
+                // through the Values, as MathOp: the rotation's quaternion comes from its matrix and goes back to one
+                *out = MakeColumn(b.type, size, b.type == Type::Vector ? Value::V({}) : Value::R(Quat{}));
+                for (size_t e = 0; e < size; e++) {
+                    const Value x = a.Get(e), y = b.Get(e);
+                    out->Set(e, b.type == Type::Rotation ? Value::R(x.q * y.q) : Value::V(x.q * y.v));
+                }
+                return true;
+            }
+            if (a.type == Type::Rotation || b.type == Type::Rotation) return false;
+            return FastArith(a, b, size, true, [](double p, double q) { return p * q; }, out);
+        }
+        if (op == "div") return FastArith(a, b, size, false, [](double p, double q) { return q == 0 ? 0.0 : p / q; }, out);
+        if (op == "min") return FastArith(a, b, size, true, [](double p, double q) { return std::min(p, q); }, out);
+        if (op == "max") return FastArith(a, b, size, true, [](double p, double q) { return std::max(p, q); }, out);
+        if (op == "mod" && !(IsIntType(a.type) && IsIntType(b.type)))
+            return FastArith(a, b, size, false, [](double p, double q) { return q == 0 ? 0 : p - std::floor(p / q) * q; }, out);
+        if (op == "mod") {
+            *out = MakeColumn(Type::Int, size, Value::I(0));
+            for (size_t e = 0; e < size; e++) {
+                const int64_t p = a.i[a.size() == 1 ? 0 : e], q = b.i[b.size() == 1 ? 0 : e];
+                if (q == 0) {
+                    out->i[e] = 0;
+                    continue;
+                }
+                int64_t d = p / q;
+                if ((p % q != 0) && ((p < 0) != (q < 0))) d--;
+                out->i[e] = p - d * q;
+            }
+            return true;
+        }
+        if (op == "lt" || op == "le" || op == "gt" || op == "ge") {
+            if (!IsScalarType(a.type) || !IsScalarType(b.type)) return false;
+            const int which = op == "lt" ? 0 : op == "le" ? 1 : op == "gt" ? 2 : 3;
+            *out = MakeColumn(Type::Bool, size, Value::B(false));
+            for (size_t e = 0; e < size; e++) {
+                const double p = F(a, e), q = F(b, e);
+                out->i[e] = which == 0 ? p < q : which == 1 ? p <= q : which == 2 ? p > q : p >= q;
+            }
+            return true;
+        }
+        return false;
+    }
+    if (n == 1) {
+        const Column& a = args[0];
+        if (op == "sin") return FastFloatUnary(a, size, [](double p) { return std::sin(p); }, out);
+        if (op == "cos") return FastFloatUnary(a, size, [](double p) { return std::cos(p); }, out);
+        if (op == "neg" && (a.type == Type::Float || a.type == Type::Vector))
+            return FastFloatUnary(a, size, [](double p) { return -p; }, out);
+        if ((op == "sep_x" || op == "sep_y" || op == "sep_z") && a.type == Type::Vector) {
+            const int axis = op.back() - 'x';
+            *out = MakeColumn(Type::Float, size, Value::F(0));
+            for (size_t e = 0; e < size; e++) {
+                const Vec3 x = V(a, e);
+                out->f[e] = axis == 0 ? x.x : axis == 1 ? x.y : x.z;
+            }
+            return true;
+        }
+        return false;
+    }
+    if (n == 3 && (op == "vec" || op == "rot")) {
+        for (const Column& c : args)
+            if (!IsScalarType(c.type)) return false;
+        if (op == "vec") {
+            *out = MakeColumn(Type::Vector, size, Value::V({}));
+            for (size_t e = 0; e < size; e++) out->v[e] = {F(args[0], e), F(args[1], e), F(args[2], e)};
+        } else {
+            *out = MakeColumn(Type::Rotation, size, Value::R(Quat{}));
+            for (size_t e = 0; e < size; e++) out->Set(e, Value::R(QuatXYZ(F(args[0], e), F(args[1], e), F(args[2], e))));
+        }
+        return true;
+    }
+    return false;
+}
+
 Column Apply(Evaluator& ev, const std::string& op, const std::vector<Column>& args, size_t cnt)
 {
     size_t size = 1;
     for (const Column& a : args)
         if (a.size() != 1) size = cnt;
+    Column fast;
+    if (!g_genericApplyOnly && FastApply(op, args, size, &fast)) return fast;
     std::vector<Value> out(size);
     Value a[4];
     const int n = static_cast<int>(std::min<size_t>(args.size(), 4));
+    std::string err;
     for (size_t e = 0; e < size; e++) {
         for (int k = 0; k < n; k++) a[k] = args[k].Get(args[k].size() == 1 ? 0 : e);
-        std::string err;
         if (!MathOp(op, a, n, &out[e], &err)) {
             ev.Warn(err);
             out[e] = Value::F(0);
