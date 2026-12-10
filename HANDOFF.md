@@ -1,12 +1,13 @@
-# 引き継ぎメモ（最新: 2026-12-10 夜、計画 E の Task 9 まで完了）
+# 引き継ぎメモ（最新: 2026-12-10 夜、計画 E の 11 タスクが完了・全体レビュー中）
 
 ## 再開の手順
 
 ### いまの状態（12/10 夜）
 
 - **実行の仕方: Native（executing-plans、Claude が自分で実装）。** 利用者の指示（12/10「Subagent-Drive ではなく Native で」）。サブエージェントは立てない（最後の全体レビューだけ別の Opus）。5 時間枠の止めは利用者の指示で「なし」（週間枠 95% は残す）。
-- **計画 E は Task 1〜9 が完了**（Task 7 `4e46fba`、Task 8 `0ced4dd`、Task 9 `4d08895`。dxg6_test 1685 件 ALL PASS）。判断は台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md` の各 Task の Ruling。**再開したら台帳の最後の `Task N: complete` の次から**（`task-start` で brief と BASE を出す）。
-- **次の 1 手: Task 10（コードの書き出しと往復）→ Task 11（まとめ・設計書への追記）→ 全体レビュー（別の Opus）。**
+- **計画 E の 11 タスクは全部完了**（`73766ab..392ebd8`、dxg6_test 2651 件 ALL PASS）。判断は台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md` の各 Task の Ruling。設計書 04・05・06・decisions に書き足した（`0ed625c`）。
+- **次の 1 手: 全体レビュー（別の Opus、executing-plans の Final Review）→ Critical・Important を 1 回で直す（各直しは RED→GREEN）→ 利用者に報告。** レビューの範囲は `73766ab..HEAD`（review-package）。
+- **大きな課題（報告する）: 評価が遅い。** 1 万要素＋ユニット 20 で中央値 0.9 秒（03 の目安 10 ms の約 90 倍）。原因の見当は台帳の Task 11。F・G の前に速くする作業が要る（利用者に相談）。
 - 利用者に聞いていること（回答待ち）: 計画で決めたこと 7（`origin`）でよいか。
 
 ### その前（12/10 午後、Task 2 まで完了して中断）
