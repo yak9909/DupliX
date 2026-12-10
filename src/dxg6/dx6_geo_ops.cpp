@@ -128,7 +128,8 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
     else
         for (size_t k = 0; k < cnt; k++) sel[k] = AsFloat(selCol.Get(k)) != 0;
     uint64_t exec = 0;
-    for (const Line& l : lines) {
+    const bool all = std::all_of(sel.begin(), sel.end(), [](char s) { return s != 0; });
+    for (Line& l : lines) {
         const std::string& a = l.name;
         auto each = [&](auto write) {
             for (size_t k = 0; k < cnt; k++)
@@ -170,20 +171,36 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
             Warn("@" + a + " cannot be set");
         } else {
             const BuiltinAttr* b = FindBuiltin(a);
+            // every entry written with a column of the attribute's type: that column itself (the same values, without
+            // a copy of the old column and of the new one; Task 7)
+            bool put = false;
+            if (!g_slowPathsOnly && all && cnt && l.value.size() == cnt) {
+                const Attrs& now = out->attrs;  // read without making the level's own copy
+                const auto old = now.find(a);
+                const Type type = old != now.end() ? old->second.type : b ? b->type : l.value.type;
+                const bool kind = type == Type::Float || type == Type::Int || type == Type::Vector || type == Type::Rotation;
+                if (kind && l.value.type == type && (old == now.end() || old->second.size() == cnt)) {
+                    out->attrs.Put(a, std::move(l.value));
+                    put = true;
+                }
+            }
             Column& c = ColumnOf(*out, a, b ? b->type : l.value.type);
-            // the same type: what Set(Get) gives, without the Values (plan E2); a rotation goes ToQuat then ToRot
+            // the same type: what Set(Get) gives, without the Values (plan E2); a rotation as it is (Set(Get) goes
+            // ToQuat then ToRot: the last bits may differ, Task 7)
             const Column& src = l.value;
             const size_t step = src.size() == 1 ? 0 : 1;
             const bool direct = !g_slowPathsOnly && src.type == c.type && src.size() && (src.size() == 1 || src.size() >= cnt) &&
                                 (c.type == Type::Float || c.type == Type::Int || c.type == Type::Vector || c.type == Type::Rotation);
-            if (direct) {
+            if (put) {
+                // written above
+            } else if (direct) {
                 for (size_t k = 0; k < cnt; k++) {
                     if (!sel[k]) continue;
                     switch (c.type) {
                     case Type::Float: c.f[k] = src.f[k * step]; break;
                     case Type::Int: c.i[k] = src.i[k * step]; break;
                     case Type::Vector: c.v[k] = src.v[k * step]; break;
-                    default: c.r[k] = ToRot(ToQuat(src.r[k * step])); break;
+                    default: c.r[k] = src.r[k * step]; break;
                     }
                 }
             } else {
@@ -191,11 +208,13 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
             }
             if (a == "rotation")
                 if (auto basis = out->attrs.find("#basis"); basis != out->attrs.end())
-                    each([&](size_t k, const Value&) { basis->second.r[k] = c.r[k]; });
+                    for (size_t k = 0; k < cnt; k++)
+                        if (sel[k]) basis->second.r[k] = c.r[k];
             if (IsOrderedAttr(a)) {
                 if (!exec) exec = NextExec();
                 Column& ord = ColumnOf(*out, "#ord:" + a, Type::Int);
-                each([&](size_t k, const Value&) { ord.i[k] = static_cast<int64_t>(exec); });
+                for (size_t k = 0; k < cnt; k++)
+                    if (sel[k]) ord.i[k] = static_cast<int64_t>(exec);
             }
         }
     }

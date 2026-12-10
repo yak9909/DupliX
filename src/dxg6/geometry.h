@@ -168,6 +168,8 @@ public:
         if (it != m_.end()) return {iterator(it), false};
         return {iterator(m_.emplace(k, std::make_shared<Column>(std::move(c))).first), true};
     }
+    // k's column replaced by c (no copy of the old one)
+    void Put(const std::string& k, Column c) { m_[k] = std::make_shared<Column>(std::move(c)); }
     iterator erase(iterator it) { return iterator(m_.erase(it.base())); }
     size_t erase(const std::string& k) { return m_.erase(k); }
 

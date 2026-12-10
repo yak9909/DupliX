@@ -86,13 +86,17 @@ Rot RotXYZ(double rx, double ry, double rz)
     return (X * Y) * Z;
 }
 
+Quat QuatAxis(int axis, double degrees)
+{
+    const double a = degrees * (kDeg / 2);
+    Quat q{std::cos(a), 0, 0, 0};
+    (axis == 0 ? q.x : axis == 1 ? q.y : q.z) = std::sin(a);
+    return q;
+}
+
 Quat QuatXYZ(double rx, double ry, double rz)
 {
-    const double x = rx * (kDeg / 2), y = ry * (kDeg / 2), z = rz * (kDeg / 2);
-    const Quat X{std::cos(x), std::sin(x), 0, 0};
-    const Quat Y{std::cos(y), 0, std::sin(y), 0};
-    const Quat Z{std::cos(z), 0, 0, std::sin(z)};
-    return (X * Y) * Z;  // the same column-vector order as RotXYZ
+    return (QuatAxis(0, rx) * QuatAxis(1, ry)) * QuatAxis(2, rz);  // the same column-vector order as RotXYZ
 }
 
 Rot ToRot(const Quat& q)

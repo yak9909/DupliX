@@ -117,7 +117,7 @@ bool FastFloatUnary(const Column& a, size_t size, Fn f, Column* out)
     return true;
 }
 
-bool FastApply(const std::string& op, const std::vector<Column>& args, size_t size, Column* out)
+bool FastApply(const std::string& op, std::vector<Column>& args, size_t size, Column* out)
 {
     const size_t n = args.size();
     if (!size) return false;
@@ -129,15 +129,18 @@ bool FastApply(const std::string& op, const std::vector<Column>& args, size_t si
         if (op == "sub") return FastArith(a, b, size, true, [](double p, double q) { return p - q; }, out);
         if (op == "mul") {
             if (a.type == Type::Rotation && (b.type == Type::Rotation || b.type == Type::Vector)) {
-                // through the Values, as MathOp: the rotation's quaternion comes from its matrix and goes back to one
-                // Get gives ToQuat of the stored matrix, Set stores ToRot: the same functions, without the Values
-                *out = MakeColumn(b.type, size, b.type == Type::Vector ? Value::V({}) : Value::R(Quat{}));
+                // with the matrices (plan E2 Task 7): MathOp goes through quaternions (ToQuat of each matrix, ToRot of
+                // the product), so the last bits may differ from the slow way (the user allows it, 12/11)
+                // into b's own storage when it is one value per entry (no new column)
                 const size_t ka = a.size() == 1 ? 0 : 1, kb = b.size() == 1 ? 0 : 1;
+                const bool inPlace = kb && b.size() == size;
+                Column& o = inPlace ? args[1] : *out;
+                if (!inPlace) o = MakeColumn(b.type, size, b.type == Type::Vector ? Value::V({}) : Value::R(Quat{}));
                 for (size_t e = 0; e < size; e++) {
-                    const Quat x = ToQuat(a.r[e * ka]);
-                    if (b.type == Type::Rotation) out->r[e] = ToRot(x * ToQuat(b.r[e * kb]));
-                    else out->v[e] = x * b.v[e * kb];
+                    if (b.type == Type::Rotation) o.r[e] = a.r[e * ka] * b.r[e * kb];
+                    else o.v[e] = a.r[e * ka] * b.v[e * kb];
                 }
+                if (inPlace) *out = std::move(args[1]);
                 return true;
             }
             if (a.type == Type::Rotation || b.type == Type::Rotation) return false;
@@ -198,15 +201,22 @@ bool FastApply(const std::string& op, const std::vector<Column>& args, size_t si
             *out = MakeColumn(Type::Vector, size, Value::V({}));
             for (size_t e = 0; e < size; e++) out->v[e] = {F(args[0], e), F(args[1], e), F(args[2], e)};
         } else {
+            // QuatXYZ's steps, an axis of one value turned once (the same bits)
             *out = MakeColumn(Type::Rotation, size, Value::R(Quat{}));
-            for (size_t e = 0; e < size; e++) out->r[e] = ToRot(QuatXYZ(F(args[0], e), F(args[1], e), F(args[2], e)));
+            Quat one[3];
+            for (int a = 0; a < 3; a++)
+                if (args[a].size() == 1) one[a] = QuatAxis(a, F(args[a], 0));
+            auto axis = [&](int a, size_t e) { return args[a].size() == 1 ? one[a] : QuatAxis(a, F(args[a], e)); };
+            const bool xyOne = args[0].size() == 1 && args[1].size() == 1;
+            const Quat xy = one[0] * one[1];
+            for (size_t e = 0; e < size; e++) out->r[e] = ToRot((xyOne ? xy : axis(0, e) * axis(1, e)) * axis(2, e));
         }
         return true;
     }
     return false;
 }
 
-Column Apply(Evaluator& ev, const std::string& op, const std::vector<Column>& args, size_t cnt)
+Column Apply(Evaluator& ev, const std::string& op, std::vector<Column> args, size_t cnt)
 {
     size_t size = 1;
     for (const Column& a : args)
@@ -591,6 +601,13 @@ const Geometry* Evaluator::GeoArg(const Expr& e, const Geometry& ctx, const Fiel
 Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx, const FieldScope& scope)
 {
     const size_t cnt = ctx.count;
+    // the operands' columns in the written order, moved in (a braced list of columns would copy each one)
+    auto operands = [&](std::initializer_list<const Expr*> xs) {
+        std::vector<Column> v;
+        v.reserve(xs.size());
+        for (const Expr* x : xs) v.push_back(EvalExpr(*x, owner, ctx, scope));
+        return v;
+    };
     switch (e.kind) {
     case Expr::Num: return One(NumberValue(e.text));
     case Expr::Attr: return Attribute(e.text, owner, ctx, scope);
@@ -663,15 +680,14 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
             const Column v = base.args.size() >= 2 ? EvalExpr(*base.args[1], owner, *h, scope) : Attribute("position", owner, *h, scope);
             return One(BoundsOf(v, h->count, e.text == "min" ? 0 : e.text == "max" ? 1 : 2));
         }
-        const Column b = EvalExpr(base, owner, ctx, scope);
-        if (e.text == "x" || e.text == "y" || e.text == "z") return Apply(*this, std::string("sep_") + e.text, {b}, cnt);
+        if (e.text == "x" || e.text == "y" || e.text == "z")
+            return Apply(*this, std::string("sep_") + e.text, operands({&base}), cnt);
+        EvalExpr(base, owner, ctx, scope);  // its warnings
         Warn("no member ." + e.text);
         return Zeros(1);
     }
-    case Expr::Unary: return Apply(*this, OpName(e.text, true), {EvalExpr(*e.args[0], owner, ctx, scope)}, cnt);
-    case Expr::Binary:
-        return Apply(*this, OpName(e.text, false),
-                     {EvalExpr(*e.args[0], owner, ctx, scope), EvalExpr(*e.args[1], owner, ctx, scope)}, cnt);
+    case Expr::Unary: return Apply(*this, OpName(e.text, true), operands({e.args[0].get()}), cnt);
+    case Expr::Binary: return Apply(*this, OpName(e.text, false), operands({e.args[0].get(), e.args[1].get()}), cnt);
     case Expr::Cond: {
         // one value for the condition: only the branch it takes, over all the entries (plan E2 Task 3). switch converts
         // to the type both branches can take, so the other branch is evaluated over the first entry alone for its
@@ -694,19 +710,11 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
                 const bool keeps = other.type == taken.type ? taken.type == Type::Float || taken.type == Type::Vector ||
                                                                   taken.type == Type::Rotation
                                                             : (taken.type == Type::Float || taken.type == Type::Vector) && number;
-                if (keeps) {
-                    // through a Value and back, as switch gives it: a Float or Vector comes back the same; a rotation
-                    // is ToRot(ToQuat(...)) (its last bits come from that round trip)
-                    if (taken.type == Type::Rotation)
-                        for (Rot& r : taken.r) r = ToRot(ToQuat(r));
-                    return std::move(taken);
-                }
+                // as switch gives it, but a rotation without switch's ToRot(ToQuat(...)) (its last bits; Task 7)
+                if (keeps) return std::move(taken);
             }
         }
-        return Apply(*this, "switch",
-                     {EvalExpr(*e.args[0], owner, ctx, scope), EvalExpr(*e.args[1], owner, ctx, scope),
-                      EvalExpr(*e.args[2], owner, ctx, scope)},
-                     cnt);
+        return Apply(*this, "switch", operands({e.args[0].get(), e.args[1].get(), e.args[2].get()}), cnt);
     }
     case Expr::Call: {
         // inside one block every line reads the values from before it, over the same entries: the same call gives the
@@ -761,8 +769,9 @@ Column Evaluator::Attribute(const std::string& name, const Node& owner, const Ge
     if (name == "id") return Ids(ctx);
     if (name == "iteration") return One(Value::I(scope.iteration));
     if (name == "x" || name == "y" || name == "z") {
-        const Column p = ReadBuiltin(ctx, "position");
-        return Apply(*this, std::string("sep_") + name, {p}, cnt);
+        std::vector<Column> p;
+        p.push_back(ReadBuiltin(ctx, "position"));
+        return Apply(*this, std::string("sep_") + name, std::move(p), cnt);
     }
     if (FindBuiltin(name)) return ReadBuiltin(ctx, name);
     if (name == "conv") {
@@ -890,8 +899,8 @@ Column Evaluator::Call(const Expr& e, const Node& owner, const Geometry& ctx, co
     std::vector<Column> args;
     for (const auto& a : e.args) args.push_back(EvalExpr(*a, owner, ctx, scope));
     for (const auto& a : e.named) args.push_back(EvalExpr(*a.second, owner, ctx, scope));
-    if (const MathOpDef* m = FindMathOpByCodeName(f)) return Apply(*this, m->impl, args, cnt);
-    return Apply(*this, f, args, cnt);
+    if (const MathOpDef* m = FindMathOpByCodeName(f)) return Apply(*this, m->impl, std::move(args), cnt);
+    return Apply(*this, f, std::move(args), cnt);
 }
 
 // ---- value nodes ----
@@ -1013,9 +1022,9 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
             if (m->inTypes[k] == Type::Xform && !n.inputs[k].link.from && n.inputs[k].expr.empty() &&
                 (c.type == Type::Float || c.type == Type::Int) && AsFloat(c.Get(0)) == 0)
                 c = One(Value::X(Mat4{}));  // the operator family's empty slot
-            in.push_back(c);
+            in.push_back(std::move(c));
         }
-        return Apply(*this, m->impl, in, cnt);
+        return Apply(*this, m->impl, std::move(in), cnt);
     }
     if (t == "rank") return RankOf(Input(n, "value", ctx, scope), cnt);
     if (t == "accumulate") return Accumulate(Input(n, "value", ctx, scope), cnt, false);

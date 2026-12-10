@@ -35,7 +35,8 @@ Rot Inverse(const Rot& r);  // the transpose (a rotation)
 // A unit quaternion representing a Rotation value.
 struct Quat { double w = 1, x = 0, y = 0, z = 0; };
 
-Quat QuatXYZ(double rx, double ry, double rz);
+Quat QuatXYZ(double rx, double ry, double rz);  // (QuatAxis(0, rx) * QuatAxis(1, ry)) * QuatAxis(2, rz)
+Quat QuatAxis(int axis, double degrees);          // a turn about x (0), y (1) or z (2)
 Rot ToRot(const Quat& q);
 Quat ToQuat(const Rot& r);  // an orthonormal rotation matrix
 bool NormalizeQuat(Quat* q);  // accepts any finite nonzero quaternion

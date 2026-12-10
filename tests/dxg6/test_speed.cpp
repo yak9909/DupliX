@@ -31,9 +31,9 @@ TEST(speed_grid_with_twenty_units)
     std::sort(ms.begin(), ms.end());
     std::printf("  100 x 100 grid + 20 units: median %.1f ms (min %.1f, max %.1f)\n", ms[5], ms.front(), ms.back());
     CHECK(count == 10000);
-    // plan E2: the shortest of 10 against about 2 times what the speed work reached (62-74 ms on 12/11; the runs vary by
-    // up to 2 times on this machine); design 03's
-    // 10 ms is not reached (the report in the plan's ledger)
+    // plan E2: the shortest of 10 against about 2 times what the speed work reached (62-74 ms on 12/11, Task 7 took it to
+    // about 0.6 of that measured side by side; the runs vary by up to 2 times on this machine, more when other programs
+    // are busy); design 03's 10 ms is not reached (the report in the plan's ledger)
     CHECK(ms.front() < 150);
 }
 
