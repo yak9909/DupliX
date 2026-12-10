@@ -19,6 +19,21 @@ Graph Read(const std::string& code)
     return ok ? out : Graph();
 }
 
+EvalContext TestCtx()
+{
+    EvalContext ctx;
+    ctx.layersSet = 0xff;
+    return ctx;
+}
+
+std::vector<dxg::Element> Run(const std::string& code, const EvalContext& ctx, std::vector<std::string>* warnings)
+{
+    const Graph g = Read(code);
+    const dxg::EvalResult r = Evaluate(g, ctx);
+    if (warnings) *warnings = r.warnings;
+    return r.elements;
+}
+
 std::string ReadError(const std::string& code)
 {
     Graph out;

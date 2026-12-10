@@ -21,7 +21,7 @@ Value ReadMacro(const EvalContext& ctx, MacroKind kind, int k)
     return Value::F(0);
 }
 
-Evaluator::Evaluator(const Graph& g, const EvalContext& ctx, dxg::EvalResult& res) : g_(g), ctx_(ctx), res_(res) {}
+Evaluator::Evaluator(const Graph& g, const EvalContext& ctx, dxg::EvalResult& res) : g_(g), ctx_(&ctx), res_(res) {}
 Evaluator::~Evaluator() = default;
 
 void Evaluator::Warn(const std::string& w)
@@ -31,9 +31,9 @@ void Evaluator::Warn(const std::string& w)
 
 size_t Evaluator::Cap(size_t n)
 {
-    if (n > ctx_.maxElements) {
-        Warn("cut to " + std::to_string(ctx_.maxElements) + " elements");
-        return ctx_.maxElements;
+    if (n > ctx_->maxElements) {
+        Warn("cut to " + std::to_string(ctx_->maxElements) + " elements");
+        return ctx_->maxElements;
     }
     return n;
 }
@@ -48,13 +48,64 @@ void Evaluator::BindGroup(Evaluator* outer, const Node* node)
     outerNode_ = node;
 }
 
-GeoPtr Evaluator::Geo(uint32_t node, int)
+GeoPtr AsTree(const GeoIn& in)
 {
-    // the geometry nodes come with Task 7
-    const Node* n = g_.Find(node);
-    Warn("not evaluated: " + (n ? n->type : std::string("?")));
-    return std::make_shared<Geometry>();
+    if (!in.layerValue) return in.geo ? in.geo : std::make_shared<Geometry>();
+    auto leaf = std::make_shared<Geometry>(MakePoints(1));
+    if (in.layer != -1) leaf->layer = {static_cast<int8_t>(in.layer)};
+    return leaf;
 }
+
+namespace {
+const void* Identity(const GeoIn& in) { return in.layerValue ? nullptr : in.geo.get(); }
+}  // namespace
+
+GeoIn Evaluator::Received(const Node& n)
+{
+    for (const Node* x = &n; x->owner;) {
+        auto r = receivedFor_.find(x->owner);
+        if (r != receivedFor_.end()) return r->second;
+        const Node* c = g_.Find(x->owner);
+        if (!c) break;
+        if (c->type == "merge") {
+            const InputSlot* s = c->In("geometry");
+            if (s && s->link.from) return GeoOf(s->link.from, s->link.output);
+        }
+        x = c;
+    }
+    return base_;
+}
+
+GeoIn Evaluator::InputGeo(const Node& n, const std::string& input)
+{
+    const InputSlot* s = n.In(input);
+    if (s && s->link.from) return GeoOf(s->link.from, s->link.output);
+    return Received(n);
+}
+
+GeoIn Evaluator::GeoOf(uint32_t node, int output)
+{
+    const Node* n = g_.Find(node);
+    if (!n) return GeoIn{std::make_shared<Geometry>()};
+    const GeoIn rec = Received(*n);
+    const auto key = std::make_tuple(node, output, Identity(rec), rec.layerValue ? rec.layer : -2);
+    auto it = geo_.find(key);
+    if (it != geo_.end()) return it->second;
+    GeoIn out;
+    if (std::find(stack_.begin(), stack_.end(), node) != stack_.end()) {
+        Warn("a loop at " + n->type);
+        out.geo = std::make_shared<Geometry>();
+    } else {
+        stack_.push_back(node);
+        out = GeoUncached(*n, output);
+        stack_.pop_back();
+    }
+    if (rec.geo) keep_.push_back(rec.geo);
+    geo_[key] = out;
+    return out;
+}
+
+GeoPtr Evaluator::Geo(uint32_t node, int output) { return AsTree(GeoOf(node, output)); }
 
 dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
 {
@@ -63,8 +114,7 @@ dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
     if (!out) return res;
     res.hasOutput = true;
     Evaluator ev(g, ctx, res);
-    const InputSlot* in = out->In("geometry");
-    const GeoPtr geo = in && in->link.from ? ev.Geo(in->link.from, in->link.output) : std::make_shared<Geometry>();
+    const GeoPtr geo = AsTree(ev.InputGeo(*out));
     bool cut = false;
     const Geometry G = FlattenLeaves(*geo, ctx.maxElements, &cut);
     if (cut) ev.Warn("cut to " + std::to_string(ctx.maxElements) + " elements");

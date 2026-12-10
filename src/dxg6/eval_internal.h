@@ -5,6 +5,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "dxg6/eval.h"
@@ -22,12 +23,25 @@ struct FieldScope {
     const std::vector<int64_t>* index = nullptr;  // @index as map's `order:` numbers it (null: the flatten order)
 };
 
+// What a geometry output gives: a tree, or a Layer value (design 02 "G の形": `layer`, `layer[k]`). A Layer value
+// becomes a tree of one leaf where a tree is needed, and goes into a placement's copies as it is.
+struct GeoIn {
+    GeoPtr geo;
+    bool layerValue = false;
+    int layer = -1;
+};
+// A Layer value as a tree: one leaf holding it (its id 0).
+GeoPtr AsTree(const GeoIn& in);
+
 // The key of a unit (plan E, decision 4): its function's name and its seed.
 uint64_t KeyHash(const std::string& fn, int64_t seed);
 Value ReadMacro(const EvalContext& ctx, MacroKind kind, int k);
 // Element-wise operations of the math nodes and the expressions ("add", "sin", ...): a, b, c are values of one
 // element. False when the types do not fit (`err` says why).
 bool MathOp(const std::string& op, const Value* args, int n, Value* out, std::string* err);
+
+// The built-in groups' definitions that do not read (dx6_groups.cpp; a test keeps it empty).
+std::vector<std::string> BuiltinDefinitionErrors();
 
 class Evaluator {
 public:
@@ -44,11 +58,22 @@ public:
     Value Single(const Node& n, const std::string& input, const FieldScope& scope);
     // A value node's output over ctx.
     Column Field(uint32_t node, int output, const Geometry& ctx, const FieldScope& scope);
-    // The geometry an output of a node makes (Task 7).
+    // The geometry an output of a node makes (once per node and what its container gives it), as a tree.
     GeoPtr Geo(uint32_t node, int output);
+    // The same, a Layer value kept as one.
+    GeoIn GeoOf(uint32_t node, int output);
+    // What node n's geometry input gives: its wire, or what n's container gives (plan E, decision 2).
+    GeoIn InputGeo(const Node& n, const std::string& input = "geometry");
+    // What the chain in n's container receives.
+    GeoIn Received(const Node& n);
+    // What this evaluator's graph receives: the drawn body `layer`; a group's body, what the call receives.
+    void SetBase(const GeoIn& base) { base_ = base; }
+    // map and iterate give the chain inside them what they choose (Task 8).
+    void SetReceived(uint32_t container, const GeoIn& in) { receivedFor_[container] = in; }
+    void ClearReceived(uint32_t container) { receivedFor_.erase(container); }
 
     void Warn(const std::string& w);
-    const EvalContext& Ctx() const { return ctx_; }
+    const EvalContext& Ctx() const { return *ctx_; }
     const Graph& G() const { return g_; }
     dxg::EvalResult& Result() { return res_; }
     size_t Cap(size_t n);  // n cut to maxElements (with the warning)
@@ -76,9 +101,18 @@ private:
     Value SingleExpr(const Expr& e, const Node& owner, const FieldScope& scope);
     const Geometry* GeoArg(const Expr& e, const Geometry& ctx, const FieldScope& scope);
     Column FieldUncached(const Node& n, int output, const Geometry& ctx, const FieldScope& scope);
+    GeoIn GeoUncached(const Node& n, int output);
+    GeoPtr SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scope);
+    GeoPtr Pick(const Node& n, const GeoPtr& g, const FieldScope& scope);
+    GeoPtr SetLayerNode(const Node& n, const GeoPtr& g, const FieldScope& scope);
+    GeoIn GroupCall(const Node& n);
 
     const Graph& g_;
-    const EvalContext& ctx_;
+    const EvalContext* ctx_;  // a pick's fields read the frame's time (another context for a while)
+    GeoIn base_{nullptr, true, -1};
+    std::map<uint32_t, GeoIn> receivedFor_;
+    std::map<std::tuple<uint32_t, int, const void*, int>, GeoIn> geo_;
+    std::vector<GeoPtr> keep_;  // trees whose addresses are cache keys stay alive
     dxg::EvalResult& res_;
     std::map<std::string, std::unique_ptr<Expr>> parsed_;
     std::map<std::string, ValueStmt> values_;

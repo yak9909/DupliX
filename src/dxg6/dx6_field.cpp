@@ -353,12 +353,12 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
                 return c;
             }
         // 3. built-in values
-        if (n == "time") return One(Value::F(ctx_.time));
-        if (n == "random_seed") return One(Value::I(ctx_.seed));
+        if (n == "time") return One(Value::F(ctx_->time));
+        if (n == "random_seed") return One(Value::I(ctx_->seed));
         if (n == "origin") return One(Value::V(scope.origin));
         MacroKind kind;
         int k = 0;
-        if (MacroName(n, &kind, &k)) return One(ReadMacro(ctx_, kind, k));
+        if (MacroName(n, &kind, &k)) return One(ReadMacro(*ctx_, kind, k));
         Warn("unknown name '" + n + "'");
         return Zeros(1);
     }
@@ -468,7 +468,7 @@ Column Evaluator::Call(const Expr& e, const Node& owner, const Geometry& ctx, co
         const int64_t seed = s ? AsInt(SingleExpr(*s, owner, scope)) : 0;
         const uint32_t salt = uint32_t(KeyHash("random", seed));
         Column c = MakeColumn(Type::Float, cnt, Value::F(0));
-        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_.seed, salt);
+        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_->seed, salt);
         return c;
     }
     if (f == "affine") {
@@ -537,7 +537,7 @@ Column Evaluator::Call(const Expr& e, const Node& owner, const Geometry& ctx, co
     if (f == "layer_set") {
         const Expr* k = arg(0, "k");
         const int64_t layer = k ? AsInt(SingleExpr(*k, owner, scope)) : 0;
-        return One(Value::B(layer >= 0 && layer < kNumLayers && (ctx_.layersSet >> layer & 1)));
+        return One(Value::B(layer >= 0 && layer < kNumLayers && (ctx_->layersSet >> layer & 1)));
     }
     std::vector<Column> args;
     for (const auto& a : e.args) args.push_back(EvalExpr(*a, owner, ctx, scope));
@@ -581,16 +581,16 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
         return EvalExpr(v, n, ctx, scope);
     }
     if (t == "attr") return Attribute(n.text, n, ctx, scope);
-    if (t == "time") return One(Value::F(ctx_.time));
-    if (t == "random_seed") return One(Value::I(ctx_.seed));
+    if (t == "time") return One(Value::F(ctx_->time));
+    if (t == "random_seed") return One(Value::I(ctx_->seed));
     if (t == "origin") return One(Value::V(scope.origin));
     MacroKind kind;
-    if (MacroKindOfNode(t, &kind)) return One(ReadMacro(ctx_, kind, n.setting > 0 ? n.setting - 1 : -1));
+    if (MacroKindOfNode(t, &kind)) return One(ReadMacro(*ctx_, kind, n.setting > 0 ? n.setting - 1 : -1));
     if (t == "random") {
         const int64_t seed = AsInt(Single(n, "seed", scope));
         const uint32_t salt = uint32_t(KeyHash("random", seed));
         Column c = MakeColumn(Type::Float, cnt, Value::F(0));
-        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_.seed, salt);
+        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_->seed, salt);
         return c;
     }
     if (t == "param") {
@@ -728,7 +728,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
                 // rows count layers from 0 (layer[k]); a range "a-b"
                 const size_t dash = tok.find('-', 1);
                 const int64_t a = std::atoll(tok.c_str()), b = dash == std::string::npos ? a : std::atoll(tok.c_str() + dash + 1);
-                auto set = [&](int64_t k) { return k >= 0 && k < kNumLayers && (ctx_.layersSet >> k & 1); };
+                auto set = [&](int64_t k) { return k >= 0 && k < kNumLayers && (ctx_->layersSet >> k & 1); };
                 if (b <= a) {
                     keys.push_back(keyOf(row)), empty.push_back(a >= 0 && !set(a));
                     w.push_back(weight(full++));
@@ -748,7 +748,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
     }
     if (t == "layer_set") {
         const int64_t k = AsInt(Single(n, "k", scope));
-        return One(Value::B(k >= 0 && k < kNumLayers && (ctx_.layersSet >> k & 1)));
+        return One(Value::B(k >= 0 && k < kNumLayers && (ctx_->layersSet >> k & 1)));
     }
     Warn("no value from " + t);
     return Zeros(cnt);
