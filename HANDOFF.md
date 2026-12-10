@@ -1,11 +1,19 @@
-# 引き継ぎメモ（最新: 2026-12-10 9 時前、設計書は承認済み。次は計画 E を書く）
+# 引き継ぎメモ（最新: 2026-12-10 昼前、計画 E を Subagent-driven で実行中）
 
 ## 再開の手順
 
-### いまの状態（12/10 9 時前、5 時間枠 75% で止めた）
+### いまの状態（12/10 昼前）
+
+- **計画 E を書いた:** `docs/superpowers/plans/2026-12-10-core-e.md`（`e4d5464..73766ab`、11 タスク）。台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md`（事前の食い違いの表と Ruling 1〜4）、決まり `implementer-contract.md`。
+- **実行中:** Subagent-driven。実装は Codex（`codex:codex-rescue`、`--write --model gpt-6.2-sol`。Codex Bridge のツールは今つながっていない）、レビューは Opus。Task 1 を BASE `73766ab` で頼んだ。**再開したら台帳の最後の行から続ける**（`git log` と台帳が正。完了の行のないタスクは、その brief と report の有無で状態を確かめる）。
+- **利用者が AE を使っている（12/10 昼）。** AE を起動しない。`tools/build.ps1` の `-Target v2`・`effect`・`all` をビルドしない（`dev_plugins` を書き換える）。E の試験は `dxg6_test` だけなので困らない。
+- **利用者に聞くこと（回答待ち。作業は止めない）:** 計画で決めたこと 7「Rotate・Scale を map の中ではその場で回すために、組み込みの値 `origin`（map の外は原点、map の中で各コピーに掛けるときはそのコピーの位置）を足す」でよいか。計画で決めたこと 4「`seed:` は整数の定数だけ（`seed: random_seed + 1` は書けない）」でよいか。どちらも Task 11 で設計書に筆者の判断として書く。
+- 新しいタブの起動用スクリプトに歯止めを足した: 60 分以内に開いていたら開かない（`.superpowers/resume/last-open.txt`）。
+
+### 前の状態（12/10 9 時前、5 時間枠 75% で止めた）
 
 - **利用者が設計書と下の 5 つの問いを全部承認した（12/10、「よいと思います」）。** 承認の記録は `afa7179`（D46 の見出し、02・04 の筆者の印を外した）。
-- **次の 1 手: 計画 E を書く（writing-plans）→ 確認を待たずに Subagent-driven（実装は Codex、レビューは Opus）。** 利用者は離席中で、選択肢を出しても答えられない。利用者の判断が要らない作業は全部進めてよい。
+- 次の 1 手だったもの: 計画 E を書く → 確認を待たずに Subagent-driven（済み。上）。
 - **方式（助言役と決めた。計画に書く）:** 新しい核を `src/dxg6/` に並べて作る（案 2）。名前空間は `dx5` のまま（切り替えで include を直すだけにする）。新しい核を作っている間は `src/dxg5`・`src/v2` を触らない（Global Constraints に書く）。計画は境目で 3 本に分ける:
   - **E（今書く）:** 新しい核。グラフと保存、コードの読み書き（`;`・`=>`・`@`・`@{ }`・`layer[k]`・`this`・`map(level:, …)`・`iterate(count:, …)`）、木と評価（葉の Layer の値・数で指す階層・map の掛け方・同じ式は同じ結果・key ＝ 関数名 ＋ seed）、組み込みのグループ。試験は新しい `dxg6_test` だけ。最初のタスクで `tools/build.ps1` に `-Target dxg6`、`tests/dxg6/dxg6_test.vcxproj`（dxg5_test と同じ形で `..\..\src\dxg6\*.cpp`）、台帳 `.superpowers/sdd/2026-12-10-core-e/` と `implementer-contract.md` を作る。決定で変わらない値の試験（ID の式の固定値・変換の分け方・配置の位置・`groupsByDefinition` の一致）を持ち越す。
   - **F（E の後）:** 核の中の編集のモデル（RackModel・edit・nodeops・viewparts）を新しい核の上に。UI なしで試験。
