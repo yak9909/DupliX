@@ -161,7 +161,24 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
         } else {
             const BuiltinAttr* b = FindBuiltin(a);
             Column& c = ColumnOf(*out, a, b ? b->type : l.value.type);
-            each([&](size_t k, const Value& v) { c.Set(k, v); });
+            // the same type: what Set(Get) gives, without the Values (plan E2); a rotation goes ToQuat then ToRot
+            const Column& src = l.value;
+            const size_t step = src.size() == 1 ? 0 : 1;
+            const bool direct = src.type == c.type && src.size() && (src.size() == 1 || src.size() >= cnt) &&
+                                (c.type == Type::Float || c.type == Type::Int || c.type == Type::Vector || c.type == Type::Rotation);
+            if (direct) {
+                for (size_t k = 0; k < cnt; k++) {
+                    if (!sel[k]) continue;
+                    switch (c.type) {
+                    case Type::Float: c.f[k] = src.f[k * step]; break;
+                    case Type::Int: c.i[k] = src.i[k * step]; break;
+                    case Type::Vector: c.v[k] = src.v[k * step]; break;
+                    default: c.r[k] = ToRot(ToQuat(src.r[k * step])); break;
+                    }
+                }
+            } else {
+                each([&](size_t k, const Value& v) { c.Set(k, v); });
+            }
             if (a == "rotation")
                 if (auto basis = out->attrs.find("#basis"); basis != out->attrs.end())
                     each([&](size_t k, const Value&) { basis->second.r[k] = c.r[k]; });

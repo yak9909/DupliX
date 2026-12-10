@@ -130,10 +130,13 @@ bool FastApply(const std::string& op, const std::vector<Column>& args, size_t si
         if (op == "mul") {
             if (a.type == Type::Rotation && (b.type == Type::Rotation || b.type == Type::Vector)) {
                 // through the Values, as MathOp: the rotation's quaternion comes from its matrix and goes back to one
+                // Get gives ToQuat of the stored matrix, Set stores ToRot: the same functions, without the Values
                 *out = MakeColumn(b.type, size, b.type == Type::Vector ? Value::V({}) : Value::R(Quat{}));
+                const size_t ka = a.size() == 1 ? 0 : 1, kb = b.size() == 1 ? 0 : 1;
                 for (size_t e = 0; e < size; e++) {
-                    const Value x = a.Get(e), y = b.Get(e);
-                    out->Set(e, b.type == Type::Rotation ? Value::R(x.q * y.q) : Value::V(x.q * y.v));
+                    const Quat x = ToQuat(a.r[e * ka]);
+                    if (b.type == Type::Rotation) out->r[e] = ToRot(x * ToQuat(b.r[e * kb]));
+                    else out->v[e] = x * b.v[e * kb];
                 }
                 return true;
             }
@@ -196,7 +199,7 @@ bool FastApply(const std::string& op, const std::vector<Column>& args, size_t si
             for (size_t e = 0; e < size; e++) out->v[e] = {F(args[0], e), F(args[1], e), F(args[2], e)};
         } else {
             *out = MakeColumn(Type::Rotation, size, Value::R(Quat{}));
-            for (size_t e = 0; e < size; e++) out->Set(e, Value::R(QuatXYZ(F(args[0], e), F(args[1], e), F(args[2], e))));
+            for (size_t e = 0; e < size; e++) out->r[e] = ToRot(QuatXYZ(F(args[0], e), F(args[1], e), F(args[2], e)));
         }
         return true;
     }
@@ -681,7 +684,13 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
                 const Geometry first = FirstRow(ctx);
                 const Column other = EvalExpr(*e.args[yes ? 2 : 1], owner, first, scope);
                 if (other.type == taken.type) {
-                    // through a Value and back, as switch gives it (a rotation's last bits come from that round trip)
+                    // through a Value and back, as switch gives it (a rotation's last bits come from that round trip):
+                    // a Float, Int or Vector comes back the same; a rotation is ToRot(ToQuat(...))
+                    if (taken.type == Type::Float || taken.type == Type::Int || taken.type == Type::Vector) return taken;
+                    if (taken.type == Type::Rotation) {
+                        for (Rot& r : taken.r) r = ToRot(ToQuat(r));
+                        return taken;
+                    }
                     std::vector<Value> vals(taken.size());
                     for (size_t k = 0; k < vals.size(); k++) vals[k] = taken.Get(k);
                     return FromValues(vals, Type::Float);
