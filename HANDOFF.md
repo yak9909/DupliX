@@ -1,8 +1,15 @@
-# 引き継ぎメモ（最新: 2026-12-10 昼前、計画 E を Subagent-driven で実行中）
+# 引き継ぎメモ（最新: 2026-12-10 午後、計画 E の Task 2 まで完了して中断）
 
 ## 再開の手順
 
-### いまの状態（12/10 昼前）
+### いまの状態（12/10 午後、利用者の指示「切りのいいところで中断」で止めた）
+
+- **計画 E は Task 1・2 が完了**（`73766ab..0f08255`。Task 1 `2a7f303`、Task 2 `1279234`・`1ce275f`・`0f08255`、どちらもレビュー承認。`dxg6_test` 784 件 ALL PASS）。
+- **次の 1 手: Task 3（ノードの表・グラフ・保存）を Opus のサブエージェントに頼む。** brief は `.superpowers/sdd/2026-12-10-core-e/task-3-brief.md`（取り出し済み）、BASE は `0f08255`。頼み方は台帳と同じ（契約 `implementer-contract.md` → brief → 報告 `task-3-report.md`）。終わったらレビュー（別の Opus）→ Task 4。
+- Task 2 で決めたこと（台帳の Ruling）: 出口が 2 つの値の式は Expr の Tuple、`a |> @{ }` は SetBlock、`@{ }` の中の `@position.x =` は誤り、`|>` の行の前の注記はその呼び出しの note。後回しの Minor は台帳。
+- 作業ツリーに commit していない変更はない（`spike/Macro3Probe/` は前から対象外）。
+
+### その前の状態（12/10 昼前）
 
 - **計画 E を書いた:** `docs/superpowers/plans/2026-12-10-core-e.md`（`e4d5464..73766ab`、11 タスク）。台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md`（事前の食い違いの表と Ruling 1〜4）、決まり `implementer-contract.md`。
 - **実行中:** Subagent-driven。**12/10 の利用者の指示で Codex はもう使わない。実装もレビューも Opus のサブエージェント（general-purpose、model opus）。** Task 1 は完了（`2a7f303`、レビュー承認）。Task 2 を Opus に頼んだ（BASE `2a7f303`。Codex は作業せずに終わった）。**再開したら台帳の最後の行から続ける**（`git log` と台帳が正。完了の行のないタスクは、その brief と report の有無で状態を確かめる）。
