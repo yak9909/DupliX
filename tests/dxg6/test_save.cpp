@@ -1,6 +1,7 @@
 // Plan E Task 3: the stored form (design 06): one statement per line, version 12 only, unknown lines kept.
 #include <string>
 
+#include "dxg6/eval.h"
 #include "dxg6/graph.h"
 #include "test.h"
 
@@ -185,6 +186,23 @@ TEST(save_keeps_unknown_lines)
     const std::string t = Serialize(h);
     CHECK(Has(t, "node 2 sparkle 1 2\n"));
     CHECK(Has(t, "in 2 power const 4\n"));
+}
+
+// final review I6: an owner chain that does not end, or an owner that is not a container, is not a graph
+TEST(save_rejects_owner_cycles)
+{
+    const std::string head = "DupliX graph 12\nnextid 9\nnode 1 output 0 0\nin 1 geometry link 5 0\n";
+    Graph g;
+    CHECK(!Parse(head + "node 5 points 0 0 owner=5 lane=0\n", &g));
+    CHECK(!Parse(head + "node 5 map 0 0 owner=6 lane=0\nnode 6 map 0 0 owner=5 lane=0\n", &g));
+    CHECK(!Parse(head + "node 5 points 0 0 owner=6 lane=0\nnode 6 points 0 0\n", &g));
+    CHECK(Parse(head + "node 5 map 0 0\nnode 6 points 0 0 owner=5 lane=0\n", &g));
+    // a graph built in code with such a cycle still evaluates (it ends)
+    Graph h;
+    CHECK(Parse(head + "node 5 points 0 0\n", &h));
+    for (Node& n : h.nodes)
+        if (n.id == 5) n.owner = 5;
+    CHECK(Evaluate(h, EvalContext()).hasOutput);
 }
 
 TEST(save_quat_must_be_unit)

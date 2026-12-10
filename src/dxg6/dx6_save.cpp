@@ -492,8 +492,15 @@ bool ReadLines(const std::vector<std::string>& lines, size_t& pos, Graph& g, boo
         c->results[r.lane] = r.node && g.Find(r.node) ? r.node : 0;
     }
     // a node inside a container that is not there
-    for (const Node& n : g.nodes)
-        if (n.owner && !g.Find(n.owner)) return false;
+    // an owner that is not a container, or an owner chain that does not end (final review I6)
+    for (const Node& n : g.nodes) {
+        const Node* x = &n;
+        for (size_t steps = 0; x->owner; ++steps) {
+            const Node* c = g.Find(x->owner);
+            if (!c || steps >= g.nodes.size() || (c->type != "map" && c->type != "iterate" && c->type != "merge")) return false;
+            x = c;
+        }
+    }
     // wires from nodes that are not there are dropped
     for (Node& n : g.nodes)
         for (InputSlot& s : n.inputs) {

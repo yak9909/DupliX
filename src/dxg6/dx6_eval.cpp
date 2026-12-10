@@ -62,7 +62,9 @@ const void* Identity(const GeoIn& in) { return in.layerValue ? nullptr : in.geo.
 
 GeoIn Evaluator::Received(const Node& n)
 {
+    size_t steps = 0;
     for (const Node* x = &n; x->owner;) {
+        if (++steps > g_.nodes.size()) break;  // an owner cycle (Parse refuses one; a graph built in code may not)
         auto r = receivedFor_.find(x->owner);
         if (r != receivedFor_.end()) return r->second;
         const Node* c = g_.Find(x->owner);
