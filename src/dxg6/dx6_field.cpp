@@ -614,6 +614,10 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
     case Expr::Name: {
         const std::string& n = e.text;
         if (n == "true" || n == "false") return One(Value::B(n == "true"));
+        // 0. an Expression node's own input (its unknown names and macros: design 05, plan F1); before the rest, so a
+        // macro's input the user rewired reads its wire
+        if (owner.type == "expr")
+            if (const InputSlot* s = owner.In(n)) return EvalField(owner, *s, ctx, scope);
         // 1. a group's parameter (inside its body)
         if (outer_ && outerNode_) {
             const NodeDef* d = outer_->Def(outerNode_->type);

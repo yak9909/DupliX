@@ -178,6 +178,29 @@ public:
         return t + "(" + Args(*n) + ")";
     }
 
+    // an Expression node's statement: its inputs folded into its formula's names (design 05 "往復の決まり", plan F1):
+    // a Macro node's wire is the bare macro, an attribute's read its @name, another Expression its name, an unwired
+    // input its value; a wire from anything else is written as that value (a value statement when used twice)
+    std::string ExprStatement(const Node& n)
+    {
+        if (n.inputs.empty()) return n.text + ";";
+        Program p;
+        Diag d;
+        if (!ParseProgram(n.text + ";", &p, &d) || p.stmts.size() != 1 || !p.stmts[0].value) return n.text + ";";
+        std::function<void(std::unique_ptr<Expr>&)> fold = [&](std::unique_ptr<Expr>& x) {
+            if (x->kind == Expr::Name)
+                if (const InputSlot* in = n.In(x->text)) {
+                    std::unique_ptr<Expr> with;
+                    if (ParseExpr(Arg(n, *in, false), &with, &d)) x = std::move(with);
+                    return;
+                }
+            for (auto& a : x->args) fold(a);
+            for (auto& a : x->named) fold(a.second);
+        };
+        fold(p.stmts[0].value);
+        return p.stmts[0].name + " = " + PrintExpr(*p.stmts[0].value) + ";";
+    }
+
 private:
     const Graph& g_;
     bool top_;
@@ -474,7 +497,7 @@ std::string GraphToCode(const Graph& g)
     };
     std::vector<Stmt> stmts;
     for (const Node& n : g.nodes)
-        if (n.type == "expr" && n.owner == 0) stmts.push_back({n.text.substr(0, n.text.find(' ')), n.text + ";", n.label, n.x, n.y});
+        if (n.type == "expr" && n.owner == 0) stmts.push_back({n.text.substr(0, n.text.find(' ')), w.ExprStatement(n), n.label, n.x, n.y});
     for (const auto& kv : w.extraValues) stmts.push_back({kv.first, kv.second, "", 1e300, 0});
     std::sort(stmts.begin(), stmts.end(), [](const Stmt& a, const Stmt& b) {
         if (a.x != b.x) return a.x < b.x;

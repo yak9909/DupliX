@@ -339,6 +339,13 @@ bool ReadIn(const std::string& line, Graph& g, bool* known)
     int axis = -1;
     const bool part = PartName(t[2], &base, &axis) && n->In(base);
     InputSlot* slot = n->In(part ? base : t[2]);
+    if (!slot && n->type == "expr" && !part) {  // an Expression's inputs are its formula's names (plan F1)
+        InputSlot made;
+        made.name = t[2];
+        made.value = Value::F(0);
+        n->inputs.push_back(made);
+        slot = &n->inputs.back();
+    }
     if (!slot) {  // an input this build does not know: kept as written
         std::string after;
         Words(line, 2, &after);
