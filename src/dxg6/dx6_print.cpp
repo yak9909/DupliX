@@ -8,6 +8,7 @@
 #include <functional>
 #include <map>
 #include <set>
+#include <unordered_map>
 
 #include "dxg6/lang.h"
 
@@ -76,7 +77,16 @@ bool IsSourceNode(const Node& n) { return n.type == "layer" || n.type == "layer_
 
 class Writer {
 public:
-    Writer(const Graph& g, bool top, std::set<std::string>* taken) : g_(g), top_(top), taken_(taken) { Count(); }
+    Writer(const Graph& g, bool top, std::set<std::string>* taken) : g_(g), top_(top), taken_(taken)
+    {
+        for (const Node& n : g_.nodes) byId_.emplace(n.id, &n);  // Graph::Find walks the list (final review minor 4)
+        Count();
+    }
+    const Node* Find(uint32_t id) const
+    {
+        auto it = byId_.find(id);
+        return it == byId_.end() ? nullptr : it->second;
+    }
 
     // statements made while writing: name -> text (shared_ groups, value_ statements)
     std::map<std::string, std::string> extraGroups, extraValues;
@@ -85,7 +95,7 @@ public:
     {
         std::vector<const Node*> units;
         std::string head;
-        for (const Node* x = g_.Find(end); x && units.size() <= g_.nodes.size();) {
+        for (const Node* x = Find(end); x && units.size() <= g_.nodes.size();) {
             if (x->id != end && shared_.count(x->id)) {
                 head = SharedName(x->id) + "()";
                 break;
@@ -93,7 +103,7 @@ public:
             units.push_back(x);
             if (IsCandidateMerge(*x)) break;  // what it receives is written in its lanes
             const uint32_t up = Upstream(g_, *x);
-            x = up ? g_.Find(up) : nullptr;
+            x = up ? Find(up) : nullptr;
         }
         std::reverse(units.begin(), units.end());
         std::string s = head;
@@ -109,7 +119,7 @@ public:
 
     std::string Value(uint32_t id, int output)
     {
-        const Node* n = g_.Find(id);
+        const Node* n = Find(id);
         if (!n) return "0";
         if (auto v = valueName_.find(id); v != valueName_.end()) return v->second;
         const std::string& t = n->type;
@@ -175,6 +185,7 @@ private:
     std::map<uint32_t, int> geoUses_, valueUses_;
     std::set<uint32_t> shared_;
     std::map<uint32_t, std::string> sharedName_, valueName_;
+    std::unordered_map<uint32_t, const Node*> byId_;
 
     void Count()
     {
@@ -198,7 +209,7 @@ private:
             };
             if (geoUses_[n.id] >= 2 && !plainCall(n)) shared_.insert(n.id);
             if (IsCandidateMerge(n))
-                if (const Node* x = g_.Find(Upstream(g_, n)); x && !plainCall(*x)) shared_.insert(x->id);
+                if (const Node* x = Find(Upstream(g_, n)); x && !plainCall(*x)) shared_.insert(x->id);
             // an operation used in two places: a value statement
             if (IsMathFamily(n.type) && valueUses_[n.id] >= 2) valueName_[n.id] = Fresh("value_");
         }
@@ -318,10 +329,10 @@ private:
             std::string chain = r ? Chain(r, false, 0) : "";
             if (x) {
                 // the lane starts with what the merge gives, unless it starts with a source
-                const Node* st = g_.Find(r);
-                for (size_t steps = 0; st && Upstream(g_, *st) && steps <= g_.nodes.size(); ++steps) st = g_.Find(Upstream(g_, *st));
+                const Node* st = Find(r);
+                for (size_t steps = 0; st && Upstream(g_, *st) && steps <= g_.nodes.size(); ++steps) st = Find(Upstream(g_, *st));
                 if (!(st && IsSourceNode(*st))) {
-                    const Node* xn = g_.Find(x);
+                    const Node* xn = Find(x);
                     const std::string xs = shared_.count(x) ? SharedName(x) + "()" : (xn ? Unit(*xn, false, 0) : "");
                     chain = chain.empty() ? xs : xs + " |> " + chain;
                 }
@@ -341,12 +352,22 @@ private:
 };
 
 // does text s call `name(`?
-bool Calls(const std::string& s, const std::string& name)
+// the names a text calls (`name(`), in name order (final review minor 4: once per text, not once per group)
+std::set<std::string> CalledNames(const std::string& s)
 {
     auto ident = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_'; };
-    for (size_t at = s.find(name + "("); at != std::string::npos; at = s.find(name + "(", at + 1))
-        if (at == 0 || !ident(s[at - 1])) return true;
-    return false;
+    std::set<std::string> out;
+    for (size_t at = 0; at < s.size();) {
+        if (!ident(s[at])) {
+            ++at;
+            continue;
+        }
+        size_t end = at;
+        while (end < s.size() && ident(s[end])) ++end;
+        if (end < s.size() && s[end] == '(') out.insert(s.substr(at, end - at));
+        at = end;
+    }
+    return out;
 }
 
 // value statements' names a text reads
@@ -392,7 +413,7 @@ std::string GraphToCode(const Graph& g)
     std::string body;
     std::set<uint32_t> reached;
     std::function<void(uint32_t)> reach = [&](uint32_t id) {
-        const Node* n = g.Find(id);
+        const Node* n = w.Find(id);
         if (!n || !reached.insert(id).second) return;
         for (const InputSlot& s : n->inputs) {
             if (s.link.from) reach(s.link.from);
@@ -407,13 +428,14 @@ std::string GraphToCode(const Graph& g)
         body = Comments(out->label, "") + (in && in->link.from ? w.Chain(in->link.from, true, 0) : std::string("layer")) + ";\n";
     }
     // units wired to nothing: unused_<n>, the ends ordered by position
+    std::set<uint32_t> wired;  // the nodes some input is wired from (counted once: final review minor 4)
+    for (const Node& m : g.nodes)
+        for (const InputSlot& s : m.inputs)
+            if (s.link.from) wired.insert(s.link.from);
     std::vector<const Node*> ends;
     for (const Node& n : g.nodes) {
         if (n.owner || n.type == "expr" || n.type == "output" || reached.count(n.id) || !GivesGeometry(g, n)) continue;
-        bool used = false;
-        for (const Node& m : g.nodes)
-            for (const InputSlot& s : m.inputs) used = used || s.link.from == n.id;
-        if (!used) ends.push_back(&n);
+        if (!wired.count(n.id)) ends.push_back(&n);
     }
     std::sort(ends.begin(), ends.end(), [](const Node* a, const Node* b) {
         if (a->x != b->x) return a->x < b->x;
@@ -439,8 +461,8 @@ std::string GraphToCode(const Graph& g)
         if (written.count(name) || !groups.count(name)) return;
         written.insert(name);
         const std::string& s = groups.at(name);
-        for (const auto& other : groups)
-            if (other.first != name && Calls(s, other.first)) group(other.first);
+        for (const std::string& other : CalledNames(s))
+            if (other != name) group(other);
         text += s + "\n";
     };
     for (const auto& kv : groups) group(kv.first);

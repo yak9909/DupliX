@@ -1,5 +1,6 @@
 // Plan E Task 10: writing the graph as code (design 05 "書き出し") and the round trips.
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -316,4 +317,20 @@ TEST(print_geometry_readers_round_trip)
         CHECK(SameGraph(cases[k], back, &why));
         if (Xs(back) != before) std::printf("  %s\n", code.c_str());
     }
+}
+
+// final review minor 4: finding the units wired to nothing is not quadratic in the nodes
+TEST(print_many_unused_units_fast)
+{
+    Graph g = Read("points(1);");
+    for (int k = 0; k < 20000; k++) {
+        const uint32_t id = AddNode(g, "points", k, 0);
+        g.Find(id)->In("count")->value = Value::I(2);
+    }
+    const auto t0 = std::chrono::steady_clock::now();
+    const std::string code = GraphToCode(g);
+    const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("  GraphToCode, 20000 unused units: %.3f s\n", sec);
+    CHECK(code.find("unused_20000 = ") != std::string::npos);
+    CHECK(sec < 1.0);
 }
