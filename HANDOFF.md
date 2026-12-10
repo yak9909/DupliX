@@ -12,6 +12,7 @@
   - **G（F の後）:** AE（render・arb）とエディターの描画を一度に切り替え、AE の試験を回して dxg5 を消す。
 - **調べたこと（計画に使う）:** 共有できそうなのは `value.h`・`xform.h`（依存なし）と `dx5_value.cpp`・`dx5_xform.cpp`・`dx5_lex.cpp`（字句は `@`・`;`・`=>` を足す要あり）くらい。`geometry.h` は `source`（`kSourceUnset`・`IsOrderedAttr`）と文字列の階層（level・aliases・levelSets）を持つので新しく書く。dxg5 の外で核を使うのは `src/v2/dx2_editor_win.cpp`（約 6,000 行、CRLF）・`dx2_render.cpp`・`dx2_editor.cpp`・`dx2_arb.cpp`・`dx2.h`・`dx2_params.h`。Node は key・salt・level（文字列）・from・space・body（Set Block）を持つ。グループの本体は param / param_geo / group_output のノードを持つグラフ（map・iterate・merge のレーンの中身にも使える）。
 - 利用枠の見張り: 5 時間枠は 75% で止める（利用者が 12/10 に設定）。週間枠は 95%。
+- **再開の予約（12/10 9 時、利用者の指示。下の「予約は立てない」より優先）:** 9:42 に、このセッションで HANDOFF を読んで再開する予約を立てた。止めに入ったら HANDOFF を更新して commit・push し、`wt -w 0 new-tab -d "<作業ディレクトリ>" pwsh -NoExit -File "<作業ディレクトリ>\.superpowers\resume\open-next-tab.ps1"` で新しいタブを開く（本文 `next-tab-prompt.txt` は利用者の wt コマンドの文そのもの。本文に `"` があるのでファイルで渡す）。新しいタブを開いた後は、元のセッションで作業しない。
 
 ### 前の状態（12/10、設計書を書き直した）
 
