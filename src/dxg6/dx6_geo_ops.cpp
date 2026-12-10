@@ -124,7 +124,7 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
     out->viewPaths = g->viewPaths;
     const size_t cnt = out->count;
     std::vector<char> sel(cnt);
-    if (selCol.size() == 1) std::fill(sel.begin(), sel.end(), AsFloat(selCol.Get(0)) != 0);  // plan E2: once
+    if (selCol.size() == 1 && !g_slowPathsOnly) std::fill(sel.begin(), sel.end(), AsFloat(selCol.Get(0)) != 0);  // plan E2: once
     else
         for (size_t k = 0; k < cnt; k++) sel[k] = AsFloat(selCol.Get(k)) != 0;
     uint64_t exec = 0;
@@ -138,7 +138,7 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
             Column& p = ColumnOf(*out, "position", Type::Vector);
             const int axis = a[0] - 'x';
             const Column& src = l.value;
-            if (src.type == Type::Float && (src.size() == 1 || src.size() >= cnt)) {
+            if (!g_slowPathsOnly && src.type == Type::Float && (src.size() == 1 || src.size() >= cnt)) {
                 // AsFloat of a Float is the number itself (plan E2)
                 const size_t step = src.size() == 1 ? 0 : 1;
                 for (size_t k = 0; k < cnt; k++)
@@ -174,7 +174,7 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
             // the same type: what Set(Get) gives, without the Values (plan E2); a rotation goes ToQuat then ToRot
             const Column& src = l.value;
             const size_t step = src.size() == 1 ? 0 : 1;
-            const bool direct = src.type == c.type && src.size() && (src.size() == 1 || src.size() >= cnt) &&
+            const bool direct = !g_slowPathsOnly && src.type == c.type && src.size() && (src.size() == 1 || src.size() >= cnt) &&
                                 (c.type == Type::Float || c.type == Type::Int || c.type == Type::Vector || c.type == Type::Rotation);
             if (direct) {
                 for (size_t k = 0; k < cnt; k++) {

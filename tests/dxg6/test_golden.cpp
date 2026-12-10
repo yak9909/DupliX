@@ -94,10 +94,34 @@ TEST(golden_fast_apply_equals_mathop)
         "       @rotation = rot(@a, @f, 30) * rot(@index, 0, 0) * rot(1, 2, 3) };";
     const Graph g = Read(code);
     const dxg::EvalResult fast = Evaluate(g, TestCtx());
-    g_genericApplyOnly = true;
+    g_slowPathsOnly = true;
     const dxg::EvalResult slow = Evaluate(g, TestCtx());
-    g_genericApplyOnly = false;
+    g_slowPathsOnly = false;
     CHECK(fast.elements.size() == 21 && slow.elements.size() == 21);
+    CHECK(HashOf(fast) == HashOf(slow));
+    CHECK(fast.warnings == slow.warnings);
+}
+
+// plan E2 Task 5a: ?: on one condition (each pairing of branch types) and the writes of a block with a part selected
+TEST(golden_fast_writes_equal_slow)
+{
+    const char* code =
+        "grid(count_x: 6, count_y: 4, spacing_x: 0.71, spacing_y: 1.9)"
+        " |> @{ @n = @index * 3; @f = @x * 1.7; @v = vec(@x, @y, @index); @t = @index % 3 == 0; @r = rot(@index, @x, 7) }"
+        " |> set_attr(selection: @index % 3 != 1, @{"
+        "      @x = (m1 > 0 ? @n : @n + 1) + (m1 < 0 ? @n : @f) + (true ? @f : @n);"
+        "      @y = (false ? @v : @f).y + (true ? @v : 2).x + (true ? @t : false);"
+        "      @rotation = (true ? @r : rot(1, 2, 3)) * (false ? @r : @rotation);"
+        "      @scale = true ? @v * 0.5 : vec(1, 1, 1);"
+        "      @opacity = true ? @f : 1;"
+        "      @n2 = true ? @n : @n * 2; @t2 = true ? @t : false; @v2 = @v; @r2 = @r })"
+        " |> @{ @z = @n2 + @t2 + @v2.z + (@r2 * vec(1, 0, 0)).y };";
+    const Graph g = Read(code);
+    const dxg::EvalResult fast = Evaluate(g, TestCtx());
+    g_slowPathsOnly = true;
+    const dxg::EvalResult slow = Evaluate(g, TestCtx());
+    g_slowPathsOnly = false;
+    CHECK(fast.elements.size() == 24);
     CHECK(HashOf(fast) == HashOf(slow));
     CHECK(fast.warnings == slow.warnings);
 }

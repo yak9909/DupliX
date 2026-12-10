@@ -10,7 +10,7 @@
 
 namespace dx5 {
 
-bool g_genericApplyOnly = false;
+bool g_slowPathsOnly = false;
 
 namespace {
 
@@ -212,7 +212,7 @@ Column Apply(Evaluator& ev, const std::string& op, const std::vector<Column>& ar
     for (const Column& a : args)
         if (a.size() != 1) size = cnt;
     Column fast;
-    if (!g_genericApplyOnly && FastApply(op, args, size, &fast)) return fast;
+    if (!g_slowPathsOnly && FastApply(op, args, size, &fast)) return fast;
     std::vector<Value> out(size);
     Value a[4];
     const int n = static_cast<int>(std::min<size_t>(args.size(), 4));
@@ -676,7 +676,7 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
         // one value for the condition: only the branch it takes, over all the entries (plan E2 Task 3). switch converts
         // to the type both branches can take, so the other branch is evaluated over the first entry alone for its
         // type; another type takes the full way.
-        if (cnt > 1) {
+        if (cnt > 1 && !g_slowPathsOnly) {
             const Column c = EvalExpr(*e.args[0], owner, ctx, scope);
             if (c.size() == 1 && (c.type == Type::Float || c.type == Type::Int || c.type == Type::Bool)) {
                 const bool yes = AsFloat(c.Get(0)) != 0;
