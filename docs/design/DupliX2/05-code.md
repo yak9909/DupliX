@@ -34,6 +34,7 @@ ring(count: i1)
 | `math_add(a, b)`・`math_sin(x)` など、演算子ごとの名前で呼ぶ形 | 演算のノード（04） |
 | `v.x`・`vec(x, y, z)` | Separate XYZ・Combine XYZ |
 | `c ? a : b` | Switch |
+| `index_table("0 0 1", offset: 1)`・`weighted_random("3 1", rows: "0 1-2", seed: 4)` | Index Table・Weighted Random（04）。表は `"…"`（1 行、`"` を含まない）。`"…"` はこの表の欄にだけ書ける。**筆者の判断** |
 | `// …`・`/* … */` | 注記（下の「ノードとコードの片方だけにある情報」） |
 
 - 中に鎖を持つユニット（map・iterate・set_attr）は、名前の引数を先に書き、中の鎖や `@{ }` を最後の引数に書く（原文 279 行の `map(level: 2, e => e)`）。

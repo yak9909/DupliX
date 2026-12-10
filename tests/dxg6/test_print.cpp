@@ -1,8 +1,11 @@
 // Plan E Task 10: writing the graph as code (design 05 "書き出し") and the round trips.
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <vector>
 
+#include "dxg6/eval.h"
+#include "dxg6/graph.h"
 #include "dxg6/lang.h"
 #include "helpers.h"
 #include "test.h"
@@ -214,4 +217,54 @@ TEST(print_is_deterministic)
         std::reverse(g.nodes.begin(), g.nodes.end());
         CHECK(GraphToCode(g) == a);
     }
+}
+
+// final review I4: Index Table and Weighted Random carry their tables through code, and the formula reads them
+namespace {
+std::string Sources(const Graph& g)
+{
+    std::string s;
+    for (const auto& x : Evaluate(g, TestCtx()).elements) s += std::to_string(x.source);
+    return s;
+}
+// a grid of 4 over 2 layers whose pick takes a node of `type` with `text`
+Graph PickFromNode(const char* type, const char* text, int seed = 0)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick();");
+    uint32_t pick = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == "pick") pick = n.id;
+    const uint32_t t = AddNode(g, type, 0, 0);
+    g.Find(t)->text = text;
+    if (seed) g.Find(t)->In("seed")->value = Value::I(seed);
+    g.Find(pick)->In("value")->link = {t, 0, 0};
+    return g;
+}
+}  // namespace
+
+TEST(print_tables_round_trip)
+{
+    CHECK(Sources(Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(index_table(\"0 1\"));")) == "0101");
+    CHECK(Sources(Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(index_table(\"1 1 0\", offset: 1));")) ==
+          "1011");
+    for (const Graph& g : {PickFromNode("index_table", "0 1"), PickFromNode("index_table", "1 1 0"),
+                           PickFromNode("weighted_random", "3 1\nrows:0 1", 7)}) {
+        const std::string code = GraphToCode(g);
+        const Graph back = Read(code);
+        CHECK(Sources(back) == Sources(g));
+        std::string why;
+        CHECK(SameGraph(g, back, &why));
+        if (Sources(back) != Sources(g)) std::printf("  %s\n", code.c_str());
+    }
+    std::string why;
+    CHECK(!SameGraph(PickFromNode("index_table", "0 1"), PickFromNode("index_table", "1 1 0"), &why));
+    CHECK(GraphToCode(PickFromNode("index_table", "0 1")).find("index_table(\"0 1\")") != std::string::npos);
+    // a formula with a table goes through the stored form
+    const Graph coded = Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(index_table(\"1 0\"));");
+    Graph stored;
+    CHECK(Parse(Serialize(coded), &stored));
+    CHECK(Sources(stored) == "1010");
+    // the weighted random written in code gives the node's numbers
+    CHECK(Sources(Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(weighted_random(\"3 1\", seed: 7));")) ==
+          Sources(PickFromNode("weighted_random", "3 1", 7)));
 }

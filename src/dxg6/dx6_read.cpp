@@ -72,6 +72,7 @@ std::string PrintExpr(const Expr& e)
     case Expr::Num:
     case Expr::Name:
     case Expr::This: return e.text;
+    case Expr::Str: return "\"" + e.text + "\"";
     case Expr::Attr: return "@" + e.text;
     case Expr::Member: return Wrap(*e.args[0], Level(*e.args[0]) < 11) + "." + e.text;
     case Expr::Index: return Wrap(*e.args[0], Level(*e.args[0]) < 11) + "[" + PrintExpr(*e.args[1]) + "]";
@@ -241,10 +242,18 @@ private:
                 !(DefFor(*s.g, e.text) && !NotCallable(e.text)))
                 ok = Fail(e.pos, "知らない名前: " + e.text);
             break;
+        case Expr::Str: return Fail(e.pos, "文字列はここに書けない");
         default: break;
         }
-        for (const auto& a : e.args) ok = Names(s, *a) && ok;
-        for (const auto& a : e.named) ok = Names(s, *a.second) && ok;
+        // the tables: index_table("0 1"), weighted_random("3 1", rows: "0 1-2", keys: "0 16") (final review I4)
+        const bool table = e.kind == Expr::Call && (e.text == "index_table" || e.text == "weighted_random");
+        auto isTable = [&](const Expr& a, const std::string& name) {
+            return table && a.kind == Expr::Str && (name == "rows" || name == "keys" || (name.empty() && &a == e.args[0].get()));
+        };
+        for (const auto& a : e.args)
+            if (!isTable(*a, "")) ok = Names(s, *a) && ok;
+        for (const auto& a : e.named)
+            if (!isTable(*a.second, a.first)) ok = Names(s, *a.second) && ok;
         for (const auto& a : e.sets) ok = Names(s, *a.second) && ok;
         return ok;
     }

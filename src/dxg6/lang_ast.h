@@ -18,10 +18,10 @@ struct Diag {
 };
 
 struct Expr {
-    enum Kind { Num, Name, Attr, Member, Index, Call, Unary, Binary, Cond, SetBlock, Range, This, Tuple };
+    enum Kind { Num, Name, Attr, Member, Index, Call, Unary, Binary, Cond, SetBlock, Range, This, Tuple, Str };
     Kind kind = Num;
     Pos pos;
-    // Num: the number as written; Name: the name; Attr: the attribute after `@` (position, index.0, parent.ix,
+    // Num: the number as written; Str: the string without its quotes (a table); Name: the name; Attr: the attribute after `@` (position, index.0, parent.ix,
     // world.position); Member: the member's name; Call: the function's name; Unary / Binary: the operator
     std::string text;
     // Member: [base]; Index: [base, k]; Unary: [a]; Binary: [a, b]; Cond: [c, a, b]; Range: [k1, k2];
@@ -60,7 +60,7 @@ bool ParseExpr(const std::string& src, std::unique_ptr<Expr>* out, Diag* err);
 
 // ---- the lexer (dx6_lex.cpp) ----
 struct Token {
-    enum Kind { Num, Ident, Op, End };
+    enum Kind { Num, Ident, Op, End, Str };  // Str: the text between the quotes
     Kind kind = End;
     std::string text;  // after `@`, the dotted name is one Ident ("position.x", "index.0")
     Pos pos;

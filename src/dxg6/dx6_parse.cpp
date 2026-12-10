@@ -263,6 +263,10 @@ struct Parser {
             i++;
             return Make(Expr::Num, k.pos, k.text);
         }
+        if (k.kind == Token::Str) {
+            i++;
+            return Make(Expr::Str, k.pos, k.text);
+        }
         if (IsOp("@")) {
             i++;
             if (IsOp("{")) return SetBlock(k.pos);

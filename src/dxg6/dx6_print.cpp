@@ -141,6 +141,16 @@ public:
             return "vec(" + Arg(*n, *n->In("x"), false) + ", " + Arg(*n, *n->In("y"), false) + ", " + Arg(*n, *n->In("z"), false) + ")";
         }
         if (t == "separate_xyz") return "(" + Arg(*n, *n->In("vector"), false) + ")." + char('x' + std::clamp(output, 0, 2));
+        // the tables as strings first (final review I4): index_table("0 1", …), weighted_random("3 1", rows: "0 1-2", …)
+        if (t == "index_table" || t == "weighted_random") {
+            std::string s = t + "(\"" + TextPart(n->text, "") + "\"";
+            if (t == "weighted_random")
+                for (const char* part : {"rows", "keys"})
+                    if (const std::string v = TextPart(WithoutDefaultKeys(n->text), part); !v.empty())
+                        s += std::string(", ") + part + ": \"" + v + "\"";
+            const std::string rest = Args(*n);
+            return s + (rest.empty() ? "" : ", " + rest) + ")";
+        }
         // other value nodes: their function with the arguments that are not the default
         return t + "(" + Args(*n) + ")";
     }

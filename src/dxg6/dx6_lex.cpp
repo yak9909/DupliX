@@ -118,6 +118,14 @@ bool Lex(const std::string& s, std::vector<Token>* out, Diag* err)
             push(Token::Num, s.substr(i, j - i), p, j - i);
             continue;
         }
+        if (c == '"') {
+            // a string on one line, no escapes: the tables of index_table and weighted_random (final review I4)
+            size_t j = i + 1;
+            while (j < n && s[j] != '"' && s[j] != '\n') j++;
+            if (j >= n || s[j] != '"') return fail(p, "unclosed string");
+            push(Token::Str, s.substr(i + 1, j - i - 1), p, j + 1 - i);
+            continue;
+        }
         if (std::isalpha((unsigned char)c) || c == '_') {
             size_t j = i;
             while (j < n && IsWordChar(s[j])) j++;

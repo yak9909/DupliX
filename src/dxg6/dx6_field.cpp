@@ -110,6 +110,71 @@ std::vector<int64_t> WeightedPick(const std::vector<double>& weights, const Geom
     return r;
 }
 
+// Index Table (design 04): table[(index + offset) mod its length]; idx null: the copy's number. The node and the
+// formula `index_table("0 1", index: …, offset: …)` share it (final review I4).
+Column IndexTableColumn(const std::string& tableText, const Column* idx, size_t cnt, int64_t offset)
+{
+    const std::vector<double> table = TableOf(tableText);
+    const int64_t m = (int64_t)table.size();
+    const size_t size = idx ? Size(*idx, cnt) : cnt;
+    Column c = MakeColumn(Type::Int, size, Value::I(0));
+    for (size_t k = 0; k < size && m; k++) {
+        const int64_t i = (idx ? AsInt(idx->Get(k)) : (int64_t)k) + offset;
+        c.i[k] = (int64_t)std::llround(table[(size_t)(((i % m) + m) % m)]);
+    }
+    return c;
+}
+
+// Weighted Random (design 04). Each row has a key (stored with it; by default its place * 16). With rows (the layers
+// each row reads), a row of several layers leaves the empty ones out (key + its place among the rest), a row of one
+// keeps its place with weight 0 when its layer is empty. A left-out layer takes its weight with it. The node and the
+// formula share it (final review I4).
+Column WeightedRandomColumn(const std::string& weightsText, const std::string& rows, const std::string& keysText,
+                            const Geometry& ctx, uint64_t layersSet, int64_t seed)
+{
+    const std::vector<double> given = TableOf(weightsText);
+    const std::vector<double> rowKeys = TableOf(keysText);
+    auto keyOf = [&](size_t row) { return row < rowKeys.size() ? (uint64_t)(int64_t)rowKeys[row] : (uint64_t)row * 16; };
+    std::vector<double> w;
+    std::vector<uint64_t> keys;
+    std::vector<char> empty;
+    auto weight = [&](size_t full) { return full < given.size() ? given[full] : 0.0; };
+    if (rows.empty()) {
+        w = given;
+        for (size_t i = 0; i < w.size(); i++) keys.push_back(keyOf(i)), empty.push_back(0);
+    } else {
+        size_t row = 0, full = 0;
+        for (size_t at = 0; at < rows.size(); row++) {
+            const size_t sp = std::min(rows.find(' ', at), rows.size());
+            const std::string tok = rows.substr(at, sp - at);
+            at = rows.find_first_not_of(' ', sp);
+            if (at == std::string::npos) at = rows.size();
+            if (tok.empty()) {
+                row--;
+                continue;
+            }
+            // rows count layers from 0 (layer[k]); a range "a-b"
+            const size_t dash = tok.find('-', 1);
+            const int64_t a = std::atoll(tok.c_str()), b = dash == std::string::npos ? a : std::atoll(tok.c_str() + dash + 1);
+            auto set = [&](int64_t k) { return k >= 0 && k < kNumLayers && (layersSet >> k & 1); };
+            if (b <= a) {
+                keys.push_back(keyOf(row)), empty.push_back(a >= 0 && !set(a));
+                w.push_back(weight(full++));
+                continue;
+            }
+            uint64_t j = 0;
+            for (int64_t k = a; k <= b; k++, full++)
+                if (set(k)) keys.push_back(keyOf(row) + j++), empty.push_back(0), w.push_back(weight(full));
+        }
+    }
+    w.resize(keys.size(), 0);
+    for (size_t i = 0; i < keys.size(); i++)
+        if (empty[i]) w[i] = 0;  // an empty field takes no share
+    Column c = MakeColumn(Type::Int, ctx.count, Value::I(0));
+    c.i = WeightedPick(w, ctx, keys, seed);
+    return c;
+}
+
 const Expr* NamedArg(const Expr& call, const char* name)
 {
     for (const auto& a : call.named)
@@ -517,6 +582,20 @@ Column Evaluator::Call(const Expr& e, const Node& owner, const Geometry& ctx, co
         if (const Expr* x = NamedArg(e, name)) return x;
         return k < e.args.size() ? e.args[k].get() : nullptr;
     };
+    // the tables written as strings (final review I4)
+    auto text = [&](const Expr* x) { return x && x->kind == Expr::Str ? x->text : std::string(); };
+    if (f == "index_table") {
+        const Expr* ie = arg(1, "index");
+        const Expr* oe = arg(2, "offset");
+        const Column idx = ie ? EvalExpr(*ie, owner, ctx, scope) : Column{};
+        return IndexTableColumn(text(arg(0, "table")), ie ? &idx : nullptr, cnt,
+                                oe ? AsInt(SingleExpr(*oe, owner, scope)) : 0);
+    }
+    if (f == "weighted_random") {
+        const Expr* s = NamedArg(e, "seed");
+        return WeightedRandomColumn(text(arg(0, "weights")), text(NamedArg(e, "rows")), text(NamedArg(e, "keys")), ctx,
+                                    ctx_->layersSet, Seed(s ? AsInt(SingleExpr(*s, owner, scope)) : 0));
+    }
     if (f == "random") {
         const Expr* s = arg(0, "seed");
         const int64_t seed = Seed(s ? AsInt(SingleExpr(*s, owner, scope)) : 0);
@@ -739,67 +818,14 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
         return One(ReduceOf(v, h->count, n.setting));
     }
     if (t == "index_table") {
-        // table[(index + offset) mod its length]; index unwired: the copy's number
-        const std::vector<double> table = TableOf(TextPart(n.text, ""));
         const InputSlot* is = n.In("index");
         const bool own = !is || (!is->link.from && is->expr.empty() && !HasAdapter(*is));
         const Column idx = own ? Column{} : Input(n, "index", ctx, scope);
-        const int64_t offset = AsInt(Single(n, "offset", scope)), m = (int64_t)table.size();
-        const size_t size = own ? cnt : Size(idx, cnt);
-        Column c = MakeColumn(Type::Int, size, Value::I(0));
-        for (size_t k = 0; k < size && m; k++) {
-            const int64_t i = (own ? (int64_t)k : AsInt(idx.Get(k))) + offset;
-            c.i[k] = (int64_t)std::llround(table[(size_t)(((i % m) + m) % m)]);
-        }
-        return c;
+        return IndexTableColumn(TextPart(n.text, ""), own ? nullptr : &idx, cnt, AsInt(Single(n, "offset", scope)));
     }
-    if (t == "weighted_random") {
-        // Each row has a key (stored with it; by default its place * 16). With rows (the layers each row reads), a
-        // row of several layers leaves the empty ones out (key + its place among the rest), a row of one keeps its
-        // place with weight 0 when its layer is empty. A left-out layer takes its weight with it.
-        const std::vector<double> given = TableOf(TextPart(n.text, ""));
-        const std::vector<double> rowKeys = TableOf(TextPart(n.text, "keys"));
-        auto keyOf = [&](size_t row) { return row < rowKeys.size() ? (uint64_t)(int64_t)rowKeys[row] : (uint64_t)row * 16; };
-        std::vector<double> w;
-        std::vector<uint64_t> keys;
-        std::vector<char> empty;
-        const std::string rows = TextPart(n.text, "rows");
-        auto weight = [&](size_t full) { return full < given.size() ? given[full] : 0.0; };
-        if (rows.empty()) {
-            w = given;
-            for (size_t i = 0; i < w.size(); i++) keys.push_back(keyOf(i)), empty.push_back(0);
-        } else {
-            size_t row = 0, full = 0;
-            for (size_t at = 0; at < rows.size(); row++) {
-                const size_t sp = std::min(rows.find(' ', at), rows.size());
-                const std::string tok = rows.substr(at, sp - at);
-                at = rows.find_first_not_of(' ', sp);
-                if (at == std::string::npos) at = rows.size();
-                if (tok.empty()) {
-                    row--;
-                    continue;
-                }
-                // rows count layers from 0 (layer[k]); a range "a-b"
-                const size_t dash = tok.find('-', 1);
-                const int64_t a = std::atoll(tok.c_str()), b = dash == std::string::npos ? a : std::atoll(tok.c_str() + dash + 1);
-                auto set = [&](int64_t k) { return k >= 0 && k < kNumLayers && (ctx_->layersSet >> k & 1); };
-                if (b <= a) {
-                    keys.push_back(keyOf(row)), empty.push_back(a >= 0 && !set(a));
-                    w.push_back(weight(full++));
-                    continue;
-                }
-                uint64_t j = 0;
-                for (int64_t k = a; k <= b; k++, full++)
-                    if (set(k)) keys.push_back(keyOf(row) + j++), empty.push_back(0), w.push_back(weight(full));
-            }
-        }
-        w.resize(keys.size(), 0);
-        for (size_t i = 0; i < keys.size(); i++)
-            if (empty[i]) w[i] = 0;  // an empty field takes no share
-        Column c = MakeColumn(Type::Int, cnt, Value::I(0));
-        c.i = WeightedPick(w, ctx, keys, Seed(AsInt(Single(n, "seed", scope))));
-        return c;
-    }
+    if (t == "weighted_random")
+        return WeightedRandomColumn(TextPart(n.text, ""), TextPart(n.text, "rows"), TextPart(n.text, "keys"), ctx,
+                                    ctx_->layersSet, Seed(AsInt(Single(n, "seed", scope))));
     if (t == "layer_set") {
         const int64_t k = AsInt(Single(n, "k", scope));
         return One(Value::B(k >= 0 && k < kNumLayers && (ctx_->layersSet >> k & 1)));
