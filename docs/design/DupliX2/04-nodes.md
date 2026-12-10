@@ -49,7 +49,7 @@ grid = (count_x: 5, count_y: 5, spacing_x: 100, spacing_y: 100) =>
 | Orbit | Rotation（float3、度） | 下の「Orbit」 |
 | Align Outward | なし | 各コピーを、配置の原点から自分の位置へ向かう向きに回す（今の位置から決めるので、Orbit の後ろに置けば回した後の位置で向く）。**筆者の判断** |
 
-- Rotate・Scale の map の外と中の違いは、組み込みの値 `origin`（float3、単一）で作る。map の外では `vec(0, 0, 0)`、map の中で各コピーに掛けるときはそのコピーの `@position`。Rotate・Scale の中身は `origin` を中心に回す・広げる（例: `@position = origin + rot(…) * (@position - origin)`）。map の中では `@position - origin` が 0 なので位置が変わらない。Orbit・Move・Fade・`@{ }` は `origin` を使わない（map の中と外で同じ結果）。
+- Rotate・Scale の map の外と中の違いは、組み込みの値 `origin`（float3、単一）で作る。map の外では `vec(0, 0, 0)`、map の中で各コピーに掛けるときはそのコピーの `@position`。Rotate・Scale の中身は `origin` を中心に回す・広げる（例: `@position = origin + rot(…) * (@position - origin)`）。map の中では `@position - origin` が 0 なので位置が変わらない。Orbit・Move・Fade・`@{ }` は `origin` を使わない（map の中と外で同じ結果）。**筆者の判断**
 
 ### 値を出すグループ
 
@@ -72,7 +72,7 @@ LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ご
 | Iteration | `@iteration` | iterate の中の回の番号（02 の「iterate」） |
 | Time | `time` | 単一（秒、レイヤーの時間） |
 | Random Seed | `random_seed` | 単一（Effect Controls の Random Seed） |
-| Origin | `origin` | 単一。map の外では `vec(0, 0, 0)`、map の中で各コピーに掛けるユニットではそのコピーの `@position`（上の「書き換えのグループ」） |
+| Origin | `origin` | 単一。map の外では `vec(0, 0, 0)`、map の中で各コピーに掛けるユニットではそのコピーの `@position`（上の「書き換えのグループ」）。**筆者の判断** |
 | Macro | `m1`〜`m32`（Float）、`i1`〜`i32`（Int）、`cm1`〜`cm8`（Color）、`pm1`〜`pm8`（Point）、Float3 のマクロ | 単一。種類・番号・名前は 07 の「マクロ」 |
 | Random | `random(seed: 0)`（0〜1。hash(`@id`, `random_seed`, key)。key は 02） | Field |
 | Noise | `noise(@position * f, time)` | Field |
