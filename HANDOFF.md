@@ -5,7 +5,7 @@
 ### いまの状態（12/10 昼前）
 
 - **計画 E を書いた:** `docs/superpowers/plans/2026-12-10-core-e.md`（`e4d5464..73766ab`、11 タスク）。台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md`（事前の食い違いの表と Ruling 1〜4）、決まり `implementer-contract.md`。
-- **実行中:** Subagent-driven。実装は Codex（`codex:codex-rescue`、`--write --model gpt-6.2-sol`。Codex Bridge のツールは今つながっていない）、レビューは Opus。Task 1 を BASE `73766ab` で頼んだ。**再開したら台帳の最後の行から続ける**（`git log` と台帳が正。完了の行のないタスクは、その brief と report の有無で状態を確かめる）。
+- **実行中:** Subagent-driven。**12/10 の利用者の指示で Codex はもう使わない。実装もレビューも Opus のサブエージェント（general-purpose、model opus）。** Task 1 は完了（`2a7f303`、レビュー承認）。Task 2 を Opus に頼んだ（BASE `2a7f303`。Codex は作業せずに終わった）。**再開したら台帳の最後の行から続ける**（`git log` と台帳が正。完了の行のないタスクは、その brief と report の有無で状態を確かめる）。
 - 利用者は 12/10 昼に AE を使っていたが、同日に「AE を閉じた。使ってよい」。計画と契約の「AE を起動しない・v2 をビルドしない」は E では残しておく（E は AE を使わないため困らない）。
 - **利用者に聞くこと（回答待ち。作業は止めない）:** 計画で決めたこと 7「Rotate・Scale を map の中ではその場で回すために、組み込みの値 `origin`（map の外は原点、map の中で各コピーに掛けるときはそのコピーの位置）を足す」でよいか。計画で決めたこと 4「`seed:` は整数の定数だけ（`seed: random_seed + 1` は書けない）」でよいか。どちらも Task 11 で設計書に筆者の判断として書く。
 - 新しいタブの起動用スクリプトに歯止めを足した: 60 分以内に開いていたら開かない（`.superpowers/resume/last-open.txt`）。
