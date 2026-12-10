@@ -147,7 +147,7 @@ void Geometry::Filter(const std::vector<char>& keep)
     } else {
         viewPaths.reset();
     }
-    for (auto& kv : attrs) {
+    for (auto&& kv : attrs) {
         Column& c = kv.second;
         if (c.size() != count) continue;  // a single value stays
         switch (c.type) {

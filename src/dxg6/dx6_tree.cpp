@@ -245,10 +245,10 @@ private:
     void Visit(const Geometry& g, const PathState* parent, int depth)
     {
         if (row_ == flat_.count) return;
-        std::vector<const std::map<std::string, Column>::value_type*> named;
+        std::vector<std::pair<const std::string*, const Column*>> named;
         for (const auto& attr : g.attrs)
             if (!FindBuiltin(attr.first) && attr.first != "#basis" && attr.first != "#L" && !IsOrdColumn(attr.first))
-                named.push_back(&attr);
+                named.push_back({&attr.first, &attr.second});
 
         const size_t outerNames = names_.size();
         const bool stop = counter_.StopsAt(depth);
@@ -257,7 +257,7 @@ private:
             const Geometry* child = stop ? nullptr : sub.get();
             if (child && counter_.Count(*child, depth + 1) == 0) continue;
 
-            for (const auto* attr : named) names_.push_back({&attr->first, &attr->second, k});
+            for (const auto& attr : named) names_.push_back({attr.first, attr.second, k});
             PathState entry;
             entry.position = Read(g, "position", k, Value::V({})).v;
             if (const Column* rotation = FindColumn(g, "rotation")) entry.rotation = rotation->RotationMatrix(k);
@@ -517,7 +517,7 @@ GeoPtr Merge(const std::vector<GeoPtr>& in)
                 out->candRow[row] = SubIndex(*out, g->subs[before], subs);
             }
         }
-        for (auto& [name, col] : out->attrs) {
+        for (auto&& [name, col] : out->attrs) {
             auto src = g->attrs.find(name);
             if (src == g->attrs.end() && name == "#basis") src = g->attrs.find("rotation");
             if (src == g->attrs.end() || !src->second.size()) continue;
@@ -952,7 +952,7 @@ Geometry RowOf(const Geometry& g, size_t k)
 // row k of g back to `row` (RowOf): a column g made since goes back to its default there
 void RestoreRow(Geometry& g, size_t k, const Geometry& row)
 {
-    for (auto& [name, col] : g.attrs) {
+    for (auto&& [name, col] : g.attrs) {
         auto it = row.attrs.find(name);
         if (it != row.attrs.end()) CopyCell(col, k, it->second, 0);
         else col.Set(k, DefaultOf(name, col.type));
@@ -1035,7 +1035,7 @@ GeoPtr PickContent(const GeoPtr& cands, int64_t pick, uint64_t exec, bool* leaf,
         *leaf = true;
         *asLeaf = Geometry{};
         asLeaf->count = 1;
-        for (auto& [name, col] : cands->attrs) {
+        for (const auto& [name, col] : std::as_const(cands->attrs)) {
             Column one = MakeColumn(col.type, 1, Value{});
             CopyCell(one, 0, col, j);
             asLeaf->attrs[name] = std::move(one);

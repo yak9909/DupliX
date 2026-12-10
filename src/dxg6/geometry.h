@@ -3,7 +3,9 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <string>
@@ -61,10 +63,128 @@ struct IdFn {
     uint32_t n = 0;  // number of entry IDs in the composition; zero uses the entry's own ID
 };
 
+// The columns of a level by name, shared between copies of the level until one is written (plan E2 Task 5c): copying a
+// Geometry copies pointers; a non-const access to a column (at, a non-const iterator's *, emplace's result) first gives
+// this level its own copy when another level shares it. The map interface the core uses: find / at / emplace / count
+// / erase / begin / end. Thread rule: a Geometry never leaves one Evaluate (the use_count test is only safe then).
+// Do not keep a Column& across a copy of its Geometry: the copy shares that column, and a write through the old
+// reference changes both.
+class Attrs {
+public:
+    using Map = std::map<std::string, std::shared_ptr<Column>>;
+    struct Ref {
+        const std::string& first;
+        Column& second;
+    };
+    struct CRef {
+        const std::string& first;
+        const Column& second;
+    };
+    template <class R>
+    struct Arrow {
+        R r;
+        R* operator->() { return &r; }
+    };
+    class iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using difference_type = std::ptrdiff_t;
+        using value_type = Ref;
+        using pointer = Arrow<Ref>;
+        using reference = Ref;
+        iterator() = default;
+        explicit iterator(Map::iterator it) : it_(it) {}
+        Ref operator*() const { return {it_->first, Own(it_->second)}; }
+        Arrow<Ref> operator->() const { return {**this}; }
+        iterator& operator++()
+        {
+            ++it_;
+            return *this;
+        }
+        iterator operator++(int)
+        {
+            iterator t = *this;
+            ++it_;
+            return t;
+        }
+        bool operator==(const iterator& o) const { return it_ == o.it_; }
+        bool operator!=(const iterator& o) const { return it_ != o.it_; }
+        Map::iterator base() const { return it_; }
+
+    private:
+        Map::iterator it_;
+    };
+    class const_iterator {
+    public:
+        using iterator_category = std::forward_iterator_tag;
+        using difference_type = std::ptrdiff_t;
+        using value_type = CRef;
+        using pointer = Arrow<CRef>;
+        using reference = CRef;
+        const_iterator() = default;
+        explicit const_iterator(Map::const_iterator it) : it_(it) {}
+        const_iterator(const iterator& it) : it_(it.base()) {}
+        CRef operator*() const { return {it_->first, *it_->second}; }
+        Arrow<CRef> operator->() const { return {**this}; }
+        const_iterator& operator++()
+        {
+            ++it_;
+            return *this;
+        }
+        const_iterator operator++(int)
+        {
+            const_iterator t = *this;
+            ++it_;
+            return t;
+        }
+        bool operator==(const const_iterator& o) const { return it_ == o.it_; }
+        bool operator!=(const const_iterator& o) const { return it_ != o.it_; }
+
+    private:
+        Map::const_iterator it_;
+    };
+
+    iterator begin() { return iterator(m_.begin()); }
+    iterator end() { return iterator(m_.end()); }
+    const_iterator begin() const { return const_iterator(m_.begin()); }
+    const_iterator end() const { return const_iterator(m_.end()); }
+    iterator find(const std::string& k) { return iterator(m_.find(k)); }
+    const_iterator find(const std::string& k) const { return const_iterator(m_.find(k)); }
+    size_t count(const std::string& k) const { return m_.count(k); }
+    size_t size() const { return m_.size(); }
+    bool empty() const { return m_.empty(); }
+    void clear() { m_.clear(); }
+    Column& at(const std::string& k) { return Own(m_.at(k)); }
+    Column& operator[](const std::string& k)
+    {
+        std::shared_ptr<Column>& p = m_[k];
+        if (!p) p = std::make_shared<Column>();
+        return Own(p);
+    }
+    const Column& at(const std::string& k) const { return *m_.at(k); }
+    std::pair<iterator, bool> emplace(const std::string& k, Column c)
+    {
+        auto it = m_.find(k);
+        if (it != m_.end()) return {iterator(it), false};
+        return {iterator(m_.emplace(k, std::make_shared<Column>(std::move(c))).first), true};
+    }
+    iterator erase(iterator it) { return iterator(m_.erase(it.base())); }
+    size_t erase(const std::string& k) { return m_.erase(k); }
+
+private:
+    // this level's own column: a copy first when another level shares it
+    static Column& Own(std::shared_ptr<Column>& p)
+    {
+        if (p.use_count() > 1) p = std::make_shared<Column>(*p);
+        return *p;
+    }
+    Map m_;
+};
+
 struct Geometry {
     size_t count = 0;
     std::vector<uint64_t> id;
-    std::map<std::string, Column> attrs;  // the built-in ones always; named ones ("ix")
+    Attrs attrs;  // the built-in ones always; named ones ("ix")
     // the Layer value of each entry (plan E, decision 8): -1 layer, 0..7 layer[k]; meaningful on leaves only.
     // Empty: all -1.
     std::vector<int8_t> layer;
