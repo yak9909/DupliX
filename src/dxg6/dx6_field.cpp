@@ -702,7 +702,18 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
                       EvalExpr(*e.args[2], owner, ctx, scope)},
                      cnt);
     }
-    case Expr::Call: return Call(e, owner, ctx, scope);
+    case Expr::Call: {
+        // inside one block every line reads the values from before it, over the same entries: the same call gives the
+        // same column (plan E2 Task 5b; not on the slow ways, so the comparison test watches it)
+        if (paramMemo_.ctx != &ctx || g_slowPathsOnly) return Call(e, owner, ctx, scope);
+        auto t = callText_.find(&e);
+        if (t == callText_.end()) t = callText_.emplace(&e, PrintExpr(e)).first;
+        const auto key = std::make_pair(owner.id, t->second);
+        auto hit = paramMemo_.calls.find(key);
+        if (hit != paramMemo_.calls.end()) return hit->second;
+        Column c = Call(e, owner, ctx, scope);
+        return paramMemo_.calls.emplace(key, std::move(c)).first->second;
+    }
     default:
         Warn("not a value: " + PrintExpr(e));
         return Zeros(1);

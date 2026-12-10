@@ -164,7 +164,9 @@ private:
     struct ParamMemo {
         const Geometry* ctx = nullptr;
         std::map<std::string, Column> columns;
-    } paramMemo_;  // GeoArg: a group called in a formula, by its call text
+        std::map<std::pair<uint32_t, std::string>, Column> calls;  // a call's column by (owner, its text) (Task 5b)
+    } paramMemo_;
+    std::map<const Expr*, std::string> callText_;  // a parsed call's text, printed once  // GeoArg: a group called in a formula, by its call text
     bool valuesRead_ = false;
     std::vector<uint32_t> stack_;  // to stop at a loop
     std::vector<std::string> nameStack_;
