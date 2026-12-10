@@ -436,6 +436,12 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
             if (d && d->Input(n) >= 0) {
                 // a structural parameter is one value for the call (design 05 "構造の入力")
                 if (d->inputs[d->Input(n)].structural) return One(outer_->Single(*outerNode_, n, scope));
+                // one column per parameter while one block is evaluated over ctx (plan E2 Task 2)
+                if (paramMemo_.ctx == &ctx) {
+                    auto hit = paramMemo_.columns.find(n);
+                    if (hit != paramMemo_.columns.end()) return hit->second;
+                    return paramMemo_.columns.emplace(n, outer_->Input(*outerNode_, n, ctx, scope)).first->second;
+                }
                 return outer_->Input(*outerNode_, n, ctx, scope);
             }
         }

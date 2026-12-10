@@ -156,7 +156,12 @@ private:
     dxg::EvalResult& res_;
     std::map<std::string, std::unique_ptr<Expr>> parsed_;
     std::map<std::string, ValueStmt> values_;
-    std::map<std::string, GeoPtr> geoArgs_;  // GeoArg: a group called in a formula, by its call text
+    std::map<std::string, GeoPtr> geoArgs_;
+    // SetAttr: the group's parameters read over the block's entries, while that block is evaluated (plan E2 Task 2)
+    struct ParamMemo {
+        const Geometry* ctx = nullptr;
+        std::map<std::string, Column> columns;
+    } paramMemo_;  // GeoArg: a group called in a formula, by its call text
     bool valuesRead_ = false;
     std::vector<uint32_t> stack_;  // to stop at a loop
     std::vector<std::string> nameStack_;

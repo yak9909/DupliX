@@ -101,6 +101,14 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
         Column value;
     };
     std::vector<Line> lines;
+    // the parameters this block reads are evaluated once over g (plan E2 Task 2)
+    ParamMemo savedMemo = std::move(paramMemo_);
+    paramMemo_ = ParamMemo{g.get(), {}};
+    struct Restore {
+        ParamMemo& memo;
+        ParamMemo& saved;
+        ~Restore() { memo = std::move(saved); }
+    } restore{paramMemo_, savedMemo};
     for (size_t at = 0; at < n.text.size();) {
         const size_t end = std::min(n.text.find('\n', at), n.text.size());
         const std::string line = n.text.substr(at, end - at);
