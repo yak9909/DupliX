@@ -24,6 +24,8 @@ grid(count_x: 10, count_y: 10, spacing_x: 50, spacing_y: 50)
 
 文脈を明示する関数を使う。どれも、読む G のいちばん外を読む（02）。読む G は `this`（受け取った並び全体）かグループの呼び出し（05）。
 
+- 式の中で呼んだグループ（`marks()`）は、描く本体が受け取るもの（`layer`）を受け取り、map の外として評価する。同じ呼び出しの文字は 1 回だけ評価する。ジオメトリを引数に渡すことはできない。**筆者の判断**
+
 - `at(this, i).position`: 並びの `i` 番目の要素の値（Blender の Sample Index）。`i` は Field でよい（`at(this, @index - 1).position` で 1 つ前の要素）。範囲の外は端の要素に寄せる。`wrap: true` で回る。
 - `nearest(marks(), @position).position`: 並び `marks()` のうち、いちばん近い要素。
 - `accumulate(値)`: 文脈の並びの `@index` の順で、その要素までの和。`exclusive: true` で手前まで。
