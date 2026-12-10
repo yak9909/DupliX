@@ -322,8 +322,38 @@ Value Evaluator::SingleExpr(const Expr& e, const Node& owner, const FieldScope& 
 const Geometry* Evaluator::GeoArg(const Expr& e, const Geometry& ctx, const FieldScope& scope)
 {
     if (e.kind == Expr::This) return scope.self ? scope.self : &ctx;
-    Warn("reading another geometry in a formula is not supported yet: " + PrintExpr(e));  // h(): with the groups
-    return nullptr;
+    // a call of a group (or a node that makes a geometry): its result, made once per call text (final review I3)
+    const NodeDef* d = e.kind == Expr::Call || e.kind == Expr::Name ? Def(e.text) : nullptr;
+    if (!d || d->outputs.empty() || d->outputs[0].type != Type::Geometry) {
+        Warn("not a geometry: " + PrintExpr(e));
+        return nullptr;
+    }
+    const std::string key = PrintExpr(e);
+    if (auto it = geoArgs_.find(key); it != geoArgs_.end()) return it->second.get();
+    Graph scratch;
+    scratch.groups = g_.groups;
+    Node n = *scratch.Find(AddNode(scratch, e.text, 0, 0));
+    n.id = 0;  // not a node of the graph: it receives what the graph receives
+    // the arguments as the reader gives them: positional in the inputs' order (not the pipe-only geometry), then named
+    std::vector<std::string> targets;
+    for (int k = 0; k < (int)d->inputs.size(); k++)
+        if (k != d->PipeOnlyInput() && d->inputs[k].type != Type::Geometry) targets.push_back(d->inputs[k].name);
+    auto put = [&](const std::string& name, const Expr& a) {
+        InputSlot* s = n.In(name);
+        if (!s) return Warn("unknown argument " + name + " in " + key);
+        Value v;
+        if (EvalConst(a, &v)) s->value = v, s->expr.clear();
+        else s->expr = PrintExpr(a);
+    };
+    for (size_t k = 0; k < e.args.size() && k < targets.size(); k++) put(targets[k], *e.args[k]);
+    for (const auto& a : e.named) put(a.first, *a.second);
+    // its fields read its own entries, outside any map
+    const FieldScope saved = scope_;
+    scope_ = FieldScope{};
+    const GeoPtr out = AsTree(GeoUncached(n, 0));
+    scope_ = saved;
+    geoArgs_[key] = out;
+    return out.get();
 }
 
 Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx, const FieldScope& scope)

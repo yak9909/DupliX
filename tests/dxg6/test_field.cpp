@@ -37,6 +37,20 @@ Column Eval(const std::string& expr, const Geometry& ctx, dxg::EvalResult* res =
 
 }  // namespace
 
+// final review I3: a formula reads another geometry by calling a group (design 03 "別の並びを読む")
+TEST(field_reads_group_call_geometry)
+{
+    const auto a = Run("marks = () => grid(count_x: 3, count_y: 1); points(2) |> @{ @x = at(marks(), 2).x };");
+    CHECK(a.size() == 2);
+    for (const auto& x : a) CHECK(x.pos[0] == 100);
+    const auto b = Run("marks = (n: 3) => grid(count_x: n, count_y: 1); points(1) |> @{ @x = bounds(marks(n: 5)).max.x };");
+    CHECK(b.size() == 1);
+    if (b.size() == 1) CHECK(b[0].pos[0] == 200);
+    const auto c = Run("points(1) |> @{ @x = reduce(grid(count_x: 4, count_y: 1), @index, op: 0) };");
+    CHECK(c.size() == 1);
+    if (c.size() == 1) CHECK(c[0].pos[0] == 6);
+}
+
 TEST(field_index_and_count)
 {
     const Geometry ctx = Pts(5);
