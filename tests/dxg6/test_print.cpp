@@ -1,0 +1,217 @@
+// Plan E Task 10: writing the graph as code (design 05 "書き出し") and the round trips.
+#include <algorithm>
+#include <string>
+#include <vector>
+
+#include "dxg6/lang.h"
+#include "helpers.h"
+#include "test.h"
+
+using namespace dx5;
+
+namespace {
+
+// code in the fixed form: reading and writing it gives the same text
+const char* kFixed[] = {
+    // 05 "書き方"
+    "ring = (count: 6) => circle(count: count, radius: 20);\n"
+    "tilt = @index * 15;\n"
+    "\n"
+    "// each copy of the grid\n"
+    "ring(count: i1)\n"
+    "  |> grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)\n"
+    "  // turn each\n"
+    "  |> map(rotate(rotation: vec(0, 0, tilt)))\n"
+    "  |> @{ @y = @y + sin(time * 2 + @index * 0.4) * 10 };\n",
+    // 05 "グループ"
+    "h = () => points(count: 5);\n"
+    "ring = (count: 6, radius: 20) => circle(count: count, radius: radius)\n"
+    "  |> rotate(rotation: vec(0, 0, 15));\n"
+    "\n"
+    "merge(\n"
+    "    h() |> grid(count_x: 3),\n"
+    "    h() |> line(count: 4),\n"
+    "    ring(count: i1)\n"
+    ");\n",
+    // Review Focus 1
+    "h = () => points();\n"
+    "\n"
+    "merge(\n"
+    "    layer[0],\n"
+    "    layer[1]\n"
+    ")\n"
+    "  |> h()\n"
+    "  |> merge(\n"
+    "         ident(),\n"
+    "         circle(count: 3)\n"
+    "     )\n"
+    "  |> circle(count: 4)\n"
+    "  |> pick(value: @index % 2);\n",
+    "h = () => points();\n"
+    "\n"
+    "merge(\n"
+    "    layer[0],\n"
+    "    layer[1]\n"
+    ")\n"
+    "  |> merge(\n"
+    "         h() |> ident(),\n"
+    "         h() |> circle(count: 3)\n"
+    "     )\n"
+    "  |> circle(count: 4)\n"
+    "  |> pick(value: @index % 2);\n",
+    // Review Focus 2
+    "tilt = @index * 15;\n"
+    "\n"
+    "grid(count_x: 3, count_y: 1)\n"
+    "  |> map(rotate(rotation: vec(0, 0, tilt)));\n",
+    // the candidate merge whose lanes share a group call
+    "h = () => points(count: 2);\n"
+    "\n"
+    "merge(\n"
+    "    h() |> grid(),\n"
+    "    h() |> line()\n"
+    ")\n"
+    "  |> pick(value: 1);\n",
+    // arguments and values
+    "p = (a: 1, b: @index + 2);\n"
+    "\n"
+    "layer_range(k: 1, count: 3)\n"
+    "  |> points(count: 4)\n"
+    "  |> set_attr(selection: @index > 0, @{ @x = p.b * 2.5; @k = random(seed: 3) })\n"
+    "  |> flatten(levels: 1..2)\n"
+    "  |> map(level: leaves, order: -@index, points(count: @index) |> fade(opacity: 50))\n"
+    "  |> iterate(count: 3, ident())\n"
+    "  |> grid(spacing_x: math_add(m1, 2.0))\n"
+    "  |> set_layer(value: 3);\n",
+};
+
+// the test programs of Tasks 7 and 8 (written in any form)
+const char* kPrograms[] = {
+    "layer[0] |> points(5);",
+    "grid(count_x: 3, count_y: 1, spacing_x: 100);",
+    "circle(count: 4, radius: 100 + @index * 10);",
+    "repeat(count: 3, step: affine(position: vec(10, 0, 0)));",
+    "circle(count: 3, radius: 10) |> grid(count_x: 2, count_y: 1, spacing_x: 100);",
+    "points(5) |> delete(selection: @index % 2 == 1);",
+    "layer[0] |> merge(ident, circle(count: 3));",
+    "points(2) |> merge(ident, layer[2] |> points(3));",
+    "merge(layer[0], layer[1]) |> grid(count_x: 6, count_y: 1) |> pick(@index % 2);",
+    "merge(layer[0], layer[1]) |> merge(ident, circle(count: 3)) |> circle(count: 4) |> pick(@index % 2);",
+    "points(1) |> @{ @x = 10; @y = 20 } |> @{ @x = @y; @y = @x };",
+    "points(3) |> set_attr(selection: @index == 1, @{ @x = 5 });",
+    "h = () => points(2) |> @{ @x = random() * 100 };\nmerge(h(), h());",
+    "circle(count: 3) |> grid(count_x: 2, count_y: 2) |> @{ @z = 5 } |> flatten();",
+    "merge(layer[0] |> points(2), points(2)) |> set_layer(3);",
+    "layer_range(0, count: 4) |> points(1);",
+    "ring = (n: 6) => circle(count: n, radius: 20);\nring(n: 3) |> grid(count_x: 2, count_y: 1);",
+    "layer[0] |> points(3) |> map(points(@index));",
+    "points(3) |> map(points(2) |> move(position: vec(@index * 20, 0, 0)));",
+    "grid(count_x: 3, count_y: 2) |> map(@{ @y = @y + @index });",
+    "circle(count: 3) |> grid(count_x: 2, count_y: 1) |> map(level: 2, @{ @x = @x + @index.0 * 1000 });",
+    "points(3) |> map(order: -@index, @{ @x = @index });",
+    "points(4) |> map(selection: @index < 2, points(3));",
+    "points(3) |> @{ @x = @index * 10 } |> map(@{ @y = at(this, @index - 1).x });",
+    "points(1) |> iterate(count: 4, map(level: leaves, points(2) |> move(position: vec(@iteration * 10, 0, 0))));",
+    "j = (seed: 0) => points(3) |> @{ @x = random() };\nh = (seed: 0) => j();\nh(seed: 5);",
+    "a = 1;\nb = a + 1;\nc = b * 2;\npoints(c);",
+};
+
+std::string Write(const std::string& code) { return GraphToCode(Read(code)); }
+
+std::vector<int> Layers(const std::string& code)
+{
+    std::vector<int> out;
+    for (const auto& e : Run(code)) out.push_back(e.source);
+    return out;
+}
+
+}  // namespace
+
+TEST(print_round_trip_code)
+{
+    for (const char* c : kFixed) {
+        const std::string w = Write(c);
+        if (w != c) std::printf("--- want\n%s--- got\n%s", c, w.c_str());
+        CHECK(w == c);
+    }
+    for (const char* c : kPrograms) {
+        const std::string once = Write(c);
+        const std::string twice = Write(once);
+        if (once != twice) std::printf("--- once\n%s--- twice\n%s", once.c_str(), twice.c_str());
+        CHECK(!once.empty() && once == twice);
+    }
+}
+
+TEST(print_round_trip_graph)
+{
+    for (const char* c : kPrograms) {
+        const Graph a = Read(c);
+        const Graph b = Read(GraphToCode(a));
+        std::string why;
+        CHECK(SameGraph(a, b, &why));
+        if (!why.empty()) std::printf("  %s: %s\n", c, why.c_str());
+        // the same drawing
+        const auto ea = Evaluate(a, TestCtx()).elements, eb = Evaluate(b, TestCtx()).elements;
+        CHECK(ea.size() == eb.size());
+        for (size_t k = 0; k < ea.size() && k < eb.size(); k++) {
+            CHECK(ea[k].id == eb[k].id && ea[k].source == eb[k].source);
+            for (int i = 0; i < 3; i++) CHECK(ea[k].pos[i] == eb[k].pos[i]);
+        }
+    }
+    std::string why;
+    CHECK(!SameGraph(Read("points(2);"), Read("points(3);"), &why) && !why.empty());
+}
+
+TEST(print_pick_target_survives)
+{
+    for (const char* c : {kFixed[2], kFixed[3]}) {
+        const std::vector<int> before = Layers(c);
+        const std::vector<int> after = Layers(Write(Write(c)));
+        CHECK(before.size() == 16 && before == after);
+        for (size_t k = 0; k < before.size(); k++) CHECK(before[k] == (int)(k % 2));
+    }
+}
+
+TEST(print_shared_and_unused)
+{
+    // the node view's form: one points wired into two units, and a grid wired to nothing
+    Graph g;
+    const uint32_t out = AddNode(g, "output", 300, 0);
+    const uint32_t p = AddNode(g, "points", 0, 0);
+    const uint32_t t = AddNode(g, "grid", 100, 50);
+    const uint32_t pl = AddNode(g, "place", 200, 0);
+    const uint32_t lone = AddNode(g, "grid", 0, 200);
+    g.Find(t)->In("geometry")->link = {p, 0, 0};
+    g.Find(pl)->In("geometry")->link = {p, 0, 0};
+    g.Find(pl)->In("template")->link = {t, 0, 0};
+    g.Find(out)->In("geometry")->link = {pl, 0, 0};
+    (void)lone;
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("shared_1 = () => points();") != std::string::npos);
+    CHECK(code.find("unused_1 = () => grid();") != std::string::npos);
+    const Graph r = Read(code);
+    CHECK(GraphToCode(r) == code);
+    // the unused grid is a node wired to nothing again, not a group
+    CHECK(!FindUserGroup(r, "unused_1"));
+    int grids = 0;
+    for (const Node& n : r.nodes)
+        if (n.type == "grid") grids++;
+    CHECK(grids == 2);
+    std::string why;
+    CHECK(SameGraph(r, Read(GraphToCode(r)), &why));
+    // the same drawing as the node view's graph
+    const auto a = Evaluate(g, TestCtx()).elements, b = Evaluate(r, TestCtx()).elements;
+    CHECK(a.size() == b.size() && !a.empty());
+    for (size_t k = 0; k < a.size() && k < b.size(); k++) CHECK(a[k].id == b[k].id);
+}
+
+TEST(print_is_deterministic)
+{
+    for (const char* c : kPrograms) {
+        Graph g = Read(c);
+        const std::string a = GraphToCode(g);
+        CHECK(GraphToCode(g) == a);
+        std::reverse(g.nodes.begin(), g.nodes.end());
+        CHECK(GraphToCode(g) == a);
+    }
+}

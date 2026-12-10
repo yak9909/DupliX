@@ -804,11 +804,13 @@ bool Reader::Run(const Program& prog, Graph* g)
         for (const Param& p : st.params)
             if (p.dflt) Refs(*p.dflt, &names, &calls);
         for (const std::string& c : calls)
-            if (groups_.count(c)) add(*groups_.at(c));
+            if (groups_.count(c) && c.rfind("unused_", 0) != 0) add(*groups_.at(c));
         order.push_back(&st);
     };
+    // `unused_<n> = () => ...;`: units wired to nothing (design 05), not a group
+    auto unused = [](const Stmt& st) { return st.name.rfind("unused_", 0) == 0 && st.params.empty(); };
     for (const Stmt& st : prog.stmts)
-        if (st.kind == Stmt::Group) add(st);
+        if (st.kind == Stmt::Group && !unused(st)) add(st);
     for (const Stmt* st : order)
         if (!ReadGroup(*st, g)) return false;
 
@@ -836,6 +838,8 @@ bool Reader::Run(const Program& prog, Graph* g)
         g->Find(out)->In("geometry")->link = {end, 0, 0};
         g->Find(out)->label = st.note;
     }
+    for (const Stmt& st : prog.stmts)
+        if (st.kind == Stmt::Group && unused(st) && !Chain(top, *st.value, 0, 0, false)) return false;
     Adopt(prev_, *g, 0, 0);
     return errs_->empty();
 }
