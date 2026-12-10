@@ -243,7 +243,12 @@ Value Evaluator::EvalSingle(const Node& owner, const InputSlot& in, const FieldS
     const NodeDef* d = Def(owner.type);
     const int k = d ? d->Input(in.name) : -1;
     const InputDef* def = k >= 0 ? &d->inputs[k] : nullptr;
-    const Column c = EvalField(owner, in, scope.outerRow ? *scope.outerRow : none, scope);
+    const Geometry& ctx = scope.outerRow ? *scope.outerRow : none;
+    // a bare @count here is the number of entries the unit receives (design 02 "採番"; final review I7)
+    const auto savedSingle = single_;
+    single_ = {&owner, &ctx};
+    const Column c = EvalField(owner, in, ctx, scope);
+    single_ = savedSingle;
     if (c.size() != 1) {
         Warn(owner.type + "." + in.name + " は要素ごとに変えられない");
         return def ? def->dflt : Value::F(0);
@@ -415,6 +420,8 @@ Column Evaluator::Attribute(const std::string& name, const Node& owner, const Ge
 {
     (void)owner;
     const size_t cnt = ctx.count;
+    if (name == "count" && single_.owner && single_.ctx == &ctx)
+        return One(Value::I(static_cast<int64_t>(AsTree(InputGeo(*single_.owner))->count)));
     if (scope.outerRow == &ctx) MarkRowRead();  // the content depends on the copy (map shares it otherwise)
     auto numbered = [&](const char* what, NumberScope s, int k) {
         const Numbering num = NumberRows(ctx, s, k);

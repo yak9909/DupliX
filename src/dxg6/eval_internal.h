@@ -162,7 +162,11 @@ private:
     Evaluator* outer_ = nullptr;   // a group's body: the evaluator of the graph the call is in
     const Node* outerNode_ = nullptr;
     uint64_t exec_ = 0;            // the last execution number given (NextExec)
-    bool rowRead_ = false;         // MarkRowRead since map last cleared it
+    struct SingleOf {
+        const Node* owner = nullptr;   // EvalSingle: the unit whose structural input is evaluated
+        const Geometry* ctx = nullptr;  // and the rows it is evaluated over
+    } single_;
+    bool rowRead_ = false;        // MarkRowRead since map last cleared it
     bool mixSeed_ = false;        // a group's body called with another Seed: units' seeds are mixed with callSeed_
     uint64_t callSeed_ = 0;
 };

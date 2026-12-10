@@ -254,7 +254,7 @@ private:
     {
         if (depth > 256) return false;
         switch (e.kind) {
-        case Expr::Attr: return true;
+        case Expr::Attr: return e.text != "count" && e.text != "iteration";  // single values (design 02; final review I7)
         case Expr::Name: {
             auto v = values_.find(e.text);
             return !s.group && v != values_.end() && v->second->value && IsField(s, *v->second->value, depth + 1);

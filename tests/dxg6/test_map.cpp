@@ -181,6 +181,15 @@ TEST(iterate_cap_counts_rounds_times_elements)
     CHECK(Has(w, "cut to"));
 }
 
+// final review I7: @iteration and bare @count are single values: a structural input can read them. @count is the number
+// of entries the unit receives (inside map too)
+TEST(structural_reads_iteration_and_count)
+{
+    CHECK(Run("points(1) |> iterate(count: 3, grid(count_x: @iteration + 1, count_y: 1));").size() == 6);
+    CHECK(Run("points(4) |> grid(count_x: @count, count_y: 1);").size() == 16);
+    CHECK(Run("points(3) |> map(points(2) |> grid(count_x: @count, count_y: 1));").size() == 12);
+}
+
 TEST(iterate_cap)
 {
     std::vector<std::string> w;
