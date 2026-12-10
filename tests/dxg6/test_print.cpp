@@ -268,3 +268,52 @@ TEST(print_tables_round_trip)
     CHECK(Sources(Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(weighted_random(\"3 1\", seed: 7));")) ==
           Sources(PickFromNode("weighted_random", "3 1", 7)));
 }
+
+// final review minor 3: the node view's at / bounds / reduce with a geometry go through code
+namespace {
+// `code`, with a value node of `type` (reading a grid of 3 x 1, or 4 x 1 for reduce) wired into node `into`'s `input`
+Graph WithReader(const char* code, const char* into, const char* input, const char* type, int output = 0)
+{
+    Graph g = Read(code);
+    uint32_t to = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == into) to = n.id;
+    const uint32_t grid = AddNode(g, "grid", 0, 0);
+    g.Find(grid)->In("count_x")->value = Value::I(std::string(type) == "reduce" ? 4 : 3);
+    g.Find(grid)->In("count_y")->value = Value::I(1);
+    const uint32_t r = AddNode(g, type, 0, 0);
+    g.Find(r)->In("geometry")->link = {grid, 0, 0};
+    if (std::string(type) == "at") g.Find(r)->In("index")->value = Value::I(2), g.Find(r)->In("value")->expr = "@x";
+    if (std::string(type) == "bounds") g.Find(r)->In("value")->expr = "@position";
+    if (std::string(type) == "reduce") g.Find(r)->In("value")->expr = "@index";
+    g.Find(to)->In(input)->link = {r, output, 0};
+    return g;
+}
+std::vector<double> Xs(const Graph& g)
+{
+    std::vector<double> x;
+    for (const auto& e : Evaluate(g, TestCtx()).elements) x.push_back(e.pos[0]);
+    return x;
+}
+}  // namespace
+
+TEST(print_geometry_readers_round_trip)
+{
+    const Graph cases[] = {
+        WithReader("grid(count_x: 2, count_y: 1);", "grid", "spacing_x", "at"),
+        WithReader("grid(count_x: 2, count_y: 1);", "grid", "spacing_x", "reduce"),
+        WithReader("points(1) |> move();", "move", "position", "bounds", 1),
+    };
+    // the last copy's x: spacing 100 (the x of the grid's 3rd copy) -> 50; spacing 0+1+2+3 -> 3; the grid's max x -> 100
+    const double want[] = {50, 3, 100};
+    for (size_t k = 0; k < 3; k++) {
+        const std::vector<double> before = Xs(cases[k]);
+        CHECK(!before.empty() && before.back() == want[k]);
+        const std::string code = GraphToCode(cases[k]);
+        const Graph back = Read(code);
+        CHECK(Xs(back) == before);
+        std::string why;
+        CHECK(SameGraph(cases[k], back, &why));
+        if (Xs(back) != before) std::printf("  %s\n", code.c_str());
+    }
+}

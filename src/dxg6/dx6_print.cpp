@@ -141,6 +141,19 @@ public:
             return "vec(" + Arg(*n, *n->In("x"), false) + ", " + Arg(*n, *n->In("y"), false) + ", " + Arg(*n, *n->In("z"), false) + ")";
         }
         if (t == "separate_xyz") return "(" + Arg(*n, *n->In("vector"), false) + ")." + char('x' + std::clamp(output, 0, 2));
+        // reading another geometry: the formula's form, the geometry first (`this` when unwired) and the value always
+        // (its default differs from the formula's), bounds with its output as a member (final review minor 3)
+        if (t == "at" || t == "bounds" || t == "reduce") {
+            const InputSlot* gs = n->In("geometry");
+            std::string s = t + "(" + (gs && gs->link.from ? Chain(gs->link.from, false, 0) : std::string("this"));
+            if (t == "at") s += ", " + Arg(*n, *n->In("index"), false);
+            const InputDef* vd = InputDefOf(g_, *n, "value");
+            s += ", " + Arg(*n, *n->In("value"), vd && vd->type == Type::Any);
+            if (t == "reduce" && n->setting) s += ", op: " + std::to_string(n->setting);
+            s += ")";
+            if (t == "bounds") s += output == 0 ? ".min" : output == 1 ? ".max" : ".center";
+            return s;
+        }
         // the tables as strings first (final review I4): index_table("0 1", …), weighted_random("3 1", rows: "0 1-2", …)
         if (t == "index_table" || t == "weighted_random") {
             std::string s = t + "(\"" + TextPart(n->text, "") + "\"";
