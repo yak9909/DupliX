@@ -47,6 +47,7 @@ TEST(parse_statements_end_with_semicolon)
     CHECK(prog.stmts[2].kind == Stmt::Body);
     const Expr* body = prog.stmts[2].value.get();
     CHECK(Is(body, Expr::Call, "grid"));
+    CHECK(body && body->named.size() == 1);
     if (Is(body, Expr::Call, "grid") && body->named.size() == 1) {
         CHECK(body->named[0].first == "|>");
         CHECK(Is(body->named[0].second.get(), Expr::Call, "ring"));
@@ -82,9 +83,11 @@ TEST(parse_attr_forms)
     CHECK(Is(e, Expr::Attr, "world.position"));
     e = Body("@position.x;", &prog);
     CHECK(Is(e, Expr::Member, "x"));
+    CHECK(e && e->args.size() == 1);
     if (Is(e, Expr::Member, "x") && e->args.size() == 1) CHECK(Is(e->args[0].get(), Expr::Attr, "position"));
     e = Body("@world.position.y;", &prog);
     CHECK(Is(e, Expr::Member, "y"));
+    CHECK(e && e->args.size() == 1);
     if (Is(e, Expr::Member, "y") && e->args.size() == 1) CHECK(Is(e->args[0].get(), Expr::Attr, "world.position"));
     // a range of attributes: `..` is not read into the name
     e = Body("@index.0..@index;", &prog);
@@ -142,6 +145,7 @@ TEST(parse_range_and_named_first)
     Program prog;
     const Expr* e = Body("flatten(levels: 2..3);", &prog);
     CHECK(Is(e, Expr::Call, "flatten"));
+    CHECK(e && e->named.size() == 1);
     if (Is(e, Expr::Call, "flatten") && e->named.size() == 1) {
         CHECK(e->named[0].first == "levels");
         const Expr* r = e->named[0].second.get();
