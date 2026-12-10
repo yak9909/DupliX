@@ -125,3 +125,44 @@ TEST(golden_fast_writes_equal_slow)
     CHECK(HashOf(fast) == HashOf(slow));
     CHECK(fast.warnings == slow.warnings);
 }
+
+// plan E2 final review C1: Expression nodes wired into Set Attributes' Selection, while the block's call memo is active
+// (their parsed formulas must not be freed and their addresses reused under another call's text)
+TEST(golden_expr_nodes_in_selection_equal_slow)
+{
+    std::string code = "grid(count_x: 10, count_y: 10)";
+    for (int k = 0; k < 12; k++) code += " |> @{ @x = @x + " + std::to_string(k + 1) + " }";
+    Graph g = Read(code + ";");
+    int k = 0;
+    for (size_t i = 0; i < g.nodes.size(); i++) {
+        if (g.nodes[i].type != "set_attr") continue;
+        const uint32_t to = g.nodes[i].id;
+        const uint32_t e = AddNode(g, "expr", 0, 0);
+        g.Find(e)->text = "s" + std::to_string(k) + " = sin(@index * 0.7) + cos(@index * 0.7) > 0.3";
+        g.Find(to)->In("selection")->link = {e, 0, 0};
+        k++;
+    }
+    CHECK(k == 12);
+    const dxg::EvalResult fast = Evaluate(g, TestCtx());
+    g_slowPathsOnly = true;
+    const dxg::EvalResult slow = Evaluate(g, TestCtx());
+    g_slowPathsOnly = false;
+    CHECK(fast.elements.size() == 100);
+    CHECK(HashOf(fast) == HashOf(slow));
+}
+
+// plan E2 final review I1: ?: whose other branch widens per row (Int and Float mixed), and the warnings' order
+TEST(golden_cond_types_and_warnings_equal_slow)
+{
+    for (const char* code : {"points(6) |> @{ @x = (true ? @index : 2 ** (3 - @index)) ** 40 };",
+                             "points(6) |> @{ @x = (false ? @index : 2 ** (3 - @index)) * 1.5 };",
+                             "points(3) |> @{ @x = (false ? @position.w : @position.q).x };"}) {
+        const Graph g = Read(code);
+        const dxg::EvalResult fast = Evaluate(g, TestCtx());
+        g_slowPathsOnly = true;
+        const dxg::EvalResult slow = Evaluate(g, TestCtx());
+        g_slowPathsOnly = false;
+        CHECK(HashOf(fast) == HashOf(slow));
+        CHECK(fast.warnings == slow.warnings);
+    }
+}

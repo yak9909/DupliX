@@ -675,25 +675,31 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
     case Expr::Cond: {
         // one value for the condition: only the branch it takes, over all the entries (plan E2 Task 3). switch converts
         // to the type both branches can take, so the other branch is evaluated over the first entry alone for its
-        // type; another type takes the full way.
+        // type; another type takes the full way. Only a Float, Vector or rotation taken: switch widens an Int (or Bool)
+        // to the other branch's Float row by row, and a branch's type can differ between rows (Int ** a negative
+        // number is Float), so those take the full way (final review I1). The branches are evaluated in the written
+        // order, as the full way does (its warnings come in that order).
         if (cnt > 1 && !g_slowPathsOnly) {
             const Column c = EvalExpr(*e.args[0], owner, ctx, scope);
             if (c.size() == 1 && (c.type == Type::Float || c.type == Type::Int || c.type == Type::Bool)) {
                 const bool yes = AsFloat(c.Get(0)) != 0;
-                Column taken = EvalExpr(*e.args[yes ? 1 : 2], owner, ctx, scope);
                 const Geometry first = FirstRow(ctx);
-                const Column other = EvalExpr(*e.args[yes ? 2 : 1], owner, first, scope);
-                if (other.type == taken.type) {
-                    // through a Value and back, as switch gives it (a rotation's last bits come from that round trip):
-                    // a Float, Int or Vector comes back the same; a rotation is ToRot(ToQuat(...))
-                    if (taken.type == Type::Float || taken.type == Type::Int || taken.type == Type::Vector) return taken;
-                    if (taken.type == Type::Rotation) {
+                Column a = EvalExpr(*e.args[1], owner, yes ? ctx : first, scope);
+                Column b = EvalExpr(*e.args[2], owner, yes ? first : ctx, scope);
+                Column& taken = yes ? a : b;
+                const Column& other = yes ? b : a;
+                // switch keeps the taken value's type when the other is the same type, or a number beside a Float or
+                // a Vector (a Float beside a Vector becomes a Vector: the full way)
+                const bool number = other.type == Type::Float || other.type == Type::Int || other.type == Type::Bool;
+                const bool keeps = other.type == taken.type ? taken.type == Type::Float || taken.type == Type::Vector ||
+                                                                  taken.type == Type::Rotation
+                                                            : (taken.type == Type::Float || taken.type == Type::Vector) && number;
+                if (keeps) {
+                    // through a Value and back, as switch gives it: a Float or Vector comes back the same; a rotation
+                    // is ToRot(ToQuat(...)) (its last bits come from that round trip)
+                    if (taken.type == Type::Rotation)
                         for (Rot& r : taken.r) r = ToRot(ToQuat(r));
-                        return taken;
-                    }
-                    std::vector<Value> vals(taken.size());
-                    for (size_t k = 0; k < vals.size(); k++) vals[k] = taken.Get(k);
-                    return FromValues(vals, Type::Float);
+                    return std::move(taken);
                 }
             }
         }
@@ -909,13 +915,21 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
     const std::string& t = n.type;
     const size_t cnt = ctx.count;
     if (t == "expr") {
-        Program prog;
-        Diag d;
-        if (!ParseProgram(n.text + ";", &prog, &d) || prog.stmts.size() != 1 || prog.stmts[0].kind != Stmt::Value) {
+        // read once per text and kept while the evaluator lives: the call memo keys calls by their Expr's address
+        // (plan E2 final review C1: a freed formula's address came back under another call)
+        auto it = exprProgs_.find(n.text);
+        if (it == exprProgs_.end()) {
+            auto prog = std::make_shared<Program>();
+            Diag d;
+            if (!ParseProgram(n.text + ";", prog.get(), &d) || prog->stmts.size() != 1 || prog->stmts[0].kind != Stmt::Value)
+                prog.reset();
+            it = exprProgs_.emplace(n.text, std::move(prog)).first;
+        }
+        if (!it->second) {
             Warn("cannot read the formula '" + n.text + "'");
             return Zeros(1);
         }
-        const Expr& v = *prog.stmts[0].value;
+        const Expr& v = *it->second->stmts[0].value;
         if (v.kind == Expr::Tuple) {
             if (output < 0 || output >= (int)v.named.size()) return Zeros(1);
             return EvalExpr(*v.named[output].second, n, ctx, scope);

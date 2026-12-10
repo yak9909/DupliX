@@ -159,14 +159,17 @@ private:
     dxg::EvalResult& res_;
     std::map<std::string, std::unique_ptr<Expr>> parsed_;
     std::map<std::string, ValueStmt> values_;
-    std::map<std::string, GeoPtr> geoArgs_;
+    std::map<std::string, GeoPtr> geoArgs_;  // GeoArg: a group called in a formula, by its call text
     // SetAttr: the group's parameters read over the block's entries, while that block is evaluated (plan E2 Task 2)
     struct ParamMemo {
         const Geometry* ctx = nullptr;
         std::map<std::string, Column> columns;
         std::map<std::pair<uint32_t, std::string>, Column> calls;  // a call's column by (owner, its text) (Task 5b)
     } paramMemo_;
-    std::map<const Expr*, std::string> callText_;  // a parsed call's text, printed once  // GeoArg: a group called in a formula, by its call text
+    // a parsed call's text, printed once. Every Expr evaluated here lives as long as the evaluator (parsed_, values_,
+    // exprProgs_), so an address never comes back under another call
+    std::map<const Expr*, std::string> callText_;
+    std::map<std::string, std::shared_ptr<Program>> exprProgs_;  // Expression nodes' formulas by text (null: unreadable)
     bool valuesRead_ = false;
     std::vector<uint32_t> stack_;  // to stop at a loop
     std::vector<std::string> nameStack_;
