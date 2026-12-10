@@ -8,13 +8,15 @@
 - **次の 1 手: Task 3（ノードの表・グラフ・保存）を Opus のサブエージェントに頼む。** brief は `.superpowers/sdd/2026-12-10-core-e/task-3-brief.md`（取り出し済み）、BASE は `0f08255`。頼み方は台帳と同じ（契約 `implementer-contract.md` → brief → 報告 `task-3-report.md`）。終わったらレビュー（別の Opus）→ Task 4。
 - Task 2 で決めたこと（台帳の Ruling）: 出口が 2 つの値の式は Expr の Tuple、`a |> @{ }` は SetBlock、`@{ }` の中の `@position.x =` は誤り、`|>` の行の前の注記はその呼び出しの note。後回しの Minor は台帳。
 - 作業ツリーに commit していない変更はない（`spike/Macro3Probe/` は前から対象外）。
+- **利用者の決定（12/10、D47）:** `seed:` は単一の値の式を書ける Int の欄（`seed: m1 + 1`）。06 の `seed=` をなくした。計画の「計画で決めたこと 4」と Task 3・4 を直し、Task 3 の brief も取り出し直した。
+- **利用者に聞いていること（回答待ち）:** 計画で決めたこと 7（Rotate・Scale を map の中でその場で回すための値 `origin`）でよいか。
 
 ### その前の状態（12/10 昼前）
 
 - **計画 E を書いた:** `docs/superpowers/plans/2026-12-10-core-e.md`（`e4d5464..73766ab`、11 タスク）。台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md`（事前の食い違いの表と Ruling 1〜4）、決まり `implementer-contract.md`。
 - **実行中:** Subagent-driven。**12/10 の利用者の指示で Codex はもう使わない。実装もレビューも Opus のサブエージェント（general-purpose、model opus）。** Task 1 は完了（`2a7f303`、レビュー承認）。Task 2 を Opus に頼んだ（BASE `2a7f303`。Codex は作業せずに終わった）。**再開したら台帳の最後の行から続ける**（`git log` と台帳が正。完了の行のないタスクは、その brief と report の有無で状態を確かめる）。
 - 利用者は 12/10 昼に AE を使っていたが、同日に「AE を閉じた。使ってよい」。計画と契約の「AE を起動しない・v2 をビルドしない」は E では残しておく（E は AE を使わないため困らない）。
-- **利用者に聞くこと（回答待ち。作業は止めない）:** 計画で決めたこと 7「Rotate・Scale を map の中ではその場で回すために、組み込みの値 `origin`（map の外は原点、map の中で各コピーに掛けるときはそのコピーの位置）を足す」でよいか。計画で決めたこと 4「`seed:` は整数の定数だけ（`seed: random_seed + 1` は書けない）」でよいか。どちらも Task 11 で設計書に筆者の判断として書く。
+- 計画で決めたこと 7 の `origin`: map の外は原点、map の中で各コピーに掛けるときはそのコピーの位置。Task 11 で設計書に筆者の判断として書く（上の回答待ち）。
 - 新しいタブの起動用スクリプトに歯止めを足した: 60 分以内に開いていたら開かない（`.superpowers/resume/last-open.txt`）。
 
 ### 前の状態（12/10 9 時前、5 時間枠 75% で止めた）

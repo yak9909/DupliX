@@ -22,7 +22,7 @@
 | `revision <n>` | 書き込むたびに増やす番号。エディターが AE 側の取り消しを見つけるのに使う（07） |
 | `nextid <n>` | 次に使うノードの id（ノードの身元。位置と注記を引き継ぐのに使い、乱数と ID の計算には入れない。02 の「key」） |
 | `macro <k> <min> <max> [名前]`・`imacro …`・`f3macro …` | マクロの欄の範囲と名前（07 の「マクロ」）。既定のままのものは書かない |
-| `node <id> <種類> <x> <y> [設定…]` | ノード。設定は `seed=`（書いたときだけ）・`setting=`・`level=`（map・flatten。外から数えた数か `leaves`）・`op=`（演算のノードの演算子）・`form=fan`（扇形で書いた印。05 の「書き出し」） |
+| `node <id> <種類> <x> <y> [設定…]` | ノード。設定は `setting=`・`level=`（map・flatten。外から数えた数か `leaves`）・`op=`（演算のノードの演算子）・`form=fan`（扇形で書いた印。05 の「書き出し」） |
 | `in <node> <入力> const <値>` | 線のない入力の値 |
 | `in <node> <入力> link <元の node> <出口> [via <reroute>]` | 線。`via` は最後に通る Reroute |
 | `in <node> <入力>.x link …` | float3 の入力の要素につないだ線（アダプター。09） |
