@@ -31,6 +31,8 @@ TEST(value_convert)
     CHECK(Convert(Value::F(2), Type::Vector, &out) && out.v.x == 2 && out.v.y == 2 && out.v.z == 2);
     CHECK(!Convert(Value::V({1, 2, 3}), Type::Float, &out));
     CHECK(!Convert(Value::B(true), Type::Vector, &out));
+    CHECK(!Convert(Value::F(1), Type::Rotation, &out));
+    CHECK(Convert(Value::B(true), Type::Int, &out) && out.i == 1);
     CHECK(AsInt(Value::F(1.49)) == 1);
     CHECK(AsFloat(Value::I(-7)) == -7);
 }
