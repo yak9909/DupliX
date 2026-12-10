@@ -365,6 +365,26 @@ struct Parser {
                 if (!Expect("=>")) return false;
             } else {
                 s->kind = Stmt::Value;
+                if (IsOp("(") && Peek(1).kind == Token::Ident && IsOp(":", 2)) {
+                    // name = (x: e, y: e);: a value with several outputs (05, Expression node)
+                    s->value = Make(Expr::Tuple, Peek().pos);
+                    i++;
+                    for (;;) {
+                        if (Peek().kind != Token::Ident || !IsOp(":", 1)) return Fail("expected 'name: value', found " + What(Peek()));
+                        const std::string name = Peek().text;
+                        i += 2;
+                        auto v = ParseE();
+                        if (!v) return false;
+                        s->value->named.emplace_back(name, std::move(v));
+                        if (IsOp(",")) {
+                            i++;
+                            continue;
+                        }
+                        if (!Expect(")")) return false;
+                        break;
+                    }
+                    return EndOfStatement();
+                }
             }
         } else {
             s->kind = Stmt::Body;

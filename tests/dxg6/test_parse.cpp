@@ -237,6 +237,46 @@ TEST(parse_spec_examples)
     }
 }
 
+TEST(parse_tuple_value)
+{
+    Program prog;
+    Diag d;
+    CHECK(ParseProgram("p = (x: @index, y: 2);\n1;", &prog, &d));
+    CHECK(prog.stmts.size() == 2);
+    if (prog.stmts.size() != 2) return;
+    const Stmt& p = prog.stmts[0];
+    CHECK(p.kind == Stmt::Value && p.name == "p");
+    const Expr* e = p.value.get();
+    CHECK(e && e->kind == Expr::Tuple && e->named.size() == 2);
+    if (e && e->kind == Expr::Tuple && e->named.size() == 2) {
+        CHECK(e->named[0].first == "x" && Is(e->named[0].second.get(), Expr::Attr, "index"));
+        CHECK(e->named[1].first == "y" && Is(e->named[1].second.get(), Expr::Num, "2"));
+    }
+    // one output and no `=>`: still a value, not a group
+    CHECK(ParseProgram("p = (x: 1);", &prog, &d));
+    CHECK(prog.stmts.size() == 1);
+    if (prog.stmts.size() == 1) {
+        CHECK(prog.stmts[0].kind == Stmt::Value);
+        CHECK(prog.stmts[0].value && prog.stmts[0].value->kind == Expr::Tuple && prog.stmts[0].value->named.size() == 1);
+    }
+    // with `=>` it is a group
+    CHECK(ParseProgram("p = (x: 1) => points();", &prog, &d));
+    CHECK(prog.stmts.size() == 1 && prog.stmts[0].kind == Stmt::Group);
+}
+
+TEST(parse_note_before_pipe_line)
+{
+    Program prog;
+    Diag d;
+    CHECK(ParseProgram("grid()\n  // spin\n  |> rotate();", &prog, &d));
+    CHECK(prog.stmts.size() == 1);
+    if (prog.stmts.size() != 1) return;
+    const Expr* e = prog.stmts[0].value.get();
+    CHECK(Is(e, Expr::Call, "rotate"));
+    if (e) CHECK(e->note == "spin");
+    CHECK(prog.stmts[0].note.empty());
+}
+
 TEST(parse_expr_alone)
 {
     std::unique_ptr<Expr> e;

@@ -18,7 +18,7 @@ struct Diag {
 };
 
 struct Expr {
-    enum Kind { Num, Name, Attr, Member, Index, Call, Unary, Binary, Cond, SetBlock, Range, This };
+    enum Kind { Num, Name, Attr, Member, Index, Call, Unary, Binary, Cond, SetBlock, Range, This, Tuple };
     Kind kind = Num;
     Pos pos;
     // Num: the number as written; Name: the name; Attr: the attribute after `@` (position, index.0, parent.ix,
@@ -28,6 +28,7 @@ struct Expr {
     // Call: the positional arguments
     std::vector<std::unique_ptr<Expr>> args;
     // Call / SetBlock: the named arguments, in order. `a |> f(...)` puts a first as the named argument "|>".
+    // Tuple: a value statement's outputs `name = (x: e, y: e);`, in order
     std::vector<std::pair<std::string, std::unique_ptr<Expr>>> named;
     // SetBlock: `@{ @x = e; @y = e }` as (attribute, expression), in order
     std::vector<std::pair<std::string, std::unique_ptr<Expr>>> sets;
