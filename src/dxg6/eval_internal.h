@@ -1,0 +1,93 @@
+// DupliX 2 (design 03): the evaluator's inside, shared by the files that evaluate parts of it (fields, geometry nodes,
+// map and iterate, the built-in groups). Not for the effect: use eval.h.
+#pragma once
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "dxg6/eval.h"
+#include "dxg6/geometry.h"
+#include "dxg6/lang_ast.h"
+#include "dxg6/tree.h"
+
+namespace dx5 {
+
+// What a field reads from the place it is evaluated in (design 02 "map", "iterate"; plan E, decision 7).
+struct FieldScope {
+    const Geometry* self = nullptr;  // `this`: the level's entries as a whole (null: the ctx itself)
+    Vec3 origin;                     // `origin`: (0, 0, 0) outside map; inside, the copy's position
+    int64_t iteration = 0;           // @iteration
+    const std::vector<int64_t>* index = nullptr;  // @index as map's `order:` numbers it (null: the flatten order)
+};
+
+// The key of a unit (plan E, decision 4): its function's name and its seed.
+uint64_t KeyHash(const std::string& fn, int64_t seed);
+Value ReadMacro(const EvalContext& ctx, MacroKind kind, int k);
+// Element-wise operations of the math nodes and the expressions ("add", "sin", ...): a, b, c are values of one
+// element. False when the types do not fit (`err` says why).
+bool MathOp(const std::string& op, const Value* args, int n, Value* out, std::string* err);
+
+class Evaluator {
+public:
+    Evaluator(const Graph& g, const EvalContext& ctx, dxg::EvalResult& res);
+    ~Evaluator();
+
+    // An input over ctx: its wire's field, its formula (`expr`), or its constant as a single value (a column of 1).
+    Column EvalField(const Node& owner, const InputSlot& in, const Geometry& ctx, const FieldScope& scope);
+    // A structural input (and seed): one value, rounded half away from zero into an Int input; a field there gives
+    // the input's default with a problem.
+    Value EvalSingle(const Node& owner, const InputSlot& in, const FieldScope& scope);
+    // The same by the input's name (the table's default when the node has no such slot).
+    Column Input(const Node& n, const std::string& input, const Geometry& ctx, const FieldScope& scope);
+    Value Single(const Node& n, const std::string& input, const FieldScope& scope);
+    // A value node's output over ctx.
+    Column Field(uint32_t node, int output, const Geometry& ctx, const FieldScope& scope);
+    // The geometry an output of a node makes (Task 7).
+    GeoPtr Geo(uint32_t node, int output);
+
+    void Warn(const std::string& w);
+    const EvalContext& Ctx() const { return ctx_; }
+    const Graph& G() const { return g_; }
+    dxg::EvalResult& Result() { return res_; }
+    size_t Cap(size_t n);  // n cut to maxElements (with the warning)
+    // the next execution number (design 02 "後に設定したもの"): from 1 over the whole evaluation; a group's
+    // evaluator uses the outer one's
+    uint64_t NextExec();
+    const NodeDef* Def(const std::string& type) const;
+
+    // Evaluating a group's body: this evaluator runs the body; its parameters' names read `node`'s inputs through
+    // `outer` (Task 9).
+    void BindGroup(Evaluator* outer, const Node* node);
+
+    // A formula over ctx (the expression's names: design 05 "名前の解き方").
+    Column EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx, const FieldScope& scope);
+
+private:
+    struct ValueStmt {
+        const Node* node = nullptr;
+        std::shared_ptr<Program> prog;  // one statement `name = formula`
+    };
+    const Expr* Parsed(const std::string& text);
+    const ValueStmt* ValueNamed(const std::string& name);
+    Column Attribute(const std::string& name, const Node& owner, const Geometry& ctx, const FieldScope& scope);
+    Column Call(const Expr& e, const Node& owner, const Geometry& ctx, const FieldScope& scope);
+    Value SingleExpr(const Expr& e, const Node& owner, const FieldScope& scope);
+    const Geometry* GeoArg(const Expr& e, const Geometry& ctx, const FieldScope& scope);
+    Column FieldUncached(const Node& n, int output, const Geometry& ctx, const FieldScope& scope);
+
+    const Graph& g_;
+    const EvalContext& ctx_;
+    dxg::EvalResult& res_;
+    std::map<std::string, std::unique_ptr<Expr>> parsed_;
+    std::map<std::string, ValueStmt> values_;
+    bool valuesRead_ = false;
+    std::vector<uint32_t> stack_;  // to stop at a loop
+    std::vector<std::string> nameStack_;
+    Evaluator* outer_ = nullptr;   // a group's body: the evaluator of the graph the call is in
+    const Node* outerNode_ = nullptr;
+    uint64_t exec_ = 0;            // the last execution number given (NextExec)
+};
+
+}  // namespace dx5
