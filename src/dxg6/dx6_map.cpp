@@ -251,16 +251,19 @@ GeoIn Evaluator::IterateNode(const Node& n)
     const int64_t count = std::max<int64_t>(0, AsInt(Single(n, "count", scope_)));
     const std::vector<const Node*> chain = ChainOf(g_, n);
     if (chain.empty()) return cur;
+    // rounds times the elements each round works on, past the cap: stop (design 02 "iterate"; final review I2)
+    const size_t cap = ctx_->maxElements;
+    size_t total = 0;
     for (int64_t r = 0; r < count; r++) {
+        total += std::max<size_t>(1, cur.layerValue ? 1 : LeafCount(*AsTree(cur), cap + 1));
+        if (total > cap) {
+            Warn("cut to " + std::to_string(cap) + " elements");
+            break;
+        }
         FieldScope s = scope_;
         s.iteration = r;
         s.inIterate = true;
         for (const Node* u : chain) cur = ApplyUnit(*u, cur, s);
-        // rounds times copies past the cap: stop (design 02 "iterate")
-        if (r + 1 < count && LeafCount(*AsTree(cur), ctx_->maxElements) > ctx_->maxElements) {
-            Warn("cut to " + std::to_string(ctx_->maxElements) + " elements");
-            break;
-        }
     }
     return cur;
 }

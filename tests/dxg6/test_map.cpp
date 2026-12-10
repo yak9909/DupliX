@@ -168,6 +168,19 @@ TEST(map_cap_counted_before_expanding)
     }
 }
 
+// final review I2: rounds times the elements a round works on, past the cap, stops (design 02 "iterate")
+TEST(iterate_cap_counts_rounds_times_elements)
+{
+    std::vector<std::string> w;
+    const auto t0 = std::chrono::steady_clock::now();
+    const auto e = Run("points(1000) |> iterate(count: 20000, @{ @x = @x + 1 });", TestCtx(), &w);
+    const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    std::printf("  iterate 20000 x 1000: %.3f s\n", sec);
+    CHECK(e.size() == 1000);
+    if (!e.empty()) CHECK(e[0].pos[0] == 100);  // 100 rounds of 1000 elements reach the cap
+    CHECK(Has(w, "cut to"));
+}
+
 TEST(iterate_cap)
 {
     std::vector<std::string> w;
