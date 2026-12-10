@@ -415,6 +415,7 @@ Column Evaluator::Attribute(const std::string& name, const Node& owner, const Ge
 {
     (void)owner;
     const size_t cnt = ctx.count;
+    if (scope.outerRow == &ctx) MarkRowRead();  // the content depends on the copy (map shares it otherwise)
     auto numbered = [&](const char* what, NumberScope s, int k) {
         const Numbering num = NumberRows(ctx, s, k);
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));

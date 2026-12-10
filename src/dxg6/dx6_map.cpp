@@ -190,21 +190,43 @@ GeoIn Evaluator::MapNode(const Node& n)
         }
         cur = std::make_shared<Geometry>(*t);
     }
-    // the rest inside each copy: the copy's content through the units, then back into the copy
+    // the rest inside each copy: the copy's content through the units, then back into the copy. Content made without
+    // reading the copy is shared by every copy with the same content (design 02 "共有と持ち方"); the leaves are counted
+    // while they are made, and the copies past the cap get no content (design 02 "上限": they are cut at the output)
     if (i < chain.size()) {
         auto out = std::make_shared<Geometry>(*cur);
         std::map<const Geometry*, int32_t> made;
+        std::map<std::pair<const void*, int>, GeoIn> shared;
+        const auto empty = std::make_shared<Geometry>();
+        const size_t cap = ctx_->maxElements;
+        size_t total = 0;
+        const bool readBefore = rowRead_;
         for (size_t r = 0; r < cur->count; r++) {
-            const Geometry row = OneRow(*cur, r);  // the copy as one row: what the structural inputs read
-            const std::vector<int64_t> rowIndex = {chosenIndex[r]};
-            FieldScope s = base;
-            s.self = cur.get();
-            s.outerRow = &row;
-            s.outerIndex = &rowIndex;
+            if (total > cap) {
+                PutContent(*out, r, GeoIn{empty}, made);
+                continue;
+            }
             GeoIn content = ContentOf(*cur, r);
-            for (size_t j = i; j < chain.size(); ++j) content = ApplyUnit(*chain[j], content, s);
+            const std::pair<const void*, int> same{content.layerValue ? nullptr : content.geo.get(),
+                                                   content.layerValue ? content.layer : -2};
+            if (auto hit = shared.find(same); hit != shared.end()) {
+                content = hit->second;
+            } else {
+                const Geometry row = OneRow(*cur, r);  // the copy as one row: what the structural inputs read
+                const std::vector<int64_t> rowIndex = {chosenIndex[r]};
+                FieldScope s = base;
+                s.self = cur.get();
+                s.outerRow = &row;
+                s.outerIndex = &rowIndex;
+                rowRead_ = false;
+                for (size_t j = i; j < chain.size(); ++j) content = ApplyUnit(*chain[j], content, s);
+                if (!rowRead_) shared.emplace(same, content);
+            }
+            total += content.layerValue ? 1 : LeafCount(*AsTree(content), cap + 1);
             PutContent(*out, r, content, made);
         }
+        rowRead_ = readBefore;
+        if (total > cap) Warn("cut to " + std::to_string(cap) + " elements");
         cur = out;
     }
     // the chosen copies back among all, then into the tree

@@ -102,6 +102,13 @@ public:
     // `outer` (Task 9).
     void BindGroup(Evaluator* outer, const Node* node);
 
+    // A field read an attribute of the copy map is working on (FieldScope::outerRow): map makes that content per copy.
+    void MarkRowRead()
+    {
+        rowRead_ = true;
+        if (outer_) outer_->MarkRowRead();
+    }
+
     // A formula over ctx (the expression's names: design 05 "名前の解き方").
     Column EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx, const FieldScope& scope);
 
@@ -155,7 +162,8 @@ private:
     Evaluator* outer_ = nullptr;   // a group's body: the evaluator of the graph the call is in
     const Node* outerNode_ = nullptr;
     uint64_t exec_ = 0;            // the last execution number given (NextExec)
-    bool mixSeed_ = false;         // a group's body called with another Seed: units' seeds are mixed with callSeed_
+    bool rowRead_ = false;         // MarkRowRead since map last cleared it
+    bool mixSeed_ = false;        // a group's body called with another Seed: units' seeds are mixed with callSeed_
     uint64_t callSeed_ = 0;
 };
 

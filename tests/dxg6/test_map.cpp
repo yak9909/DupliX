@@ -1,5 +1,8 @@
 // Plan E Task 8: map and iterate (design 02 "map", "iterate").
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <set>
 #include <string>
 
@@ -142,6 +145,27 @@ TEST(iterate_merge_each_round)
 {
     CHECK(Run("points(1) |> iterate(count: 3, merge(ident, points(2)));").size() == 27);
     CHECK(Run("points(1) |> iterate(count: 3, points(2) |> merge(ident, ident));").size() == 64);
+}
+
+// final review C1: content that does not read the copy is made once; content that does is counted while it is made,
+// and the copies past the cap are not made (the shortest of 3 runs, as geo_cap)
+TEST(map_cap_counted_before_expanding)
+{
+    for (const char* code : {"grid(count_x: 60, count_y: 50) |> map(grid(count_x: 100, count_y: 100));",
+                             "grid(count_x: 60, count_y: 50) |> map(grid(count_x: 100 + @index * 0, count_y: 100));"}) {
+        double sec = 1e9;
+        std::vector<dxg::Element> e;
+        std::vector<std::string> w;
+        for (int run = 0; run < 3; ++run) {
+            const auto t0 = std::chrono::steady_clock::now();
+            e = Run(code, TestCtx(), &w);
+            sec = std::min(sec, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+        }
+        std::printf("  %s %.3f s (shortest of 3)\n", code, sec);
+        CHECK(e.size() == 100000);
+        CHECK(Has(w, "cut to"));
+        CHECK(sec < 1.5);
+    }
 }
 
 TEST(iterate_cap)
