@@ -26,12 +26,11 @@ void SetEntryTransform(Geometry& g, size_t k, const Trsl& trsl)
     if (l != g.attrs.end()) l->second.r[k] = trsl.L;
 }
 
-// n copies made by `fn`: entry i's own id is MixId(KeyHash(fn, 0), i) (plan E, decision 5); each copy holds `in`
-std::shared_ptr<Geometry> Copies(size_t n, const std::string& fn, const GeoIn& in, const FieldScope& scope)
+}  // namespace
+
+std::shared_ptr<Geometry> MakeCopies(size_t n, uint64_t key, const GeoIn& in)
 {
     auto g = std::make_shared<Geometry>(MakePoints(n));
-    uint64_t key = KeyHash(fn, 0);
-    if (scope.inIterate) key = dxg::MixId(key, static_cast<uint64_t>(scope.iteration + 1));  // round r: plan E, decision 5
     for (size_t i = 0; i < n; i++) g->id[i] = dxg::MixId(key, i);
     if (in.layerValue) {
         if (in.layer != -1) g->layer.assign(n, static_cast<int8_t>(in.layer));
@@ -41,6 +40,19 @@ std::shared_ptr<Geometry> Copies(size_t n, const std::string& fn, const GeoIn& i
     }
     return g;
 }
+
+int64_t Evaluator::Seed(int64_t s) const
+{
+    return mixSeed_ ? static_cast<int64_t>(dxg::MixId(static_cast<uint64_t>(s), callSeed_)) : s;
+}
+
+uint64_t Evaluator::UnitKey(const std::string& fn) const
+{
+    const uint64_t key = KeyHash(fn, Seed(0));
+    return scope_.inIterate ? dxg::MixId(key, static_cast<uint64_t>(scope_.iteration + 1)) : key;  // round r: decision 5
+}
+
+namespace {
 
 // every leaf of g given Layer value v (the entries inside are copied: design 04 "set_layer")
 GeoPtr SetLeaves(const GeoPtr& g, int v, std::map<std::pair<const Geometry*, int>, GeoPtr>& memo)
@@ -243,7 +255,7 @@ GeoIn Evaluator::GeoUncached(const Node& n, int output)
             if (l >= 0 && (c == 1 || (ctx_->layersSet >> l & 1))) layers.push_back(static_cast<int>(l));
         *g = MakePoints(layers.size());
         g->layer.resize(layers.size());
-        const uint64_t key = KeyHash("layer_range", 0);
+        const uint64_t key = KeyHash("layer_range", Seed(0));
         for (size_t i = 0; i < layers.size(); i++) g->id[i] = dxg::MixId(key, layers[i]), g->layer[i] = static_cast<int8_t>(layers[i]);
         return GeoIn{g};
     }
@@ -251,7 +263,7 @@ GeoIn Evaluator::GeoUncached(const Node& n, int output)
         const GeoIn in = InputGeo(n);
         const int64_t want = t == "ident" ? 1 : std::max<int64_t>(0, AsInt(Single(n, "count", scope)));
         const size_t cnt = Cap(static_cast<size_t>(want));
-        auto g = Copies(cnt, t, in, scope);
+        auto g = MakeCopies(cnt, UnitKey(t), in);
         if (t == "repeat") {
             // entry i is step^(i + offset) (design 02): step is evaluated per copy
             const Column step = Input(n, "step", *g, scope);

@@ -292,64 +292,7 @@ const std::vector<NodeDef>& OpDefs()
     return defs;
 }
 
-// ---- the built-in groups' inputs (design 04; the values of the current core's dx5_groups.cpp) ----
-InputDef GF(const char* n, double d, double lo, double hi)
-{
-    InputDef i = Field(n, Type::Float, Value::F(d));
-    i.softMin = lo, i.softMax = hi;
-    return i;
-}
-InputDef GI(const char* n, int64_t d, double lo, double hi, const char* choices = "")
-{
-    InputDef i = Struct(n, d, lo, hi);
-    i.choices = choices;
-    return i;
-}
-InputDef GV(const char* n, Vec3 d, double lo, double hi)
-{
-    InputDef i = Field(n, Type::Vector, Value::V(d));
-    i.softMin = lo, i.softMax = hi;
-    return i;
-}
-NodeDef Group(const char* name, const char* label, const char* cat, std::vector<InputDef> in)
-{
-    NodeDef d = GeoDef(name, label, cat, std::move(in));
-    d.group = true;
-    return d;
-}
-
 }  // namespace
-
-std::vector<NodeDef> GroupDefs()
-{
-    std::vector<NodeDef> d;
-    d.push_back(Group("grid", "Grid", "Generate",
-                      {GI("count_x", 5, 1, 50), GI("count_y", 5, 1, 50), GF("spacing_x", 100, 0, 400),
-                       GF("spacing_y", 100, 0, 400), Geo()}));
-    d.push_back(Group("circle", "Circle", "Generate",
-                      {GI("count", 12, 1, 100), GF("radius", 300, 0, 1000), GF("sweep", 360, 0, 360), Geo()}));
-    d.push_back(Group("polar", "Polar", "Generate",
-                      {GI("rings", 3, 1, 50), GI("count", 12, 1, 100), GF("radius", 100, 0, 1000), GF("step", 100, 0, 1000),
-                       Geo()}));
-    d.push_back(Group("point", "Point", "Generate", {GI("count", 10, 1, 1000), Geo()}));
-    d.push_back(Group("sphere", "Sphere", "Generate",
-                      {GI("rows", 8, 1, 50), GI("cols", 16, 1, 100), GF("radius", 300, 0, 1000), Geo()}));
-    d.push_back(Group("fibonacci", "Fibonacci", "Generate",
-                      {GI("count", 100, 1, 1000), GF("radius", 300, 0, 1000), GI("shape", 0, 0, 1, "Disc|Sphere"), Geo()}));
-    d.push_back(Group("line", "Line", "Generate", {GI("count", 10, 1, 100), GV("offset", {100, 0, 0}, -2000, 2000), Geo()}));
-    d.push_back(Group("modify", "Modify", "Set",
-                      {Geo(), GV("position", {0, 0, 0}, -1000, 1000), GV("rotation", {0, 0, 0}, -180, 180),
-                       GF("scale", 0, -100, 200), GF("opacity", 0, -100, 100)}));
-    InputDef local = Selection(false);
-    local.name = "local", local.label = "Local Space";
-    d.push_back(Group("orbit", "Orbit", "Set", {Geo(), GV("rotation", {0, 0, 0}, -180, 180), Selection()}));
-    d.push_back(Group("align_outward", "Align Outward", "Set", {Geo(), Selection()}));
-    d.push_back(Group("rotate", "Rotate", "Set", {Geo(), GV("rotation", {0, 0, 0}, -180, 180), local, Selection()}));
-    d.push_back(Group("scale", "Scale", "Set", {Geo(), GV("scale", {100, 100, 100}, 0, 200), local, Selection()}));
-    d.push_back(Group("move", "Move", "Set", {Geo(), GV("position", {0, 0, 0}, -1000, 1000), Selection()}));
-    d.push_back(Group("fade", "Fade", "Set", {Geo(), GF("opacity", 100, 0, 100), Selection()}));
-    return d;
-}
 
 bool IsMathFamily(const std::string& t)
 {

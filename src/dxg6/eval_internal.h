@@ -48,6 +48,10 @@ bool MathOp(const std::string& op, const Value* args, int n, Value* out, std::st
 
 // The built-in groups' definitions that do not read (dx6_groups.cpp; a test keeps it empty).
 std::vector<std::string> BuiltinDefinitionErrors();
+// A built-in group's definition in code (`grid = (count_x: 5, ...) => ...;`), or null.
+const std::string* GroupSource(const std::string& name);
+// n copies with entry i's own id MixId(key, i), each holding `in` (a tree; a Layer value makes them leaves).
+std::shared_ptr<Geometry> MakeCopies(size_t n, uint64_t key, const GeoIn& in);
 
 class Evaluator {
 public:
@@ -87,6 +91,12 @@ public:
     // evaluator uses the outer one's
     uint64_t NextExec();
     const NodeDef* Def(const std::string& type) const;
+    const FieldScope& Scope() const { return scope_; }
+    // A unit's seed as this graph uses it: in the body of a group called with another Seed, mixed with it (plan E,
+    // decision 6).
+    int64_t Seed(int64_t s) const;
+    // The key a placement made by `fn` (no seed of its own) gives its copies' ids (plan E, decisions 4 and 5).
+    uint64_t UnitKey(const std::string& fn) const;
 
     // Evaluating a group's body: this evaluator runs the body; its parameters' names read `node`'s inputs through
     // `outer` (Task 9).
@@ -119,6 +129,7 @@ private:
     GeoPtr Pick(const Node& n, const GeoPtr& g, const FieldScope& scope);
     GeoPtr SetLayerNode(const Node& n, const GeoPtr& g, const FieldScope& scope);
     GeoIn GroupCall(const Node& n);
+    bool NativeGroup(const Node& n, GeoIn* out);  // a built-in placement computed in C++ (dx6_groups.cpp)
 
     const Graph& g_;
     const EvalContext* ctx_;  // a pick's fields read the frame's time (another context for a while)
@@ -137,6 +148,8 @@ private:
     Evaluator* outer_ = nullptr;   // a group's body: the evaluator of the graph the call is in
     const Node* outerNode_ = nullptr;
     uint64_t exec_ = 0;            // the last execution number given (NextExec)
+    bool mixSeed_ = false;         // a group's body called with another Seed: units' seeds are mixed with callSeed_
+    uint64_t callSeed_ = 0;
 };
 
 }  // namespace dx5

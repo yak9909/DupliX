@@ -333,7 +333,11 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
         // 1. a group's parameter (inside its body)
         if (outer_ && outerNode_) {
             const NodeDef* d = outer_->Def(outerNode_->type);
-            if (d && d->Input(n) >= 0) return outer_->Input(*outerNode_, n, ctx, scope);
+            if (d && d->Input(n) >= 0) {
+                // a structural parameter is one value for the call (design 05 "構造の入力")
+                if (d->inputs[d->Input(n)].structural) return One(outer_->Single(*outerNode_, n, scope));
+                return outer_->Input(*outerNode_, n, ctx, scope);
+            }
         }
         // 2. a value statement (not inside a group's body)
         if (!outer_)
@@ -477,7 +481,7 @@ Column Evaluator::Call(const Expr& e, const Node& owner, const Geometry& ctx, co
     };
     if (f == "random") {
         const Expr* s = arg(0, "seed");
-        const int64_t seed = s ? AsInt(SingleExpr(*s, owner, scope)) : 0;
+        const int64_t seed = Seed(s ? AsInt(SingleExpr(*s, owner, scope)) : 0);
         const uint32_t salt = uint32_t(KeyHash("random", seed));
         Column c = MakeColumn(Type::Float, cnt, Value::F(0));
         for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_->seed, salt);
@@ -599,7 +603,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
     MacroKind kind;
     if (MacroKindOfNode(t, &kind)) return One(ReadMacro(*ctx_, kind, n.setting > 0 ? n.setting - 1 : -1));
     if (t == "random") {
-        const int64_t seed = AsInt(Single(n, "seed", scope));
+        const int64_t seed = Seed(AsInt(Single(n, "seed", scope)));
         const uint32_t salt = uint32_t(KeyHash("random", seed));
         Column c = MakeColumn(Type::Float, cnt, Value::F(0));
         for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_->seed, salt);
@@ -755,7 +759,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
         for (size_t i = 0; i < keys.size(); i++)
             if (empty[i]) w[i] = 0;  // an empty field takes no share
         Column c = MakeColumn(Type::Int, cnt, Value::I(0));
-        c.i = WeightedPick(w, ctx, keys, AsInt(Single(n, "seed", scope)));
+        c.i = WeightedPick(w, ctx, keys, Seed(AsInt(Single(n, "seed", scope))));
         return c;
     }
     if (t == "layer_set") {
