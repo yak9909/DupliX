@@ -1,4 +1,5 @@
 // Plan E Task 7: geometry nodes, built-in groups from their definitions, and the Output.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <string>
@@ -143,11 +144,17 @@ TEST(geo_same_expression_same_result)
 
 TEST(geo_cap_counted_before_expanding)
 {
+    // the shortest of 3 runs: what is checked is that nothing is expanded (160000 x 160000 leaves would take minutes),
+    // not the machine's load at the time (dev-log 6, 12/10 21:40)
     std::vector<std::string> w;
-    const auto t0 = std::chrono::steady_clock::now();
-    const auto e = Run("grid(count_x: 400, count_y: 400) |> grid(count_x: 400, count_y: 400);", TestCtx(), &w);
-    const double sec = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    std::printf("  400x400 |> 400x400: %.3f s\n", sec);
+    std::vector<dxg::Element> e;
+    double sec = 1e9;
+    for (int run = 0; run < 3; run++) {
+        const auto t0 = std::chrono::steady_clock::now();
+        e = Run("grid(count_x: 400, count_y: 400) |> grid(count_x: 400, count_y: 400);", TestCtx(), &w);
+        sec = std::min(sec, std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+    }
+    std::printf("  400x400 |> 400x400: %.3f s (shortest of 3)\n", sec);
     CHECK(e.size() == 100000);
     CHECK(sec < 1.0);
     int cuts = 0;
