@@ -1,6 +1,17 @@
-# 引き継ぎメモ（最新: 2026-12-10 午後、計画 E の Task 2 まで完了して中断）
+# 引き継ぎメモ（最新: 2026-12-10 夜、計画 E の Task 3 完了・Task 4 の途中で利用枠の上限）
 
 ## 再開の手順
+
+### いまの状態（12/10 夜、利用枠の上限で中断）
+
+- **実行の仕方: Native（executing-plans、Claude が自分で実装）。** 利用者の指示（12/10「Subagent-Drive ではなく Native で」）。サブエージェントは立てない（最後の全体レビューだけ別の Opus）。5 時間枠の止めは利用者の指示で「なし」（週間枠 95% は残す）。
+- **Task 3 は完了（`3712ca3`、dxg6_test 924 件 ALL PASS）。** 判断は台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md` の Task 3 の Ruling（保存は owner=/lane=/result、Frame は id、値はコードの書き方、既定値など）。
+- **Task 4（コードの読み取り）は書きかけで、commit していない。** 作業ツリーにある: `src/dxg6/lang.h`・`src/dxg6/dx6_read.cpp`（全部書いたが、まだ一度もビルドしていない）、`tests/dxg6/helpers.h`・`helpers.cpp`・`test_read.cpp`（試験。RED ＝ lang.h がない、は確かめ済み）。
+- **次の 1 手:** `pwsh -NoProfile -File tools/build.ps1 -Target dxg6` → コンパイルの誤りを直す → `build\dxg6\dxg6_test.exe` で test_read の失敗を直す → ALL PASS で commit → 台帳に Task 4 の Ruling（下）と `task-done` → Task 5。
+- Task 4 で決めたこと（台帳に未記入）: 欄の中で式にならずノードになるのは `math_add(…)` などの演算のノードだけ（random・at・index_table などは式の関数）。EvalConst は数・true/false・マイナス・vec だけ。Run・TestCtx は Ruling 2 どおり Task 6。グループの文の前の注記は置き場がなく捨てる。コードを読み直すと Reroute は消え、Frame は残る。文字列の字句がないので `index_table("0 1")` はまだ書けない（Task 10 で決める）。
+- 利用者に聞いていること（回答待ち）: 計画で決めたこと 7（`origin`）でよいか。
+
+### その前（12/10 午後、Task 2 まで完了して中断）
 
 ### いまの状態（12/10 午後、利用者の指示「切りのいいところで中断」で止めた）
 
