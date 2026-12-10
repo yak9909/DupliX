@@ -6,8 +6,11 @@
 
 - **実行の仕方: Native（executing-plans、Claude が自分で実装）。** 利用者の指示（12/10「Subagent-Drive ではなく Native で」）。サブエージェントは立てない（最後の全体レビューだけ別の Opus）。5 時間枠の止めは利用者の指示で「なし」（週間枠 95% は残す）。
 - **計画 E の 11 タスクは全部完了**（`73766ab..392ebd8`、dxg6_test 2651 件 ALL PASS）。判断は台帳 `.superpowers/sdd/2026-12-10-core-e/progress.md` の各 Task の Ruling。設計書 04・05・06・decisions に書き足した（`0ed625c`）。
-- **全体レビュー: 12/10 夜に別の Opus に頼んだ（範囲 `73766ab..58c3fe7`、材料 `.superpowers/sdd/2026-12-10-core-e/review-73766ab..58c3fe7.diff`）。報告書は `.superpowers/sdd/2026-12-10-core-e/final-review.md` に出る。** 利用者の指示（12/10 夜「中断したいので、指摘は直さずに報告」）で、指摘はまだ直していない。
-- **次の 1 手:** `final-review.md` があれば読み、利用者に報告して、直すかどうかを聞く（直すなら executing-plans の Final Review の手順: Critical・Important を 1 回で直し、各直しは RED→GREEN、Minor は台帳へ）。**ファイルがなければ**、レビューは途中で止まっているので、同じ材料でもう一度頼む（頼み方は executing-plans の Final Review。model opus）。
+- **全体レビューは終わった（12/10 夜、別の Opus）。報告書 `.superpowers/sdd/2026-12-10-core-e/final-review.md`。判定「このままでは計画 F の土台にできない」。Critical 2・Important 7・Minor 4。** 利用者の指示（12/10 夜「指摘は直さずに報告」）で、どれも直していない。利用者には報告済み。
+  - C1: map の中でコピーごとに中身を作り直すため 10 万の上限が効かない（`grid(60,50) |> map(grid(100,100))` で 8.7 秒・5.6 GB）。Task 8 の Ruling「map の中は共有しない」が原因。
+  - C2: map・iterate の中の merge のレーンが `layer` を受け取り、最初のコピー・回の結果が使い回される。
+  - I1 扇形の merge のレーンの深さが違うと pick が 1 段深く書く。I2 iterate の上限が回数 × 要素を数えない。I3 `at(h(), …)`・`bounds(h(), …)` が 0 になる。I4 index_table・weighted_random の表がコードの往復で消え、SameGraph が違う表を同じとみなす。I5 配置の C++ の差し替えが `@t` などを読む欄で定義と違う。I6 owner が自分を指す保存で評価が止まる。I7 構造の入力の `@iteration`・裸の `@count` を誤りで拒む。
+- **次の 1 手:** 利用者に、指摘を直すか（どこまで直すか）を聞く（回答待ち）。直すなら executing-plans の Final Review の手順（Critical・Important を 1 回で直し、各直しは RED→GREEN、Minor は台帳へ）。速さの課題と合わせて、計画 F の前に「直しと速さ」の作業を入れるかも相談する。
 - **大きな課題（報告する）: 評価が遅い。** 1 万要素＋ユニット 20 で中央値 0.9 秒（03 の目安 10 ms の約 90 倍）。原因の見当は台帳の Task 11。F・G の前に速くする作業が要る（利用者に相談）。
 - 利用者に聞いていること（回答待ち）: 計画で決めたこと 7（`origin`）でよいか。
 
