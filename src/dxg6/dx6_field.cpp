@@ -71,6 +71,17 @@ Column Apply(Evaluator& ev, const std::string& op, const std::vector<Column>& ar
     return FromValues(out, Type::Float);
 }
 
+// the first entry of g alone (its attributes and id): what a branch's type is found over (plan E2 Task 3)
+Geometry FirstRow(const Geometry& g)
+{
+    Geometry row;
+    row.count = 1;
+    for (const auto& [name, col] : g.attrs)
+        if (col.size() == g.count || col.size() == 1) row.attrs.emplace(name, MakeColumn(col.type, 1, col.Get(0)));
+    row.id = {g.id.empty() ? 0 : g.id[0]};
+    return row;
+}
+
 // an Index Table's or a Weighted Random's numbers (Node::text: "0 0 1 2", "3 1")
 std::vector<double> TableOf(const std::string& first)
 {
@@ -505,11 +516,30 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
     case Expr::Binary:
         return Apply(*this, OpName(e.text, false),
                      {EvalExpr(*e.args[0], owner, ctx, scope), EvalExpr(*e.args[1], owner, ctx, scope)}, cnt);
-    case Expr::Cond:
+    case Expr::Cond: {
+        // one value for the condition: only the branch it takes, over all the entries (plan E2 Task 3). switch converts
+        // to the type both branches can take, so the other branch is evaluated over the first entry alone for its
+        // type; another type takes the full way.
+        if (cnt > 1) {
+            const Column c = EvalExpr(*e.args[0], owner, ctx, scope);
+            if (c.size() == 1 && (c.type == Type::Float || c.type == Type::Int || c.type == Type::Bool)) {
+                const bool yes = AsFloat(c.Get(0)) != 0;
+                Column taken = EvalExpr(*e.args[yes ? 1 : 2], owner, ctx, scope);
+                const Geometry first = FirstRow(ctx);
+                const Column other = EvalExpr(*e.args[yes ? 2 : 1], owner, first, scope);
+                if (other.type == taken.type) {
+                    // through a Value and back, as switch gives it (a rotation's last bits come from that round trip)
+                    std::vector<Value> vals(taken.size());
+                    for (size_t k = 0; k < vals.size(); k++) vals[k] = taken.Get(k);
+                    return FromValues(vals, Type::Float);
+                }
+            }
+        }
         return Apply(*this, "switch",
                      {EvalExpr(*e.args[0], owner, ctx, scope), EvalExpr(*e.args[1], owner, ctx, scope),
                       EvalExpr(*e.args[2], owner, ctx, scope)},
                      cnt);
+    }
     case Expr::Call: return Call(e, owner, ctx, scope);
     default:
         Warn("not a value: " + PrintExpr(e));
