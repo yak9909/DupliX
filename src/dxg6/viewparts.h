@@ -64,4 +64,54 @@ uint32_t FrameAt(const Graph& g, Pt p, const FrameLayout& at);
 std::vector<const Frame*> FramesInDrawOrder(const Graph& g, uint32_t view = 0);
 uint32_t FrameToAttach(const Graph& g, Pt p, const FrameLayout& at, const std::vector<uint32_t>& excluded);
 
+// ---- wires (design 09 "線の操作") ----
+// A wire's cubic Bezier controls from output a to input b, and the curve as 25 points.
+std::array<Pt, 4> WireControls(Pt a, Pt b, double minDx);
+std::vector<Pt> WireCurve(Pt a, Pt b, double minDx);
+bool SegmentsCross(Pt a, Pt b, Pt c, Pt d, Pt* at);
+bool SegmentHitsBox(Pt a, Pt b, const Box& box);
+
+struct WireRef {
+    uint32_t to = 0;
+    std::string input;
+    int axis = -1;  // -1 for a whole input, 0..2 for a component
+};
+
+// A drawn piece of a wire: from its source (an output or a reroute) to an input, or to a reroute (a leg the wires
+// through that reroute share), or from a reroute waiting for a source to its input.
+struct WireLeg {
+    uint32_t endReroute = 0;  // a shared leg ending at this reroute, or 0 when it ends at wire
+    WireRef wire;
+    std::vector<Pt> points;
+    uint32_t openInput = 0;  // the reroute at the unconnected end of an input
+};
+
+struct LegLayout {
+    std::function<Pt(uint32_t node, int output)> outPort;
+    std::function<Pt(const WireRef&)> inPort;
+    double minDx = 40;
+    uint32_t view = 0;  // the legs of the wires whose two ends are in this view
+};
+
+std::vector<WireLeg> BuildLegs(const Graph& g, const LegLayout& at);
+
+struct Crossing { size_t leg = 0; Pt at; };
+// The legs a drawn path crosses, each at its first crossing (the path's first 256 points).
+std::vector<Crossing> PathCrossings(const std::vector<WireLeg>& legs, const std::vector<Pt>& path);
+// Ctrl+RMB: cuts the wires the path crosses (a leg before a reroute cuts every wire through it). Returns the count.
+int CutWires(Graph& g, const std::vector<WireLeg>& legs, const std::vector<Pt>& path);
+// Shift+RMB: one reroute per source the path crosses, at the mean of its crossings, in the innermost frame there.
+std::vector<uint32_t> AddReroutes(Graph& g, const std::vector<WireLeg>& legs, const std::vector<Pt>& path,
+                                  const std::function<Box(const Frame&)>& frameBox);
+// The reroute goes; the wires through it stay, through its source.
+bool RemoveReroute(Graph& g, uint32_t reroute);
+bool MoveReroute(Graph& g, uint32_t reroute, double x, double y);
+// A reroute with one loose end: from `source` (an output, or a reroute as source.via) waiting for an input, or (`to`)
+// at an unwired input waiting for a source. 0 when there is no such source or the input is wired.
+uint32_t AddLooseReroute(Graph& g, Pt at, const Link& source, uint32_t to = 0, const std::string& input = {});
+// Wires a waiting reroute's input from `source` through it; a reroute's source into an input through it. Refused (why)
+// as Connect refuses, and for a wire across views.
+bool ConnectRerouteEnd(Graph& g, uint32_t reroute, const Link& source, std::string* why);
+bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& input, std::string* why);
+
 }  // namespace dx5
