@@ -330,20 +330,80 @@ TEST(connect_via_reroute_component)
     CHECK(position.part[2].from == src && position.part[2].output == 2 && position.part[2].via == via);
 }
 
-TEST(legs_stay_in_their_view)
+TEST(across_legs_in_both_views)
 {
     Inside f;
     CHECK(Connect(f.g, f.e, 0, f.move, "position", nullptr));
-    auto hasWire = [](const std::vector<WireLeg>& legs, uint32_t to, const std::string& input) {
+    auto count = [](const std::vector<WireLeg>& legs, uint32_t to, const std::string& input, bool across) {
+        int k = 0;
         for (const WireLeg& leg : legs)
-            if (!leg.endReroute && leg.wire.to == to && leg.wire.input == input) return true;
-        return false;
+            if (!leg.endReroute && leg.wire.to == to && leg.wire.input == input && leg.across == across) k++;
+        return k;
     };
     const auto body = BuildLegs(f.g, Layout(f.g));
     const auto inside = BuildLegs(f.g, Layout(f.g, f.map));
-    CHECK(!hasWire(body, f.move, "position") && !hasWire(inside, f.move, "position"));
-    CHECK(hasWire(inside, f.move, "geometry") && !hasWire(body, f.move, "geometry"));
-    CHECK(hasWire(body, f.map, "geometry") && !hasWire(inside, f.map, "geometry"));
+    CHECK(count(body, f.move, "position", true) == 1 && count(inside, f.move, "position", true) == 1);
+    CHECK(count(body, f.move, "position", false) == 0 && count(inside, f.move, "position", false) == 0);
+    CHECK(count(inside, f.move, "geometry", false) == 1 && count(body, f.move, "geometry", false) == 0);
+    CHECK(count(body, f.map, "geometry", false) == 1 && count(inside, f.map, "geometry", false) == 0);
+}
+
+TEST(across_legs_nested)
+{
+    Graph g = Read("grid(count_x: 2) |> map(iterate(move(position: vec(0, 0, 0)), count: 2));");
+    const uint32_t map = TypeId(g, "map"), iterate = TypeId(g, "iterate"), move = TypeId(g, "move");
+    const uint32_t e = AddNodeAt(g, "expr", -300, 0);
+    std::string why;
+    CHECK(SetFormula(g, e, "e = vec(1, 2, 3)", &why) && Connect(g, e, 0, move, "position", &why));
+    auto across = [&](uint32_t view) {
+        int k = 0;
+        for (const WireLeg& leg : BuildLegs(g, Layout(g, view))) k += leg.across && leg.wire.to == move;
+        return k;
+    };
+    CHECK(across(0) == 1 && across(map) == 1 && across(iterate) == 1);
+}
+
+TEST(across_legs_take_no_reroute)
+{
+    Inside f;
+    CHECK(Connect(f.g, f.e, 0, f.move, "position", nullptr));
+    f.g.Find(f.e)->x = -600, f.g.Find(f.e)->y = 0;
+    f.g.Find(f.move)->x = 600, f.g.Find(f.move)->y = 0;
+    const auto legs = BuildLegs(f.g, Layout(f.g, f.map));
+    std::vector<WireLeg> across;
+    for (const WireLeg& leg : legs)
+        if (leg.across) across.push_back(leg);
+    CHECK(across.size() == 1);
+    CHECK(AddReroutes(f.g, across, Stroke(0), {}).empty() && f.g.reroutes.empty());
+    WireRef hit;
+    CHECK(!WireUnderNode(f.g, across, f.rotate, {-50, -200, 50, 200}, &hit));
+}
+
+TEST(across_legs_cut)
+{
+    Inside f;
+    CHECK(Connect(f.g, f.e, 0, f.move, "position", nullptr));
+    f.g.Find(f.e)->x = -600, f.g.Find(f.e)->y = 0;
+    f.g.Find(f.move)->x = 600, f.g.Find(f.move)->y = 0;
+    std::vector<WireLeg> across;
+    for (const WireLeg& leg : BuildLegs(f.g, Layout(f.g, f.map)))
+        if (leg.across) across.push_back(leg);
+    CHECK(CutWires(f.g, across, Stroke(0)) == 1);
+    CHECK(!f.g.Find(f.move)->In("position")->link.from);
+}
+
+TEST(dissolve_inside_map_reconnects_across)
+{
+    Inside f;
+    const uint32_t math = AddNodeAt(f.g, "math_add", 0, 0, f.map);
+    std::string why;
+    CHECK(SetFormula(f.g, f.e, "e = 3", &why));
+    CHECK(Connect(f.g, f.e, 0, math, "a", &why) && Connect(f.g, math, 0, f.move, "position.x", &why));
+    CHECK(DeleteKeepingLinks(f.g, {math}));
+    CHECK(f.g.Find(f.move)->In("position")->part[0].from == f.e);
+    int across = 0;
+    for (const WireLeg& leg : BuildLegs(f.g, Layout(f.g, f.map))) across += leg.across && leg.wire.to == f.move;
+    CHECK(across == 1);
 }
 
 TEST(connect_via_refuses_across_views)

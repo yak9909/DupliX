@@ -304,9 +304,38 @@ std::vector<WireLeg> BuildLegs(const Graph& g, const LegLayout& at)
         const Pt source = previous ? Pt{previous->x, previous->y} : at.outPort(r.fromNode, r.fromOutput);
         legs.push_back({r.id, {}, WireCurve(source, {r.x, r.y}, at.minDx)});
     }
+    // is `node` inside a container that is in the view (at any depth)?
+    auto inContainerOfView = [&](uint32_t node) {
+        uint32_t c = OwnerOf(g, node);
+        for (size_t steps = 0; c && steps <= g.nodes.size(); steps++) {
+            if (OwnerOf(g, c) == at.view) return true;
+            c = OwnerOf(g, c);
+        }
+        return false;
+    };
+    // is the view inside the container `owner` (or owner is the drawn body)?
+    auto outsideOfView = [&](uint32_t owner) {
+        for (uint32_t c = at.view, steps = 0; c && steps <= g.nodes.size(); steps++) {
+            c = OwnerOf(g, c);
+            if (c == owner) return true;
+        }
+        return false;
+    };
     ForEachWire(g, [&](uint32_t to, const std::string& input, int axis, const Link& link) {
+        if (!g.Find(link.from)) return;
+        const uint32_t fromView = OwnerOf(g, link.from), toView = OwnerOf(g, to);
+        // a wire across views (plan F3c): its end in the view or in a container of it, its source in the view or
+        // outside it, not both in the view
+        const bool toHere = toView == at.view || inContainerOfView(to);
+        const bool fromHere = fromView == at.view || outsideOfView(fromView);
+        if (toHere && fromHere && !(toView == at.view && fromView == at.view)) {
+            WireRef wire{to, input, axis};
+            auto points = WireCurve(at.outPort(link.from, link.output), at.inPort(wire), at.minDx);
+            legs.push_back({0, std::move(wire), std::move(points), 0, true});
+            return;
+        }
         // a wire whose two ends are in the view (design 09 "開いた画面ごと")
-        if (OwnerOf(g, to) != at.view || !g.Find(link.from) || OwnerOf(g, link.from) != at.view) return;
+        if (toView != at.view || fromView != at.view) return;
         const Reroute* previous = g.FindReroute(link.via);
         const Pt source = previous ? Pt{previous->x, previous->y} : at.outPort(link.from, link.output);
         WireRef wire{to, input, axis};
@@ -397,6 +426,7 @@ std::vector<uint32_t> AddReroutes(Graph& g, const std::vector<WireLeg>& legs, co
     std::vector<Group> groups;
     for (const Crossing& crossing : PathCrossings(legs, path)) {
         const WireLeg& leg = legs[crossing.leg];
+        if (leg.across) continue;  // a wire across views passes no reroute (F2)
         Link source;
         if (leg.endReroute) {
             const Reroute* r = g.FindReroute(leg.endReroute);
@@ -601,7 +631,7 @@ bool WireUnderNode(const Graph& g, const std::vector<WireLeg>& legs, uint32_t no
     const WireLeg* best = nullptr;
     double distance = std::numeric_limits<double>::infinity();
     for (const WireLeg& leg : legs) {
-        if (leg.endReroute || leg.wire.to == node) continue;
+        if (leg.endReroute || leg.across || leg.wire.to == node) continue;
         const Link* link = FindWire(g, leg.wire);
         if (!link || !link->from || link->from == node) continue;
         for (size_t k = 1; k < leg.points.size(); ++k) {
