@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-11 夜、F3c を実装。レビュー中。次は F4 の計画）
+# 引き継ぎメモ（最新: 2026-12-11 夜、F3 が全部完了。次は F4 の計画）
 
 ## 再開の手順
 
@@ -17,7 +17,8 @@
 - **F3b は済み（`bf707bc..6877965`、計画 `docs/superpowers/plans/2026-12-12-edit-f3b.md`、台帳 `.superpowers/sdd/2026-12-12-edit-f3b/progress.md`）。** `src/dxg6/dx6_edit_expr.cpp`（ExpandExpression・CollapseToExpression・OpenExpression・CloseExpression）、新しいノードの種類 `expr_output`（開いた Expression の出口、Hidden）。全体レビューの Important 5 件を直した（Minor 7 件は台帳）。`dxg6_test` 4339 件、時間の試験 `geo_cap_counted_before_expanding` だけ全体を回すと PC の負荷で 1 秒を超えることがある（単独では 0.62 秒で通る。前の版も同じ）。
 - **核の食い違い（G までに確かめる）:** 式の `origin` は map の中でコピーごと（`scope.origins`）、Origin ノードは 1 つ（`scope.origin`）。今は入れ物の中で origin を読む式の展開を拒んでいる。
 - **F3c は実装済み（`bdf4123..edb220e`、計画 `docs/superpowers/plans/2026-12-11-edit-f3c.md`）。** `BuildLegs` が画面をまたぐ線も脚にする（`WireLeg::across`。中の画面では入口から、外の画面では入れ物へ。切れる、Reroute なし）。設計書 09 の「開いた画面ごと」を直した。`dxg6_test` 4361 件。
-- **次の 1 手: F3c のレビュー（別の Opus）の指摘を試験を書いてから直す。結果がこのメモになければ頼み直す（`review-package` で `bdf4123..HEAD`）。その後 F4（ラックのモデル、`rack2.h`、設計書 08）の計画。**
+- **F3c のレビューは済み（Critical・Important なし、Minor 4 件は台帳 `.superpowers/sdd/2026-12-11-edit-f3c/progress.md`。M1 の「入れ子のときエディターが返す位置の約束」は G で決める）。これで F3（a・b・c）は全部済み。**
+- **次の 1 手: F4 の計画（ラックのモデル、古い `src/dxg5/rack2.h`・`dx5_rack2.cpp`、設計書 08）を書いて実行。** その後 G。
 - 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
