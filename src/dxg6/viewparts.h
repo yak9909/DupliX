@@ -114,4 +114,41 @@ uint32_t AddLooseReroute(Graph& g, Pt at, const Link& source, uint32_t to = 0, c
 bool ConnectRerouteEnd(Graph& g, uint32_t reroute, const Link& source, std::string* why);
 bool ConnectVia(Graph& g, uint32_t reroute, uint32_t to, const std::string& input, std::string* why);
 
+// ---- dropping a node on a wire (design 09 "線の上にノードを落とす") ----
+// The visible socket of the highest type priority (Geometry > Color > Vector, Rotation > Float > Int > Bool > others),
+// the first of them; -1 when there is none.
+int MainInput(const Graph& g, const Node& n);
+int MainOutput(const Graph& g, const Node& n);
+// A node with a main input and output; one not newly added only when no wire touches it.
+bool CanInsertOnWire(const Graph& g, uint32_t node, bool newlyAdded);
+// The wire (not touching the node) with a segment in the node's box nearest its top-left corner.
+bool WireUnderNode(const Graph& g, const std::vector<WireLeg>& legs, uint32_t node, const Box& nodeBox, WireRef* hit);
+// The wire's source into the node's main input (when its type fits; the wire's reroutes go with it), the node's main
+// output into the wire's input (when it fits; else the wire is taken off). All or nothing (why).
+bool InsertOnWire(Graph& g, uint32_t node, const WireRef& wire, std::string* why);
+
+struct OffsetLayout {
+    std::function<Box(const Node&)> nodeBox;
+    double margin = 40;
+};
+
+// Auto-Offset: makes room around an inserted node by moving its downstream (or, towardUpstream, its upstream) in its
+// own view.
+void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLayout& at);
+
+// ---- deleting and detaching keeping the links (design 09 "Ctrl+X・Ctrl+Delete", "Alt+ドラッグ") ----
+bool IsGroupInterfaceNode(const Node& node);
+// Ctrl+X / Ctrl+Delete: the nodes go (a container with what it holds), their wires reconnected from a fitting input;
+// selected reroutes go keeping their wires; selected frames go with what they hold.
+bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids);
+// Alt+drag: the nodes stay, cut out of their wires as DeleteKeepingLinks would, the wires between them kept.
+bool DetachKeepingLinks(Graph& g, const std::vector<uint32_t>& ids);
+
+// ---- Lazy Connect (design 09 "Alt+RMB") ----
+// The view's one node containing p, else the one with the box corner or edge midpoint nearest p.
+uint32_t LazyNodeAt(const Graph& g, Pt p, const std::function<Box(const Node&)>& nodeBox, uint32_t view = 0);
+bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why);
+// Would Connect take this wire? (The graph is untouched.)
+bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input);
+
 }  // namespace dx5

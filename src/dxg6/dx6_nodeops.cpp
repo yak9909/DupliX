@@ -119,6 +119,117 @@ Frame* InnermostFrame(const std::vector<FrameBounds>& boxes, Pt at)
 
 const char* kAcrossViews = "a wire across views cannot pass a reroute";
 
+Type DeclaredInputType(const Graph& g, const Node& node, const std::string& input)
+{
+    const InputDef* def = InputDefOf(g, node, input);
+    return def ? def->type : Type::Any;
+}
+
+int SocketPriority(Type type)
+{
+    switch (type) {
+    case Type::Geometry: return 6;  // (Color, 5, comes with the Color type: after plan E)
+    case Type::Vector:
+    case Type::Rotation: return 4;
+    case Type::Float: return 3;
+    case Type::Int: return 2;
+    case Type::Bool: return 1;
+    default: return 0;
+    }
+}
+
+bool WireTypesFit(Type from, Type declared, Type mathType, int axis)
+{
+    if (axis >= 0) return TypeFits(from, Type::Float);
+    return TypeFits(from, declared) && (declared == Type::Geometry || TypeFits(from, mathType, true));
+}
+
+bool WireTypeFits(const Graph& g, Type from, const Node& to, const WireRef& wire)
+{
+    const InputSlot* slot = to.In(wire.input);
+    if (!slot) return false;
+    const Type declared = DeclaredInputType(g, to, wire.input);
+    return WireTypesFit(from, declared, MathInputType(g, to, static_cast<int>(slot - to.inputs.data())), wire.axis);
+}
+
+double DistanceToSegmentSquared(Pt p, Pt a, Pt b)
+{
+    const Pt ab = Difference(b, a), ap = Difference(p, a);
+    const double lengthSquared = ab.x * ab.x + ab.y * ab.y;
+    const double t = lengthSquared ? std::clamp((ap.x * ab.x + ap.y * ab.y) / lengthSquared, 0.0, 1.0) : 0;
+    const Pt d = Difference(p, Along(a, b, t));
+    return d.x * d.x + d.y * d.y;
+}
+
+using NodeLinks = std::unordered_map<uint32_t, std::vector<uint32_t>>;
+
+std::unordered_set<uint32_t> Reachable(const NodeLinks& links, uint32_t start, uint32_t stop = 0)
+{
+    std::unordered_set<uint32_t> seen;
+    if (stop) seen.insert(stop);
+    std::vector<uint32_t> pending{start};
+    while (!pending.empty()) {
+        const uint32_t id = pending.back();
+        pending.pop_back();
+        if (!seen.insert(id).second) continue;
+        const auto it = links.find(id);
+        if (it != links.end()) pending.insert(pending.end(), it->second.begin(), it->second.end());
+    }
+    if (stop) seen.erase(stop);
+    return seen;
+}
+
+std::vector<uint32_t> UpstreamFirst(const Graph& g, const std::unordered_set<uint32_t>& selected)
+{
+    NodeLinks upstream;
+    ForEachWire(g, [&](uint32_t to, const std::string&, int, const Link& link) {
+        if (selected.count(to) && selected.count(link.from)) upstream[to].push_back(link.from);
+    });
+    std::vector<uint32_t> order;
+    std::unordered_set<uint32_t> seen;
+    const auto visit = [&](const auto& self, uint32_t id) -> void {
+        if (!seen.insert(id).second) return;
+        const auto inputs = upstream.find(id);
+        if (inputs != upstream.end())
+            for (uint32_t from : inputs->second) self(self, from);
+        order.push_back(id);
+    };
+    for (const Node& node : g.nodes)
+        if (selected.count(node.id)) visit(visit, node.id);
+    return order;
+}
+
+bool DissolveNode(Graph& g, uint32_t id)
+{
+    const Node* node = g.Find(id);
+    if (!node) return false;
+    std::vector<Link> sources;
+    for (const InputSlot& input : node->inputs) {
+        if (input.link.from) sources.push_back(input.link);
+        for (const Link& part : input.part)
+            if (part.from) sources.push_back(part);
+    }
+    std::vector<WireRef> targets;
+    ForEachWire(g, [&](uint32_t to, const std::string& input, int axis, const Link& link) {
+        if (link.from == id) targets.push_back({to, input, axis});
+    });
+    // Remove the old wires (and a container's inside) before Connect checks the new wires.
+    RemoveNode(g, id, false);
+    for (const WireRef& wire : targets) {
+        const Node* target = g.Find(wire.to);
+        if (!target) continue;
+        for (const Link& source : sources) {
+            const Node* from = g.Find(source.from);
+            if (!from || source.output < 0 || source.output >= (int)OutputsOf(g, *from).size()) continue;
+            if (!WireTypeFits(g, OutputType(g, *from, source.output), *target, wire)) continue;
+            Connect(g, source.from, source.output, wire.to, WireInputName(wire), nullptr);
+            // A refused connection leaves the input unwired.
+            break;
+        }
+    }
+    return true;
+}
+
 }  // namespace
 
 std::array<Pt, 4> WireControls(Pt a, Pt b, double minDx)
@@ -436,6 +547,286 @@ bool ConnectRerouteEnd(Graph& g, uint32_t reroute, const Link& source, std::stri
     for (uint32_t id : ViaChain(g, link)) g.FindReroute(id)->openEnd = false;
     TidyViewParts(g);
     return true;
+}
+
+int MainInput(const Graph& g, const Node& n)
+{
+    int best = -1, priority = -1;
+    for (int k = 0; k < (int)n.inputs.size(); ++k) {
+        if (!InputVisible(g, n, k)) continue;
+        Type type = MathInputType(g, n, k);
+        if (type == Type::Any) type = DeclaredInputType(g, n, n.inputs[k].name);
+        const int rank = SocketPriority(type);
+        if (rank > priority) best = k, priority = rank;
+    }
+    return best;
+}
+
+int MainOutput(const Graph& g, const Node& n)
+{
+    const auto outputs = OutputsOf(g, n);
+    int best = -1, priority = -1;
+    for (int k = 0; k < (int)outputs.size(); ++k) {
+        const int rank = SocketPriority(OutputType(g, n, k));
+        if (rank > priority) best = k, priority = rank;
+    }
+    return best;
+}
+
+bool CanInsertOnWire(const Graph& g, uint32_t node, bool newlyAdded)
+{
+    const Node* n = g.Find(node);
+    if (!n || MainInput(g, *n) < 0 || MainOutput(g, *n) < 0) return false;
+    if (newlyAdded) return true;
+    bool wired = false;
+    ForEachWire(g, [&](uint32_t to, const std::string&, int, const Link& link) { wired |= to == node || link.from == node; });
+    return !wired;
+}
+
+bool WireUnderNode(const Graph& g, const std::vector<WireLeg>& legs, uint32_t node, const Box& nodeBox, WireRef* hit)
+{
+    const Pt corner{nodeBox.l, nodeBox.t};
+    const WireLeg* best = nullptr;
+    double distance = std::numeric_limits<double>::infinity();
+    for (const WireLeg& leg : legs) {
+        if (leg.endReroute || leg.wire.to == node) continue;
+        const Link* link = FindWire(g, leg.wire);
+        if (!link || !link->from || link->from == node) continue;
+        for (size_t k = 1; k < leg.points.size(); ++k) {
+            const Pt a = leg.points[k - 1], b = leg.points[k];
+            if (!SegmentHitsBox(a, b, nodeBox)) continue;
+            const double candidate = DistanceToSegmentSquared(corner, a, b);
+            if (candidate < distance) best = &leg, distance = candidate;
+        }
+    }
+    if (best && hit) *hit = best->wire;
+    return best != nullptr;
+}
+
+bool InsertOnWire(Graph& g, uint32_t node, const WireRef& wire, std::string* why)
+{
+    auto refuse = [&](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    const Node* n = g.Find(node);
+    if (!n) return refuse("no such node");
+    const int input = MainInput(g, *n), output = MainOutput(g, *n);
+    if (input < 0 || output < 0) return refuse("node needs an input and an output");
+    const Link* link = FindWire(g, wire);
+    if (!link || !link->from) return refuse("no such wire");
+    Link source = *link;
+    const auto chain = ViaChain(g, source);
+    if (source.via) {
+        RerouteRoot(g, source.via, &source.from, &source.output);
+        if (source.from != link->from || source.output != link->output) return refuse("invalid reroute source");
+    }
+    if (source.from == node || wire.to == node) return refuse("wire already touches the node");
+    const Node* from = g.Find(source.from);
+    if (!from || source.output < 0 || source.output >= (int)OutputsOf(g, *from).size())
+        return refuse("wire has no source output");
+
+    const WireRef main{node, n->inputs[input].name};
+    Graph trial = g;
+    Node& inserted = *trial.Find(node);
+    const Node& target = *trial.Find(wire.to);
+    if (WireTypeFits(trial, OutputType(g, *from, source.output), inserted, main)) {
+        // The original wire keeps the reroute chain alive while Connect prepares the new input.
+        if (!Connect(trial, source.from, source.output, node, main.input, why)) return false;
+        if (!chain.empty()) InputLink(trial, node, main.input)->via = chain.front();
+    }
+    if (WireTypeFits(trial, OutputType(trial, inserted, output), target, wire)) {
+        if (!Connect(trial, node, output, wire.to, WireInputName(wire), why)) return false;
+    } else {
+        *FindWire(trial, wire) = {};
+        TidyViewParts(trial);
+    }
+    g = std::move(trial);
+    return true;
+}
+
+void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLayout& at)
+{
+    const Node* n = g.Find(inserted);
+    if (!n || !at.nodeBox) return;
+    const int input = MainInput(g, *n), output = MainOutput(g, *n);
+    if (input < 0 || output < 0) return;
+    const Node* source = g.Find(n->inputs[input].link.from);
+    if (!source) return;
+    const uint32_t view = n->owner;
+
+    uint32_t targetId = 0;
+    NodeLinks upstream, downstream;
+    ForEachWire(g, [&](uint32_t to, const std::string&, int, const Link& link) {
+        upstream[to].push_back(link.from);
+        downstream[link.from].push_back(to);
+        if (!targetId && link.from == inserted && link.output == output) targetId = to;
+    });
+    const Node* target = g.Find(targetId);
+    if (!target) return;
+    const Box box = at.nodeBox(*n);
+    const double gapL = box.l - at.nodeBox(*source).r;
+    const double gapR = at.nodeBox(*target).l - box.r;
+    const double shift = 2 * at.margin - (gapL + gapR);
+    if (shift <= 0) return;
+
+    // only the nodes of the inserted node's view move (design 09 "開いた画面ごと")
+    if (towardUpstream) {
+        const auto moved = Reachable(upstream, source->id, inserted);
+        for (Node& node : g.nodes)
+            if (moved.count(node.id) && node.owner == view) node.x -= shift;
+    } else {
+        const auto protectedNodes = Reachable(upstream, inserted);
+        const auto moved = Reachable(downstream, targetId, inserted);
+        for (Node& node : g.nodes)
+            if (moved.count(node.id) && !protectedNodes.count(node.id) && node.owner == view) node.x += shift;
+    }
+}
+
+bool IsGroupInterfaceNode(const Node& node) { return node.type == "param"; }
+
+bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
+{
+    std::unordered_set<uint32_t> selectedNodes, selectedReroutes, selectedFrames;
+    std::vector<uint32_t> pendingFrames;
+    for (uint32_t id : ids) {
+        if (const Node* node = g.Find(id); node && !IsGroupInterfaceNode(*node)) selectedNodes.insert(id);
+        if (g.FindReroute(id)) selectedReroutes.insert(id);
+        if (g.FindFrame(id)) pendingFrames.push_back(id);
+    }
+    // Collect the full selection before RemoveFrame and RemoveReroute change membership.
+    while (!pendingFrames.empty()) {
+        const uint32_t id = pendingFrames.back();
+        pendingFrames.pop_back();
+        if (!selectedFrames.insert(id).second) continue;
+        const Frame* frame = g.FindFrame(id);
+        for (uint32_t member : frame->nodes)
+            if (const Node* node = g.Find(member); node && !IsGroupInterfaceNode(*node)) selectedNodes.insert(member);
+        selectedReroutes.insert(frame->reroutes.begin(), frame->reroutes.end());
+        for (const Frame& child : g.frames)
+            if (child.parent == id) pendingFrames.push_back(child.id);
+    }
+    bool changed = false;
+    for (uint32_t id : selectedReroutes) changed |= RemoveReroute(g, id);
+    for (uint32_t id : selectedFrames) changed |= RemoveFrame(g, id);
+    for (uint32_t id : UpstreamFirst(g, selectedNodes)) changed |= DissolveNode(g, id);
+    if (changed) TidyViewParts(g);
+    return changed;
+}
+
+bool DetachKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
+{
+    std::vector<uint32_t> nodes;
+    for (uint32_t id : ids)
+        if (const Node* node = g.Find(id); node && !IsGroupInterfaceNode(*node)) nodes.push_back(id);
+    if (nodes.empty()) return false;
+
+    // Dissolve on a copy so consecutive nodes bypass in the same order as Ctrl+X. The missing nodes also name the
+    // inside of a detached container (taken with it).
+    Graph dissolved = g;
+    DeleteKeepingLinks(dissolved, nodes);
+    std::unordered_set<uint32_t> detached;
+    for (const Node& node : g.nodes)
+        if (!dissolved.Find(node.id)) detached.insert(node.id);
+
+    bool changed = false;
+    const auto fromDetached = [&](const Link& link) { return detached.count(link.from) != 0; };
+    const auto clearIncoming = [&](Link& link) {
+        if (link.from && !fromDetached(link)) {
+            link = {};
+            changed = true;
+        }
+    };
+    for (Node& node : g.nodes) {
+        const Node* outside = dissolved.Find(node.id);
+        for (InputSlot& input : node.inputs) {
+            if (!outside) {
+                clearIncoming(input.link);
+                for (Link& part : input.part) clearIncoming(part);
+            } else if (fromDetached(input.link) || std::any_of(input.part, input.part + 3, fromDetached)) {
+                const InputSlot& bypass = *outside->In(input.name);
+                input.link = bypass.link;
+                std::copy_n(bypass.part, 3, input.part);
+                changed = true;
+            }
+        }
+    }
+    if (changed) TidyViewParts(g);
+    return changed;
+}
+
+uint32_t LazyNodeAt(const Graph& g, Pt p, const std::function<Box(const Node&)>& nodeBox, uint32_t view)
+{
+    if (!nodeBox) return 0;
+    uint32_t inside = 0, nearest = 0;
+    size_t containing = 0;
+    double distance = std::numeric_limits<double>::infinity();
+    for (const Node& node : g.nodes) {
+        if (node.owner != view) continue;
+        const Box box = nodeBox(node);
+        if (Contains(box, p)) {
+            inside = node.id;
+            ++containing;
+        }
+        const Pt tl{box.l, box.t}, tr{box.r, box.t}, br{box.r, box.b}, bl{box.l, box.b};
+        const Pt samples[] = {tl, tr, br, bl, Along(tl, tr, 0.5), Along(tr, br, 0.5), Along(br, bl, 0.5), Along(bl, tl, 0.5)};
+        for (Pt sample : samples) {
+            const Pt d = Difference(p, sample);
+            const double candidate = d.x * d.x + d.y * d.y;
+            if (!nearest || candidate < distance) distance = candidate, nearest = node.id;
+        }
+    }
+    return containing == 1 ? inside : nearest;
+}
+
+bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why)
+{
+    auto refuse = [&](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    if (from == to) return refuse("cannot connect a node to itself");
+    const Node* source = g.Find(from);
+    const Node* target = g.Find(to);
+    if (!source || !target) return refuse("no such node");
+
+    enum class Rule { SameName, SameType, Fits, Replace };
+    const auto outputs = OutputsOf(g, *source);
+    for (Rule rule : {Rule::SameName, Rule::SameType, Rule::Fits, Rule::Replace})
+        for (int output = 0; output < (int)outputs.size(); ++output) {
+            const Type outType = OutputType(g, *source, output);
+            for (int k = 0; k < (int)target->inputs.size(); ++k) {
+                if (!InputVisible(g, *target, k)) continue;
+                const InputSlot& input = target->inputs[k];
+                if (rule != Rule::Replace && (input.link.from || HasAdapter(input))) continue;
+                if (input.link.from == from && input.link.output == output) continue;
+                switch (rule) {
+                case Rule::SameName:
+                    if (outputs[output].name != input.name) continue;
+                    break;
+                case Rule::SameType:
+                case Rule::Replace: {
+                    Type inType = MathInputType(g, *target, k);
+                    if (inType == Type::Any) inType = DeclaredInputType(g, *target, input.name);
+                    if (outType != inType) continue;
+                    break;
+                }
+                case Rule::Fits:
+                    if (!WireTypeFits(g, outType, *target, {to, input.name})) continue;
+                    break;
+                }
+                if (Connect(g, from, output, to, input.name, nullptr)) return true;
+                // Connect may have moved the nodes vector: look them up again
+                source = g.Find(from), target = g.Find(to);
+            }
+        }
+    return refuse("no connectable sockets");
+}
+
+bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input)
+{
+    Graph trial = g;
+    return Connect(trial, from, output, to, input, nullptr);
 }
 
 }  // namespace dx5
