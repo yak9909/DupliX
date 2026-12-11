@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-11 深夜、計画 F2 とその全体レビューの直しが完了。次は F3 の計画）
+# 引き継ぎメモ（最新: 2026-12-11 夜、F3b の 3 Task を実装。利用枠（5 時間枠 81%）で止めた。次は F3b の仕上げ）
 
 ## 再開の手順
 
@@ -14,7 +14,9 @@
 - **F3 は 3 つに分けた（Ruling）: F3a 利用者のグループ（計画 `docs/superpowers/plans/2026-12-12-edit-f3a.md`）、F3b Expression を開く・展開・まとめる、F3c Map などを開いた中の外からの線（下の「分け方」の必ず扱う項目と F2 の M1）。**
 - **F3a の 4 Task は済み（`1c14a3b..d1f7d35`、`dxg6_test` 4091 件 ALL PASS）。** `src/dxg6/dx6_edit_groups.cpp`（自分用にコピー・OpenGroup・SetGroupBody・Ctrl+G・解く）。乱数を使う鎖も Ctrl+G・解くの前後で絵が同じと確かめた。台帳 `.superpowers/sdd/2026-12-12-edit-f3a/progress.md`。
 - **F3a の全体レビューの直しは済み（`84dbe66`、Critical 2・Important 4 を直した。`dxg6_test` 4161 件 ALL PASS）。** Minor 2 件は台帳。保存に `gpui`・`gplabel` の行を足した（設計書 06）。
-- **次の 1 手: F3b を実行（計画 `docs/superpowers/plans/2026-12-12-edit-f3b.md`、台帳 `.superpowers/sdd/2026-12-12-edit-f3b/progress.md`。`Task N: complete` の次から）。** その後 F3c の計画。
+- **F3b の 3 Task は実装済み（`bf707bc..39e913d`、計画 `docs/superpowers/plans/2026-12-12-edit-f3b.md`、台帳 `.superpowers/sdd/2026-12-12-edit-f3b/progress.md`）。** `src/dxg6/dx6_edit_expr.cpp`（ExpandExpression・CollapseToExpression・OpenExpression・CloseExpression）、新しいノードの種類 `expr_output`（開いた Expression の出口、Hidden）。展開・まとめ・開いて閉じるで、乱数と Map の中の絵が同じと確かめた。Task 1・2 は台帳に complete。**Task 3 は試験が通ったが、全体では時間の試験 `geo_cap_counted_before_expanding`（1 秒以内）だけ落ちる**（今 1.4〜2.0 秒。前の commit を別の作業ツリーで交互に計っても同じなので変更のせいではない。PC の負荷。F2 のころは 0.4 秒）。
+- **次の 1 手:** (1) 負荷の低いときに `build/dxg6/dxg6_test.exe` を全部回す。通れば `task-done … 3 a09e3c6 -- build/dxg6/dxg6_test.exe` で Task 3 を記録。まだ 1 秒を超えるなら、何が重いのかを調べる（`only geo_cap_counted` の時間を前の版と交互に）。(2) F3b の全体レビューを別の Opus に頼む（`review-package` で `bf707bc..HEAD`）、指摘は試験を書いてから直す。(3) F3c の計画（Map などを開いた中の外からの線、F2 の M1）。
+- 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
   - 分け方（Ruling）: **F1** 編集の操作（`edit.h` の基本・プリセット・`RunScript`）、**F2** Frame・Reroute・線の操作（`viewparts.h`・`dx5_nodeops.cpp`）、**F3** グループと中を開く編集（`dx5_edit_groups.cpp`、Map・Iterate・Merge を開く。**必ず扱う:** F1 の I4 の直しで Expression はいつも本体に置かれるので、map の中の入力につないだ Expression の線は画面をまたぐ線になり、F2 の決まりではどの画面にも描かれず、切れない。中を開いた画面での外からの線の見せ方と切り方を決める）、**F4** ラックのモデル（`rack2.h`、設計書 08）。どれも計画を別に書く。
