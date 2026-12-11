@@ -11,6 +11,7 @@
 #include "dxg6/edit.h"
 #include "dxg6/eval_internal.h"
 #include "dxg6/lang.h"
+#include "dxg6/viewparts.h"
 
 namespace dx5 {
 
@@ -369,49 +370,6 @@ std::string FieldConnectionRefusal(const Graph& g, uint32_t from, int output, co
     return Propagates(g, to, target.slot->name) ? DownstreamFieldRefusal(g, to) : "";
 }
 
-// view parts that point at nodes, inputs or reroutes that are gone (until plan F2's TidyViewParts)
-void DropDeadViewParts(Graph& g)
-{
-    for (bool again = true; again;) {
-        again = false;
-        for (size_t k = 0; k < g.reroutes.size(); k++) {
-            const Reroute& r = g.reroutes[k];
-            const bool dead = (r.fromReroute ? !g.FindReroute(r.fromReroute) : r.fromNode && !g.Find(r.fromNode)) ||
-                              (r.toNode && !g.Find(r.toNode));
-            if (dead) {
-                g.reroutes.erase(g.reroutes.begin() + (long)k);
-                again = true;
-                break;
-            }
-        }
-    }
-    for (Node& n : g.nodes)
-        for (InputSlot& s : n.inputs)
-            for (Link* l : {&s.link, &s.part[0], &s.part[1], &s.part[2]})
-                if (l->via && (!l->from || !g.FindReroute(l->via))) l->via = 0;
-    for (Frame& f : g.frames) {
-        f.nodes.erase(std::remove_if(f.nodes.begin(), f.nodes.end(), [&](uint32_t id) { return !g.Find(id); }), f.nodes.end());
-        f.reroutes.erase(std::remove_if(f.reroutes.begin(), f.reroutes.end(), [&](uint32_t id) { return !g.FindReroute(id); }),
-                         f.reroutes.end());
-    }
-    // a frame with nothing in it goes; its children move to its parent
-    for (bool again = true; again;) {
-        again = false;
-        for (size_t k = 0; k < g.frames.size(); k++) {
-            const Frame& f = g.frames[k];
-            bool child = false;
-            for (const Frame& c : g.frames) child = child || c.parent == f.id;
-            if (!f.nodes.empty() || !f.reroutes.empty() || child) continue;
-            const uint32_t id = f.id, parent = f.parent;
-            g.frames.erase(g.frames.begin() + (long)k);
-            for (Frame& c : g.frames)
-                if (c.parent == id) c.parent = parent;
-            again = true;
-            break;
-        }
-    }
-}
-
 int FreeMacroK(const Graph& g, MacroKind kind)
 {
     const uint32_t taken = UsedMacrosK(g, kind) | MacroNodeBitsOf(g, kind);
@@ -483,7 +441,7 @@ bool RemoveNode(Graph& g, uint32_t id, bool tidyViewParts)
             for (Link& part : s.part)
                 if (gone.count(part.from)) part = {};
         }
-    if (tidyViewParts) DropDeadViewParts(g);
+    if (tidyViewParts) TidyViewParts(g);
     return true;
 }
 
@@ -525,7 +483,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
         if (!refusal.empty()) return no(refusal);
         *link = {from, output, 0};
         target.slot->link = {};
-        DropDeadViewParts(g);
+        TidyViewParts(g);
         return true;
     }
     const InputDef* in = InputDefOf(g, *b, input);
@@ -543,7 +501,7 @@ bool Connect(Graph& g, uint32_t from, int output, uint32_t to, const std::string
     *link = {from, output, 0};
     target.slot->expr.clear();
     for (Link& p : target.slot->part) p = {};  // a whole vector takes off the components' wires
-    DropDeadViewParts(g);
+    TidyViewParts(g);
     return true;
 }
 
@@ -635,7 +593,7 @@ bool Disconnect(Graph& g, uint32_t to, const std::string& input)
     if (PartRef pr; ResolvePart(g, to, input, &pr)) {
         if (!pr.slot->part[pr.axis].from) return false;
         pr.slot->part[pr.axis] = {};
-        DropDeadViewParts(g);
+        TidyViewParts(g);
         return true;
     }
     Node* n = g.Find(to);
@@ -643,7 +601,7 @@ bool Disconnect(Graph& g, uint32_t to, const std::string& input)
     if (!s || (!s->link.from && !HasAdapter(*s))) return false;
     s->link = {};
     for (Link& p : s->part) p = {};
-    DropDeadViewParts(g);
+    TidyViewParts(g);
     return true;
 }
 
@@ -709,7 +667,7 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
         s->expr.clear();
         for (Link& p : s->part) p = {};
     }
-    DropDeadViewParts(g);
+    TidyViewParts(g);
     return true;
 }
 
@@ -755,7 +713,7 @@ bool SetConst(Graph& g, uint32_t id, const std::string& input, double v)
     s->link = {};
     s->expr.clear();
     for (Link& p : s->part) p = {};
-    DropDeadViewParts(g);
+    TidyViewParts(g);
     return true;
 }
 
@@ -790,7 +748,7 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
         s->expr = PrintExpr(*e);
         s->link = {};
         for (Link& p : s->part) p = {};
-        DropDeadViewParts(g);
+        TidyViewParts(g);
         return true;
     }
     if (part) {
@@ -807,7 +765,7 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
         s->link = {};
         s->expr.clear();
         for (Link& p : s->part) p = {};
-        DropDeadViewParts(g);
+        TidyViewParts(g);
         return true;
     }
     return SetConst(g, id, input, AsFloat(v)) || no("cannot set " + input);
@@ -884,6 +842,7 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
             remapOutput(in.link);
             for (Link& part : in.part) remapOutput(part);
         }
+    TidyViewParts(g);  // a wire that now takes another output passes none of its reroutes
     return true;
 }
 
@@ -1036,7 +995,7 @@ bool LinkMacroK(Graph& g, uint32_t id, const std::string& input, MacroKind kind,
         pr.slot->part[pr.axis] = {m, 0};
         pr.slot->link = {};
         pr.slot->expr.clear();
-        DropDeadViewParts(g);
+        TidyViewParts(g);
         return true;
     }
     if (!n->In(input)) return false;
@@ -1048,7 +1007,7 @@ bool LinkMacroK(Graph& g, uint32_t id, const std::string& input, MacroKind kind,
     s->link = {m, 0};
     s->expr.clear();
     for (Link& p : s->part) p = {};  // a whole wire takes the rows' off
-    DropDeadViewParts(g);
+    TidyViewParts(g);
     return true;
 }
 
@@ -1382,7 +1341,7 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         r.toNode = remap(r.toNode);
         g.reroutes.push_back(std::move(r));
     }
-    DropDeadViewParts(g);
+    TidyViewParts(g);
     return ids;
 }
 

@@ -5,6 +5,7 @@
 #include "dxg6/lang.h"
 
 #include "dxg6/geometry.h"
+#include "dxg6/viewparts.h"
 
 #include <algorithm>
 #include <charconv>
@@ -987,12 +988,7 @@ bool CodeToGraph(const std::string& code, const Graph& previous, Graph* out, std
         for (int k = 0; k < def.count; k++) MacroSettings(g, kind)[k] = MacroSettings(previous, kind)[k];
     }
     g.unknownLines = previous.unknownLines;
-    for (Frame f : previous.frames) {
-        f.nodes.erase(std::remove_if(f.nodes.begin(), f.nodes.end(), [&](uint32_t id) { return !g.Find(id); }), f.nodes.end());
-        f.reroutes.clear();
-        g.frames.push_back(std::move(f));
-    }
-    for (const Frame& f : g.frames) g.nextId = std::max(g.nextId, f.id + 1);
+    CarryViewParts(previous, &g);  // design 09 "コードを読み直したとき"
     *out = std::move(g);
     return true;
 }

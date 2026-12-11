@@ -6,6 +6,7 @@
 #include <memory>
 
 #include "dxg6/graph.h"
+#include "dxg6/viewparts.h"
 #include "dxg6/xform.h"
 
 namespace dx5 {
@@ -521,6 +522,7 @@ bool ReadLines(const std::vector<std::string>& lines, size_t& pos, Graph& g, boo
         if (f.id >= g.nextId) g.nextId = f.id + 1;
     for (const Reroute& r : g.reroutes)
         if (r.id >= g.nextId) g.nextId = r.id + 1;
+    TidyViewParts(g);  // what a stored file points at that is not there (the old core's load did the same)
     return true;
 }
 
