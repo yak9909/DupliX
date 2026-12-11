@@ -432,3 +432,76 @@ TEST(open_close_random)
     CHECK(CloseExpression(g, Statement(g, "a"), inside, &why));
     CHECK(SameDraw(Evaluate(IntoMove("a = random() * 50;"), TestCtx()), Evaluate(g, TestCtx())));
 }
+
+// ---- plan F3b final review ----
+
+// I1: a negative constant left of ** keeps its brackets
+TEST(final_collapse_negative_base)
+{
+    Graph g = Read("points(4) |> move(position: vec(0, 0, 0));");
+    const uint32_t index = AddNodeAt(g, "attr", -600, 0);
+    g.Find(index)->text = "index";
+    const uint32_t pow = AddNodeAt(g, "math_pow", -300, 0);
+    std::string why;
+    CHECK(SetConst(g, pow, "a", -2) && Connect(g, index, 0, pow, "b", &why));
+    CHECK(Connect(g, pow, 0, TypeId(g, "move"), "position.x", &why));
+    const auto before = Evaluate(g, TestCtx());
+    CHECK(CollapseToExpression(g, {index, pow}));
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+// I2: a Random whose Seed holds a formula is not written without it
+TEST(final_collapse_random_seed_formula)
+{
+    Graph g = Read("points(4) |> move(position: vec(0, 0, 0));");
+    const uint32_t random = AddNodeAt(g, "random", -600, 0);
+    g.Find(random)->In("seed")->expr = "3";
+    const uint32_t mul = AddNodeAt(g, "math_mul", -300, 0);
+    std::string why;
+    CHECK(Connect(g, random, 0, mul, "a", &why) && SetConst(g, mul, "b", 100));
+    CHECK(Connect(g, mul, 0, TypeId(g, "move"), "position.x", &why));
+    const auto before = Evaluate(g, TestCtx());
+    if (CollapseToExpression(g, {random, mul})) CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+// I3: `origin` read per copy inside a Map: the expansion keeps the drawing (or refuses)
+TEST(final_expand_origin_in_map)
+{
+    Graph g = Read("grid(count_x: 3, count_y: 1) |> map(move(position: vec(0, 0, 0)));");
+    const uint32_t e = AddNodeAt(g, "expr", -300, 0);
+    std::string why;
+    CHECK(SetFormula(g, e, "a = origin.x + 5", &why));
+    CHECK(Connect(g, e, 0, TypeId(g, "move"), "position.x", &why));
+    const auto before = Evaluate(g, TestCtx());
+    const std::string saved = Serialize(g);
+    if (ExpandExpression(g, e)) CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+    else CHECK(Serialize(g) == saved);
+}
+
+// I4: an Expression reading another statement's output opens and closes back
+TEST(final_open_reads_tuple_member)
+{
+    Graph g = Read("p = (position: @index, scale: 2);\nb = p.scale * 2;\npoints(3) |> scale(scale: b);");
+    const uint32_t b = Statement(g, "b");
+    const std::string text = g.Find(b)->text;
+    Graph inside;
+    CHECK(OpenExpression(g, b, &inside));
+    std::string why;
+    CHECK(SetConst(inside, OpNode(inside, "mul"), "b", 3));
+    CHECK(CloseExpression(g, b, inside, &why));
+    CHECK(g.Find(b)->text == "b = p.scale * 3");
+}
+
+// I5: closing a tuple with one output left keeps the statement's name
+TEST(final_close_tuple_keeps_name)
+{
+    Graph g = Read("p = (x: @index, y: @index * 2);\npoints(3) |> scale(scale: p.x);");
+    const uint32_t p = Statement(g, "p");
+    Graph inside;
+    CHECK(OpenExpression(g, p, &inside));
+    for (const Node& n : std::vector<Node>(inside.nodes))
+        if (n.type == "expr_output" && n.text == "y") CHECK(RemoveNode(inside, n.id));
+    std::string why;
+    CHECK(CloseExpression(g, p, inside, &why));
+    CHECK(g.Find(p)->text == "p = (x: @index)");
+}

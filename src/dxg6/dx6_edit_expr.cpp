@@ -190,6 +190,9 @@ private:
             out->link = {m, 0};
             return m != 0;
         }
+        // origin in a formula is each copy's (scope.origins); the Origin node gives one: not inside a container
+        // (final review I3)
+        if (n == "origin" && view_) return false;
         if (n == "time" || n == "random_seed" || n == "origin") {
             out->link = {Add(n, depth), 0};
             return out->link.from != 0;
@@ -228,6 +231,12 @@ private:
         }
         const bool component = x.text == "x" || x.text == "y" || x.text == "z";
         if (!path.empty() && !component) return Attribute(path, depth, out);
+        // another statement's output read from an opened Expression's Group Input (p.scale: final review I4)
+        if (base.kind == Expr::Name)
+            if (auto it = named.find(base.text + "." + x.text); it != named.end()) {
+                out->link = it->second;
+                return true;
+            }
         // a statement's output (p.y)
         if (base.kind == Expr::Name)
             if (const Node* st = StatementNamed(g_, base.text); st && !(hasEx_ && ex_.In(base.text))) {
@@ -363,6 +372,7 @@ public:
         if (t == "random") {
             const InputSlot* s = n.In("seed");
             if (s && s->link.from) return Fail();
+            if (s && !s->expr.empty()) return Fail();  // a Seed's formula (final review I2)
             const int64_t seed = s ? AsInt(s->value) : 0;
             return seed ? "random(seed: " + std::to_string(seed) + ")" : "random()";
         }
@@ -410,7 +420,12 @@ public:
         const InputSlot* s = n.In(input);
         if (!s) return Fail();
         if (HasAdapter(*s)) return Fail();
-        if (!s->link.from) return s->expr.empty() ? ConstFormula(s->value) : "(" + s->expr + ")";
+        if (!s->link.from) {
+            if (!s->expr.empty()) return "(" + s->expr + ")";
+            // a negative number keeps its brackets (-2 ** i is -(2 ** i): final review I1)
+            const std::string c = ConstFormula(s->value);
+            return !c.empty() && c[0] == '-' ? "(" + c + ")" : c;
+        }
         const Node* f = g_.Find(s->link.from);
         if (!f) return Fail();
         if (inside_.count(f->id)) return Output(*f, s->link.output);
@@ -647,8 +662,21 @@ bool OpenExpression(const Graph& g, uint32_t exprNode, Graph* inside)
     };
     for (const InputSlot& s : ex->inputs)
         if (!MacroName(s.name)) groupInput(s.name);
+    // another statement: one Group Input, or one per output read (p.scale) when it has several
+    std::set<std::string> members;
+    std::function<void(const Expr&)> scan = [&](const Expr& x) {
+        if (x.kind == Expr::Member && x.args[0]->kind == Expr::Name && !ex->In(x.args[0]->text))
+            if (const Node* st = StatementNamed(g, x.args[0]->text); st && OutputsOf(g, *st).size() > 1)
+                members.insert(x.args[0]->text + "." + x.text);
+        for (const auto& a : x.args) scan(*a);
+        for (const auto& a : x.named) scan(*a.second);
+    };
+    for (const auto& f : formulas) scan(*f);
+    for (const std::string& m : members) groupInput(m);
     for (const std::string& n : names)
-        if (!ex->In(n) && StatementNamed(g, n) && n != StatementName(*ex)) groupInput(n);
+        if (const Node* st = StatementNamed(g, n);
+            !ex->In(n) && st && n != StatementName(*ex) && OutputsOf(g, *st).size() == 1)
+            groupInput(n);
     const std::vector<OutputDef> outs = OutputsOf(g, *ex);
     double oy = 0;
     for (size_t k = 0; k < formulas.size() && k < outs.size(); k++) {
@@ -704,7 +732,7 @@ bool CloseExpression(Graph& g, uint32_t exprNode, const Graph& inside, std::stri
     for (const OutputDef& o : OutputsOf(g, *ex)) oldOuts.push_back(o.name);
     std::string text;
     if (outputs.size() == 1) {
-        text = names[0] + " = " + formulas[0];
+        text = oldOuts.size() > 1 ? oldName + " = (" + names[0] + ": " + formulas[0] + ")" : names[0] + " = " + formulas[0];
     } else {
         text = oldName + " = (";
         for (size_t k = 0; k < outputs.size(); k++) text += (k ? ", " : "") + names[k] + ": " + formulas[k];
