@@ -151,4 +151,23 @@ bool LazyConnect(Graph& g, uint32_t from, uint32_t to, std::string* why);
 // Would Connect take this wire? (The graph is untouched.)
 bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const std::string& input);
 
+// ---- menus (design 09 "追加のメニュー", "合うノードの検索メニュー") ----
+inline constexpr const char* kNodeMenuCategories[] = {"Generate", "Set", "Geometry", "Input", "Math",
+                                                     "Utility",  "Zone", "Group",    "Output"};
+// The category's nodes, those without a submenu first, then each submenu's together. In an Expression only the value
+// nodes; nested (inside a container or a group): no Output.
+std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression, bool nested);
+// The macro's own name ("" when it has the default "Macro 3").
+std::string MacroOwnName(const Graph& g, MacroKind kind, int k);
+
+struct LinkSearchItem {
+    std::string type, label;
+    int socket = 0;
+    int macro = -1;  // zero-based index in the family identified by type
+};
+// The rows "Node ▸ Socket" that take what is dragged from a socket (an output: the inputs that take its type; an input:
+// the outputs it takes), in the menu's order, the macros as "Macro ▸ M3 (name)", then "Reroute".
+std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool fromIsOutput, int socket,
+                                            bool inExpression = false, bool nested = false, int axis = -1);
+
 }  // namespace dx5

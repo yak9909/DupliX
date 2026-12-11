@@ -1,5 +1,6 @@
 // Plan F2 Tasks 2-4: wire legs per view, cutting, reroutes; inserting on a wire, keeping links on delete, lazy connect;
 // the node menu and link drag search (design 09 "線の操作"). From tests/dxg5/test_nodeops.cpp on the new core.
+#include <algorithm>
 #include <cstdio>
 
 #include "dxg6/edit.h"
@@ -993,4 +994,85 @@ TEST(lazy_scalar_links_whole_vector)
     CHECK(!HasAdapter(spacing));
     const InputSlot& count = *g.Find(grid)->In("count_x");
     CHECK(!count.link.from && !HasAdapter(count));
+}
+
+// ---- Task 4: the node menu and link drag search ----
+
+TEST(link_search_types_and_socket_order)
+{
+    Graph g;
+    const uint32_t number = AddNode(g, "time", 0, 0);
+    const uint32_t grid = AddNode(g, "grid", 0, 0);
+    const uint32_t math = AddNode(g, "math", 0, 0);
+    const auto has = [](const auto& rows, const std::string& label) {
+        for (const auto& row : rows)
+            if (row.label == label) return true;
+        return false;
+    };
+    const auto scalar = LinkSearchItems(g, number, true, 0);
+    CHECK(has(scalar, "Move ▸ Position"));
+    CHECK(!has(scalar, "Move ▸ Geometry"));
+    CHECK(!has(scalar, "Flatten ▸ Geometry"));
+    CHECK(!scalar.empty() && scalar.back().label == "Reroute");
+
+    const auto geometry = LinkSearchItems(g, grid, true, 0);
+    CHECK(has(geometry, "Grid ▸ Geometry"));
+    CHECK(has(geometry, "Move ▸ Geometry"));
+    CHECK(has(geometry, "Map ▸ Geometry"));
+    CHECK(!has(geometry, "Move ▸ Position"));
+    CHECK(!geometry.empty() && geometry.front().label == "Points ▸ Geometry");
+
+    g.macros[2].name = "Spacing";
+    const auto reverse = LinkSearchItems(g, math, false, 0);
+    CHECK(has(reverse, "Math ▸ Value"));
+    CHECK(has(reverse, "Macro ▸ M3 (Spacing)"));
+    CHECK(!has(reverse, "Grid ▸ Geometry"));
+    g.float3Macros[7].name = "Wide";
+    const uint32_t position = AddNode(g, "move", 220, 0);
+    const Node* posNode = g.Find(position);
+    const int k = static_cast<int>(posNode->In("position") - posNode->inputs.data());
+    const auto vector = LinkSearchItems(g, position, false, k);
+    CHECK(has(vector, "Float3 Macro ▸ F3M8 (Wide)"));
+    const auto component = LinkSearchItems(g, position, false, k, false, false, 0);
+    CHECK(!has(component, "Float3 Macro ▸ F3M8 (Wide)"));
+    const auto expression = LinkSearchItems(g, number, true, 0, true, true);
+    CHECK(has(expression, "Math ▸ A"));
+    CHECK(!has(expression, "Move ▸ Position"));
+}
+
+TEST(link_search_loose_reroutes_round_trip)
+{
+    Graph g;
+    const uint32_t source = AddNode(g, "grid", 0, 0);
+    const uint32_t target = AddNode(g, "move", 600, 0);
+    const uint32_t from = AddLooseReroute(g, {200, 50}, {source, 0});
+    const uint32_t to = AddLooseReroute(g, {400, 50}, {}, target, "geometry");
+    CHECK(from && to);
+    Graph loaded;
+    CHECK(Parse(Serialize(g), &loaded, nullptr));
+    CHECK(loaded.FindReroute(from) && loaded.FindReroute(to));
+    CHECK(!loaded.Find(target)->In("geometry")->link.from);
+
+    CHECK(ConnectRerouteEnd(loaded, to, {source, 0, from}, nullptr));
+    const Link& link = loaded.Find(target)->In("geometry")->link;
+    CHECK(link.from == source && link.via == to);
+    CHECK(ViaChain(loaded, link) == std::vector<uint32_t>({to, from}));
+    CHECK(Disconnect(loaded, target, "geometry"));
+    CHECK(loaded.reroutes.empty());
+}
+
+TEST(node_menu_has_zones)
+{
+    const auto zones = NodeMenuDefs("Zone", false, false);
+    const auto named = [](const std::vector<const NodeDef*>& defs, const char* name) {
+        for (const NodeDef* d : defs)
+            if (d->name == name) return true;
+        return false;
+    };
+    CHECK(named(zones, "map") && named(zones, "iterate"));
+    CHECK(std::find(std::begin(kNodeMenuCategories), std::end(kNodeMenuCategories), std::string("Zone")) !=
+          std::end(kNodeMenuCategories));
+    CHECK(NodeMenuDefs("Hidden", false, false).empty());
+    for (const char* category : kNodeMenuCategories) CHECK(!named(NodeMenuDefs(category, false, false), "param"));
+    CHECK(!named(NodeMenuDefs("Output", false, true), "output"));
 }

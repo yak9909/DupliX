@@ -829,4 +829,98 @@ bool CanConnect(const Graph& g, uint32_t from, int output, uint32_t to, const st
     return Connect(trial, from, output, to, input, nullptr);
 }
 
+std::vector<const NodeDef*> NodeMenuDefs(const char* category, bool inExpression, bool nested)
+{
+    std::vector<const NodeDef*> direct;
+    std::vector<std::vector<const NodeDef*>> submenus;
+    // a category the menu does not show (Hidden: the group's input) has nothing to add
+    if (std::none_of(std::begin(kNodeMenuCategories), std::end(kNodeMenuCategories),
+                     [&](const char* c) { return std::string_view(c) == category; }))
+        return direct;
+    for (const NodeDef& def : AllDefs()) {
+        if (def.category != category || MacroKindOfNode(def.name)) continue;
+        if (inExpression && def.category != "Math" && def.category != "Input" && def.menu != "Read" &&
+            def.name != "random" && def.name != "combine_xyz" && def.name != "separate_xyz")
+            continue;
+        if (nested && def.name == "output") continue;
+        if (def.menu.empty()) {
+            direct.push_back(&def);
+        } else {
+            auto sub = std::find_if(submenus.begin(), submenus.end(),
+                                    [&](const auto& group) { return group.front()->menu == def.menu; });
+            if (sub == submenus.end()) submenus.push_back({&def});
+            else sub->push_back(&def);
+        }
+    }
+    for (const auto& group : submenus) direct.insert(direct.end(), group.begin(), group.end());
+    return direct;
+}
+
+std::string MacroOwnName(const Graph& g, MacroKind kind, int k)
+{
+    const MacroDef& def = MacroDefFor(kind);
+    if (k < 0 || k >= def.count) return "";
+    const std::string& name = MacroSettings(g, kind)[k].name;
+    return name == std::string(def.label) + " " + std::to_string(k + 1) ? "" : name;
+}
+
+std::vector<LinkSearchItem> LinkSearchItems(const Graph& g, uint32_t from, bool fromIsOutput, int socket,
+                                            bool inExpression, bool nested, int axis)
+{
+    const Node* origin = g.Find(from);
+    if (!origin || socket < 0) return {};
+    const int count = static_cast<int>(fromIsOutput ? OutputsOf(g, *origin).size() : origin->inputs.size());
+    if (socket >= count) return {};
+    const Type originType =
+        fromIsOutput ? OutputType(g, *origin, socket) : DeclaredInputType(g, *origin, origin->inputs[socket].name);
+    const Type originMath = fromIsOutput ? Type::Any : MathInputType(g, *origin, socket);
+
+    std::vector<LinkSearchItem> items;
+    constexpr auto separator = " ▸ ";
+    // Build each menu node in a scratch graph so its sockets match a newly added node.
+    Graph scratch;
+    scratch.groups = g.groups;
+    auto add = [&](const NodeDef& def) {
+        if (def.name == "output" && g.OutputNode()) return;
+        scratch.nodes.clear();
+        const uint32_t id = AddNode(scratch, def.name, 0, 0);
+        const Node* node = scratch.Find(id);
+        if (!node) return;
+        if (fromIsOutput) {
+            for (int i = 0; i < static_cast<int>(node->inputs.size()); ++i) {
+                if (!InputVisible(scratch, *node, i)) continue;
+                const int k = def.Input(node->inputs[i].name);
+                const Type declared = k < 0 ? Type::Any : def.inputs[k].type;
+                if (WireTypesFit(originType, declared, MathInputType(scratch, *node, i), -1)) {
+                    const std::string label = k < 0 ? SocketLabel(node->inputs[i].name) : InputLabel(def.inputs[k]);
+                    items.push_back({def.name, def.label + separator + label, i});
+                }
+            }
+        } else {
+            const auto outputs = OutputsOf(scratch, *node);
+            for (int i = 0; i < static_cast<int>(outputs.size()); ++i)
+                if (WireTypesFit(OutputType(scratch, *node, i), originType, originMath, axis))
+                    items.push_back({def.name, def.label + separator + SocketLabel(outputs[i].name), i});
+        }
+    };
+
+    for (const char* category : kNodeMenuCategories) {
+        const std::string_view cat(category);
+        if (!fromIsOutput && cat == "Input")
+            for (MacroKind kind : kMacroKinds) {
+                const MacroDef& def = MacroDefFor(kind);
+                if (!WireTypesFit(def.type, originType, originMath, axis)) continue;
+                for (int k = 0; k < def.count; ++k) {
+                    const std::string title = MacroTitle(kind, k + 1, MacroOwnName(g, kind, k));
+                    items.push_back({def.nodeType, def.label + (separator + title), 0, k});
+                }
+            }
+        for (const NodeDef* def : NodeMenuDefs(category, inExpression, nested || inExpression)) add(*def);
+        if (cat == "Group" && !inExpression)
+            for (const UserGroup& group : g.groups) add(group.def);
+    }
+    items.push_back({"", "Reroute"});
+    return items;
+}
+
 }  // namespace dx5
