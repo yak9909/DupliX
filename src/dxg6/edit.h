@@ -42,6 +42,8 @@ bool ShowsRows(const Graph& g, const Node& n, int k);
 bool IsScalarOutput(const Graph& g, uint32_t node, int output);
 // Is this output a field (a value per element)?
 bool IsField(const Graph& g, uint32_t node, int output);
+// Is the input's value a field (its wire, its components' wires or its formula)?
+bool InputIsField(const Graph& g, const Node& n, const std::string& input);
 // Replace the supplied Euler components and remove their wires. The input is untouched on refusal.
 bool SetRotationParts(InputSlot& input, const std::array<std::optional<double>, 3>& constants);
 // Why a value of type `from` cannot go into this input ("" when it can): a math node's input takes what its operator
@@ -142,6 +144,11 @@ bool CopyGroupForSelf(Graph& g, uint32_t node, std::string* newName);
 // Tab on a group's node: its body (a built-in group's definition: readOnly), with an Output node wired from its result
 // and a Group Input (param) node per value parameter.
 bool OpenGroup(const Graph& g, uint32_t node, Graph* inside, bool* readOnly);
+// An opened body written back into the user's group `name`: its Output node's source is the result; its parameters are
+// those still read (by name or a wired Group Input) and the new wired Group Inputs; the calls' inputs follow by name.
+// Refused (graph untouched, why) for a built-in group, no Output, an Expression node, an unknown name, or a parameter
+// that becomes structural while a call gives it a field.
+bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::string* why);
 
 // ---- the code view, presets, scripts ----
 // The code view's Apply: the graph read from `code` (ids and positions kept from `g` where they match), the

@@ -213,7 +213,9 @@ bool IsFieldValue(const Graph& g, const Node& n, int output, int depth)
     }
     if (t == "attr") return n.text != "count" && n.text != "iteration";
     if (t == "random" || t == "rank" || t == "accumulate" || t == "index_table" || t == "weighted_random") return true;
-    if (t == "param") return true;  // a group's parameter: the body cannot know what the call gives (F3)
+    // a group's parameter is read as its formula name is: not a field here; a call giving it a field is checked where it
+    // reaches a structural input (SetGroupBody, plan F3a)
+    if (t == "param") return false;
     if (t == "at") {
         const InputSlot* s = n.In("index");
         return s && InputIsField(g, n, (int)(s - n.inputs.data()), depth);
@@ -398,6 +400,12 @@ bool IsField(const Graph& g, uint32_t node, int output)
 {
     const Node* n = g.Find(node);
     return n && IsFieldValue(g, *n, output, 0);
+}
+
+bool InputIsField(const Graph& g, const Node& n, const std::string& input)
+{
+    const InputSlot* s = n.In(input);
+    return s && InputIsField(g, n, (int)(s - n.inputs.data()), 0);
 }
 
 uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y, uint32_t owner, int lane)

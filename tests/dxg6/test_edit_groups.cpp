@@ -129,3 +129,130 @@ TEST(group_body_view_parts_carried)
     CHECK(back && back->body->frames.size() == 1 && back->body->reroutes.size() == 1);
     if (back && back->body->frames.size() == 1) CHECK(back->body->frames[0].id == f.id);
 }
+
+// ---- Task 2: writing an opened body back ----
+
+namespace {
+
+Graph Opened(const Graph& g, const std::string& groupType, Graph* inside)
+{
+    bool readOnly = false;
+    CHECK(OpenGroup(g, TypeId(g, groupType), inside, &readOnly));
+    return g;
+}
+
+}  // namespace
+
+TEST(set_group_body_round_trip)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n) |> scale(scale: vec(50, 50, 50));\ng(n: 3);");
+    const Graph before = g;
+    Graph inside;
+    Opened(g, "g", &inside);
+    std::string why;
+    CHECK(SetGroupBody(g, "g", inside, &why));
+    CHECK(SameGraph(before, g, &why));
+    if (!why.empty()) std::printf("  %s\n", why.c_str());
+}
+
+TEST(set_group_body_edits)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n) |> scale(scale: vec(50, 50, 50));\ng(n: 3);");
+    Graph inside;
+    Opened(g, "g", &inside);
+    CHECK(DeleteKeepingLinks(inside, {TypeId(inside, "scale")}));
+    std::string why;
+    CHECK(SetGroupBody(g, "g", inside, &why));
+    CHECK(SameDraw(Evaluate(Read("g = (n: 2) => grid(count_x: n);\ng(n: 3);"), TestCtx()), Evaluate(g, TestCtx())));
+
+    // a new Group Input wired in: a new parameter, and the calls get its input
+    Graph h = Read("g = (n: 2) => grid(count_x: n) |> rotate(rotation: vec(0, 0, 0));\ng(n: 3);");
+    Opened(h, "g", &inside);
+    const uint32_t k = AddNode(inside, "param", -300, 300);
+    inside.Find(k)->text = "k";
+    CHECK(Connect(inside, k, 0, TypeId(inside, "rotate"), "rotation.z", &why));
+    CHECK(SetGroupBody(h, "g", inside, &why));
+    const UserGroup* u = FindUserGroup(h, "g");
+    CHECK(u && u->def.Input("k") >= 0 && u->def.inputs[u->def.Input("k")].type == Type::Float);
+    CHECK(h.Find(TypeId(h, "g"))->In("k") != nullptr);
+}
+
+TEST(set_group_body_refusals)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n) |> scale(scale: vec(50, 50, 50));\ng(n: 3);");
+    const std::string before = Serialize(g);
+    std::string why;
+    Graph inside;
+    Opened(g, "g", &inside);
+    Graph noOutput = inside;
+    CHECK(RemoveNode(noOutput, TypeId(noOutput, "output")));
+    CHECK(!SetGroupBody(g, "g", noOutput, &why) && !why.empty());
+    Graph withValue = inside;
+    AddNode(withValue, "expr", 0, 300);
+    why.clear();
+    CHECK(!SetGroupBody(g, "g", withValue, &why) && !why.empty());
+    Graph unknown = inside;
+    unknown.Find(TypeId(unknown, "grid"))->In("count_y")->expr = "zz";
+    why.clear();
+    CHECK(!SetGroupBody(g, "g", unknown, &why) && !why.empty());
+    why.clear();
+    CHECK(!SetGroupBody(g, "grid", inside, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+}
+
+TEST(set_group_body_drops_gone_param)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n);\nh = () => g(n: 4);\nmerge(g(n: i1), h());");
+    Graph inside;
+    Opened(g, "g", &inside);
+    std::string why;
+    CHECK(SetConstText(inside, TypeId(inside, "grid"), "count_x", "3", &why));
+    CHECK(SetGroupBody(g, "g", inside, &why));
+    const UserGroup* u = FindUserGroup(g, "g");
+    CHECK(u && u->def.Input("n") < 0);
+    for (const Node& n : g.nodes)
+        if (n.type == "g") CHECK(!n.In("n"));
+    const UserGroup* h = FindUserGroup(g, "h");
+    CHECK(h && h->body);
+    if (h && h->body)
+        for (const Node& n : h->body->nodes)
+            if (n.type == "g") CHECK(!n.In("n"));
+    CHECK(RoundTrips(g));
+}
+
+TEST(set_group_body_structural_param)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n);\ng(n: 3);");
+    Graph inside;
+    Opened(g, "g", &inside);
+    const uint32_t rows = AddNode(inside, "param", -300, 300);
+    inside.Find(rows)->text = "rows";
+    std::string why;
+    CHECK(Connect(inside, rows, 0, TypeId(inside, "grid"), "count_y", &why));
+    CHECK(SetGroupBody(g, "g", inside, &why));
+    const UserGroup* u = FindUserGroup(g, "g");
+    CHECK(u && u->def.Input("rows") >= 0 && u->def.inputs[u->def.Input("rows")].structural);
+
+    // a parameter that becomes structural while a call gives it a field: refused
+    Graph f = Read("g = (n: 2) => points(3) |> @{ @x = n };\ngrid(count_x: 2) |> map(g(n: @index));");
+    const std::string before = Serialize(f);
+    Opened(f, "g", &inside);
+    uint32_t param = 0;
+    for (const Node& n : inside.nodes)
+        if (n.type == "param" && n.text == "n") param = n.id;
+    CHECK(Connect(inside, param, 0, TypeId(inside, "points"), "count", &why));
+    why.clear();
+    CHECK(!SetGroupBody(f, "g", inside, &why) && why.find("cannot vary per element") != std::string::npos);
+    CHECK(Serialize(f) == before);
+}
+
+TEST(open_group_formula_reads_param)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n);\ng(n: 3);");
+    Graph inside;
+    Opened(g, "g", &inside);
+    std::string why;
+    CHECK(SetConstText(inside, TypeId(inside, "grid"), "count_x", "n * 2", &why));
+    CHECK(SetGroupBody(g, "g", inside, &why));
+    CHECK(Evaluate(g, TestCtx()).elements.size() == 30);
+}

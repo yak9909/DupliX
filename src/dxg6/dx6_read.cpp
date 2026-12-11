@@ -1008,8 +1008,10 @@ bool CheckFormulaNames(const Graph& g, const Expr& e, const std::vector<std::str
             return true;
         }
         bool value = false;
+        // outside a group's body: the value statements; an opened body's Group Input nodes name its parameters (F3a)
         if (!params)
-            for (const Node& x : g.nodes) value = value || (x.type == "expr" && x.text.substr(0, x.text.find(' ')) == n);
+            for (const Node& x : g.nodes)
+                value = value || (x.type == "expr" && x.text.substr(0, x.text.find(' ')) == n) || (x.type == "param" && x.text == n);
         if (!value && !IsBuiltinValue(n)) return no("知らない名前: " + n);
         return true;
     }
