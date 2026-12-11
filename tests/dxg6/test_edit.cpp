@@ -1,6 +1,7 @@
 // Plan F1: the editor's operations on the new core (src/dxg6/edit.h).
 #include <cmath>
 #include <cstdio>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
@@ -767,4 +768,171 @@ TEST(paste_into_container)
     const auto ids = PasteNodes(g, CopyNodes(g, {rotate}), 0, 300, &why);
     CHECK(ids.size() == 1);
     if (ids.size() == 1) CHECK(g.Find(ids[0])->owner == 0);
+}
+
+// ---- Task 6: apply code, presets, scripts ----
+
+namespace {
+
+EvalContext CtxWith(const std::vector<MacroWrite>& writes)
+{
+    EvalContext ctx = TestCtx();
+    auto values = std::make_shared<std::vector<MacroWrite>>(writes);
+    ctx.macro = [values](int k, double) {
+        double v = MacroDefault(k);
+        for (const MacroWrite& w : *values)
+            if (w.kind == MacroKind::Float && w.k == k) v = w.value;
+        return v;
+    };
+    ctx.intMacro = [values](int k, double) {
+        int64_t v = IntMacroDefault(k);
+        for (const MacroWrite& w : *values)
+            if (w.kind == MacroKind::Int && w.k == k) v = (int64_t)w.value;
+        return v;
+    };
+    ctx.macro3 = [values](int k, double) {
+        Vec3 v = Float3MacroDefault(k);
+        for (const MacroWrite& w : *values)
+            if (w.kind == MacroKind::Float3 && w.k == k) v = w.value3;
+        return v;
+    };
+    return ctx;
+}
+
+}  // namespace
+
+TEST(default_preset_draws_25_copies_at_100_percent)
+{
+    const Preset p = DefaultPreset();
+    const auto r = Evaluate(p.graph, CtxWith(p.macros));
+    CHECK(r.elements.size() == 25 && r.warnings.empty());
+    if (r.elements.size() == 25) {
+        CHECK(std::abs(r.elements[0].pos[0] + 200) < 1e-9);
+        CHECK(std::abs(r.elements[24].pos[1] - 200) < 1e-9);
+        CHECK(std::abs(r.elements[1].pos[0] - r.elements[0].pos[0] - 100) < 1e-9);
+        CHECK(r.elements[7].scale[0] == 1 && r.elements[7].scale[1] == 1 && r.elements[7].scale[2] == 1);
+    }
+    CHECK(MacroLabel(p.graph, true, 0) == "Count");
+    CHECK(MacroLabel(p.graph, false, 1) == "Spacing");
+    CHECK(MacroLabel(p.graph, false, 2) == "Scale");
+    CHECK(p.graph.intMacros[0].sliderMin == 1 && p.graph.intMacros[0].sliderMax == 50);
+    CHECK(p.graph.macros[1].sliderMin == 0 && p.graph.macros[1].sliderMax == 400);
+    CHECK(p.graph.macros[2].sliderMin == 0 && p.graph.macros[2].sliderMax == 200);
+    CHECK(UsedIntMacros(p.graph) == 1u && UsedMacros(p.graph) == 6u);
+    for (const MacroWrite& w : p.macros)
+        CHECK(w.value == (w.kind == MacroKind::Int ? (double)IntMacroDefault(w.k) : MacroDefault(w.k)));
+    const Preset c = CirclePreset();
+    CHECK(Evaluate(c.graph, CtxWith(c.macros)).elements.size() == 12);
+    CHECK(Presets().size() == 2);
+}
+
+TEST(apply_code_failure_leaves_graph)
+{
+    Graph g = DefaultPreset().graph;
+    g.revision = 7;
+    const std::string before = Serialize(g);
+    std::vector<Diag> errors, notes;
+    CHECK(!ApplyCode(g, "grid(count_x: ;", &errors, &notes));
+    CHECK(!errors.empty());
+    CHECK(Serialize(g) == before);
+}
+
+TEST(apply_code_keeps_revision_and_wires_expr_macros)
+{
+    Graph g = DefaultPreset().graph;
+    g.revision = 7;
+    std::vector<Diag> errors, notes;
+    CHECK(ApplyCode(g, "a = m3 * 2;\npoints(1) |> @{ @x = a };", &errors, &notes));
+    CHECK(g.revision == 7);
+    const uint32_t e = FindType(g, "expr");
+    const InputSlot* m3 = e ? g.Find(e)->In("m3") : nullptr;
+    CHECK(m3 && m3->link.from && g.Find(m3->link.from)->type == "macro");
+    CHECK(GraphToCode(g).find("a = m3 * 2;") != std::string::npos);
+}
+
+TEST(script_writes_only_the_addressed_macro_family)
+{
+    Graph g;
+    CHECK(AddNodeAt(g, "move", 0, 0) != 0);
+    for (int k = 0; k < kNumMacros; ++k) g.macros[k] = {"Float " + std::to_string(k), -20.0 - k, 30.0 + k};
+    for (int k = 0; k < kNumIntMacros; ++k) g.intMacros[k] = {"Int " + std::to_string(k), 1.0 + k, 12.0 + k};
+    std::vector<MacroWrite> writes;
+    CHECK(RunScript(g, "value m1 18\nvalue i1 7\nset move position.x 80\nexpose move position\nvalue f3m2 50.5 -60.5 70",
+                    &writes, nullptr));
+    CHECK(writes.size() == 4);
+    if (writes.size() != 4) return;
+    CHECK(writes[0].kind == MacroKind::Float && writes[0].k == 0 && writes[0].value == 18);
+    CHECK(writes[1].kind == MacroKind::Int && writes[1].k == 0 && writes[1].value == 7);
+    CHECK(writes[2].kind == MacroKind::Float3 && writes[2].k == 0 && writes[2].value3.x == 80);
+    CHECK(writes[3].kind == MacroKind::Float3 && writes[3].k == 1);
+    CHECK(writes[3].value3.x == 50.5 && writes[3].value3.y == -60.5 && writes[3].value3.z == 70);
+    bool same = true;
+    for (int k = 0; k < kNumMacros; ++k)
+        same = same && g.macros[k].name == "Float " + std::to_string(k) && g.macros[k].sliderMin == -20.0 - k;
+    for (int k = 0; k < kNumIntMacros; ++k)
+        same = same && g.intMacros[k].name == "Int " + std::to_string(k) && g.intMacros[k].sliderMin == 1.0 + k;
+    CHECK(same);
+    CHECK(!RunScript(g, "value f3m1 10", &writes, nullptr) && writes.size() == 4);
+}
+
+TEST(script_edits_macro3_without_value_writes)
+{
+    Graph g;
+    const uint32_t move = AddNodeAt(g, "move", 0, 0);
+    std::vector<MacroWrite> writes;
+    CHECK(RunScript(g, "link move position f3m8", &writes, nullptr));
+    CHECK(RunScript(g, "name f3m8 Wide spacing", &writes, nullptr));
+    CHECK(RunScript(g, "range f3m8 -12.5 42.5", &writes, nullptr));
+    CHECK(!RunScript(g, "range f3m8 42.5 -12.5", &writes, nullptr));
+    CHECK(writes.empty());
+    const Node* m = g.Find(g.Find(move)->In("position")->link.from);
+    CHECK(m && m->type == "f3_macro" && m->setting == 8);
+    const MacroSetting& f3 = g.float3Macros[7];
+    CHECK(f3.name == "Wide spacing" && f3.sliderMin == -12.5 && f3.sliderMax == 42.5);
+}
+
+TEST(script_code_block)
+{
+    Graph g = DefaultPreset().graph;
+    std::vector<MacroWrite> w;
+    std::string err;
+    CHECK(RunScript(g, "code\ncircle(count: 6, radius: 80)\n  |> @{ @scale = @scale * 0.5 };\nend\n", &w, &err));
+    if (!err.empty()) std::printf("  %s\n", err.c_str());
+    CHECK(Evaluate(g, TestCtx()).elements.size() == 6);
+    // nodes by alias, id or a type there is one of
+    Graph h;
+    CHECK(RunScript(h, "clear\nadd circle 40 60 as c\nadd modify 200 60 as m\nadd output 360 60 as o\nwire c m\nwire m o\n"
+                       "set c count 6\nexpose c radius\nset m rotation.z 45\nset m opacity -50\n",
+                    &w, &err));
+    if (!err.empty()) std::printf("  %s\n", err.c_str());
+    const auto r = Evaluate(h, CtxWith(w));
+    CHECK(r.elements.size() == 6);
+    if (r.elements.size() == 6) CHECK(std::abs(r.elements[0].opacity - 0.5) < 1e-12);
+    Graph d = DefaultPreset().graph;
+    w.clear();
+    CHECK(RunScript(d, "add grid 0 0 as g2\nremove g2\nset grid spacing_x 80\nexpose grid spacing_x\n", &w, &err));
+    if (!err.empty()) std::printf("  %s\n", err.c_str());
+    CHECK(w.size() == 1 && w[0].kind == MacroKind::Float && w[0].k == 0 && w[0].value == 80);
+    const auto copies = Evaluate(d, CtxWith(w)).elements;
+    CHECK(copies.size() == 25);
+    if (copies.size() == 25) CHECK(std::abs(copies[1].pos[0] - copies[0].pos[0] - 80) < 1e-9);
+}
+
+TEST(script_new_commands)
+{
+    Graph g;
+    std::string err;
+    std::vector<MacroWrite> w;
+    CHECK(RunScript(g, "preset Grid\nadd math 0 0 as m\nop m sin\nadd expr 0 100 as e\nformula e v = (x: @index * 2, y: 3)\n",
+                    &w, &err));
+    if (!err.empty()) std::printf("  %s\n", err.c_str());
+    const Node* m = g.Find(FindType(g, "math"));
+    const Node* e = g.Find(FindType(g, "expr"));
+    CHECK(m && m->text == "sin");
+    CHECK(e && OutputsOf(g, *e).size() == 2);
+    CHECK(w.size() == 3);  // the preset's macro values
+    CHECK(RunScript(g, "connectexpr grid spacing_x\n", &w, &err));
+    const InputSlot* sx = g.Find(FindType(g, "grid"))->In("spacing_x");
+    CHECK(sx && sx->link.from && g.Find(sx->link.from)->type == "expr");
+    CHECK(!RunScript(g, "set nothing count 3\n", &w, &err) && err.find("line 1") != std::string::npos);
 }

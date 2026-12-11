@@ -2,6 +2,7 @@
 // Set Block bodies: nodes are ids in containers, inputs may hold formulas).
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <functional>
 #include <map>
 #include <memory>
@@ -922,6 +923,20 @@ void FormulaNames(const std::string& text, bool statement, std::vector<std::stri
     }
 }
 
+// a Set Attributes' lines "@name = formula" (its text: design 03)
+void SetLineNames(const Node& n, std::vector<std::string>* names, std::vector<int>* layers)
+{
+    const NodeDef* d = FindDef(n.type);
+    if (!d || d->text != "sets") return;
+    for (size_t at = 0; at < n.text.size();) {
+        const size_t end = std::min(n.text.find('\n', at), n.text.size());
+        const std::string line = n.text.substr(at, end - at);
+        at = end + 1;
+        const size_t eq = line.find(" = ");
+        if (eq != std::string::npos) FormulaNames(line.substr(eq + 3), false, names, layers);
+    }
+}
+
 // the Macro node of macro k+1 in the container (owner, lane), else a new one near (x, y)
 uint32_t MacroNodeFor(Graph& g, MacroKind kind, int k, uint32_t owner, int lane, double x, double y)
 {
@@ -992,6 +1007,11 @@ uint32_t UsedMacrosK(const Graph& g, MacroKind kind)
             FormulaNames(n.text, true, &names, nullptr);
             read(names, &n);  // a macro with an input of its own counts by that input's wire
         }
+        {
+            std::vector<std::string> names;
+            SetLineNames(n, &names, nullptr);
+            read(names, nullptr);
+        }
         for (const InputSlot& s : n.inputs) {
             for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {
                 const Node* f = l.from ? g.Find(l.from) : nullptr;
@@ -1043,6 +1063,7 @@ uint32_t UsedLayers(const Graph& g)
         std::vector<std::string> names;
         std::vector<int> layers;
         if (n.type == "expr") FormulaNames(n.text, true, &names, &layers);
+        SetLineNames(n, &names, &layers);
         for (const InputSlot& s : n.inputs)
             if (!s.link.from) FormulaNames(s.expr, false, &names, &layers);
         add(layers);
@@ -1298,6 +1319,214 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
     }
     DropDeadViewParts(g);
     return ids;
+}
+
+}  // namespace dx5
+
+namespace dx5 {
+
+bool ApplyCode(Graph& g, const std::string& code, std::vector<Diag>* errors, std::vector<Diag>* notes)
+{
+    Graph out;
+    if (!CodeToGraph(code, g, &out, errors, notes)) return false;
+    WireAllExprMacros(out);
+    out.revision = g.revision;
+    g = std::move(out);
+    return true;
+}
+
+namespace {
+
+Preset FromCode(const char* code)
+{
+    Preset p;
+    std::vector<Diag> e, n;
+    CodeToGraph(code, Graph(), &p.graph, &e, &n);
+    WireAllExprMacros(p.graph);
+    return p;
+}
+
+}  // namespace
+
+Preset DefaultPreset()
+{
+    // each copy's size by Macro 3 in percent: a Set Attributes, not the Scale unit (it widens the positions too, and a
+    // preset is not nested in a map: design 08)
+    Preset p = FromCode("grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)\n  |> @{ @scale = @scale * (m3 / 100) };\n");
+    p.graph.intMacros[0] = {"Count", 1, 50};
+    p.graph.macros[1] = {"Spacing", 0, 400};
+    p.graph.macros[2] = {"Scale", 0, 200};
+    p.macros = {{MacroKind::Int, 0, (double)IntMacroDefault(0)}, {MacroKind::Float, 1, MacroDefault(1)},
+                {MacroKind::Float, 2, MacroDefault(2)}};
+    return p;
+}
+
+Preset CirclePreset()
+{
+    Preset p = FromCode("circle(count: i1, radius: m2)\n  |> @{ @scale = @scale * (m3 / 100) };\n");
+    p.graph.intMacros[0] = {"Count", 1, 100};
+    p.graph.macros[1] = {"Radius", 0, 1000};
+    p.graph.macros[2] = {"Scale", 0, 200};
+    p.macros = {{MacroKind::Int, 0, 12}, {MacroKind::Float, 1, 300}, {MacroKind::Float, 2, 100}};
+    return p;
+}
+
+const std::vector<PresetInfo>& Presets()
+{
+    static const std::vector<PresetInfo> list = {{"Grid", DefaultPreset}, {"Circle", CirclePreset}};
+    return list;
+}
+
+namespace {
+
+bool ScriptNum(const std::string& s, double* v)
+{
+    char* end = nullptr;
+    *v = std::strtod(s.c_str(), &end);
+    return !s.empty() && end == s.c_str() + s.size() && std::isfinite(*v);
+}
+
+}  // namespace
+
+bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error)
+{
+    std::map<std::string, uint32_t> alias;
+    size_t pos = 0;
+    int lineNo = 0;
+    std::string code;
+    bool inCode = false;
+    while (pos < script.size()) {
+        size_t e = script.find('\n', pos);
+        if (e == std::string::npos) e = script.size();
+        std::string line = script.substr(pos, e - pos);
+        pos = e + 1;
+        lineNo++;
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        auto fail = [&](const std::string& why) {
+            if (error) *error = "script line " + std::to_string(lineNo) + ": " + why + " (" + line + ")";
+            return false;
+        };
+        if (inCode) {
+            if (line == "end") {
+                std::vector<Diag> errs, notes;
+                inCode = false;
+                if (!ApplyCode(g, code, &errs, &notes))
+                    return fail("code: line " + std::to_string(errs.empty() ? 0 : errs[0].pos.line) + ": " +
+                                (errs.empty() ? "?" : errs[0].msg));
+                code.clear();
+            } else {
+                code += line + "\n";
+            }
+            continue;
+        }
+        if (const size_t hash = line.find('#'); hash != std::string::npos) line.resize(hash);
+        std::vector<std::string> t;
+        for (size_t i = 0; i < line.size();) {
+            while (i < line.size() && line[i] == ' ') i++;
+            if (i >= line.size()) break;
+            size_t j = i;
+            while (j < line.size() && line[j] != ' ') j++;
+            t.push_back(line.substr(i, j - i));
+            i = j;
+        }
+        if (t.empty()) continue;
+        auto node = [&](const std::string& s, uint32_t* id) {
+            if (auto it = alias.find(s); it != alias.end()) return *id = it->second, g.Find(*id) != nullptr;
+            double v = 0;
+            if (ScriptNum(s, &v) && v >= 1) return *id = (uint32_t)v, g.Find(*id) != nullptr;
+            uint32_t found = 0;
+            int count = 0;
+            for (const Node& n : g.nodes)
+                if (n.type == s) found = n.id, count++;
+            return *id = found, count == 1;
+        };
+        auto tail = [&](size_t from) {
+            std::string s;
+            for (size_t i = from; i < t.size(); i++) s += (i > from ? " " : "") + t[i];
+            return s;
+        };
+        const std::string& c = t[0];
+        uint32_t a = 0, b = 0;
+        double x = 0, y = 0;
+        MacroKind kind;
+        int k = 0;
+        std::string why;
+        if (c == "code") {
+            inCode = true;
+        } else if (c == "clear") {
+            const uint32_t rev = g.revision;
+            g = Graph();
+            g.revision = rev;
+        } else if (c == "preset" && t.size() >= 2) {
+            bool found = false;
+            for (const PresetInfo& pi : Presets())
+                if (t[1] == pi.name) {
+                    const uint32_t rev = g.revision;
+                    Preset p = pi.make();
+                    g = p.graph;
+                    g.revision = rev;
+                    if (writes) writes->insert(writes->end(), p.macros.begin(), p.macros.end());
+                    found = true;
+                }
+            if (!found) return fail("no such preset");
+        } else if (c == "add" && t.size() >= 4) {
+            if (!ScriptNum(t[2], &x) || !ScriptNum(t[3], &y)) return fail("bad add");
+            const uint32_t id = AddNodeAt(g, t[1], x, y);
+            if (!id) return fail("cannot add");
+            if (t.size() >= 6 && t[4] == "as") alias[t[5]] = id;
+        } else if (c == "remove" && t.size() >= 2) {
+            if (!node(t[1], &a) || !RemoveNode(g, a)) return fail("bad remove");
+        } else if (c == "move" && t.size() >= 4) {
+            if (!node(t[1], &a) || !ScriptNum(t[2], &x) || !ScriptNum(t[3], &y) || !MoveNode(g, a, x, y)) return fail("bad move");
+        } else if (c == "wire" && t.size() >= 3) {
+            if (!node(t[1], &a) || !node(t[2], &b)) return fail("bad wire");
+            if (!Connect(g, a, 0, b, "geometry", &why)) return fail("cannot wire: " + why);
+        } else if (c == "unwire" && t.size() >= 2) {
+            if (!node(t[1], &a)) return fail("bad unwire");
+            Disconnect(g, a, "geometry");
+        } else if (c == "set" && t.size() >= 4) {
+            if (!node(t[1], &a) || !ScriptNum(t[3], &x) || !SetConst(g, a, t[2], x)) return fail("bad set");
+        } else if (c == "op" && t.size() >= 3) {
+            if (!node(t[1], &a) || !SetMathOp(g, a, t[2], &why)) return fail("bad op: " + why);
+        } else if (c == "formula" && t.size() >= 3) {
+            if (!node(t[1], &a) || !SetFormula(g, a, tail(2), &why)) return fail("bad formula: " + why);
+        } else if (c == "connectexpr" && t.size() >= 3) {
+            if (!node(t[1], &a) || !ConnectExpression(g, a, t[2])) return fail("bad connectexpr");
+        } else if (c == "expr" && t.size() >= 4) {
+            if (!node(t[1], &a) || !SetConstText(g, a, t[2], tail(3), &why)) return fail("bad expr: " + why);
+        } else if (c == "link" && t.size() >= 4) {
+            if (!node(t[1], &a) || !MacroName(t[3], &kind, &k) || !LinkMacroK(g, a, t[2], kind, k)) return fail("bad link");
+        } else if (c == "unlink" && t.size() >= 3) {
+            if (!node(t[1], &a) || !Disconnect(g, a, t[2])) return fail("bad unlink");
+        } else if (c == "expose" && t.size() >= 3) {
+            MacroWrite w;
+            if (!node(t[1], &a) || !Expose(g, a, t[2], &w)) return fail("cannot expose");
+            if (writes) writes->push_back(w);
+        } else if (c == "name" && t.size() >= 2) {
+            if (!MacroName(t[1], &kind, &k) || !RenameMacroK(g, kind, k, tail(2))) return fail("bad name");
+        } else if (c == "range" && t.size() >= 4) {
+            if (!MacroName(t[1], &kind, &k) || !ScriptNum(t[2], &x) || !ScriptNum(t[3], &y) || !SetMacroRangeK(g, kind, k, x, y))
+                return fail("bad range");
+        } else if (c == "value" && t.size() >= 3) {
+            if (!MacroName(t[1], &kind, &k) || !ScriptNum(t[2], &x)) return fail("bad value");
+            MacroWrite w{kind, k};
+            if (IsMacro3(kind)) {
+                double z = 0;
+                if (t.size() != 5 || !ScriptNum(t[3], &y) || !ScriptNum(t[4], &z)) return fail("bad value: expected X Y Z");
+                w.value3 = {x, y, z};
+            } else {
+                w.value = x;
+            }
+            if (writes) writes->push_back(w);
+        } else {
+            return fail("unknown command");
+        }
+    }
+    if (inCode) {
+        if (error) *error = "code without end";
+        return false;
+    }
+    return true;
 }
 
 }  // namespace dx5

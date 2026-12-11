@@ -135,4 +135,35 @@ double MacroDefault(int k);
 int64_t IntMacroDefault(int k);
 Vec3 Float3MacroDefault(int k);
 
+// ---- the code view, presets, scripts ----
+// The code view's Apply: the graph read from `code` (ids and positions kept from `g` where they match), the
+// Expressions' macros wired (WireAllExprMacros), the revision kept. On failure `g` is untouched.
+bool ApplyCode(Graph& g, const std::string& code, std::vector<Diag>* errors, std::vector<Diag>* notes);
+
+struct Preset {
+    Graph graph;
+    std::vector<MacroWrite> macros;  // the macro values that go with it
+};
+// The graph a new instance starts with (design 07): a 5 x 5 grid; Count (Int Macro 1), Spacing (Macro 2), Scale
+// (Macro 3, a percent of each copy's size). Its macro values are the effect's defaults, so it draws as it is.
+Preset DefaultPreset();
+Preset CirclePreset();
+struct PresetInfo {
+    const char* name;
+    Preset (*make)();
+};
+const std::vector<PresetInfo>& Presets();
+
+// ---- scripts (tests, and the editor's test hook) ----
+// One command per line:
+//   clear | preset <name> | add <type> <x> <y> [as <alias>] | remove <n> | move <n> <x> <y>
+//   wire <from> <to> | unwire <to> | set <n> <input> <value> | expr <n> <input> <formula> | op <n> <operator>
+//   formula <n> <name = formula> | connectexpr <n> <input>
+//   link <n> <input> <macro> | unlink <n> <input> | expose <n> <input>
+//   name <macro> <name> | range <macro> <lo> <hi> | value m<k>|i<k> <v> | value f3m<k> <x> <y> <z>
+//   code ... end (the lines between applied as code)
+// <macro> is m<k>, i<k>, or f3m<k>. <n> is an alias, a node id, or a node type the graph has one of. '#' starts a
+// comment. `value` and `expose` add to `writes`; nothing else writes a macro's value.
+bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error);
+
 }  // namespace dx5
