@@ -164,6 +164,15 @@ bool IsBuiltinValue(const std::string& n)
     return n == "time" || n == "random_seed" || n == "origin" || n == "true" || n == "false" || n == "layer" || MacroName(n);
 }
 
+}  // namespace
+
+bool IsReservedName(const std::string& n)
+{
+    return FindDef(n) || IsBuiltinValue(n) || IsExprFunction(n) || n == "leaves" || n == "seed" || n == "geometry";
+}
+
+namespace {
+
 const Expr* Upstream(const Expr& e)
 {
     if ((e.kind == Expr::Call || e.kind == Expr::SetBlock) && !e.named.empty() && e.named[0].first == "|>")
@@ -693,8 +702,7 @@ bool Reader::CheckStatements(const Program& prog)
             Fail(st.pos, "名前が重なっている: " + st.name);
             continue;
         }
-        if (FindDef(st.name) || IsBuiltinValue(st.name) || IsExprFunction(st.name) || st.name == "leaves" ||
-            st.name == "seed" || st.name == "geometry") {
+        if (IsReservedName(st.name)) {
             Fail(st.pos, "組み込みと同じ名前: " + st.name);
             continue;
         }

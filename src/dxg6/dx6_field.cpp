@@ -464,7 +464,10 @@ Column Evaluator::EvalField(const Node& owner, const InputSlot& in, const Geomet
     } else if (!in.expr.empty()) {
         const Expr* e = Parsed(in.expr);
         if (!e) return One(in.value);
+        const Node* saved = inputFormulaOf_;
+        inputFormulaOf_ = &owner;
         source = EvalExpr(*e, owner, ctx, scope);
+        inputFormulaOf_ = saved;
     } else {
         return One(in.value);
     }
@@ -616,7 +619,7 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
         if (n == "true" || n == "false") return One(Value::B(n == "true"));
         // 0. an Expression node's own input (its unknown names and macros: design 05, plan F1); before the rest, so a
         // macro's input the user rewired reads its wire
-        if (owner.type == "expr")
+        if (owner.type == "expr" && inputFormulaOf_ != &owner)
             if (const InputSlot* s = owner.In(n)) return EvalField(owner, *s, ctx, scope);
         // 1. a group's parameter (inside its body)
         if (outer_ && outerNode_) {

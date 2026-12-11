@@ -936,3 +936,105 @@ TEST(script_new_commands)
     CHECK(sx && sx->link.from && g.Find(sx->link.from)->type == "expr");
     CHECK(!RunScript(g, "set nothing count 3\n", &w, &err) && err.find("line 1") != std::string::npos);
 }
+
+// ---- plan F1 final review ----
+
+// C1: a formula typed into an Expression's own input reads the names as the code does (not the node's inputs)
+TEST(final_expr_input_formula_reads_global_names)
+{
+    uint32_t e = 0;
+    Graph g = WithValue(&e);
+    std::string why;
+    CHECK(SetFormula(g, e, "a = m3 * 2", &why));
+    CHECK(Disconnect(g, e, "m3"));
+    CHECK(SetConstText(g, e, "m3", "m3 + 1", &why));
+    EvalContext ctx = TestCtx();
+    ctx.macro = [](int k, double) { return k == 2 ? 7.0 : 0.0; };
+    CHECK(FirstX(g, ctx) == 16);  // the input is the macro m3 (7) + 1, times 2
+}
+
+// I1: a statement's name is no other statement's and no built-in name
+TEST(final_formula_name_taken_refused)
+{
+    Graph g = Read("a = 1;\nb = 2;\npoints(1) |> @{ @x = a + b };");
+    uint32_t b = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == "expr" && n.text.rfind("b =", 0) == 0) b = n.id;
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!SetFormula(g, b, "a = @index", &why) && !why.empty());
+    CHECK(!SetFormula(g, b, "m3 = 5", &why));
+    CHECK(!SetFormula(g, b, "time = 5", &why));
+    CHECK(!SetFormula(g, b, "sin = 5", &why));
+    CHECK(Serialize(g) == before);
+    CHECK(SetFormula(g, b, "b = 3", &why));
+}
+
+// I2: a field reaching a single value by a statement's name (an input's formula, another Expression's formula)
+TEST(final_field_refused_through_names)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t a = AddNodeAt(g, "expr", 0, 0);
+    std::string why;
+    CHECK(SetFormula(g, a, "a = 1", &why));
+    CHECK(SetConstText(g, grid, "count_x", "a", &why));
+    const std::string before = Serialize(g);
+    CHECK(!SetFormula(g, a, "a = @index", &why) && why.find("cannot vary per element") != std::string::npos);
+    CHECK(Serialize(g) == before);
+    const uint32_t b = AddNodeAt(g, "expr", 0, 100);
+    CHECK(SetFormula(g, b, "b = a * 2", &why));
+    CHECK(Connect(g, b, 0, grid, "count_y", &why));
+    CHECK(SetConst(g, grid, "count_x", 3));
+    CHECK(!SetFormula(g, a, "a = @index", &why) && why.find("cannot vary per element") != std::string::npos);
+}
+
+// I3: p.y is a field when p's output y is
+TEST(final_member_reads_its_own_output)
+{
+    uint32_t grid = 0;
+    Graph g = GridGraph(&grid);
+    const uint32_t p = AddNodeAt(g, "expr", 0, 0);
+    std::string why;
+    CHECK(SetFormula(g, p, "p = (x: 1, y: @index)", &why));
+    CHECK(!SetConstText(g, grid, "count_x", "p.y", &why));
+    CHECK(SetConstText(g, grid, "count_x", "p.x", &why));
+}
+
+// I4: an Expression made for an input inside a map is written in the code and reads back
+TEST(final_connect_expression_inside_map_round_trips)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> map(rotate(rotation: vec(0, 0, 30)));");
+    const uint32_t rotate = FindType(g, "rotate");
+    CHECK(ConnectExpression(g, rotate, "rotation"));
+    Graph back;
+    std::vector<Diag> errors, notes;
+    const std::string code = GraphToCode(g);
+    CHECK(CodeToGraph(code, Graph(), &back, &errors, &notes));
+    if (!errors.empty()) std::printf("  %s\n%s\n", errors[0].msg.c_str(), code.c_str());
+}
+
+// I5: removing a container removes what it holds
+TEST(final_remove_container_removes_inside)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> map(rotate(rotation: vec(0, 0, m4)));");
+    const uint32_t map = FindType(g, "map");
+    CHECK(RemoveNode(g, map));
+    for (const Node& n : g.nodes) CHECK(n.owner != map);
+    CHECK(UsedMacros(g) == 0u);
+}
+
+// I6: an Expression's macro takes no Macro node of another lane
+TEST(final_expr_macro_stays_in_its_lane)
+{
+    Graph g = Read("merge(points(1), points(2));");
+    const uint32_t merge = FindType(g, "merge");
+    const uint32_t e = AddNodeAt(g, "expr", 0, 0);
+    g.Find(e)->owner = merge, g.Find(e)->lane = 0;
+    const uint32_t other = PlaceMacroNode(g, false, 2, 0, 10);
+    g.Find(other)->owner = merge, g.Find(other)->lane = 1;
+    std::string why;
+    CHECK(SetFormula(g, e, "a = m3", &why));
+    const InputSlot* m3 = g.Find(e)->In("m3");
+    CHECK(m3 && m3->link.from && m3->link.from != other);
+}

@@ -173,6 +173,9 @@ private:
     bool valuesRead_ = false;
     std::vector<uint32_t> stack_;  // to stop at a loop
     std::vector<std::string> nameStack_;
+    // the node whose input's own formula is being evaluated: its names are the code's, not the node's inputs (an
+    // Expression's input `m3` with the formula `m3 + 1` reads the macro: plan F1 final review C1)
+    const Node* inputFormulaOf_ = nullptr;
     Evaluator* outer_ = nullptr;   // a group's body: the evaluator of the graph the call is in
     const Node* outerNode_ = nullptr;
     uint64_t exec_ = 0;            // the last execution number given (NextExec)

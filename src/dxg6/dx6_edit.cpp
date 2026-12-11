@@ -73,7 +73,9 @@ uint32_t FindOrphanMacroNode(const Graph& g, const Node& expr, MacroKind kind, i
     uint32_t nearest = 0;
     double nearestDistance = 0;
     for (const Node& n : g.nodes) {
-        if (n.type != type || n.setting != k + 1 || connected.count(n.id) || n.owner != expr.owner) continue;
+        if (n.type != type || n.setting != k + 1 || connected.count(n.id) || n.owner != expr.owner ||
+            n.lane != expr.lane)
+            continue;
         const double distance = std::hypot(n.x - expr.x, n.y - expr.y);
         if (!nearest || distance < nearestDistance) nearest = n.id, nearestDistance = distance;
     }
@@ -162,6 +164,15 @@ bool FormulaIsField(const Graph& g, const Node* self, const Expr& e, int depth)
         const Node* v = ExprNamed(g, e.text);
         return v && v != self && IsFieldValue(g, *v, 0, depth + 1);
     }
+    case Expr::Member:
+        // p.y of a statement p = (x: ..., y: ...): its output y
+        if (e.args[0]->kind == Expr::Name && !(self && self->In(e.args[0]->text)))
+            if (const Node* v = ExprNamed(g, e.args[0]->text); v && v != self) {
+                const std::vector<OutputDef> outs = OutputsOf(g, *v);
+                for (int k = 0; k < (int)outs.size(); k++)
+                    if (outs[k].name == e.text) return IsFieldValue(g, *v, k, depth + 1);
+            }
+        break;
     case Expr::Call:
         if (e.text == "random" || e.text == "rank" || e.text == "accumulate" || e.text == "index_table" ||
             e.text == "weighted_random")
@@ -223,6 +234,24 @@ bool Propagates(const Graph& g, const Node& n, const std::string& input)
 
 bool RequiresSingleValue(const InputDef* d) { return d && (d->structural || !d->field); }
 
+// does the formula read the name (as a name, or its member p.y)?
+bool ReadsName(const Expr& e, const std::string& name)
+{
+    if (e.kind == Expr::Name && e.text == name) return true;
+    for (const auto& a : e.args)
+        if (ReadsName(*a, name)) return true;
+    for (const auto& a : e.named)
+        if (ReadsName(*a.second, name)) return true;
+    return false;
+}
+
+bool FormulaReadsName(const std::string& text, const std::string& name)
+{
+    std::unique_ptr<Expr> e;
+    Diag d;
+    return ParseExpr(text, &e, &d) && ReadsName(*e, name);
+}
+
 // following the outputs that would become fields (also into vector components): the first input that takes single
 // values, as "grid.count_x cannot vary per element (through math)"; "" none. outputMap: a formula's outputs that stay.
 std::string DownstreamFieldRefusal(const Graph& g, const Node& through, const std::vector<int>* outputMap = nullptr)
@@ -248,6 +277,29 @@ std::string DownstreamFieldRefusal(const Graph& g, const Node& through, const st
                     return n.type + "." + s.name + suffix + " cannot vary per element (through " + through.type + ")";
                 }
                 if (Propagates(g, n, s.name) && seen.insert(n.id).second) pending.push_back(n.id);
+            }
+        }
+        // an Expression's value also goes by its name: into inputs' formulas and other Expressions' formulas
+        const Node* source = g.Find(from);
+        if (!source || source->type != "expr") continue;
+        const std::string name = ExprName(*source);
+        for (const Node& n : g.nodes) {
+            if (n.id == from) continue;
+            if (n.type == "expr") {
+                Program p;
+                Diag d;
+                bool reads = !n.In(name) && ParseProgram(n.text + ";", &p, &d) && p.stmts.size() == 1 &&
+                             p.stmts[0].value && ReadsName(*p.stmts[0].value, name);
+                for (const InputSlot& s : n.inputs) reads = reads || (!s.link.from && FormulaReadsName(s.expr, name));
+                if (reads && seen.insert(n.id).second) pending.push_back(n.id);
+                continue;
+            }
+            for (int k = 0; k < (int)n.inputs.size(); k++) {
+                const InputSlot& s = n.inputs[k];
+                if (s.link.from || s.expr.empty() || !FormulaReadsName(s.expr, name)) continue;
+                if (RequiresSingleValue(InputDefOf(g, n, s.name)))
+                    return n.type + "." + s.name + " cannot vary per element (through " + name + ")";
+                if (InputVisible(g, n, k) && Propagates(g, n, s.name) && seen.insert(n.id).second) pending.push_back(n.id);
             }
         }
     }
@@ -395,6 +447,9 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y, uint32
     if (!DefFor(g, type) && !FindMathOpByCodeName(type)) return 0;
     if (type == "output" && g.OutputNode()) return 0;
     if (owner && !g.Find(owner)) return 0;
+    // an Expression node is a value statement: its name is the whole code's, so it stays in the drawn body (the code
+    // has no statements inside a Map, Iterate or Merge: plan F1 final review I4)
+    if (type == "expr") owner = 0, lane = 0;
     MacroKind kind;
     uint32_t id = 0;
     if (MacroKindOfNode(type, &kind)) {
@@ -413,12 +468,20 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y, uint32
 bool RemoveNode(Graph& g, uint32_t id, bool tidyViewParts)
 {
     if (!g.Find(id)) return false;
-    g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& n) { return n.id == id; }), g.nodes.end());
+    // a container (Map, Iterate, Merge) takes what it holds with it
+    std::set<uint32_t> gone = {id};
+    for (bool again = true; again;) {
+        again = false;
+        for (const Node& n : g.nodes)
+            if (n.owner && gone.count(n.owner) && gone.insert(n.id).second) again = true;
+    }
+    g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& n) { return gone.count(n.id) > 0; }),
+                  g.nodes.end());
     for (Node& n : g.nodes)
         for (InputSlot& s : n.inputs) {
-            if (s.link.from == id) s.link = {};
+            if (gone.count(s.link.from)) s.link = {};
             for (Link& part : s.part)
-                if (part.from == id) part = {};
+                if (gone.count(part.from)) part = {};
         }
     if (tidyViewParts) DropDeadViewParts(g);
     return true;
@@ -631,11 +694,9 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
     std::string base = n->type + "_" + input;
     std::replace(base.begin(), base.end(), '.', '_');
     std::string name = base;
-    for (int k = 2; ExprNamed(g, name) || FindUserGroup(g, name) || FindDef(name); k++) name = base + "_" + std::to_string(k);
+    for (int k = 2; ExprNamed(g, name) || FindUserGroup(g, name) || IsReservedName(name); k++) name = base + "_" + std::to_string(k);
     const double x = n->x - kNodeColumnStep, y = n->y;
-    const uint32_t owner = n->owner;
-    const int lane = n->lane;
-    const uint32_t ex = AddNodeAt(g, "expr", x, y, owner, lane);
+    const uint32_t ex = AddNodeAt(g, "expr", x, y);  // in the drawn body (AddNodeAt)
     if (!ex) return false;
     g.Find(ex)->text = name + " = 0";
     if (part) {
@@ -766,8 +827,12 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::strin
         if (why) *why = "line " + std::to_string(s.error.pos.line) + " col " + std::to_string(s.error.pos.col) + ": " + s.error.msg;
         return false;
     }
-    if (FindUserGroup(g, s.name) || FindDef(s.name)) {
-        if (why) *why = "'" + s.name + "' is the name of a group or a node";
+    if (FindUserGroup(g, s.name) || IsReservedName(s.name)) {
+        if (why) *why = "'" + s.name + "' is the name of a group, a node or a built-in";
+        return false;
+    }
+    if (const Node* other = ExprNamed(g, s.name); other && other->id != exprNode) {
+        if (why) *why = "'" + s.name + "' is another statement's name";
         return false;
     }
     // inputs: kept by name (their wire and value), new ones unwired, the others go; a new macro's input comes wired
