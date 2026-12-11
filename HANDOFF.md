@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-11 深夜、計画 F1 と全体レビューの直しが完了。次は F2 の計画を書いて実行）
+# 引き継ぎメモ（最新: 2026-12-11 深夜、計画 F2 の 4 Task が完了。全体レビュー中）
 
 ## 再開の手順
 
@@ -9,7 +9,8 @@
   - **E2 Task 7: Rotate を速くした（`a7938e5`）。** 回転は速い道で行列のまま掛ける（ToQuat なし）、列を写さず move、全要素を書く列はそのまま入れる。直す前と交互に計って: Rotate(Field) 約 12 → 5 ms/個、Rotate(定数) 約 5.5 → 2 ms/個、混ぜた例 約 0.6 倍（負荷の低いときは中央値 47.5 ms。目安 10 ms には届かない）。回転した値の下の桁だけ変わる（最大 8.4e-15）。golden は遅い道でハッシュを固定し、速い道は `Close` で比べる。別の Opus のレビュー済み（Critical 0。Important 1 は Ruling で残した: 回転した値をちょうどの境で比べると visible などが変わりうる）。
 - **F1 の 6 Task は済み（`2349d69..744a2d6`、`dxg6_test` 3306 件 ALL PASS）。** `src/dxg6/edit.h`・`dx6_edit.cpp`。台帳 `.superpowers/sdd/2026-12-11-edit-f1/progress.md`（Ruling と気づきを含む）。
 - **F1 の全体レビューの直しは済み（C1・I1〜I6、`dxg6_test` 3342 件 ALL PASS）。** Minor 5 件（M1〜M5）は台帳で後回し。I4 の直しで Expression ノードはいつも描く本体（owner 0）に置かれる（map の中の画面での見せ方は F3）。
-- **次の 1 手: F2 の計画（Frame・Reroute・線の操作、`src/dxg5/dx5_viewparts.cpp`・`dx5_nodeops.cpp`、試験は `tests/dxg5/test_viewparts.cpp`・`test_nodeops.cpp`）を `docs/superpowers/plans/` に書いて実行。**
+- **F2 の 4 Task は済み（計画 `docs/superpowers/plans/2026-12-11-edit-f2.md`、`132bc0a..6d8f470`、`dxg6_test` 3916 件 ALL PASS）。** `src/dxg6/viewparts.h`・`dx6_viewparts.cpp`・`dx6_nodeops.cpp`。ビュー（入れ物の id）ごとに Frame・線の脚・Lazy Connect を分ける。台帳 `.superpowers/sdd/2026-12-11-edit-f2/progress.md`（Ruling）。設計書 09 に「開いた画面ごと」（筆者の判断）を足した。
+- **次の 1 手: F2 の全体レビュー（別の Opus）の指摘を、試験を書いてから直す（Critical・Important だけ。Minor は台帳）。レビューの結果がこのメモに書かれていなければ、レビューをもう一度頼む（`review-package` で 132bc0a..HEAD）。** その後 F3 の計画。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
   - 分け方（Ruling）: **F1** 編集の操作（`edit.h` の基本・プリセット・`RunScript`）、**F2** Frame・Reroute・線の操作（`viewparts.h`・`dx5_nodeops.cpp`）、**F3** グループと中を開く編集（`dx5_edit_groups.cpp`、Map・Iterate・Merge を開く。**必ず扱う:** F1 の I4 の直しで Expression はいつも本体に置かれるので、map の中の入力につないだ Expression の線は画面をまたぐ線になり、F2 の決まりではどの画面にも描かれず、切れない。中を開いた画面での外からの線の見せ方と切り方を決める）、**F4** ラックのモデル（`rack2.h`、設計書 08）。どれも計画を別に書く。
