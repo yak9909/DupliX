@@ -378,3 +378,106 @@ TEST(group_selection_inside_map)
     CHECK(g.Find(gn)->In("geometry")->link.from == TypeId(g, "rotate"));
     CHECK(SameDraw(before, Evaluate(g, TestCtx())));
 }
+
+// ---- Task 4: ungroup ----
+
+TEST(ungroup_restores)
+{
+    {
+        Graph g = Read("grid(count_x: 3, count_y: 2) |> scale(scale: vec(50, 50, 50)) |> move(position: vec(m2, 0, 0));");
+        const Graph orig = g;
+        const uint32_t gn = Grouped(g, {TypeId(g, "scale"), TypeId(g, "move")});
+        CHECK(UngroupNode(g, gn));
+        CHECK(g.groups.empty());
+        std::string why;
+        CHECK(SameGraph(orig, g, &why));
+        if (!why.empty()) std::printf("  %s\n", why.c_str());
+    }
+    {
+        Graph g = Read("a = vec(5, 0, 0);\nb = 2;\ngrid(count_x: b, count_y: 2) |> scale(scale: vec(50, 50, 50)) |> move(position: vec(0, 0, 0));");
+        uint32_t a = 0;
+        for (const Node& n : g.nodes)
+            if (n.type == "expr" && n.text.rfind("a =", 0) == 0) a = n.id;
+        std::string why;
+        CHECK(Connect(g, a, 0, TypeId(g, "move"), "position", &why));
+        CHECK(LinkMacro(g, TypeId(g, "scale"), "scale.x", false, 1));
+        const Graph orig = g;
+        const uint32_t gn = Grouped(g, {TypeId(g, "grid"), TypeId(g, "scale"), TypeId(g, "move")});
+        CHECK(UngroupNode(g, gn));
+        CHECK(g.groups.empty());
+        CHECK(SameGraph(orig, g, &why));
+        if (!why.empty()) std::printf("  %s\n", why.c_str());
+        CHECK(SameDraw(Evaluate(orig, MacroCtx()), Evaluate(g, MacroCtx())));
+    }
+}
+
+TEST(ungroup_param_in_formula)
+{
+    auto countX = [](const Graph& g) { return g.Find(TypeId(g, "grid"))->In("count_x")->expr; };
+    Graph g = Read("g = (n: 2) => grid(count_x: n * 2);\ng(n: 3);");
+    CHECK(UngroupNode(g, TypeId(g, "g")));
+    CHECK(Evaluate(g, TestCtx()).elements.size() == 30);
+    Graph m = Read("g = (n: 2) => grid(count_x: n * 2);\ng(n: m4);");
+    CHECK(UngroupNode(m, TypeId(m, "g")));
+    CHECK(countX(m) == "m4 * 2");
+    Graph a = Read("a = 5;\ng = (n: 2) => grid(count_x: n * 2);\ng(n: a);");
+    CHECK(UngroupNode(a, TypeId(a, "g")));
+    CHECK(countX(a) == "a * 2");
+    Graph w = Read("g = (n: 2) => grid(count_x: n * 2);\ng(n: 3);");
+    CHECK(LinkMacroK(w, TypeId(w, "g"), "n", MacroKind::Int, 3));
+    CHECK(UngroupNode(w, TypeId(w, "g")));
+    CHECK(countX(w) == "i4 * 2");
+    Graph s = Read("g = (n: 2) => grid(count_x: 2, count_y: n + 1);\ng(n: 3 + m1);");
+    CHECK(UngroupNode(s, TypeId(s, "g")));
+    CHECK(s.Find(TypeId(s, "grid"))->In("count_y")->expr == "(3 + m1) + 1" ||
+          s.Find(TypeId(s, "grid"))->In("count_y")->expr == "3 + m1 + 1");
+}
+
+TEST(ungroup_refuses_unnamed_source)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n * 2);\ng(n: 3);");
+    const uint32_t math = AddNodeAt(g, "math", -300, 0);
+    std::string why;
+    CHECK(Connect(g, math, 0, TypeId(g, "g"), "n", &why));
+    const std::string before = Serialize(g);
+    CHECK(!UngroupNode(g, TypeId(g, "g")));
+    CHECK(Serialize(g) == before);
+}
+
+TEST(ungroup_inside_map)
+{
+    Graph g = Read("g = () => scale(scale: vec(50, 50, 50)) |> move(position: vec(1, 0, 0));\n"
+                   "grid(count_x: 2, count_y: 2) |> map(rotate(rotation: vec(0, 0, 30)) |> g());");
+    const uint32_t map = TypeId(g, "map");
+    const auto before = Evaluate(g, TestCtx());
+    CHECK(UngroupNode(g, TypeId(g, "g")));
+    const uint32_t move = TypeId(g, "move"), scale = TypeId(g, "scale");
+    CHECK(move && scale && g.Find(move)->owner == map && g.Find(scale)->owner == map);
+    CHECK(g.Find(map)->results[0] == move);
+    CHECK(g.Find(scale)->In("geometry")->link.from == TypeId(g, "rotate"));
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+TEST(ungroup_keeps_definition_in_use)
+{
+    // two calls with other arguments (the same call twice reads as one node: 05)
+    Graph g = Read("g = (k: 1) => points(k);\nmerge(g(k: 2), g(k: 2 + 0 * m1));");
+    std::vector<uint32_t> calls;
+    for (const Node& n : g.nodes)
+        if (n.type == "g") calls.push_back(n.id);
+    CHECK(calls.size() == 2);
+    if (calls.size() != 2) return;
+    CHECK(UngroupNode(g, calls[0]));
+    CHECK(FindUserGroup(g, "g") != nullptr);
+    CHECK(UngroupNode(g, calls[1]));
+    CHECK(FindUserGroup(g, "g") == nullptr);
+    CHECK(Evaluate(g, TestCtx()).elements.size() == 4);
+}
+
+TEST(ungroup_random)
+{
+    Graph g = Read("g = () => points(5) |> @{ @x = random() * 100 };\ng();");
+    const auto before = Evaluate(g, TestCtx());
+    CHECK(UngroupNode(g, TypeId(g, "g")));
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}

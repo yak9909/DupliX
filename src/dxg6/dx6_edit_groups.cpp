@@ -526,4 +526,212 @@ bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::str
     return true;
 }
 
+namespace {
+
+// a constant as a formula
+std::string ConstFormula(const Value& v)
+{
+    switch (v.type) {
+    case Type::Int: return std::to_string(v.i);
+    case Type::Bool: return v.i ? "true" : "false";
+    case Type::Vector: return "vec(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
+    default: return Num(AsFloat(v));
+    }
+}
+
+// the name a formula reads a wire's source by ("" when it has none: a math node, a geometry reader, ...)
+std::string SourceName(const Graph& g, const Link& l)
+{
+    const Node* n = g.Find(l.from);
+    if (!n) return "";
+    const std::string& t = n->type;
+    if (t == "expr") {
+        const std::vector<OutputDef> outs = OutputsOf(g, *n);
+        const std::string name = n->text.substr(0, n->text.find(' '));
+        if (outs.size() > 1) return l.output >= 0 && l.output < (int)outs.size() ? name + "." + outs[l.output].name : "";
+        return name;
+    }
+    if (t == "attr") return "@" + n->text;
+    if (t == "time" || t == "random_seed" || t == "origin") return t;
+    if (t == "param") return n->text;
+    MacroKind kind;
+    if (MacroKindOfNode(t, &kind) && n->setting >= 1) return MacroCodeName(kind, n->setting - 1);
+    return "";
+}
+
+// the formula with each name of `to` replaced by its formula (as trees: the printer puts the brackets)
+std::string Substituted(const std::string& text, const std::map<std::string, std::string>& to, bool* changed)
+{
+    std::unique_ptr<Expr> e;
+    Diag d;
+    if (!ParseExpr(text, &e, &d)) return text;
+    bool any = false;
+    std::function<void(std::unique_ptr<Expr>&)> walk = [&](std::unique_ptr<Expr>& x) {
+        if (x->kind == Expr::Name)
+            if (auto it = to.find(x->text); it != to.end()) {
+                std::unique_ptr<Expr> r;
+                if (ParseExpr(it->second, &r, &d)) x = std::move(r), any = true;
+                return;
+            }
+        for (auto& a : x->args) walk(a);
+        for (auto& a : x->named) walk(a.second);
+        for (auto& a : x->sets) walk(a.second);
+    };
+    walk(e);
+    if (changed) *changed = *changed || any;
+    return any ? PrintExpr(*e) : text;
+}
+
+bool Calls(const Graph& g, const std::string& type)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == type) return true;
+    for (const UserGroup& u : g.groups)
+        if (u.body)
+            for (const Node& n : u.body->nodes)
+                if (n.type == type) return true;
+    return false;
+}
+
+}  // namespace
+
+bool UngroupNode(Graph& g, uint32_t node)
+{
+    const Node* n0 = g.Find(node);
+    const UserGroup* u = n0 ? FindUserGroup(g, n0->type) : nullptr;
+    if (!u || !u->body) return false;
+    const Node G = *n0;
+    const std::string groupName = u->name;
+    const Graph body = *u->body;  // a copy: the definition may go below
+    const uint32_t bodyResult = u->result;
+
+    // what each parameter becomes in a formula
+    std::map<std::string, std::string> to;
+    std::set<std::string> unnamed;
+    for (const InputDef& p : u->params) {
+        if (p.type == Type::Geometry) continue;
+        const InputSlot* s = G.In(p.name);
+        if (!s) to[p.name] = ConstFormula(p.dflt);
+        else if (s->link.from) {
+            const std::string nm = SourceName(g, s->link);
+            if (nm.empty()) unnamed.insert(p.name);
+            else to[p.name] = nm;
+        } else if (!s->expr.empty()) to[p.name] = s->expr;
+        else to[p.name] = ConstFormula(s->value);
+    }
+    for (const Node& b : body.nodes) {
+        bool refused = false;
+        ForEachFormula(b, [&](const Expr& e) {
+            std::set<std::string> names;
+            NamesOf(e, &names);
+            for (const std::string& nm : names) refused = refused || unnamed.count(nm);
+        });
+        if (refused) return false;
+    }
+
+    // the body's nodes with new ids in the call's view
+    std::map<uint32_t, uint32_t> remap;
+    uint32_t next = g.nextId;
+    for (const Node& b : body.nodes)
+        if (b.type != "param") remap[b.id] = next++;
+    auto mapped = [&](uint32_t id) {
+        auto it = remap.find(id);
+        return it == remap.end() ? 0u : it->second;
+    };
+    // the chain's head (receives what the call receives)
+    uint32_t head = bodyResult;
+    for (size_t steps = 0; steps <= body.nodes.size(); steps++) {
+        const Node* h = body.Find(head);
+        const InputSlot* gs = h ? h->In("geometry") : nullptr;
+        if (!gs || !gs->link.from || !body.Find(gs->link.from) || body.Find(gs->link.from)->type == "param") break;
+        head = gs->link.from;
+    }
+    std::vector<Node> expanded;
+    for (const Node& b : body.nodes) {
+        if (b.type == "param") continue;
+        Node c = b;
+        c.id = mapped(b.id);
+        if (b.owner) c.owner = mapped(b.owner);
+        else c.owner = G.owner, c.lane = G.lane;
+        for (uint32_t& r : c.results) r = mapped(r);
+        for (InputSlot& s : c.inputs) {
+            for (int axis = -1; axis < 3; axis++) {
+                Link& l = axis < 0 ? s.link : s.part[axis];
+                if (!l.from) continue;
+                const Node* f = body.Find(l.from);
+                if (!f || f->type != "param") {
+                    l = f ? Link{mapped(l.from), l.output, 0} : Link{};
+                    continue;
+                }
+                // a Group Input's wire: what the call gives
+                const InputSlot* given = G.In(f->text);
+                const InputDef* pd = nullptr;
+                for (const InputDef& p : u->params)
+                    if (p.name == f->text) pd = &p;
+                l = {};
+                if (given && given->link.from) {
+                    l = {given->link.from, given->link.output, 0};
+                } else if (given && !given->expr.empty()) {
+                    if (axis >= 0) return false;  // a formula cannot go into one component
+                    s.expr = given->expr;
+                } else {
+                    const Value v = given ? given->value : pd ? pd->dflt : Value::F(0);
+                    if (axis >= 0) SetXYZComponent(s.value, axis, AsFloat(v));
+                    else if (const InputDef* d = InputDefOf(g, c, s.name); d && d->type != Type::Any) {
+                        if (Value cv; Convert(v, d->type, &cv)) s.value = cv;
+                    } else {
+                        s.value = v;
+                    }
+                }
+            }
+            if (!s.link.from && !s.expr.empty()) s.expr = Substituted(s.expr, to, nullptr);
+        }
+        // a Set Attributes' lines
+        if (const NodeDef* d = FindDef(c.type); d && d->text == "sets" && !c.text.empty()) {
+            std::string text;
+            for (size_t at = 0; at < c.text.size();) {
+                const size_t end = std::min(c.text.find('\n', at), c.text.size());
+                std::string line = c.text.substr(at, end - at);
+                at = end + 1;
+                const size_t eq = line.find(" = ");
+                if (eq != std::string::npos) line = line.substr(0, eq + 3) + Substituted(line.substr(eq + 3), to, nullptr);
+                text += (text.empty() ? "" : "\n") + line;
+            }
+            c.text = text;
+        }
+        if (b.id == head)
+            if (InputSlot* gs = c.In("geometry")) gs->link = G.In("geometry") ? G.In("geometry")->link : Link{};
+        expanded.push_back(std::move(c));
+    }
+    const uint32_t result = mapped(bodyResult);
+
+    // the graph: the call goes, its nodes come in; its output's wires and its lane come from the result
+    struct Use {
+        uint32_t node;
+        std::string input;
+        int output;
+    };
+    std::vector<Use> uses;
+    std::vector<std::pair<uint32_t, size_t>> lanes;
+    for (const Node& m : g.nodes) {
+        for (const InputSlot& s : m.inputs)
+            if (s.link.from == node) uses.push_back({m.id, s.name, s.link.output});
+        for (size_t k = 0; k < m.results.size(); k++)
+            if (m.results[k] == node) lanes.push_back({m.id, k});
+    }
+    RemoveNode(g, node, false);
+    g.nextId = std::max(g.nextId, next);
+    for (Node& c : expanded) g.nodes.push_back(std::move(c));
+    for (const Use& x : uses)
+        if (Node* m = g.Find(x.node))
+            if (InputSlot* s = m->In(x.input)) s->link = {result, 0};
+    for (const auto& [container, k] : lanes)
+        if (Node* c = g.Find(container)) c->results[k] = result;
+    if (!Calls(g, groupName))
+        g.groups.erase(std::remove_if(g.groups.begin(), g.groups.end(), [&](const UserGroup& x) { return x.name == groupName; }),
+                       g.groups.end());
+    TidyViewParts(g);
+    return true;
+}
+
 }  // namespace dx5

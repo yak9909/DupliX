@@ -155,6 +155,12 @@ bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::str
 // a parameter. Refused (graph untouched) for a value used outside, two results, two views, Output or Group Input nodes,
 // or a formula reading a statement's member (p.y).
 bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::string& name, uint32_t* groupNode);
+// A user's group's call back into its nodes, with new ids, in the call's view (the definition goes when nothing else
+// calls it). Its parameters become what the call gives: a Group Input's wires take the call's wire, formula or value;
+// a parameter's name in a formula becomes the call's formula, value, or its wire's source's name (a statement, an
+// attribute, a built-in value, a macro). Refused (graph untouched) when a formula reads a parameter wired from any other
+// node.
+bool UngroupNode(Graph& g, uint32_t node);
 
 // ---- the code view, presets, scripts ----
 // The code view's Apply: the graph read from `code` (ids and positions kept from `g` where they match), the
