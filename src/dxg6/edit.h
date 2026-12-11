@@ -77,9 +77,53 @@ bool WireExprMacros(Graph& g, uint32_t exprNode);
 // WireExprMacros for every Expression of the graph and its groups' bodies (a graph read from code).
 void WireAllExprMacros(Graph& g);
 
-// ---- macros ----
+// ---- macros (design 07 "マクロ", 09 "右の Macros の欄") ----
+// A macro whose value must be set in After Effects together with the graph (in the same undo step).
+struct MacroWrite {
+    MacroKind kind = MacroKind::Float;
+    int k = -1;  // zero-based in its family
+    double value = 0;
+    Vec3 value3;
+};
 // A new Macro (Int Macro, Float3 Macro) node for macro k+1 at (x, y), also when one exists. 0 for k out of range.
 uint32_t PlaceMacroNode(Graph& g, bool isInt, int k, double x, double y);
 uint32_t PlaceMacroNodeK(Graph& g, MacroKind kind, int k, double x, double y);
+// Wires macro k+1 into the input (or one component, "position.x"): the Macro node of that macro in the input's
+// container when there is one, else a new one at the input's left.
+bool LinkMacro(Graph& g, uint32_t id, const std::string& input, bool isInt, int k);
+bool LinkMacroK(Graph& g, uint32_t id, const std::string& input, MacroKind kind, int k);
+// "Expose": a free macro of the input's kind takes the input's value now (returned in `write`), the input's name and
+// its slider range (widened to the value), and is wired in. False for a choice, a wired input, or no free macro.
+bool Expose(Graph& g, uint32_t id, const std::string& input, MacroWrite* write);
+// Why Expose cannot pick a macro ("" when it can).
+std::string ExposeRefusal(const Graph& g, MacroKind kind);
+inline std::string ExposeRefusal(const Graph& g, bool isInt) { return ExposeRefusal(g, ScalarMacroKind(isInt)); }
+bool RenameMacro(Graph& g, bool isInt, int k, const std::string& name);
+bool RenameMacroK(Graph& g, MacroKind kind, int k, const std::string& name);
+bool SetMacroRange(Graph& g, bool isInt, int k, double lo, double hi);
+bool SetMacroRangeK(Graph& g, MacroKind kind, int k, double lo, double hi);
+// The lowest macro no one uses, with no Macro node and no name, or -1.
+int FreeMacro(const Graph& g, bool isInt);
+// Bits of the macros the graph uses (design 07 "使われているマクロ"): wired from a Macro node, or read by name in an
+// input's formula or an Expression's formula; in the user's groups too.
+uint32_t UsedMacros(const Graph& g);
+uint32_t UsedIntMacros(const Graph& g);
+uint32_t UsedMacrosK(const Graph& g, MacroKind kind);
+// Bits of the layers the graph reads (Layer 1 = bit 0); all of them when a layer is chosen by a wire or layer_set.
+uint32_t UsedLayers(const Graph& g);
+// Bits of the macros that have a Macro node in this graph (wired or not): the panel lists them.
+uint32_t MacroNodeBits(const Graph& g, bool isInt);
+uint32_t MacroNodeBitsOf(const Graph& g, MacroKind kind);
+// The macros no one uses and no Macro node stands for that have a name (the panel folds them under "unused").
+std::vector<int> UnusedNamedMacros(const Graph& g, MacroKind kind);
+inline std::vector<int> UnusedNamedMacros(const Graph& g, bool isInt) { return UnusedNamedMacros(g, ScalarMacroKind(isInt)); }
+// The colour code for a one-based macro number, and its colour (0xRRGGBB): one of 8 fixed by the number, not the name.
+constexpr int MacroColourCode(MacroKind kind, int number) { return 100 * static_cast<int>(kind) + number; }
+constexpr int MacroColourCode(bool isInt, int number) { return MacroColourCode(ScalarMacroKind(isInt), number); }
+uint32_t MacroColour(int macro);
+// The effect's defaults: Macro 1..32 (5, 100, 100, then 0), Int Macro 1..32 (5, then 0), Float3 Macro (0, 0, 0).
+double MacroDefault(int k);
+int64_t IntMacroDefault(int k);
+Vec3 Float3MacroDefault(int k);
 
 }  // namespace dx5
