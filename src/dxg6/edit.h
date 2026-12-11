@@ -143,6 +143,12 @@ Vec3 Float3MacroDefault(int k);
 // False (graph untouched) for a formula with a function nodes cannot say, a name read inside another formula, or uses
 // in two views.
 bool ExpandExpression(Graph& g, uint32_t exprNode);
+// "Collapse to Expression": the nodes (math, Combine / Separate XYZ, Attribute, Random, Time, Macro, Expression) become
+// one Expression node in the drawn body, one output per output used outside them (`position = …`, or
+// `e = (position: …, scale: …)`, named after the inputs they feed). A source outside them is read by its name, else by
+// an input in1, in2, ... wired from it. False (graph untouched) for another node, a source no body node can be wired
+// from, a chosen Expression read by name, or a formula SetFormula refuses.
+bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes);
 
 // ---- the user's groups (design 05 "グループ", 09; plan F3a, dx6_edit_groups.cpp) ----
 // "Copy for Myself": a built-in group's definition copied into the graph as grid_copy, grid_copy_2, ...; the node

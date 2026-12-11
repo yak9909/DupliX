@@ -1,6 +1,7 @@
 // Plan F3b: an Expression node expanded into nodes, nodes collapsed into one, an Expression opened and closed.
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -177,5 +178,134 @@ TEST(expand_into_map)
     CHECK(ExpandExpression(g, e));
     const uint32_t mul = g.Find(move)->In("position")->part[0].from;
     CHECK(OpOf(g, mul) && g.Find(mul)->owner == map);
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+// ---- Task 2: collapse ----
+
+namespace {
+
+std::set<uint32_t> Ids(const Graph& g)
+{
+    std::set<uint32_t> s;
+    for (const Node& n : g.nodes) s.insert(n.id);
+    return s;
+}
+
+std::vector<uint32_t> NewIds(const Graph& g, const std::set<uint32_t>& before)
+{
+    std::vector<uint32_t> v;
+    for (const Node& n : g.nodes)
+        if (!before.count(n.id)) v.push_back(n.id);
+    return v;
+}
+
+uint32_t OnlyExpr(const Graph& g)
+{
+    uint32_t id = 0;
+    int count = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == "expr") id = n.id, count++;
+    return count == 1 ? id : 0;
+}
+
+}  // namespace
+
+TEST(collapse_round_trip)
+{
+    Graph g = IntoMove("a = @index * 30 + m2;");
+    const auto before = Evaluate(g, MacroCtx());
+    std::set<uint32_t> ids = Ids(g);
+    CHECK(ExpandExpression(g, Statement(g, "a")));
+    CHECK(CollapseToExpression(g, NewIds(g, ids)));
+    const uint32_t e = OnlyExpr(g);
+    CHECK(e && g.Find(e)->text == "position = @index * 30 + m2");
+    CHECK(g.Find(TypeId(g, "move"))->In("position")->part[0].from == e);
+    CHECK(SameDraw(before, Evaluate(g, MacroCtx())));
+}
+
+TEST(collapse_outside_source)
+{
+    Graph g = Read("points(4) |> move(position: vec(0, 0, 0));");
+    const uint32_t outside = AddNodeAt(g, "math_sin", -600, 0);
+    const uint32_t mul = AddNodeAt(g, "math_mul", -300, 0);
+    std::string why;
+    CHECK(Connect(g, outside, 0, mul, "a", &why));
+    CHECK(SetConst(g, mul, "b", 2));
+    CHECK(Connect(g, mul, 0, TypeId(g, "move"), "position.x", &why));
+    const auto before = Evaluate(g, TestCtx());
+    CHECK(CollapseToExpression(g, {mul}));
+    const uint32_t e = OnlyExpr(g);
+    CHECK(e && g.Find(e)->text == "position = in1 * 2");
+    CHECK(e && g.Find(e)->In("in1") && g.Find(e)->In("in1")->link.from == outside);
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+TEST(collapse_two_exits)
+{
+    Graph g = Read("points(4) |> move(position: vec(0, 0, 0));");
+    const uint32_t index = AddNodeAt(g, "attr", -600, 0);
+    g.Find(index)->text = "index";
+    const uint32_t mul = AddNodeAt(g, "math_mul", -300, 0), add = AddNodeAt(g, "math_add", -300, 100);
+    std::string why;
+    CHECK(Connect(g, index, 0, mul, "a", &why) && SetConst(g, mul, "b", 3));
+    CHECK(Connect(g, mul, 0, add, "a", &why) && SetConst(g, add, "b", 1));
+    CHECK(Connect(g, mul, 0, TypeId(g, "move"), "position.x", &why));
+    CHECK(Connect(g, add, 0, TypeId(g, "move"), "position.y", &why));
+    const auto before = Evaluate(g, TestCtx());
+    CHECK(CollapseToExpression(g, {index, mul, add}));
+    const uint32_t e = OnlyExpr(g);
+    CHECK(e && g.Find(e)->text.rfind("e = (", 0) == 0 && OutputsOf(g, *g.Find(e)).size() == 2);
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+TEST(collapse_random)
+{
+    Graph g = IntoMove("a = random() * 100;");
+    const auto before = Evaluate(g, TestCtx());
+    std::set<uint32_t> ids = Ids(g);
+    CHECK(ExpandExpression(g, Statement(g, "a")));
+    CHECK(CollapseToExpression(g, NewIds(g, ids)));
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+TEST(collapse_refuses_inner_source)
+{
+    // an inner node no name reads (a Math inside the map, not chosen): the body's Expression cannot be wired from it
+    Graph g = Read("grid(count_x: 3) |> map(move(position: vec(0, 0, 0)));");
+    const uint32_t map = TypeId(g, "map"), move = TypeId(g, "move");
+    const uint32_t inner = AddNodeAt(g, "math_sin", -600, 0, map);
+    const uint32_t mul = AddNodeAt(g, "math_mul", -300, 0, map);
+    std::string why;
+    CHECK(Connect(g, inner, 0, mul, "a", &why) && Connect(g, mul, 0, move, "position.x", &why));
+    const std::string before = Serialize(g);
+    CHECK(!CollapseToExpression(g, {mul}));
+    CHECK(Serialize(g) == before);
+}
+
+TEST(collapse_refuses_statement_read_by_name)
+{
+    Graph g = Read("a = 2;\npoints(3) |> move(position: vec(a, 0, 0)) |> scale(scale: vec(50, 50, 50));");
+    std::string why;
+    CHECK(Connect(g, Statement(g, "a"), 0, TypeId(g, "scale"), "scale.x", &why));
+    const std::string before = Serialize(g);
+    CHECK(!CollapseToExpression(g, {Statement(g, "a")}));
+    CHECK(Serialize(g) == before);
+}
+
+TEST(collapse_inside_map)
+{
+    Graph g = Read("grid(count_x: 3) |> map(move(position: vec(0, 0, 0)));");
+    const uint32_t map = TypeId(g, "map"), move = TypeId(g, "move");
+    const uint32_t index = AddNodeAt(g, "attr", -600, 0, map);
+    g.Find(index)->text = "index";
+    const uint32_t mul = AddNodeAt(g, "math_mul", -300, 0, map);
+    std::string why;
+    CHECK(Connect(g, index, 0, mul, "a", &why) && SetConst(g, mul, "b", 10));
+    CHECK(Connect(g, mul, 0, move, "position.x", &why));
+    const auto before = Evaluate(g, TestCtx());
+    CHECK(CollapseToExpression(g, {index, mul}));
+    const uint32_t e = OnlyExpr(g);
+    CHECK(e && g.Find(e)->owner == 0 && g.Find(move)->In("position")->part[0].from == e);
     CHECK(SameDraw(before, Evaluate(g, TestCtx())));
 }

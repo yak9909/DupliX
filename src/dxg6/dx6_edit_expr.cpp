@@ -318,7 +318,247 @@ bool OutputFormulas(const Node& ex, std::vector<std::unique_ptr<Expr>>* outs)
     return true;
 }
 
+// a constant as a formula
+std::string ConstFormula(const Value& v)
+{
+    switch (v.type) {
+    case Type::Int: return std::to_string(v.i);
+    case Type::Bool: return v.i ? "true" : "false";
+    case Type::Vector: return "vec(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
+    default: return Num(AsFloat(v));
+    }
+}
+
+bool FormulaNode(const std::string& t)
+{
+    MacroKind kind;
+    return (IsMathFamily(t) && t != "xform") || t == "combine_xyz" || t == "separate_xyz" || t == "attr" || t == "random" ||
+           t == "time" || t == "random_seed" || t == "origin" || t == "expr" || t == "param" || MacroKindOfNode(t, &kind);
+}
+
+// The formula of a set of nodes' output: the nodes in `inside` are written out, a wire from any other node goes through
+// `outside` (its name in the formula; "" refuses).
+class FormulaWriter {
+public:
+    FormulaWriter(const Graph& g, const std::set<uint32_t>& inside, std::function<std::string(const Link&)> outside)
+        : g_(g), inside_(inside), outside_(std::move(outside)) {}
+
+    bool ok = true;
+
+    std::string Output(const Node& n, int output)
+    {
+        const std::string& t = n.type;
+        MacroKind kind;
+        if (MacroKindOfNode(t, &kind)) return MacroCodeName(kind, std::max(0, n.setting - 1));
+        if (t == "attr") return "@" + n.text;
+        if (t == "param") return n.text;
+        if (t == "time" || t == "random_seed" || t == "origin") return t;
+        if (t == "random") {
+            const InputSlot* s = n.In("seed");
+            if (s && s->link.from) return Fail();
+            const int64_t seed = s ? AsInt(s->value) : 0;
+            return seed ? "random(seed: " + std::to_string(seed) + ")" : "random()";
+        }
+        if (t == "combine_xyz") return "vec(" + Slot(n, "x") + ", " + Slot(n, "y") + ", " + Slot(n, "z") + ")";
+        if (t == "separate_xyz") return "(" + Slot(n, "vector") + ")." + char('x' + std::clamp(output, 0, 2));
+        if (t == "expr") {
+            std::vector<std::unique_ptr<Expr>> outs;
+            if (!OutputFormulas(n, &outs) || output < 0 || output >= (int)outs.size()) return Fail();
+            std::map<std::string, std::string> to;
+            for (const InputSlot& s : n.inputs) to[s.name] = Slot(n, s.name);
+            std::function<void(std::unique_ptr<Expr>&)> walk = [&](std::unique_ptr<Expr>& x) {
+                if (x->kind == Expr::Name)
+                    if (auto it = to.find(x->text); it != to.end()) {
+                        std::unique_ptr<Expr> r;
+                        if (ParseFormula(it->second, &r)) x = std::move(r);
+                        else ok = false;
+                        return;
+                    }
+                for (auto& a : x->args) walk(a);
+                for (auto& a : x->named) walk(a.second);
+            };
+            walk(outs[output]);
+            return "(" + PrintExpr(*outs[output]) + ")";
+        }
+        const MathOpDef* m = MathOpOf(n);
+        if (!m) return Fail();
+        static const std::map<std::string, std::string> ops = {
+            {"add", "+"}, {"sub", "-"}, {"mul", "*"}, {"div", "/"}, {"mod", "%"}, {"pow", "**"}, {"eq", "=="},
+            {"ne", "!="}, {"lt", "<"},  {"le", "<="}, {"gt", ">"},  {"ge", ">="}, {"and", "&&"}, {"or", "||"}};
+        static const char* names[3] = {"a", "b", "c"};
+        std::vector<std::string> a;
+        for (int k = 0; k < m->arity && k < 3; k++) a.push_back(Slot(n, names[k]));
+        const std::string op = m->family == "vmath" && m->op == "scale" ? "mul" : m->op;
+        if (auto it = ops.find(op); it != ops.end() && a.size() == 2) return "(" + a[0] + " " + it->second + " " + a[1] + ")";
+        if (op == "neg" && a.size() == 1) return "(-" + a[0] + ")";
+        if (op == "not" && a.size() == 1) return "(!" + a[0] + ")";
+        if (op == "switch" && a.size() == 3) return "(" + a[0] + " ? " + a[1] + " : " + a[2] + ")";
+        std::string s = op + "(";
+        for (size_t k = 0; k < a.size(); k++) s += (k ? ", " : "") + a[k];
+        return s + ")";
+    }
+
+    std::string Slot(const Node& n, const std::string& input)
+    {
+        const InputSlot* s = n.In(input);
+        if (!s) return Fail();
+        if (HasAdapter(*s)) return Fail();
+        if (!s->link.from) return s->expr.empty() ? ConstFormula(s->value) : "(" + s->expr + ")";
+        const Node* f = g_.Find(s->link.from);
+        if (!f) return Fail();
+        if (inside_.count(f->id)) return Output(*f, s->link.output);
+        const std::string name = outside_(s->link);
+        return name.empty() ? Fail() : name;
+    }
+
+private:
+    std::string Fail()
+    {
+        ok = false;
+        return "0";
+    }
+
+    const Graph& g_;
+    const std::set<uint32_t>& inside_;
+    std::function<std::string(const Link&)> outside_;
+};
+
+// the name a formula reads a wire's source by ("" when it has none)
+std::string SourceName(const Graph& g, const Link& l)
+{
+    const Node* n = g.Find(l.from);
+    if (!n) return "";
+    const std::string& t = n->type;
+    if (t == "expr") {
+        const std::vector<OutputDef> outs = OutputsOf(g, *n);
+        const std::string name = StatementName(*n);
+        if (outs.size() > 1) return l.output >= 0 && l.output < (int)outs.size() ? name + "." + outs[l.output].name : "";
+        return name;
+    }
+    if (t == "attr") return "@" + n->text;
+    if (t == "time" || t == "random_seed" || t == "origin") return t;
+    MacroKind kind;
+    if (MacroKindOfNode(t, &kind) && n->setting >= 1) return MacroCodeName(kind, n->setting - 1);
+    return "";
+}
+
+bool NameFree(const Graph& g, const std::string& n)
+{
+    return !IsReservedName(n) && !FindUserGroup(g, n) && !StatementNamed(g, n) && n != "seed" && n != "geometry";
+}
+
 }  // namespace
+
+bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes)
+{
+    std::set<uint32_t> S(nodes.begin(), nodes.end());
+    if (S.empty()) return false;
+    for (uint32_t id : S) {
+        const Node* n = g.Find(id);
+        if (!n || !FormulaNode(n->type) || n->type == "param") return false;
+        if (n->type == "expr") {
+            std::vector<NameUse> uses;
+            if (!NameUses(g, *n, &uses) || !uses.empty()) return false;  // read by name: the name would go
+        }
+    }
+    // the outputs used outside, in order (one output of the formula each), and who uses them
+    struct Use {
+        uint32_t node;
+        std::string input;
+        int axis, exit;
+    };
+    std::vector<std::pair<uint32_t, int>> exits;
+    std::vector<std::string> exitNames;
+    std::vector<Use> uses;
+    double x = 0, y = 0;
+    for (const Node& n : g.nodes) {
+        if (S.count(n.id)) continue;
+        for (const InputSlot& s : n.inputs)
+            for (int axis = -1; axis < 3; axis++) {
+                const Link& l = axis < 0 ? s.link : s.part[axis];
+                if (!l.from || !S.count(l.from)) continue;
+                const Node* f = g.Find(l.from);
+                if (l.output != 0 && f->type != "separate_xyz" && f->type != "expr") return false;
+                const auto source = std::make_pair(l.from, l.output);
+                auto it = std::find(exits.begin(), exits.end(), source);
+                if (it == exits.end()) {
+                    exits.push_back(source);
+                    exitNames.push_back(s.name);
+                    if (exits.size() == 1) x = f->x, y = f->y;
+                    it = exits.end() - 1;
+                }
+                uses.push_back({n.id, s.name, axis, (int)(it - exits.begin())});
+            }
+    }
+    if (exits.empty()) return false;
+    // the sources outside: by name, else an input in1, in2, ... wired from a body node
+    std::vector<std::pair<std::string, Link>> inputs;
+    bool unwirable = false;
+    auto outside = [&](const Link& l) -> std::string {
+        const std::string name = SourceName(g, l);
+        if (!name.empty()) return name;
+        for (const auto& in : inputs)
+            if (in.second.from == l.from && in.second.output == l.output) return in.first;
+        const Node* f = g.Find(l.from);
+        if (!f || f->owner != 0) {
+            unwirable = true;  // a body Expression cannot be wired from inside a container
+            return "";
+        }
+        std::string nm;
+        for (int k = (int)inputs.size() + 1;; k++) {
+            nm = "in" + std::to_string(k);
+            if (NameFree(g, nm)) break;
+        }
+        inputs.push_back({nm, {l.from, l.output, 0}});
+        return nm;
+    };
+    FormulaWriter write(g, S, outside);
+    std::vector<std::string> formulas;
+    for (const auto& e : exits) {
+        std::string f = write.Output(*g.Find(e.first), e.second);
+        std::unique_ptr<Expr> parsed;
+        if (!write.ok || unwirable || !ParseFormula(f, &parsed)) return false;
+        formulas.push_back(PrintExpr(*parsed));
+    }
+    // the statement: `position = …`, or `e = (position: …, scale: …)`
+    auto freeName = [&](const std::string& want) {
+        std::string nm = want.empty() ? "value" : want;
+        for (int k = 2; !NameFree(g, nm) || std::any_of(S.begin(), S.end(), [&](uint32_t id) { return StatementName(*g.Find(id)) == nm; });
+             k++)
+            nm = (want.empty() ? "value" : want) + "_" + std::to_string(k);
+        return nm;
+    };
+    std::string text;
+    if (exits.size() == 1) {
+        text = freeName(exitNames[0]) + " = " + formulas[0];
+    } else {
+        std::set<std::string> taken;
+        std::string parts;
+        for (size_t k = 0; k < exits.size(); k++) {
+            std::string nm = exitNames[k];
+            for (int j = 2; taken.count(nm); j++) nm = exitNames[k] + "_" + std::to_string(j);
+            taken.insert(nm);
+            parts += (k ? ", " : "") + nm + ": " + formulas[k];
+        }
+        text = freeName("e") + " = (" + parts + ")";
+    }
+
+    Graph trial = g;
+    for (uint32_t id : S) RemoveNode(trial, id, false);
+    const uint32_t ex = AddNodeAt(trial, "expr", x, y);
+    std::string why;
+    if (!ex || !SetFormula(trial, ex, text, &why)) return false;
+    for (const auto& in : inputs)
+        if (InputSlot* s = trial.Find(ex)->In(in.first)) s->link = in.second;
+    for (const Use& u : uses) {
+        InputSlot* s = trial.Find(u.node)->In(u.input);
+        Link& l = u.axis < 0 ? s->link : s->part[u.axis];
+        l = {ex, u.exit, 0};
+    }
+    TidyViewParts(trial);
+    g = std::move(trial);
+    return true;
+}
 
 bool ExpandExpression(Graph& g, uint32_t exprNode)
 {
