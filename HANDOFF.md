@@ -13,7 +13,8 @@
 - **F2 の全体レビューの直しは済み（`7615bfb`、Important 2 件: map の中の Reroute が本体の Frame に入る・Ctrl+X でレーンの結果のノードを消すと消えた id を指す。`dxg6_test` 3926 件 ALL PASS）。** Minor 6 件は台帳で後回し（M1 の「map の中の Ctrl+X が本体の値からつなぎ直す」は F3 で扱う）。
 - **F3 は 3 つに分けた（Ruling）: F3a 利用者のグループ（計画 `docs/superpowers/plans/2026-12-12-edit-f3a.md`）、F3b Expression を開く・展開・まとめる、F3c Map などを開いた中の外からの線（下の「分け方」の必ず扱う項目と F2 の M1）。**
 - **F3a の 4 Task は済み（`1c14a3b..d1f7d35`、`dxg6_test` 4091 件 ALL PASS）。** `src/dxg6/dx6_edit_groups.cpp`（自分用にコピー・OpenGroup・SetGroupBody・Ctrl+G・解く）。乱数を使う鎖も Ctrl+G・解くの前後で絵が同じと確かめた。台帳 `.superpowers/sdd/2026-12-12-edit-f3a/progress.md`。
-- **次の 1 手: F3a の全体レビュー（別の Opus）の指摘を試験を書いてから直す。結果がこのメモになければレビューを頼み直す（`review-package` で 1c14a3b..HEAD）。** その後 F3b、F3c の計画。
+- **F3a の全体レビューの直しは済み（`84dbe66`、Critical 2・Important 4 を直した。`dxg6_test` 4161 件 ALL PASS）。** Minor 2 件は台帳。保存に `gpui`・`gplabel` の行を足した（設計書 06）。
+- **次の 1 手: F3b の計画（Expression を開く・ノードに展開・Expression にまとめる。古い `OpenExpression`・`CloseExpression`（`src/dxg5/dx5_edit_groups.cpp:426-554`）、`ExpandExpression`・`CollapseToExpression`（`src/dxg5/dx5_edit.cpp:1146-1400` あたり）。設計書 05「Expression ノード」の「開く」）を書いて実行。** その後 F3c。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
   - 分け方（Ruling）: **F1** 編集の操作（`edit.h` の基本・プリセット・`RunScript`）、**F2** Frame・Reroute・線の操作（`viewparts.h`・`dx5_nodeops.cpp`）、**F3** グループと中を開く編集（`dx5_edit_groups.cpp`、Map・Iterate・Merge を開く。**必ず扱う:** F1 の I4 の直しで Expression はいつも本体に置かれるので、map の中の入力につないだ Expression の線は画面をまたぐ線になり、F2 の決まりではどの画面にも描かれず、切れない。中を開いた画面での外からの線の見せ方と切り方を決める）、**F4** ラックのモデル（`rack2.h`、設計書 08）。どれも計画を別に書く。
@@ -27,6 +28,8 @@
 - 実行の仕方: Native（executing-plans、Claude が実装）。サブエージェントは最後の全体レビュー（別の Opus）だけ。台帳のフォルダーは消さない。
 
 ### 利用者に伝えること・試してもらうこと
+
+- **グループの Seed（F3a、12/12）:** Seed の引数を持つグループ（`g = (seed: 0) => …`）は、Seed を中の乱数に混ぜる。そのため、既定でない Seed で呼んでいるグループは「グループを解く」ができない（解くと乱数の絵が変わるため断る）。同じ理由で、Seed を持つグループを開いた中で Ctrl+G や「自分用にコピー」をして書き戻すことも断る。Seed のないグループと、既定の Seed のままの呼び出しは、解いても Ctrl+G しても絵は変わらない（試験で確かめた）。
 
 - Rotate の高速化で、回転した値を「ちょうど 0 か」のような境で比べる式（例: `@visible = @x > 0`）では、前と違う結果になることがある（下の桁の差のため）。
 
