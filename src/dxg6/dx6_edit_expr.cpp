@@ -115,6 +115,9 @@ public:
     NodeBuilder(Graph& g, const Node* ex, uint32_t view, int lane, double x, double y)
         : g_(g), ex_(ex ? *ex : Node()), hasEx_(ex != nullptr), view_(view), lane_(lane), x_(x), y_(y) {}
 
+    // names read from a node of the graph being built (an opened Expression's Group Inputs), before anything else
+    std::map<std::string, Link> named;
+
     bool Build(const Expr& x, int depth, Piece* out)
     {
         switch (x.kind) {
@@ -160,6 +163,10 @@ private:
     {
         if (n == "true" || n == "false") {
             out->constant = true, out->v = Value::B(n == "true");
+            return true;
+        }
+        if (auto it = named.find(n); it != named.end()) {
+            out->link = it->second;
             return true;
         }
         if (hasEx_)
@@ -615,6 +622,118 @@ bool ExpandExpression(Graph& g, uint32_t exprNode)
         give(s, -1, roots[u.output]);
     }
     RemoveNode(trial, exprNode);
+    g = std::move(trial);
+    return true;
+}
+
+bool OpenExpression(const Graph& g, uint32_t exprNode, Graph* inside)
+{
+    const Node* ex = g.Find(exprNode);
+    if (!ex || ex->type != "expr") return false;
+    std::vector<std::unique_ptr<Expr>> formulas;
+    if (!OutputFormulas(*ex, &formulas)) return false;
+    Graph in;
+    in.groups = g.groups;
+    NodeBuilder build(in, nullptr, 0, 0, 0, 0);
+    // a Group Input per input (a macro's input is its Macro node) and per other statement read
+    std::set<std::string> names;
+    for (const auto& f : formulas) NamesOf(*f, &names);
+    double y = 0;
+    auto groupInput = [&](const std::string& name) {
+        const uint32_t id = AddNode(in, "param", -4.0 * kNodeColumnStep, y);
+        in.Find(id)->text = name;
+        build.named[name] = {id, 0};
+        y += NodeCardHeight(1) + kNodeRowHeight;
+    };
+    for (const InputSlot& s : ex->inputs)
+        if (!MacroName(s.name)) groupInput(s.name);
+    for (const std::string& n : names)
+        if (!ex->In(n) && StatementNamed(g, n) && n != StatementName(*ex)) groupInput(n);
+    const std::vector<OutputDef> outs = OutputsOf(g, *ex);
+    double oy = 0;
+    for (size_t k = 0; k < formulas.size() && k < outs.size(); k++) {
+        Piece root;
+        if (!build.Build(*formulas[k], 0, &root)) return false;
+        const uint32_t o = AddNode(in, "expr_output", kNodeColumnStep, oy);
+        oy += NodeCardHeight(1) + 2 * kNodeRowHeight;
+        Node& on = *in.Find(o);
+        on.text = outs[k].name;
+        if (root.constant) on.In("value")->value = root.v;
+        else on.In("value")->link = root.link;
+    }
+    *inside = std::move(in);
+    return true;
+}
+
+bool CloseExpression(Graph& g, uint32_t exprNode, const Graph& inside, std::string* why)
+{
+    auto no = [&](const std::string& w) {
+        if (why) *why = w;
+        return false;
+    };
+    const Node* ex = g.Find(exprNode);
+    if (!ex || ex->type != "expr") return no("not an Expression node");
+    {
+        // an inside that only moved is the formula as written
+        Graph fresh;
+        auto placeless = [](Graph x) {
+            for (Node& n : x.nodes) n.x = n.y = 0;
+            return Serialize(x);
+        };
+        if (OpenExpression(g, exprNode, &fresh) && placeless(fresh) == placeless(inside)) return true;
+    }
+    std::set<uint32_t> nodes;
+    std::vector<const Node*> outputs;
+    for (const Node& n : inside.nodes) {
+        if (n.type == "expr_output") outputs.push_back(&n);
+        else if (FormulaNode(n.type) && n.type != "expr") nodes.insert(n.id);
+        else return no(n.type + " cannot be in a formula");
+    }
+    if (outputs.empty()) return no("an Expression needs an output");
+    FormulaWriter write(inside, nodes, [](const Link&) { return std::string(); });
+    std::vector<std::string> formulas, names;
+    for (const Node* o : outputs) {
+        const std::string f = write.Slot(*o, "value");
+        std::unique_ptr<Expr> parsed;
+        if (!write.ok || !ParseFormula(f, &parsed)) return no("the nodes inside do not make a formula");
+        formulas.push_back(PrintExpr(*parsed));
+        names.push_back(o->text);
+    }
+    const std::string oldName = StatementName(*ex);
+    std::vector<std::string> oldOuts;
+    for (const OutputDef& o : OutputsOf(g, *ex)) oldOuts.push_back(o.name);
+    std::string text;
+    if (outputs.size() == 1) {
+        text = names[0] + " = " + formulas[0];
+    } else {
+        text = oldName + " = (";
+        for (size_t k = 0; k < outputs.size(); k++) text += (k ? ", " : "") + names[k] + ": " + formulas[k];
+        text += ")";
+    }
+    // a renamed name: the inputs reading it alone follow it by a wire; a formula reading it refuses
+    const bool renamed = (outputs.size() == 1 ? names[0] != oldName : names != oldOuts);
+    std::vector<NameUse> uses;
+    std::vector<int> to;
+    if (renamed) {
+        if (!NameUses(g, *ex, &uses)) return no("'" + oldName + "' is read inside a formula: it cannot be renamed here");
+        for (const NameUse& u : uses) {
+            int k = -1;
+            if (oldOuts.size() == 1 && names.size() == 1) k = 0;
+            else if (u.output >= 0 && u.output < (int)oldOuts.size())
+                for (int i = 0; i < (int)names.size(); i++)
+                    if (names[i] == oldOuts[u.output]) k = i;
+            if (k < 0) return no("an output read by name is gone");
+            to.push_back(k);
+        }
+    }
+    Graph trial = g;
+    if (!SetFormula(trial, exprNode, text, why)) return false;
+    for (size_t k = 0; k < uses.size(); k++) {
+        InputSlot& s = *trial.Find(uses[k].node)->In(uses[k].input);
+        s.expr.clear();
+        s.link = {exprNode, to[k], 0};
+    }
+    TidyViewParts(trial);
     g = std::move(trial);
     return true;
 }

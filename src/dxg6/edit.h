@@ -149,6 +149,13 @@ bool ExpandExpression(Graph& g, uint32_t exprNode);
 // an input in1, in2, ... wired from it. False (graph untouched) for another node, a source no body node can be wired
 // from, a chosen Expression read by name, or a formula SetFormula refuses.
 bool CollapseToExpression(Graph& g, const std::vector<uint32_t>& nodes);
+// Tab on an Expression node: its inside, a Group Input (param) per input and per other statement it reads, its formula
+// as nodes (a macro input as its Macro node), an Expression Output (expr_output, text: the name) per output.
+bool OpenExpression(const Graph& g, uint32_t exprNode, Graph* inside);
+// The inside written back as the node's formula (SetFormula: its inputs' wires kept by name; an output renamed takes the
+// inputs that read the old name alone). Nothing changes for an inside only moved. False (why) for a node a formula
+// cannot say, no Expression Output, or a renamed name read inside a formula.
+bool CloseExpression(Graph& g, uint32_t exprNode, const Graph& inside, std::string* why);
 
 // ---- the user's groups (design 05 "グループ", 09; plan F3a, dx6_edit_groups.cpp) ----
 // "Copy for Myself": a built-in group's definition copied into the graph as grid_copy, grid_copy_2, ...; the node

@@ -309,3 +309,126 @@ TEST(collapse_inside_map)
     CHECK(e && g.Find(e)->owner == 0 && g.Find(move)->In("position")->part[0].from == e);
     CHECK(SameDraw(before, Evaluate(g, TestCtx())));
 }
+
+// ---- Task 3: open and close ----
+
+namespace {
+
+uint32_t OpNode(const Graph& g, const std::string& op)
+{
+    for (const Node& n : g.nodes)
+        if (const MathOpDef* m = MathOpOf(n); m && m->op == op) return n.id;
+    return 0;
+}
+
+int Count(const Graph& g, const std::string& type)
+{
+    int k = 0;
+    for (const Node& n : g.nodes) k += n.type == type;
+    return k;
+}
+
+// `a = k * 2 + m3` with k wired from a Time node
+Graph WithInputs(uint32_t* e)
+{
+    Graph g = Read("points(4) |> move(position: vec(0, 0, 0));");
+    *e = AddNodeAt(g, "expr", -300, 0);
+    std::string why;
+    CHECK(SetFormula(g, *e, "a = k * 2 + m3", &why));
+    const uint32_t time = AddNodeAt(g, "time", -600, 0);
+    CHECK(Connect(g, time, 0, *e, "k", &why));
+    CHECK(Connect(g, *e, 0, TypeId(g, "move"), "position.x", &why));
+    return g;
+}
+
+}  // namespace
+
+TEST(open_expression_inside)
+{
+    uint32_t e = 0;
+    Graph g = WithInputs(&e);
+    Graph inside;
+    CHECK(OpenExpression(g, e, &inside));
+    CHECK(Count(inside, "param") == 1 && inside.Find(TypeId(inside, "param"))->text == "k");
+    CHECK(Count(inside, "expr_output") == 1 && inside.Find(TypeId(inside, "expr_output"))->text == "a");
+    CHECK(OpNode(inside, "mul") && OpNode(inside, "add"));
+    const uint32_t macro = TypeId(inside, "macro");
+    CHECK(macro && inside.Find(macro)->setting == 3);
+}
+
+TEST(open_close_unchanged)
+{
+    uint32_t e = 0;
+    Graph g = WithInputs(&e);
+    const std::string text = g.Find(e)->text;
+    Graph inside;
+    CHECK(OpenExpression(g, e, &inside));
+    for (Node& n : inside.nodes) n.x += 37;
+    std::string why;
+    CHECK(CloseExpression(g, e, inside, &why));
+    CHECK(g.Find(e)->text == text);
+}
+
+TEST(close_edits_formula)
+{
+    uint32_t e = 0;
+    Graph g = WithInputs(&e);
+    const uint32_t time = TypeId(g, "time");
+    Graph inside;
+    CHECK(OpenExpression(g, e, &inside));
+    std::string why;
+    CHECK(SetMathOp(inside, OpNode(inside, "mul"), "add", &why));
+    CHECK(CloseExpression(g, e, inside, &why));
+    CHECK(g.Find(e)->text == "a = k + 2 + m3");
+    CHECK(g.Find(e)->In("k") && g.Find(e)->In("k")->link.from == time);
+}
+
+TEST(close_refuses)
+{
+    uint32_t e = 0;
+    Graph g = WithInputs(&e);
+    const std::string before = Serialize(g);
+    Graph inside;
+    CHECK(OpenExpression(g, e, &inside));
+    std::string why;
+    Graph withGrid = inside;
+    AddNode(withGrid, "grid", 0, 300);
+    CHECK(!CloseExpression(g, e, withGrid, &why) && !why.empty());
+    Graph noOutput = inside;
+    CHECK(RemoveNode(noOutput, TypeId(noOutput, "expr_output")));
+    why.clear();
+    CHECK(!CloseExpression(g, e, noOutput, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+}
+
+TEST(close_renames_output)
+{
+    Graph g = Read("a = 2;\npoints(3) |> scale(scale: a);");
+    const uint32_t e = Statement(g, "a");
+    Graph inside;
+    CHECK(OpenExpression(g, e, &inside));
+    inside.Find(TypeId(inside, "expr_output"))->text = "b";
+    std::string why;
+    CHECK(CloseExpression(g, e, inside, &why));
+    CHECK(g.Find(e)->text == "b = 2");
+    const InputSlot& s = *g.Find(TypeId(g, "scale"))->In("scale");
+    CHECK(s.expr.empty() && s.link.from == e);
+
+    Graph r = Read("a = 2;\npoints(3) |> move(position: vec(a, 0, 0));");
+    const std::string before = Serialize(r);
+    CHECK(OpenExpression(r, Statement(r, "a"), &inside));
+    inside.Find(TypeId(inside, "expr_output"))->text = "b";
+    CHECK(!CloseExpression(r, Statement(r, "a"), inside, &why));
+    CHECK(Serialize(r) == before);
+}
+
+TEST(open_close_random)
+{
+    Graph g = IntoMove("a = random() * 100;");
+    Graph inside;
+    CHECK(OpenExpression(g, Statement(g, "a"), &inside));
+    CHECK(SetConst(inside, OpNode(inside, "mul"), "b", 50));
+    std::string why;
+    CHECK(CloseExpression(g, Statement(g, "a"), inside, &why));
+    CHECK(SameDraw(Evaluate(IntoMove("a = random() * 50;"), TestCtx()), Evaluate(g, TestCtx())));
+}

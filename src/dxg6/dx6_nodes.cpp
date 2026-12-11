@@ -195,6 +195,10 @@ std::vector<NodeDef> Base()
         NodeDef p = Def("param", "Group Input", "Hidden", {}, {Out("value", Type::Any, true)});
         p.text = "name";
         d.push_back(p);
+        // inside an opened Expression node: one of its outputs (text: the output's name). Only in the editor (plan F3b)
+        NodeDef o = Def("expr_output", "Expression Output", "Hidden", {Field("value", Type::Any, Value::F(0))}, {});
+        o.text = "name";
+        d.push_back(o);
     }
     return d;
 }
