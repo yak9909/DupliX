@@ -3,6 +3,7 @@
 // src/dxg5/dx5_edit_groups.cpp; a group's body is a graph whose parameters are read by name (formulas) or by Group
 // Input (param) nodes, and whose result is a node id.
 #include <algorithm>
+#include <cctype>
 #include <functional>
 #include <map>
 #include <memory>
@@ -223,7 +224,11 @@ bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::str
     }
     for (const std::string& w : wired) {
         if (std::any_of(params.begin(), params.end(), [&](const InputDef& p) { return p.name == w; })) continue;
-        if (w == "geometry" || w.empty()) return no("a Group Input cannot be named '" + w + "'");
+        // a parameter's name: a name no built-in has; not seed (the body cannot read it: 02) nor geometry
+        const bool identifier = !w.empty() && !std::isdigit((unsigned char)w[0]) &&
+                                std::all_of(w.begin(), w.end(), [](char c) { return std::isalnum((unsigned char)c) || c == '_'; });
+        if (!identifier || w == "geometry" || w == "seed" || IsReservedName(w))
+            return no("a Group Input cannot be named '" + w + "'");
         InputDef p;
         p.name = w, p.type = Type::Float, p.dflt = Value::F(0), p.field = true, p.softMin = 0, p.softMax = 100;
         params.push_back(p);
@@ -262,14 +267,27 @@ bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::str
 
     // the groups the body holds come back out: one changed inside it replaces the graph's, one made inside it goes in
     // before this group (it uses it)
+    const bool seeded = std::any_of(old.params.begin(), old.params.end(), [](const InputDef& p) { return p.name == "seed"; });
     for (const UserGroup& inner : b.groups) {
         if (inner.name == name) continue;
         size_t j = 0;
         while (j < g.groups.size() && g.groups[j].name != inner.name) j++;
         if (j < g.groups.size() && j > i)
             return no("the group " + inner.name + " comes after " + name + " and cannot be used in it");
-        if (j == g.groups.size() && IsReservedName(inner.name))
-            return no("the group " + inner.name + " is named like a built-in node");
+        if (j < g.groups.size()) continue;
+        if (IsReservedName(inner.name)) return no("the group " + inner.name + " is named like a built-in node");
+        // a group made inside this body: the Seed of this group would not reach the units moved into it (02)
+        if (seeded) return no("a group with a Seed cannot take a new group inside: its Seed would not reach it");
+        // its formulas read its own parameters only
+        std::vector<std::string> innerNames;
+        for (const InputDef& p : inner.params) innerNames.push_back(p.name);
+        if (inner.body)
+            for (const Node& n : inner.body->nodes) {
+                bool ok = true;
+                std::string w;
+                ForEachFormula(n, [&](const Expr& e) { ok = ok && CheckFormulaNames(*inner.body, e, &innerNames, &w); });
+                if (!ok) return no("in the group " + inner.name + ": " + w);
+            }
     }
     for (const UserGroup& inner : b.groups) {
         if (inner.name == name) continue;
@@ -392,6 +410,14 @@ bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::str
         if (!gs || !gs->link.from || !S.count(gs->link.from)) break;
         head = gs->link.from;
     }
+    // in a body every unwired geometry input receives the call's geometry; here only the head's would
+    for (uint32_t id : S) {
+        const Node& n = *g.Find(id);
+        for (const InputSlot& s : n.inputs) {
+            const InputDef* d = InputDefOf(g, n, s.name);
+            if (d && d->type == Type::Geometry && !s.link.from && !(id == head && s.name == "geometry")) return false;
+        }
+    }
     // the parameters: value statements read by name first, then each value wired from outside
     std::set<std::string> used;
     std::vector<InputDef> params;
@@ -405,7 +431,11 @@ bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::str
             std::set<std::string> names;
             NamesOf(e, &names);
             for (const std::string& nm : names) {
+                // a value statement, or (in an opened body) the body's own parameter by its Group Input
                 const Node* st = StatementNamed(g, nm);
+                if (!st)
+                    for (const Node& x : g.nodes)
+                        if (x.type == "param" && x.text == nm) st = &x;
                 if (!st || used.count(nm)) continue;
                 used.insert(nm);
                 InputDef p;
@@ -604,6 +634,12 @@ bool UngroupNode(Graph& g, uint32_t node)
     const std::string groupName = u->name;
     const Graph body = *u->body;  // a copy: the definition may go below
     const uint32_t bodyResult = u->result;
+    // a Seed the call gives is mixed into the units inside (02); outside the group nothing would mix it
+    for (const InputDef& p : u->params) {
+        if (p.name != "seed") continue;
+        const InputSlot* s = G.In("seed");
+        if (s && (s->link.from || !s->expr.empty() || !(AsFloat(s->value) == AsFloat(p.dflt)))) return false;
+    }
 
     // what each parameter becomes in a formula
     std::map<std::string, std::string> to;
@@ -655,6 +691,8 @@ bool UngroupNode(Graph& g, uint32_t node)
         else c.owner = G.owner, c.lane = G.lane;
         for (uint32_t& r : c.results) r = mapped(r);
         for (InputSlot& s : c.inputs) {
+            // the body's own formula reads the parameters by name (before a call's formula may take its place)
+            if (!s.link.from && !s.expr.empty()) s.expr = Substituted(s.expr, to, nullptr);
             for (int axis = -1; axis < 3; axis++) {
                 Link& l = axis < 0 ? s.link : s.part[axis];
                 if (!l.from) continue;
@@ -684,7 +722,6 @@ bool UngroupNode(Graph& g, uint32_t node)
                     }
                 }
             }
-            if (!s.link.from && !s.expr.empty()) s.expr = Substituted(s.expr, to, nullptr);
         }
         // a Set Attributes' lines
         if (const NodeDef* d = FindDef(c.type); d && d->text == "sets" && !c.text.empty()) {
@@ -699,8 +736,14 @@ bool UngroupNode(Graph& g, uint32_t node)
             }
             c.text = text;
         }
-        if (b.id == head)
-            if (InputSlot* gs = c.In("geometry")) gs->link = G.In("geometry") ? G.In("geometry")->link : Link{};
+        // every unwired geometry input of the body's chains received what the call receives (the head's too)
+        if (!b.owner)
+            for (InputSlot& s : c.inputs) {
+                const InputDef* d = InputDefOf(g, c, s.name);
+                const bool geometry = d && d->type == Type::Geometry;
+                if (geometry && (b.id == head ? s.name == "geometry" : !s.link.from))
+                    s.link = G.In("geometry") ? Link{G.In("geometry")->link.from, G.In("geometry")->link.output, 0} : Link{};
+            }
         expanded.push_back(std::move(c));
     }
     const uint32_t result = mapped(bodyResult);

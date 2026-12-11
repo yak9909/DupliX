@@ -224,6 +224,9 @@ std::string WriteGroup(const UserGroup& u)
         const std::string value = none ? "" : ValueText(i.dflt);
         s += "gparam " + i.name + " " + TypeWord(i.type) + " " + (i.structural ? "1" : "0") + " " + (i.field ? "1" : "0") +
              " " + (value.empty() ? "-" : value) + "\n";
+        if (!i.choices.empty() || i.softMin != 0 || i.softMax != 100)
+            s += "gpui " + i.name + " " + Num(i.softMin) + " " + Num(i.softMax) + " " + Quote(i.choices) + "\n";
+        if (!i.label.empty()) s += "gplabel " + i.name + " " + Quote(i.label) + "\n";
     }
     if (u.body) s += WriteBody(*u.body, false);
     s += "gresult " + std::to_string(u.result) + "\n";
@@ -406,6 +409,15 @@ bool ReadLines(const std::vector<std::string>& lines, size_t& pos, Graph& g, boo
             if (rest != "-" && !ValueFor(rest, in.type, &in.dflt)) return false;
             if (rest == "-") in.dflt.type = in.type;
             group->params.push_back(in);
+        } else if ((w == "gpui" && inGroup && t.size() >= 5) || (w == "gplabel" && inGroup && t.size() >= 3)) {
+            // a parameter's slider range and choices, its label (06)
+            t = Words(line, w == "gpui" ? 4 : 2, &rest);
+            InputDef* in = nullptr;
+            for (InputDef& p : group->params)
+                if (p.name == t[1]) in = &p;
+            if (in && w == "gpui") known = ParseNum(t[2], &in->softMin) && ParseNum(t[3], &in->softMax) && Unquote(rest, &in->choices);
+            else if (in) known = Unquote(rest, &in->label);
+            else known = false;
         } else if (w == "gresult" && inGroup && t.size() == 2) {
             if (!ParseInt(t[1], &group->result)) return false;
         } else if (w == "revision" && t.size() == 2) {

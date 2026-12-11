@@ -481,3 +481,121 @@ TEST(ungroup_random)
     CHECK(UngroupNode(g, TypeId(g, "g")));
     CHECK(SameDraw(before, Evaluate(g, TestCtx())));
 }
+
+// ---- plan F3a final review ----
+
+// C1: a group with a Seed mixes it into the units inside: ungroup (and Ctrl+G inside its body) would lose it
+TEST(final_ungroup_refuses_mixed_seed)
+{
+    Graph g = Read("g = (seed: 0) => points(5) |> @{ @x = random() * 100 };\ng(seed: 7);");
+    const std::string before = Serialize(g);
+    CHECK(!UngroupNode(g, TypeId(g, "g")));
+    CHECK(Serialize(g) == before);
+    Graph d = Read("g = (seed: 0) => points(5) |> @{ @x = random() * 100 };\ng();");  // the default seed mixes nothing
+    const auto drawn = Evaluate(d, TestCtx());
+    CHECK(UngroupNode(d, TypeId(d, "g")));
+    CHECK(SameDraw(drawn, Evaluate(d, TestCtx())));
+
+    Graph s = Read("g = (seed: 0) => points(5) |> @{ @x = random() * 100 };\ng(seed: 7);");
+    const std::string sb = Serialize(s);
+    Graph inside;
+    Opened(s, "g", &inside);
+    uint32_t gn = 0;
+    CHECK(GroupSelection(inside, {TypeId(inside, "set_attr")}, "", &gn));
+    std::string why;
+    CHECK(!SetGroupBody(s, "g", inside, &why) && !why.empty());
+    CHECK(Serialize(s) == sb);
+}
+
+// C2: Ctrl+G inside an opened body: a parameter read by name becomes the new group's parameter
+TEST(final_group_in_body_keeps_param)
+{
+    Graph g = Read("g = (n: 2) => grid(count_x: n) |> scale(scale: vec(50, 50, 50));\ng(n: 3);");
+    const auto before = Evaluate(g, TestCtx());
+    Graph inside;
+    Opened(g, "g", &inside);
+    uint32_t gn = 0;
+    CHECK(GroupSelection(inside, {TypeId(inside, "grid"), TypeId(inside, "scale")}, "", &gn));
+    std::string why;
+    CHECK(SetGroupBody(g, "g", inside, &why));
+    const UserGroup* u = FindUserGroup(g, "g");
+    CHECK(u && u->def.Input("n") >= 0);
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+    CHECK(RoundTrips(g));
+}
+
+// I1: an unwired geometry input off the chain's head receives the call's geometry inside a body
+TEST(final_group_off_head_geometry)
+{
+    Graph g = Read("grid(count_x: 3) |> place(circle(count: 4, radius: 10));");
+    const std::string before = Serialize(g);
+    uint32_t gn = 0;
+    CHECK(!GroupSelection(g, {TypeId(g, "place"), TypeId(g, "circle")}, "", &gn));
+    CHECK(Serialize(g) == before);
+
+    Graph u = Read("g = () => place(circle(count: 4, radius: 10));\ngrid(count_x: 3) |> g();");
+    const auto drawn = Evaluate(u, TestCtx());
+    CHECK(UngroupNode(u, TypeId(u, "g")));
+    CHECK(SameDraw(drawn, Evaluate(u, TestCtx())));
+}
+
+// I2: a call's formula put into a Group Input's place is not renamed again
+TEST(final_ungroup_substitutes_once)
+{
+    Graph g = Read("k = 4;\ng = (n: 1, k: 1) => grid(count_x: n, count_y: k);\ng(n: k, k: 5);");
+    Graph inside;
+    Opened(g, "g", &inside);
+    const uint32_t grid = TypeId(inside, "grid");
+    std::string why;
+    for (const Node& n : std::vector<Node>(inside.nodes))
+        if (n.type == "param") CHECK(Connect(inside, n.id, 0, grid, n.text == "n" ? "count_x" : "count_y", &why));
+    CHECK(SetGroupBody(g, "g", inside, &why));
+    const auto drawn = Evaluate(g, TestCtx());
+    CHECK(drawn.elements.size() == 20);
+    CHECK(UngroupNode(g, TypeId(g, "g")));
+    CHECK(SameDraw(drawn, Evaluate(g, TestCtx())));
+}
+
+// I3: a Group Input named seed (or a built-in's name) is refused
+TEST(final_group_input_name_refused)
+{
+    Graph g = Read("g = (n: 2) => points(n);\ng(n: 3);");
+    const std::string before = Serialize(g);
+    for (const char* bad : {"seed", "time", "m3", "grid", "a b"}) {
+        Graph inside;
+        Opened(g, "g", &inside);
+        const uint32_t p = AddNode(inside, "param", -300, 300);
+        inside.Find(p)->text = bad;
+        std::string why;
+        CHECK(Connect(inside, p, 0, TypeId(inside, "points"), "count", &why));
+        why.clear();
+        CHECK(!SetGroupBody(g, "g", inside, &why) && !why.empty());
+        CHECK(Serialize(g) == before);
+    }
+}
+
+// I4: a copied group's parameters keep their choices, labels, ranges and structure through code and saving
+TEST(final_copied_params_keep_settings)
+{
+    Graph g = Read("fibonacci(count: 10) |> rotate(rotation: vec(0, 0, 30));");
+    std::string name;
+    CHECK(CopyGroupForSelf(g, TypeId(g, "fibonacci"), &name));
+    CHECK(CopyGroupForSelf(g, TypeId(g, "rotate"), &name));
+    auto check = [](const Graph& x) {
+        const UserGroup* f = FindUserGroup(x, "fibonacci_copy");
+        const UserGroup* r = FindUserGroup(x, "rotate_copy");
+        CHECK(f && r);
+        if (!f || !r) return;
+        const InputDef& shape = f->def.inputs[f->def.Input("shape")];
+        CHECK(shape.choices == "Disc|Sphere" && shape.structural);
+        const InputDef& count = f->def.inputs[f->def.Input("count")];
+        CHECK(count.softMin == 1 && count.softMax == 1000);
+        CHECK(r->def.inputs[r->def.Input("local")].label == "Local Space");
+    };
+    check(g);
+    CHECK(ApplyCode(g, GraphToCode(g), nullptr, nullptr));
+    check(g);
+    Graph back;
+    CHECK(Parse(Serialize(g), &back));
+    check(back);
+}

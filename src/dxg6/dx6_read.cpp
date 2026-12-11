@@ -900,6 +900,15 @@ bool Reader::ReadGroup(const Stmt& st, Graph* g)
     for (InputDef& in : u.params)
         if (s.structuralParams.count(in.name)) in.structural = true, in.field = false;
     const UserGroup* old = FindUserGroup(prev_, st.name);
+    // what the code does not say about a parameter: its label, choices and slider range, and that it is structural
+    // (a copied built-in's), kept from the graph before (plan F3a final review I4)
+    if (old)
+        for (InputDef& in : u.params)
+            for (const InputDef& was : old->params)
+                if (was.name == in.name && was.type == in.type) {
+                    in.label = was.label, in.choices = was.choices, in.softMin = was.softMin, in.softMax = was.softMax;
+                    if (was.structural) in.structural = true, in.field = false;
+                }
     u.result = Adopt(old && old->body ? *old->body : Graph(), *body, result, old ? old->result : 0);
     if (old && old->body) CarryViewParts(*old->body, body.get());  // the body's frames and reroutes (plan F3a)
     u.body = body;
