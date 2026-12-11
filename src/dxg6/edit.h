@@ -135,6 +135,14 @@ double MacroDefault(int k);
 int64_t IntMacroDefault(int k);
 Vec3 Float3MacroDefault(int k);
 
+// ---- the user's groups (design 05 "グループ", 09; plan F3a, dx6_edit_groups.cpp) ----
+// "Copy for Myself": a built-in group's definition copied into the graph as grid_copy, grid_copy_2, ...; the node
+// becomes that group (its inputs kept by name). False for a node that is no built-in group.
+bool CopyGroupForSelf(Graph& g, uint32_t node, std::string* newName);
+// Tab on a group's node: its body (a built-in group's definition: readOnly), with an Output node wired from its result
+// and a Group Input (param) node per value parameter.
+bool OpenGroup(const Graph& g, uint32_t node, Graph* inside, bool* readOnly);
+
 // ---- the code view, presets, scripts ----
 // The code view's Apply: the graph read from `code` (ids and positions kept from `g` where they match), the
 // Expressions' macros wired (WireAllExprMacros), the revision kept. On failure `g` is untouched.

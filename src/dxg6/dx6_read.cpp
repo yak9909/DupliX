@@ -901,6 +901,7 @@ bool Reader::ReadGroup(const Stmt& st, Graph* g)
         if (s.structuralParams.count(in.name)) in.structural = true, in.field = false;
     const UserGroup* old = FindUserGroup(prev_, st.name);
     u.result = Adopt(old && old->body ? *old->body : Graph(), *body, result, old ? old->result : 0);
+    if (old && old->body) CarryViewParts(*old->body, body.get());  // the body's frames and reroutes (plan F3a)
     u.body = body;
     u.def = UserGroupDef(u);
     g->groups.push_back(std::move(u));
