@@ -137,6 +137,13 @@ double MacroDefault(int k);
 int64_t IntMacroDefault(int k);
 Vec3 Float3MacroDefault(int k);
 
+// ---- an Expression node as nodes (design 05 "Expression ノード"; plan F3b, dx6_edit_expr.cpp) ----
+// "Expand to Nodes": the Expression becomes math nodes (Combine / Separate XYZ, Attribute, Random, Time, ...) wired as
+// its formula, in the view where it is used; its outputs' wires (and inputs whose formula is just its name) go to them.
+// False (graph untouched) for a formula with a function nodes cannot say, a name read inside another formula, or uses
+// in two views.
+bool ExpandExpression(Graph& g, uint32_t exprNode);
+
 // ---- the user's groups (design 05 "グループ", 09; plan F3a, dx6_edit_groups.cpp) ----
 // "Copy for Myself": a built-in group's definition copied into the graph as grid_copy, grid_copy_2, ...; the node
 // becomes that group (its inputs kept by name). False for a node that is no built-in group.
