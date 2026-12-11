@@ -1150,3 +1150,154 @@ int64_t IntMacroDefault(int k) { return k == 0 ? 5 : 0; }
 Vec3 Float3MacroDefault(int) { return {}; }
 
 }  // namespace dx5
+
+namespace dx5 {
+
+namespace {
+
+bool CanCopyNode(const Node& n) { return n.type != "output" && n.type != "param" && n.type != "group_output"; }
+
+// the reroutes a link passes, from its last one back to its source
+void ViaChainOf(const Graph& g, const Link& l, std::set<uint32_t>* out)
+{
+    for (uint32_t r = l.via; r && out->insert(r).second;) {
+        const Reroute* x = g.FindReroute(r);
+        r = x ? x->fromReroute : 0;
+    }
+}
+
+}  // namespace
+
+std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
+{
+    std::set<uint32_t> picked(ids.begin(), ids.end());
+    // a selected frame brings what it holds (its child frames too)
+    std::set<uint32_t> frames;
+    std::vector<uint32_t> pending = ids;
+    for (size_t i = 0; i < pending.size(); ++i) {
+        const Frame* frame = g.FindFrame(pending[i]);
+        if (!frame || !frames.insert(frame->id).second) continue;
+        for (uint32_t id : frame->nodes) picked.insert(id);
+        for (const Frame& child : g.frames)
+            if (child.parent == frame->id) pending.push_back(child.id);
+    }
+    // a container brings its inside
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const Node& n : g.nodes)
+            if (n.owner && picked.count(n.owner) && picked.insert(n.id).second) grew = true;
+    }
+    Graph clip;
+    std::set<uint32_t> copied;
+    std::set<std::string> types;
+    for (const Node& n : g.nodes) {
+        if (!picked.count(n.id) || !CanCopyNode(n)) continue;
+        clip.nodes.push_back(n);
+        copied.insert(n.id);
+        types.insert(n.type);
+    }
+    if (clip.nodes.empty()) return {};
+    // the user's groups they call (a pasted call needs the same group where it goes)
+    for (const UserGroup& group : g.groups)
+        if (types.count(group.name)) clip.groups.push_back(group);
+    std::set<uint32_t> reroutes;
+    for (Node& n : clip.nodes) {
+        if (n.owner && !copied.count(n.owner)) n.owner = 0, n.lane = 0;
+        for (uint32_t& r : n.results)
+            if (!copied.count(r)) r = 0;
+        for (InputSlot& in : n.inputs)
+            for (Link* l : {&in.link, &in.part[0], &in.part[1], &in.part[2]}) {
+                if (!copied.count(l->from)) *l = {};
+                else ViaChainOf(g, *l, &reroutes);
+            }
+    }
+    for (const Reroute& r : g.reroutes)
+        if (reroutes.count(r.id)) clip.reroutes.push_back(r);
+    for (const Frame& frame : g.frames) {
+        if (!frames.count(frame.id)) continue;
+        Frame f = frame;
+        f.nodes.erase(std::remove_if(f.nodes.begin(), f.nodes.end(), [&](uint32_t id) { return !copied.count(id); }), f.nodes.end());
+        f.reroutes.erase(std::remove_if(f.reroutes.begin(), f.reroutes.end(), [&](uint32_t id) { return !reroutes.count(id); }),
+                         f.reroutes.end());
+        if (!frames.count(f.parent)) f.parent = 0;
+        clip.frames.push_back(f);
+    }
+    clip.nextId = g.nextId;
+    return Serialize(clip);
+}
+
+std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, double cy, std::string* why)
+{
+    if (why) why->clear();
+    Graph clip;
+    if (text.empty() || !Parse(text, &clip, why)) return {};
+    clip.nodes.erase(std::remove_if(clip.nodes.begin(), clip.nodes.end(), [](const Node& n) { return !CanCopyNode(n); }),
+                     clip.nodes.end());
+    if (clip.nodes.empty()) return {};
+    for (const Node& n : clip.nodes)
+        if (FindUserGroup(clip, n.type) && !FindUserGroup(g, n.type)) {
+            if (why) *why = "group " + n.type + " is unavailable here";
+            return {};
+        }
+    // centred at (cx, cy): the middle of the drawn body's nodes' box
+    double minX = 0, maxX = 0, minY = 0, maxY = 0;
+    bool any = false;
+    for (const Node& n : clip.nodes) {
+        if (n.owner) continue;
+        if (!any) minX = maxX = n.x, minY = maxY = n.y, any = true;
+        minX = std::min(minX, n.x), maxX = std::max(maxX, n.x);
+        minY = std::min(minY, n.y), maxY = std::max(maxY, n.y);
+    }
+    const double dx = cx - (minX / 2 + maxX / 2), dy = cy - (minY / 2 + maxY / 2);
+    if (!std::isfinite(dx) || !std::isfinite(dy)) {
+        if (why) *why = "invalid paste position";
+        return {};
+    }
+    std::map<uint32_t, uint32_t> newIds;
+    std::vector<uint32_t> ids;
+    auto fresh = [&](uint32_t old) {
+        const uint32_t id = g.nextId++;
+        newIds[old] = id;
+        ids.push_back(id);
+        return id;
+    };
+    for (const Node& n : clip.nodes) fresh(n.id);
+    for (const Frame& f : clip.frames) fresh(f.id);
+    for (const Reroute& r : clip.reroutes) fresh(r.id);
+    auto remap = [&](uint32_t id) {
+        const auto it = newIds.find(id);
+        return it == newIds.end() ? 0u : it->second;
+    };
+    for (Node& n : clip.nodes) {
+        n.id = remap(n.id);
+        if (!n.owner) n.x += dx, n.y += dy;
+        n.owner = remap(n.owner);
+        if (!n.owner) n.lane = 0;
+        for (uint32_t& r : n.results) r = remap(r);
+        for (InputSlot& in : n.inputs)
+            for (Link* l : {&in.link, &in.part[0], &in.part[1], &in.part[2]}) {
+                const uint32_t from = remap(l->from);
+                *l = from ? Link{from, l->output, remap(l->via)} : Link{};
+            }
+        g.nodes.push_back(std::move(n));
+    }
+    for (Frame& f : clip.frames) {
+        f.id = remap(f.id);
+        f.parent = remap(f.parent);
+        for (uint32_t& id : f.nodes) id = remap(id);
+        for (uint32_t& id : f.reroutes) id = remap(id);
+        g.frames.push_back(std::move(f));
+    }
+    for (Reroute& r : clip.reroutes) {
+        r.id = remap(r.id);
+        r.x += dx, r.y += dy;
+        r.fromNode = remap(r.fromNode);
+        r.fromReroute = remap(r.fromReroute);
+        r.toNode = remap(r.toNode);
+        g.reroutes.push_back(std::move(r));
+    }
+    DropDeadViewParts(g);
+    return ids;
+}
+
+}  // namespace dx5

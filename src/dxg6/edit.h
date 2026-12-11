@@ -53,6 +53,15 @@ bool SetMathOp(Graph& g, uint32_t id, const std::string& op, std::string* why);
 // "Connect Expression": a new Expression node (`<type>_<input> = 0`) to the input's left, wired into it.
 bool ConnectExpression(Graph& g, uint32_t id, const std::string& input);
 
+// ---- copy and paste (design 09 "貼り付け") ----
+// The selected nodes (a selected Frame brings what it holds, a container its inside) with the wires between them, the
+// frames selected and the reroutes those wires pass, in the saved format. Output nodes and group interfaces stay.
+std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids);
+// Adds them with new ids, centred at (cx, cy), in the drawn body (a node copied from a container comes out of it).
+// Their arguments, seeds and so their random numbers are the copies' own (D45-27). Returns the new nodes', frames'
+// and reroutes' ids; empty (why) when the text does not read or names a group this graph has not.
+std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, double cy, std::string* why);
+
 // ---- values (design 09 "入力欄") ----
 // Sets an unwired value (the wire and the input's formula are taken off). Structural inputs are rounded, choices
 // kept in range; a vector's component ("position.x") sets that component.

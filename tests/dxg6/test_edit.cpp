@@ -1,6 +1,7 @@
 // Plan F1: the editor's operations on the new core (src/dxg6/edit.h).
 #include <cmath>
 #include <cstdio>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -604,4 +605,166 @@ TEST(vmath_vector_inputs_show_rows)
     CHECK(node && node->In("a") && node->In("a")->part[1].from == m);
     CHECK(RemoveNode(g, m));
     CHECK(!HasAdapter(s));
+}
+
+// ---- Task 5: copy and paste ----
+
+TEST(copy_paste_keeps_inner_links)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t move = AddNodeAt(g, "move", 200, 0);
+    std::string why;
+    CHECK(Connect(g, grid, 0, move, "geometry", &why));
+    const auto ids = PasteNodes(g, CopyNodes(g, {grid, move}), 500, 100, &why);
+    CHECK(ids.size() == 2);
+    if (ids.size() != 2) return;
+    CHECK(ids[0] != grid && ids[1] != move);
+    CHECK(g.Find(ids[0])->type == "grid" && g.Find(ids[1])->type == "move");
+    CHECK(g.Find(ids[1])->In("geometry")->link.from == ids[0]);
+    CHECK(g.Find(move)->In("geometry")->link.from == grid);
+}
+
+TEST(paste_drops_outside_links)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t move = AddNodeAt(g, "move", 200, 0);
+    std::string why;
+    CHECK(Connect(g, grid, 0, move, "geometry", &why));
+    const auto ids = PasteNodes(g, CopyNodes(g, {move}), 500, 100, &why);
+    CHECK(ids.size() == 1);
+    if (ids.size() != 1) return;
+    CHECK(!g.Find(ids[0])->In("geometry")->link.from);
+    CHECK(g.Find(move)->In("geometry")->link.from == grid);
+}
+
+TEST(paste_expression_without_its_macro_node)
+{
+    Graph g;
+    const uint32_t original = AddNodeAt(g, "expr", 250, 290);
+    std::string why;
+    CHECK(SetFormula(g, original, "s = m3 * 2", &why));
+    const uint32_t originalMacro = g.Find(original)->In("m3")->link.from;
+    g.Find(original)->In("m3")->value = Value::F(37.5);  // the value under the wire
+    const size_t before = g.nodes.size();
+    const auto ids = PasteNodes(g, CopyNodes(g, {original}), 500, 100, &why);
+    CHECK(ids.size() == 1);
+    CHECK(g.nodes.size() == before + 1);
+    if (ids.empty()) return;
+    const Node& expr = *g.Find(ids[0]);
+    CHECK(expr.type == "expr" && expr.text == "s = m3 * 2");
+    const InputSlot* m3 = expr.In("m3");
+    CHECK(m3 && !m3->link.from);
+    CHECK(m3 && m3->value.f == 37.5);
+    CHECK(g.Find(original)->In("m3")->link.from == originalMacro);
+}
+
+TEST(paste_twice_unique_ids)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const auto text = CopyNodes(g, {grid});
+    std::string why;
+    CHECK(PasteNodes(g, text, 100, 0, &why).size() == 1);
+    CHECK(PasteNodes(g, text, 200, 0, &why).size() == 1);
+    std::set<uint32_t> ids;
+    for (const Node& n : g.nodes) CHECK(ids.insert(n.id).second);
+    CHECK(ids.size() == 3);
+}
+
+TEST(paste_centres_on_point)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 20, 10);
+    const uint32_t move = AddNodeAt(g, "move", 220, 130);
+    std::string why;
+    const auto ids = PasteNodes(g, CopyNodes(g, {grid, move}), 500, 300, &why);
+    CHECK(ids.size() == 2);
+    if (ids.size() != 2) return;
+    const Node& a = *g.Find(ids[0]);
+    const Node& b = *g.Find(ids[1]);
+    CHECK(std::abs((a.x + b.x) / 2 - 500) < 1e-9 && std::abs((a.y + b.y) / 2 - 300) < 1e-9);
+    CHECK(std::abs(b.x - a.x - 200) < 1e-9 && std::abs(b.y - a.y - 120) < 1e-9);
+}
+
+TEST(copy_skips_output)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t output = AddNodeAt(g, "output", 200, 0);
+    std::string why;
+    CHECK(Connect(g, grid, 0, output, "geometry", &why));
+    CHECK(CopyNodes(g, {output}).empty());
+    const auto ids = PasteNodes(g, CopyNodes(g, {grid, output}), 400, 0, &why);
+    CHECK(ids.size() == 1);
+    if (ids.size() != 1) return;
+    CHECK(g.Find(ids[0])->type == "grid");
+    CHECK(g.Find(output)->In("geometry")->link.from == grid);
+}
+
+TEST(paste_keeps_seed_and_random)
+{
+    Graph g = Read("points(3) |> @{ @x = random(seed: 4) * 100 };");
+    const std::vector<dxg::Element> before = Evaluate(g, TestCtx()).elements;
+    const uint32_t points = FindType(g, "points"), set = FindType(g, "set_attr");
+    std::string why;
+    const auto ids = PasteNodes(g, CopyNodes(g, {points, set}), 0, 400, &why);
+    CHECK(ids.size() == 2);
+    if (ids.size() != 2) return;
+    const uint32_t out = FindType(g, "output");
+    g.Find(out)->In("geometry")->link = {g.Find(ids[0])->type == "set_attr" ? ids[0] : ids[1], 0};
+    const std::vector<dxg::Element> after = Evaluate(g, TestCtx()).elements;
+    CHECK(after.size() == 3 && before.size() == 3);
+    for (size_t k = 0; k < after.size() && k < before.size(); k++) CHECK(after[k].pos[0] == before[k].pos[0]);
+}
+
+TEST(paste_copies_frames_and_inner_reroutes)
+{
+    Graph g;
+    const uint32_t grid = AddNodeAt(g, "grid", 0, 0);
+    const uint32_t move = AddNodeAt(g, "move", 300, 0);
+    const uint32_t fade = AddNodeAt(g, "fade", 600, 0);
+    std::string why;
+    CHECK(Connect(g, grid, 0, move, "geometry", &why));
+    CHECK(Connect(g, move, 0, fade, "geometry", &why));
+    Reroute inner;
+    inner.id = g.nextId++;
+    inner.fromNode = grid;
+    inner.x = 150;
+    g.reroutes.push_back(inner);
+    g.Find(move)->In("geometry")->link.via = inner.id;
+    Reroute outer;
+    outer.id = g.nextId++;
+    outer.fromNode = move;
+    outer.x = 450;
+    g.reroutes.push_back(outer);
+    g.Find(fade)->In("geometry")->link.via = outer.id;
+    Frame f;
+    f.id = g.nextId++;
+    f.name = "Mine";
+    f.nodes = {grid, move};
+    f.reroutes = {inner.id};
+    g.frames.push_back(f);
+    const auto ids = PasteNodes(g, CopyNodes(g, {f.id}), 0, 300, &why);
+    CHECK(g.frames.size() == 2 && g.reroutes.size() == 3);
+    if (g.frames.size() != 2 || g.reroutes.size() != 3) return;
+    const Frame& pasted = g.frames[1];
+    CHECK(pasted.name == "Mine" && pasted.id != f.id && pasted.nodes.size() == 2 && pasted.reroutes.size() == 1);
+    const Reroute& r = g.reroutes[2];
+    CHECK(r.id != inner.id && r.fromNode != grid && g.Find(r.fromNode) && g.Find(r.fromNode)->type == "grid");
+    uint32_t pastedMove = 0;
+    for (uint32_t id : ids)
+        if (g.Find(id) && g.Find(id)->type == "move") pastedMove = id;
+    CHECK(pastedMove && g.Find(pastedMove)->In("geometry")->link.via == r.id);
+}
+
+TEST(paste_into_container)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> map(rotate(rotation: vec(0, 0, 30)));");
+    const uint32_t rotate = FindType(g, "rotate");
+    std::string why;
+    const auto ids = PasteNodes(g, CopyNodes(g, {rotate}), 0, 300, &why);
+    CHECK(ids.size() == 1);
+    if (ids.size() == 1) CHECK(g.Find(ids[0])->owner == 0);
 }
