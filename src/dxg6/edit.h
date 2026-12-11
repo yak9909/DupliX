@@ -149,6 +149,12 @@ bool OpenGroup(const Graph& g, uint32_t node, Graph* inside, bool* readOnly);
 // Refused (graph untouched, why) for a built-in group, no Output, an Expression node, an unknown name, or a parameter
 // that becomes structural while a call gives it a field.
 bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::string* why);
+// Ctrl+G: the nodes (of one view; a container brings its inside) become a call of a new group (an empty name gives
+// group1, group2, ...). Its result is the one node whose geometry is used outside or nowhere inside; the geometry from
+// outside goes into the chain's head; each value wired from outside, and each value statement a formula reads, becomes
+// a parameter. Refused (graph untouched) for a value used outside, two results, two views, Output or Group Input nodes,
+// or a formula reading a statement's member (p.y).
+bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::string& name, uint32_t* groupNode);
 
 // ---- the code view, presets, scripts ----
 // The code view's Apply: the graph read from `code` (ids and positions kept from `g` where they match), the

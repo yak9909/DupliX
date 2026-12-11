@@ -297,4 +297,233 @@ bool SetGroupBody(Graph& g, const std::string& name, const Graph& body, std::str
     return true;
 }
 
+namespace {
+
+bool GivesGeometryAt(const Graph& g, const Node& n, int output)
+{
+    const std::vector<OutputDef> outs = OutputsOf(g, n);
+    return output >= 0 && output < (int)outs.size() && outs[output].type == Type::Geometry;
+}
+
+const Node* StatementNamed(const Graph& g, const std::string& name)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == "expr" && n.text.substr(0, n.text.find(' ')) == name) return &n;
+    return nullptr;
+}
+
+// does a formula read a member of a value statement (p.y)?
+bool ReadsStatementMember(const Graph& g, const Expr& e)
+{
+    if (e.kind == Expr::Member && e.args[0]->kind == Expr::Name && StatementNamed(g, e.args[0]->text)) return true;
+    for (const auto& a : e.args)
+        if (ReadsStatementMember(g, *a)) return true;
+    for (const auto& a : e.named)
+        if (ReadsStatementMember(g, *a.second)) return true;
+    for (const auto& a : e.sets)
+        if (ReadsStatementMember(g, *a.second)) return true;
+    return false;
+}
+
+std::string UniqueParam(std::set<std::string>& used, const std::string& want)
+{
+    std::string s = want;
+    for (int k = 2; used.count(s) || s == "seed" || s == "geometry"; k++) s = want + "_" + std::to_string(k);
+    used.insert(s);
+    return s;
+}
+
+}  // namespace
+
+bool GroupSelection(Graph& g, const std::vector<uint32_t>& nodes, const std::string& name, uint32_t* groupNode)
+{
+    std::set<uint32_t> S(nodes.begin(), nodes.end());
+    if (S.empty()) return false;
+    const Node* first = g.Find(*S.begin());
+    if (!first) return false;
+    const uint32_t view = first->owner;
+    const int lane = first->lane;
+    double cx = 0, cy = 0;
+    for (uint32_t id : S) {
+        const Node* n = g.Find(id);
+        if (!n || n->type == "output" || n->type == "param" || n->type == "expr" || n->owner != view || n->lane != lane)
+            return false;
+        cx += n->x, cy += n->y;
+    }
+    cx /= (double)S.size(), cy /= (double)S.size();
+    const std::string gname = name.empty() ? FreeName(g, "group", true) : name;
+    if (NameTaken(g, gname)) return false;
+    // the selection with what its containers hold
+    std::set<uint32_t> all = S;
+    for (bool again = true; again;) {
+        again = false;
+        for (const Node& n : g.nodes)
+            if (n.owner && all.count(n.owner) && all.insert(n.id).second) again = true;
+    }
+    // the result: the one selected node whose geometry is used outside or nowhere inside
+    std::set<uint32_t> usedInside, usedOutside;
+    for (const Node& n : g.nodes)
+        for (const InputSlot& s : n.inputs)
+            for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {
+                if (!l.from || !all.count(l.from)) continue;
+                const Node* f = g.Find(l.from);
+                if (all.count(n.id)) {
+                    usedInside.insert(l.from);
+                } else {
+                    if (!f || !GivesGeometryAt(g, *f, l.output)) return false;  // a group gives geometry only
+                    usedOutside.insert(l.from);
+                }
+            }
+    for (const Node& n : g.nodes)
+        for (uint32_t r : n.results)
+            if (all.count(r) && !all.count(n.id)) usedOutside.insert(r);
+    uint32_t result = 0;
+    for (uint32_t id : S) {
+        const Node* n = g.Find(id);
+        if (!GivesGeometryAt(g, *n, 0) || (!usedOutside.count(id) && usedInside.count(id))) continue;
+        if (result) return false;  // two results
+        result = id;
+    }
+    if (!result) return false;
+    // the chain's head: up the geometry inputs while they come from the selection
+    uint32_t head = result;
+    for (size_t steps = 0; steps <= S.size(); steps++) {
+        const InputSlot* gs = g.Find(head)->In("geometry");
+        if (!gs || !gs->link.from || !S.count(gs->link.from)) break;
+        head = gs->link.from;
+    }
+    // the parameters: value statements read by name first, then each value wired from outside
+    std::set<std::string> used;
+    std::vector<InputDef> params;
+    std::vector<Link> paramSource;  // the group node's input's wire, per parameter
+    std::map<std::pair<uint32_t, int>, std::string> paramOf;
+    Link geometrySource;
+    bool refused = false;
+    for (uint32_t id : all)
+        ForEachFormula(*g.Find(id), [&](const Expr& e) {
+            if (ReadsStatementMember(g, e)) refused = true;
+            std::set<std::string> names;
+            NamesOf(e, &names);
+            for (const std::string& nm : names) {
+                const Node* st = StatementNamed(g, nm);
+                if (!st || used.count(nm)) continue;
+                used.insert(nm);
+                InputDef p;
+                p.name = nm, p.type = Type::Float, p.dflt = Value::F(0), p.field = true, p.softMin = 0, p.softMax = 100;
+                params.push_back(p);
+                paramSource.push_back({st->id, 0});
+            }
+        });
+    if (refused) return false;
+    for (uint32_t id : all) {
+        const Node& n = *g.Find(id);
+        for (const InputSlot& s : n.inputs)
+            for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {
+                if (!l.from || all.count(l.from)) continue;
+                const Node* f = g.Find(l.from);
+                if (!f) continue;
+                if (GivesGeometryAt(g, *f, l.output)) {
+                    if (id != head || s.name != "geometry") return false;  // only the head receives geometry
+                    geometrySource = {l.from, l.output};
+                    continue;
+                }
+                if (paramOf.count({l.from, l.output})) continue;
+                InputDef p;
+                p.name = UniqueParam(used, s.name);
+                const Type t = OutputType(g, *f, l.output);
+                p.type = t == Type::Any ? Type::Float : t;
+                p.dflt = Value::F(0);
+                if (Value c; Convert(Value::F(0), p.type, &c)) p.dflt = c;
+                p.field = true, p.softMin = 0, p.softMax = 100;
+                params.push_back(p);
+                paramSource.push_back({l.from, l.output});
+                paramOf[{l.from, l.output}] = p.name;
+            }
+    }
+
+    // the body: the nodes (same ids), a Group Input node per wired parameter
+    auto body = std::make_shared<Graph>();
+    body->groups = g.groups;
+    body->nextId = g.nextId;
+    for (const Node& n : g.nodes)
+        if (all.count(n.id)) {
+            body->nodes.push_back(n);
+            Node& c = body->nodes.back();
+            if (S.count(c.id)) c.owner = 0, c.lane = 0;
+        }
+    std::map<std::string, uint32_t> paramNode;
+    double py = cy;
+    for (const auto& kv : paramOf) {
+        const uint32_t id = AddNode(*body, "param", cx - 2 * kNodeColumnStep, py);
+        body->Find(id)->text = kv.second;
+        paramNode[kv.second] = id;
+        py += NodeCardHeight(1) + kNodeRowHeight;
+    }
+    for (Node& n : body->nodes)
+        for (InputSlot& s : n.inputs)
+            for (Link* l : {&s.link, &s.part[0], &s.part[1], &s.part[2]}) {
+                if (!l->from || all.count(l->from)) continue;
+                auto it = paramOf.find({l->from, l->output});
+                *l = it == paramOf.end() ? Link{} : Link{paramNode[it->second], 0};  // the head's geometry: the call's
+            }
+    // structural: a parameter reaching a structural input
+    for (InputDef& p : params) {
+        bool structural = false;
+        for (const Node& n : body->nodes)
+            for (const InputSlot& s : n.inputs) {
+                const InputDef* d = InputDefOf(*body, n, s.name);
+                if (!d || !d->structural) continue;
+                const Node* f = s.link.from ? body->Find(s.link.from) : nullptr;
+                std::set<std::string> names;
+                if (!s.link.from && !s.expr.empty()) {
+                    std::unique_ptr<Expr> e;
+                    Diag diag;
+                    if (ParseExpr(s.expr, &e, &diag)) NamesOf(*e, &names);
+                }
+                structural = structural || (f && f->type == "param" && f->text == p.name) || names.count(p.name);
+            }
+        p.structural = structural, p.field = !structural;
+    }
+    TidyViewParts(*body);
+    UserGroup u;
+    u.name = gname;
+    u.params = params;
+    InputDef geometry;
+    geometry.name = "geometry", geometry.type = Type::Geometry, geometry.dflt.type = Type::Geometry;
+    u.params.push_back(geometry);
+    u.body = body;
+    u.result = result;
+    u.def = UserGroupDef(u);
+
+    // the graph: the selection goes, the group's node takes its wires
+    struct Use {
+        uint32_t node;
+        std::string input;
+    };
+    std::vector<Use> uses;
+    std::vector<std::pair<uint32_t, size_t>> lanes;
+    for (const Node& n : g.nodes) {
+        if (all.count(n.id)) continue;
+        for (const InputSlot& s : n.inputs)
+            if (s.link.from == result) uses.push_back({n.id, s.name});
+        for (size_t k = 0; k < n.results.size(); k++)
+            if (n.results[k] == result) lanes.push_back({n.id, k});
+    }
+    for (uint32_t id : S) RemoveNode(g, id, false);
+    g.groups.push_back(u);
+    const uint32_t gn = AddNode(g, gname, cx, cy, view, lane);
+    Node* G = g.Find(gn);
+    if (InputSlot* s = G->In("geometry")) s->link = geometrySource;
+    for (size_t k = 0; k < params.size(); k++)
+        if (InputSlot* s = G->In(params[k].name)) s->link = paramSource[k], s->expr.clear();
+    for (const Use& x : uses)
+        if (Node* m = g.Find(x.node))
+            if (InputSlot* s = m->In(x.input)) s->link = {gn, 0};
+    for (const auto& [container, k] : lanes)
+        if (Node* c = g.Find(container)) c->results[k] = gn;
+    TidyViewParts(g);
+    if (groupNode) *groupNode = gn;
+    return true;
+}
+
 }  // namespace dx5

@@ -256,3 +256,125 @@ TEST(open_group_formula_reads_param)
     CHECK(SetGroupBody(g, "g", inside, &why));
     CHECK(Evaluate(g, TestCtx()).elements.size() == 30);
 }
+
+// ---- Task 3: Ctrl+G ----
+
+namespace {
+
+EvalContext MacroCtx()
+{
+    EvalContext ctx = TestCtx();
+    ctx.macro = [](int k, double) { return k == 1 ? 7.0 : 0.0; };
+    return ctx;
+}
+
+uint32_t Grouped(Graph& g, const std::vector<uint32_t>& nodes)
+{
+    uint32_t gn = 0;
+    std::string why;
+    CHECK(GroupSelection(g, nodes, "", &gn));
+    return gn;
+}
+
+}  // namespace
+
+TEST(group_selection_chain)
+{
+    Graph g = Read("grid(count_x: 3, count_y: 2) |> scale(scale: vec(50, 50, 50)) |> move(position: vec(m2, 0, 0));");
+    const auto before = Evaluate(g, MacroCtx());
+    const uint32_t gn = Grouped(g, {TypeId(g, "scale"), TypeId(g, "move")});
+    CHECK(gn && g.Find(gn)->type == "group1");
+    const UserGroup* u = FindUserGroup(g, "group1");
+    CHECK(u && u->params.size() == 1 && u->params[0].type == Type::Geometry);
+    CHECK(!TypeId(g, "scale") && !TypeId(g, "move"));
+    CHECK(g.Find(gn)->In("geometry")->link.from == TypeId(g, "grid"));
+    CHECK(g.OutputNode()->In("geometry")->link.from == gn);
+    CHECK(SameDraw(before, Evaluate(g, MacroCtx())));
+    CHECK(GraphToCode(g).find("group1 = () =>") != std::string::npos);
+    CHECK(RoundTrips(g));
+}
+
+TEST(group_selection_value_param)
+{
+    Graph g = Read("a = vec(5, 0, 0);\ngrid(count_x: 3, count_y: 2) |> scale(scale: vec(50, 50, 50)) |> move(position: vec(0, 0, 0));");
+    const uint32_t a = TypeId(g, "expr"), scale = TypeId(g, "scale"), move = TypeId(g, "move");
+    std::string why;
+    CHECK(Connect(g, a, 0, move, "position", &why));
+    CHECK(LinkMacro(g, scale, "scale.x", false, 1));
+    const uint32_t macro = g.Find(scale)->In("scale")->part[0].from;
+    const auto before = Evaluate(g, MacroCtx());
+    const uint32_t gn = Grouped(g, {scale, move});
+    const UserGroup* u = FindUserGroup(g, "group1");
+    CHECK(u && u->def.Input("position") >= 0 && u->def.Input("scale") >= 0);
+    CHECK(g.Find(gn)->In("position")->link.from == a && g.Find(gn)->In("scale")->link.from == macro);
+    CHECK(SameDraw(before, Evaluate(g, MacroCtx())));
+    CHECK(RoundTrips(g));
+}
+
+TEST(group_selection_statement_name)
+{
+    Graph g = Read("a = 2;\ngrid(count_x: a, count_y: 2) |> scale(scale: vec(50, 50, 50));");
+    const auto before = Evaluate(g, TestCtx());
+    const uint32_t gn = Grouped(g, {TypeId(g, "grid"), TypeId(g, "scale")});
+    const UserGroup* u = FindUserGroup(g, "group1");
+    CHECK(u && u->def.Input("a") >= 0);
+    CHECK(g.Find(gn)->In("a") && g.Find(gn)->In("a")->link.from == TypeId(g, "expr"));
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+    CHECK(RoundTrips(g));
+}
+
+TEST(group_selection_refusals)
+{
+    std::string why;
+    uint32_t gn = 0;
+    {
+        // a value output used outside
+        Graph g = Read("grid(count_x: 3) |> scale(scale: vec(50, 50, 50)) |> move(position: vec(0, 0, 0));");
+        const uint32_t math = AddNodeAt(g, "math", 0, 300);
+        CHECK(Connect(g, math, 0, TypeId(g, "move"), "position.x", &why));
+        const std::string before = Serialize(g);
+        CHECK(!GroupSelection(g, {TypeId(g, "scale"), math}, "", &gn) && Serialize(g) == before);
+    }
+    {
+        // two results
+        Graph g = Read("grid(count_x: 3) |> scale(scale: vec(50, 50, 50));");
+        const uint32_t other = AddNodeAt(g, "move", 300, 300);
+        CHECK(Connect(g, TypeId(g, "grid"), 0, other, "geometry", &why));
+        const std::string before = Serialize(g);
+        CHECK(!GroupSelection(g, {TypeId(g, "scale"), other}, "", &gn) && Serialize(g) == before);
+    }
+    {
+        // two views, the Output, a statement's member
+        Graph g = Read("grid(count_x: 2) |> map(rotate(rotation: vec(0, 0, 30)));");
+        const std::string before = Serialize(g);
+        CHECK(!GroupSelection(g, {TypeId(g, "grid"), TypeId(g, "rotate")}, "", &gn) && Serialize(g) == before);
+        CHECK(!GroupSelection(g, {TypeId(g, "map"), TypeId(g, "output")}, "", &gn) && Serialize(g) == before);
+        Graph h = Read("p = (x: 1, y: 2);\ngrid(count_x: p.x) |> scale(scale: vec(50, 50, 50));");
+        const std::string hb = Serialize(h);
+        CHECK(!GroupSelection(h, {TypeId(h, "grid"), TypeId(h, "scale")}, "", &gn) && Serialize(h) == hb);
+    }
+}
+
+TEST(group_selection_random)
+{
+    Graph g = Read("points(5) |> @{ @x = random() * 100 } |> scale(scale: vec(50, 50, 50));");
+    const auto before = Evaluate(g, TestCtx());
+    Grouped(g, {TypeId(g, "set_attr"), TypeId(g, "scale")});
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
+
+TEST(group_selection_inside_map)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 2) |> map(rotate(rotation: vec(0, 0, 30)) |> scale(scale: vec(50, 50, 50)) "
+                   "|> move(position: vec(1, 0, 0)));");
+    const uint32_t map = TypeId(g, "map"), move = TypeId(g, "move");
+    const uint32_t e = AddNodeAt(g, "expr", -300, 0);
+    std::string why;
+    CHECK(SetFormula(g, e, "e = vec(3, 0, 0)", &why));
+    CHECK(Connect(g, e, 0, move, "position", &why));
+    const auto before = Evaluate(g, TestCtx());
+    const uint32_t gn = Grouped(g, {TypeId(g, "scale"), move});
+    CHECK(gn && g.Find(gn)->owner == map && g.Find(map)->results[0] == gn);
+    CHECK(g.Find(gn)->In("geometry")->link.from == TypeId(g, "rotate"));
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}
