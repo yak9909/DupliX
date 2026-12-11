@@ -1076,3 +1076,38 @@ TEST(node_menu_has_zones)
     for (const char* category : kNodeMenuCategories) CHECK(!named(NodeMenuDefs(category, false, false), "param"));
     CHECK(!named(NodeMenuDefs("Output", false, true), "output"));
 }
+
+// ---- plan F2 final review ----
+
+// I1: a reroute added inside a map goes into no body frame (a frame holds one view)
+TEST(final_reroute_in_map_takes_no_body_frame)
+{
+    Three t;
+    const uint32_t grid = TypeId(t.g, "grid");
+    t.g.Find(t.rotate)->x = 0, t.g.Find(t.rotate)->y = 0;
+    t.g.Find(t.scale)->x = 560, t.g.Find(t.scale)->y = -100;
+    t.g.Find(t.move)->x = 2000, t.g.Find(t.move)->y = 2000;
+    Frame body;
+    body.id = NewViewId(t.g);
+    body.nodes = {grid};
+    t.g.frames.push_back(body);
+    const auto ids = AddReroutes(t.g, BuildLegs(t.g, Layout(t.g, t.map)), Stroke(380),
+                                 [](const Frame&) { return Box{-1000, -1000, 1000, 1000}; });
+    CHECK(ids.size() == 1);
+    if (ids.size() != 1) return;
+    CHECK(ViewOf(t.g, ids[0]) == t.map);
+    CHECK(FrameOfReroute(t.g, ids[0]) == 0);
+}
+
+// I2: Ctrl+X on the node a map's lane gives: the lane gives what fed it
+TEST(final_dissolve_result_node_inside_map)
+{
+    Three t;
+    const Node* map = t.g.Find(t.map);
+    CHECK(map->results.size() == 1 && map->results[0] == t.move);
+    CHECK(DeleteKeepingLinks(t.g, {t.move}));
+    CHECK(t.g.Find(t.map)->results[0] == t.scale);
+    // a plain remove leaves the lane giving nothing, not a node that is gone
+    CHECK(RemoveNode(t.g, t.scale));
+    CHECK(t.g.Find(t.map)->results[0] == 0);
+}

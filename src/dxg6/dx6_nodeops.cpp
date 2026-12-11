@@ -90,6 +90,7 @@ struct FrameBounds {
     Frame* frame;
     Box box;
     size_t depth;
+    uint32_t view;
 };
 
 std::vector<FrameBounds> FrameBoxes(Graph& g, const std::function<Box(const Frame&)>& frameBox)
@@ -104,16 +105,17 @@ std::vector<FrameBounds> FrameBoxes(Graph& g, const std::function<Box(const Fram
             if (!parent) break;
             ++depth;
         }
-        boxes.push_back({&frame, frameBox(frame), depth});
+        boxes.push_back({&frame, frameBox(frame), depth, ViewOf(g, frame.id)});
     }
     return boxes;
 }
 
-Frame* InnermostFrame(const std::vector<FrameBounds>& boxes, Pt at)
+// the innermost frame of the view around `at` (a frame holds one view: design 09 "開いた画面ごと")
+Frame* InnermostFrame(const std::vector<FrameBounds>& boxes, Pt at, uint32_t view)
 {
     const FrameBounds* inner = nullptr;
     for (const FrameBounds& box : boxes)
-        if ((!inner || box.depth > inner->depth) && Contains(box.box, at)) inner = &box;
+        if (box.view == view && (!inner || box.depth > inner->depth) && Contains(box.box, at)) inner = &box;
     return inner ? inner->frame : nullptr;
 }
 
@@ -213,8 +215,18 @@ bool DissolveNode(Graph& g, uint32_t id)
     ForEachWire(g, [&](uint32_t to, const std::string& input, int axis, const Link& link) {
         if (link.from == id) targets.push_back({to, input, axis});
     });
+    // a lane that gave this node gives what fed its main input (in the same view), as a wire would be kept
+    uint32_t feeder = 0;
+    if (const int k = MainInput(g, *node); k >= 0)
+        if (const Node* f = g.Find(node->inputs[k].link.from); f && f->owner == node->owner) feeder = f->id;
+    std::vector<std::pair<uint32_t, size_t>> lanes;
+    for (const Node& n : g.nodes)
+        for (size_t lane = 0; lane < n.results.size(); lane++)
+            if (n.results[lane] == id) lanes.push_back({n.id, lane});
     // Remove the old wires (and a container's inside) before Connect checks the new wires.
     RemoveNode(g, id, false);
+    for (const auto& [container, lane] : lanes)
+        if (Node* c = g.Find(container)) c->results[lane] = feeder;
     for (const WireRef& wire : targets) {
         const Node* target = g.Find(wire.to);
         if (!target) continue;
@@ -422,7 +434,7 @@ std::vector<uint32_t> AddReroutes(Graph& g, const std::vector<WireLeg>& legs, co
                 FindWire(g, leg.wire)->via = id;
             }
         }
-        if (Frame* frame = InnermostFrame(boxes, at)) frame->reroutes.push_back(id);
+        if (Frame* frame = InnermostFrame(boxes, at, ViewOf(g, id))) frame->reroutes.push_back(id);
         added.push_back(id);
     }
     return added;

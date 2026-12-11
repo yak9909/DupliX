@@ -435,12 +435,15 @@ bool RemoveNode(Graph& g, uint32_t id, bool tidyViewParts)
     }
     g.nodes.erase(std::remove_if(g.nodes.begin(), g.nodes.end(), [&](const Node& n) { return gone.count(n.id) > 0; }),
                   g.nodes.end());
-    for (Node& n : g.nodes)
+    for (Node& n : g.nodes) {
         for (InputSlot& s : n.inputs) {
             if (gone.count(s.link.from)) s.link = {};
             for (Link& part : s.part)
                 if (gone.count(part.from)) part = {};
         }
+        for (uint32_t& r : n.results)
+            if (gone.count(r)) r = 0;  // the lane gives nothing (not a node that is gone)
+    }
     if (tidyViewParts) TidyViewParts(g);
     return true;
 }
