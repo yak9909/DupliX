@@ -26,6 +26,8 @@ std::vector<const Node*> ChainOf(const Graph& g, const Node& c)
     return out;
 }
 
+}  // namespace
+
 bool EachCopyIn(const Graph& g, const std::string& t, int depth)
 {
     if (t == "set_attr" || t == "pick" || t == "set_layer") return true;
@@ -47,6 +49,8 @@ bool EachCopyIn(const Graph& g, const std::string& t, int depth)
     }
     return d->category == "Set";
 }
+
+namespace {
 
 // geometry g's entry k holds `content` (a tree, or a Layer value: then k is a leaf)
 void PutContent(Geometry& g, size_t k, const GeoIn& content, std::map<const Geometry*, int32_t>& made)

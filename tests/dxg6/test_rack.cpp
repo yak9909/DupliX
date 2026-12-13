@@ -1,0 +1,253 @@
+// Plan F4a: the rack's units from the graph (design 08 "作り", "入れ子のラック", "グループ", "ユニットの一覧"): one rack, the
+// lanes of a Merge, Map and Iterate nested, text units for the calls it cannot show.
+#include <string>
+#include <vector>
+
+#include "dxg6/edit.h"
+#include "dxg6/rack2.h"
+#include "helpers.h"
+#include "test.h"
+
+using namespace dx5;
+
+namespace {
+
+using K = RackUnit::Kind;
+
+uint32_t TypeId(const Graph& g, const std::string& type, int nth = 0)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == type && nth-- == 0) return n.id;
+    return 0;
+}
+
+std::vector<K> Kinds(const std::vector<RackUnit>& units)
+{
+    std::vector<K> k;
+    for (const RackUnit& u : units) k.push_back(u.kind);
+    return k;
+}
+
+std::vector<std::string> Names(const std::vector<RackUnit>& units)
+{
+    std::vector<std::string> k;
+    for (const RackUnit& u : units) k.push_back(u.name);
+    return k;
+}
+
+const RackUnit* Named(const std::vector<RackUnit>& units, const std::string& name)
+{
+    for (const RackUnit& u : units)
+        if (u.name == name) return &u;
+    return nullptr;
+}
+
+}  // namespace
+
+TEST(rack_body_units)
+{
+    const Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 3, count_y: 1) |> rotate(rotation: vec(0, 0, 30));");
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Call}));
+    if (u.size() != 3) return;
+    CHECK(u[0].node == TypeId(g, "merge") && u[0].name == "Layers");
+    CHECK(u[1].name == "Grid" && u[1].depth == 1);
+    CHECK(u[2].name == "Rotate" && u[2].depth == 0);
+    const auto& gf = u[1].fields;
+    CHECK(gf.size() == 4);
+    if (gf.size() == 4) {
+        CHECK(gf[0].input == "count_x" && gf[0].label == "Count X" && gf[0].axis == -1);
+        CHECK(gf[1].input == "count_y" && gf[2].input == "spacing_x" && gf[3].input == "spacing_y");
+    }
+    const auto& rf = u[2].fields;
+    CHECK(rf.size() == 5);
+    if (rf.size() == 5) {
+        CHECK(rf[0].input == "rotation" && rf[0].axis == 0 && rf[1].axis == 1 && rf[2].axis == 2);
+        CHECK(rf[3].input == "local" && !rf[3].selection);
+        CHECK(rf[4].input == "selection" && rf[4].selection);
+    }
+}
+
+TEST(rack_this_layer_implicit)
+{
+    const auto a = RackModel(Read("grid();"));
+    CHECK((Kinds(a) == std::vector<K>{K::Layers, K::Placement}));
+    if (!a.empty()) CHECK(a[0].node == 0);
+    const Graph g = Read("layer[2] |> grid();");
+    const auto b = RackModel(g);
+    CHECK((Kinds(b) == std::vector<K>{K::Layers, K::Placement}));
+    if (!b.empty()) CHECK(b[0].node == TypeId(g, "layer"));
+}
+
+TEST(rack_merge_lanes)
+{
+    const Graph g = Read("grid() |> merge(ident, circle(count: 3)) |> circle(count: 4);");
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Merge, K::Placement}));
+    if (u.size() != 4) return;
+    CHECK(u[2].node == TypeId(g, "merge") && u[2].name == "Merge");
+    CHECK(u[2].lanes.size() == 2);
+    if (u[2].lanes.size() == 2) {
+        CHECK((Names(u[2].lanes[0]) == std::vector<std::string>{"Ident"}));
+        CHECK((Names(u[2].lanes[1]) == std::vector<std::string>{"Circle"}));
+    }
+    CHECK((Names(RackChainUnits(g, TypeId(g, "merge"), 1)) == std::vector<std::string>{"Circle"}));
+}
+
+TEST(rack_lane_layers)
+{
+    const Graph g = Read("grid() |> merge(layer[0] |> points(2), ident);");
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Merge}));
+    if (u.size() != 3 || u[2].lanes.size() != 2) { CHECK(false); return; }
+    CHECK((Kinds(u[2].lanes[0]) == std::vector<K>{K::Layers, K::Placement}));
+    if (!u[2].lanes[0].empty()) CHECK(u[2].lanes[0][0].node == TypeId(g, "layer"));
+    CHECK((Kinds(u[2].lanes[1]) == std::vector<K>{K::Placement}));
+}
+
+TEST(rack_candidate_merge_with_chains)
+{
+    const Graph g = Read("merge(layer[0] |> points(2), points(2));");
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Merge}));
+    if (u.size() != 2) return;
+    CHECK(u[0].node == 0);
+    CHECK(u[1].lanes.size() == 2);
+    if (u[1].lanes.size() != 2) return;
+    CHECK((Kinds(u[1].lanes[0]) == std::vector<K>{K::Layers, K::Placement}));
+    CHECK((Kinds(u[1].lanes[1]) == std::vector<K>{K::Placement}));
+}
+
+TEST(rack_map_each_copy)
+{
+    const auto u = RackModel(Read("circle(count: 4) |> map(rotate(rotation: vec(0, 0, 30)) |> points(2));"));
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Map}));
+    if (u.size() != 3 || u[2].lanes.size() != 1) { CHECK(false); return; }
+    const auto& in = u[2].lanes[0];
+    CHECK((Names(in) == std::vector<std::string>{"Rotate", "Points"}));
+    if (in.size() == 2) CHECK(in[0].eachCopy && !in[1].eachCopy);
+    const auto& f = u[2].fields;
+    CHECK(f.size() == 3);
+    if (f.size() == 3) CHECK(f[0].input == "#level" && f[1].input == "order" && f[2].input == "selection" && f[2].selection);
+}
+
+TEST(rack_map_level_label)
+{
+    const Graph a = Read("grid() |> circle(count: 4) |> map(level: 2, rotate());");
+    CHECK(RackLevelLabel(a, TypeId(a, "map")) == "Grid");
+    const Graph b = Read("grid() |> circle(count: 4) |> map(rotate());");
+    CHECK(RackLevelLabel(b, TypeId(b, "map")) == "Circle");
+    const Graph c = Read("map(rotate());");
+    CHECK(RackLevelLabel(c, TypeId(c, "map")) == "");
+}
+
+TEST(rack_iterate)
+{
+    const auto u = RackModel(Read("grid() |> iterate(count: 4, move(position: vec(10, 0, 0)));"));
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Iterate}));
+    if (u.size() != 3) return;
+    CHECK(u[2].fields.size() == 1 && u[2].fields[0].input == "count");
+    CHECK(u[2].lanes.size() == 1 && Names(u[2].lanes[0]) == std::vector<std::string>{"Move"});
+}
+
+TEST(rack_nested_containers)
+{
+    const auto u = RackModel(Read("grid() |> merge(ident, map(iterate(count: 2, move())));"));
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Merge}));
+    if (u.size() != 3 || u[2].lanes.size() != 2) { CHECK(false); return; }
+    const auto& lane = u[2].lanes[1];
+    CHECK((Kinds(lane) == std::vector<K>{K::Map}));
+    if (lane.size() != 1 || lane[0].lanes.size() != 1) { CHECK(false); return; }
+    CHECK((Kinds(lane[0].lanes[0]) == std::vector<K>{K::Iterate}));
+    if (lane[0].lanes[0].size() != 1 || lane[0].lanes[0][0].lanes.size() != 1) { CHECK(false); return; }
+    CHECK((Names(lane[0].lanes[0][0].lanes[0]) == std::vector<std::string>{"Move"}));
+}
+
+TEST(rack_text_units)
+{
+    Graph g = Read("grid() |> fade(opacity: 50);");
+    const uint32_t fade = TypeId(g, "fade");
+    const uint32_t m = AddNodeAt(g, "math", -300, 0);
+    std::string why;
+    CHECK(Connect(g, m, 0, fade, "opacity", &why));
+    auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Text}));
+    if (u.size() == 3) {
+        CHECK(u[2].node == fade && u[2].text == RackStepCode(g, fade));
+        CHECK(u[2].text.rfind("fade(", 0) == 0);
+    }
+    // a named value, or a macro, is a field
+    CHECK((Kinds(RackModel(Read("a = 50;\ngrid() |> fade(opacity: a);"))) == std::vector<K>{K::Layers, K::Placement, K::Call}));
+    Graph h = Read("grid() |> fade(opacity: 50);");
+    CHECK(LinkMacro(h, TypeId(h, "fade"), "opacity", false, 2));
+    CHECK((Kinds(RackModel(h)) == std::vector<K>{K::Layers, K::Placement, K::Call}));
+    // two geometry inputs
+    const auto p = RackModel(Read("grid() |> place(template: circle(count: 3));"));
+    CHECK(!p.empty() && p.back().kind == K::Text);
+}
+
+TEST(rack_shared_step_is_text)
+{
+    Graph g = Read("grid() |> rotate();");
+    const uint32_t grid = TypeId(g, "grid");
+    const uint32_t mv = AddNodeAt(g, "move", 0, 300);
+    std::string why;
+    CHECK(Connect(g, grid, 0, mv, "geometry", &why));
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Text, K::Call}));
+    if (!u.empty()) CHECK(u[0].node == grid);
+}
+
+TEST(rack_pick_and_set_layer_are_text)
+{
+    const auto u = RackModel(Read("merge(layer[0], layer[1]) |> grid() |> pick(@index % 2);"));
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Text}));
+    const auto s = RackModel(Read("grid() |> set_layer(1);"));
+    CHECK((Kinds(s) == std::vector<K>{K::Layers, K::Placement, K::Text}));
+}
+
+TEST(rack_set_attributes)
+{
+    const auto u = RackModel(Read("grid() |> @{ @x = @index * 10 };"));
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Call}));
+    if (u.size() != 3) return;
+    CHECK(u[2].name == "Set Attributes" && u[2].text == "@x = @index * 10");
+    CHECK(u[2].fields.size() == 1 && u[2].fields[0].selection);
+}
+
+TEST(rack_flatten)
+{
+    const Graph g = Read("grid() |> circle(count: 2) |> flatten(levels: 1..2);");
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Placement, K::Call}));
+    if (u.size() != 4) return;
+    CHECK(u[3].name == "Flatten" && u[3].depth == -1 && u[3].text == g.Find(TypeId(g, "flatten"))->level);
+    CHECK(!u[3].text.empty());
+}
+
+TEST(rack_group_units)
+{
+    const Graph g = Read("ring = (count: 6) => circle(count: count) |> rotate(rotation: vec(0, 0, 15));\nring(count: 6);");
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement}));
+    if (u.size() != 2) return;
+    CHECK(u[1].name == "ring" && u[1].depth == 1 && u[1].canOpen);
+    Graph body;
+    bool readOnly = true;
+    const auto b = RackGroupBody(g, u[1].node, &body, &readOnly);
+    CHECK((Names(b) == std::vector<std::string>{"Circle", "Rotate"}));
+    CHECK(!readOnly);
+    const Graph r = Read("grid() |> rotate();");
+    const auto rb = RackGroupBody(r, TypeId(r, "rotate"), nullptr, &readOnly);
+    CHECK(readOnly && !rb.empty());
+}
+
+TEST(rack_group_depth)
+{
+    const Graph g = Read("tilt = () => rotate();\na = () => circle();\nb = () => a() |> grid();\nb() |> tilt();");
+    const auto u = RackModel(g);
+    const RackUnit* b = Named(u, "b");
+    const RackUnit* t = Named(u, "tilt");
+    CHECK(b && b->kind == K::Placement && b->depth == 1);
+    CHECK(t && t->kind == K::Group && t->depth == 0 && t->canOpen);
+}

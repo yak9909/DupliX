@@ -55,6 +55,8 @@ std::vector<std::string> BuiltinDefinitionErrors();
 const std::string* GroupSource(const std::string& name);
 // n copies with entry i's own id MixId(key, i), each holding `in` (a tree; a Layer value makes them leaves).
 std::shared_ptr<Geometry> MakeCopies(size_t n, uint64_t key, const GeoIn& in);
+// Does a unit of this type, inside a map, write each copy (Entry -> Entry) rather than work inside it (dx6_map.cpp)?
+bool EachCopyIn(const Graph& g, const std::string& type, int depth = 0);
 
 class Evaluator {
 public:

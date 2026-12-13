@@ -18,6 +18,9 @@ bool CodeToGraph(const std::string& code, const Graph& previous, Graph* out, std
 // The graph as code in the fixed form (design 05 "書き出し"): the same graph gives the same text, and the text reads
 // back to the same graph. Geometry used in two places becomes `shared_<n>`, units wired to nothing `unused_<n>`.
 std::string GraphToCode(const Graph& g);
+// One call as the body's code writes it, on one line: without the chain left of its `|>`; a container with its chains
+// inside (plan F4a: what a rack's text unit shows).
+std::string UnitCode(const Graph& g, uint32_t node);
 // The same graph (design 05 "往復の決まり"): positions and ids are not compared; value nodes are folded into the
 // formulas of the inputs they feed. `why`: the first difference.
 bool SameGraph(const Graph& a, const Graph& b, std::string* why);

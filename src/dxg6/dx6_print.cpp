@@ -201,6 +201,9 @@ public:
         return p.stmts[0].name + " = " + PrintExpr(*p.stmts[0].value) + ";";
     }
 
+    // one call on one line (UnitCode)
+    std::string OneUnit(const Node& n) { return Unit(n, false, 0); }
+
 private:
     const Graph& g_;
     bool top_;
@@ -518,6 +521,18 @@ std::string GraphToCode(const Graph& g)
 
     if (!text.empty() && !body.empty()) text += "\n";
     return text + body;
+}
+
+std::string UnitCode(const Graph& g, uint32_t node)
+{
+    const Node* n = g.Find(node);
+    if (!n) return "";
+    std::set<std::string> taken;
+    for (const UserGroup& u : g.groups) taken.insert(u.name);
+    for (const Node& x : g.nodes)
+        if (x.type == "expr") taken.insert(x.text.substr(0, x.text.find(' ')));
+    Writer w(g, true, &taken);
+    return w.OneUnit(*n);
 }
 
 }  // namespace dx5
