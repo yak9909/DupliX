@@ -8,7 +8,7 @@
 // Disk IDs 150..191 belonged to the removed macro family and stay reserved; Show Copy Count is 192.
 #pragma once
 
-#include "dxg5/graph.h"
+#include "dxg6/graph.h"
 
 namespace dx2 {
 

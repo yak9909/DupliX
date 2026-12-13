@@ -86,7 +86,7 @@ cl /nologo /D "MSWindows" /EP "$(IntDir)%(Filename).rrc" &gt; "$(IntDir)%(Filena
   <ItemGroup>
     <ClCompile Include="*.cpp" />
     <ClCompile Include="..\graph\eval.cpp" />
-    <ClCompile Include="..\dxg5\*.cpp" />
+    <ClCompile Include="..\dxg6\*.cpp" />
     <ClCompile Include="$(AESDK)\Util\AEFX_SuiteHelper.c" />
     <!-- DupliX's Fast (2D) drawing (the camera, the rasterizer on the CPU and the GPU); raster_ref.cpp is the unit
          tests' reference only -->

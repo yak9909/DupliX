@@ -24,10 +24,10 @@
 #include <string>
 #include <vector>
 
-#include "dxg5/edit.h"
-#include "dxg5/eval.h"
-#include "dxg5/graph.h"
-#include "dxg5/lang.h"
+#include "dxg6/edit.h"
+#include "dxg6/eval.h"
+#include "dxg6/graph.h"
+#include "dxg6/lang.h"
 #include "v2/dx2_flags.h"
 #include "v2/dx2_occ.h"
 #include "v2/dx2_params.h"

@@ -68,7 +68,7 @@
     <ClCompile Include="..\v2\dx2_editor_win.cpp" />
     <ClCompile Include="..\v2\dx2_png.cpp" />
     <ClCompile Include="..\graph\eval.cpp" />
-    <ClCompile Include="..\dxg5\*.cpp" />
+    <ClCompile Include="..\dxg6\*.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>
