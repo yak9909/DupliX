@@ -8,10 +8,11 @@
 #include "dxg6/edit.h"
 #include "dxg6/eval_internal.h"
 #include "dxg6/lang.h"
+#include "dxg6/rack_internal.h"
 
 namespace dx5 {
 
-namespace {
+namespace rackx {
 
 constexpr int kMaxGroupDepth = 32;
 
@@ -47,7 +48,6 @@ int GeoReaders(const Graph& g, uint32_t id)
 
 bool IsLayerSource(const Node& n) { return n.type == "layer" || n.type == "layer_range"; }
 
-bool IsLayersMerge(const Graph& g, const Node& m, int guard = 0);
 
 // the head of the chain that ends at `end`: walking up, stopping at a candidate merge (what it receives is its lanes')
 const Node* HeadOf(const Graph& g, uint32_t end)
@@ -61,14 +61,12 @@ const Node* HeadOf(const Graph& g, uint32_t end)
     return x;
 }
 
-// a user's group called as a source: its body starts from a source and so ignores what it is given (every group read
-// from code has a geometry parameter: final review of plan F4a, I4)
-bool IsSourceGroupCall(const Graph& g, const Node& n, int guard = 0)
+// a user's group called as a source: given no geometry (08 "自分のグループを並べた候補の merge"; every group read from
+// code has a geometry parameter, so it is the call that tells: final review of plan F4a, I4; plan F4b Ruling)
+bool IsSourceGroupCall(const Graph& g, const Node& n, int guard)
 {
-    const UserGroup* u = FindUserGroup(g, n.type);
-    if (!u || !u->body || guard > kMaxGroupDepth) return false;
-    const Node* h = HeadOf(*u->body, u->result);
-    return h && (IsLayerSource(*h) || IsLayersMerge(*u->body, *h, guard + 1) || IsSourceGroupCall(*u->body, *h, guard + 1));
+    (void)guard;
+    return FindUserGroup(g, n.type) && !Up(g, n);
 }
 
 // a candidate merge whose every lane is one source (08 "Layers"; D46). The reader puts a group call that only one lane
@@ -86,7 +84,6 @@ bool IsLayersMerge(const Graph& g, const Node& m, int guard)
     return true;
 }
 
-int DepthOfNode(const Graph& g, const Node& n, int guard = 0);
 
 // the change of depth along the chain that ends at `end` (stopping at a candidate merge, whose lanes count)
 int ChainDepth(const Graph& g, uint32_t end, int guard)
@@ -269,7 +266,9 @@ uint32_t BodyEnd(const Graph& g)
     return s ? s->link.from : 0;
 }
 
-}  // namespace
+}  // namespace rackx
+
+using namespace rackx;
 
 std::vector<RackUnit> RackModel(const Graph& g) { return RackChainUnits(g, 0, 0); }
 

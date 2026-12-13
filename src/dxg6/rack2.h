@@ -44,4 +44,22 @@ std::string RackStepCode(const Graph& g, uint32_t node);
 // "" when no placement upstream makes it (a Merge or a Flatten on the way, or past the top).
 std::string RackLevelLabel(const Graph& g, uint32_t mapNode);
 
+// ---- Layers (08 "Layers"; plan F4b): the candidates at a chain's head ----
+struct LayersRow {
+    int layer = -1;     // -1 This Layer, 1..8 (layer[0]..layer[7])
+    int count = 1;      // 2 or more: layer_range(layer - 1, count: c)
+    std::string group;  // a user's group whose body starts from a source, called as a row ("" none)
+};
+struct LayersSpec {
+    std::vector<LayersRow> rows;
+};
+// The Layers at the head of the chain in owner's lane. The drawn body with nothing at its head: one This Layer row.
+// False: the chain shows no Layers unit.
+bool ReadLayers(const Graph& g, uint32_t owner, int lane, LayersSpec* out);
+// The rows written at the chain's head: none (or one This Layer row in the drawn body) leaves nothing there; one row is
+// its node (a lane's This Layer is `layer`); more rows are a candidate merge, one node per lane (the merge keeps its
+// id). A chain with no Layers takes the rows on top of its head. False (graph untouched) for a row out of range, a group
+// that is not a source, or a drawn body whose Layers is not shown.
+bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec);
+
 }  // namespace dx5
