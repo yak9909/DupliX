@@ -167,6 +167,14 @@ struct RackValue {
 RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, int axis, const EvalContext& ctx);
 // The field's (row's) formula with its macros written as their names ("Spread / 100"; "M3" without a name).
 std::string RackFormulaShown(const Graph& g, uint32_t node, const std::string& input, int axis = -1);
+// A formula as typed in a field ("Spread / 100", "M3 / 100") with the macros as the code names them ("m3 / 100"): the
+// macros' names (longest first) and their M3 / I2 / F3M1 tags.
+std::string RackFormulaTyped(const Graph& g, const std::string& text);
+// Text typed into a field (a vector's row "rotation.z"; a Map's "#level"): a number or a formula of numbers is the value;
+// any other formula is the input's formula (a row: the whole input as vec(x, y, z) with the other rows as they are).
+// "#level" takes a whole number from 1 or "leaves". Refused (graph untouched, why) for a formula that does not read,
+// an unknown name, or a field into a single value.
+bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const std::string& text, std::string* why);
 
 // ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
 enum class SelKind { Index, Every, Random, Position };

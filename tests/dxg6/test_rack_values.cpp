@@ -127,3 +127,68 @@ TEST(rack_formula_shown)
     const Graph r = Read("grid() |> rotate(rotation: vec(0, 0, m3 * 2));");
     CHECK(RackFormulaShown(r, TypeId(r, "rotate"), "rotation", 2) == "M3 * 2");
 }
+
+// ---- typing into a field (Task 2) ----
+
+TEST(rack_formula_typed_names)
+{
+    Graph g = Read("grid();");
+    CHECK(RenameMacro(g, false, 1, "Spread") && RenameMacro(g, false, 2, "Spread X"));
+    CHECK(RackFormulaTyped(g, "Spread X / 2 + Spread") == "m3 / 2 + m2");
+    CHECK(RackFormulaTyped(g, "M3 / 100") == "m3 / 100");
+    CHECK(RackFormulaTyped(g, "F3M1.x * I2") == "f3m1.x * i2");
+    const uint32_t grid = TypeId(g, "grid");
+    std::string why;
+    CHECK(RackSetValueText(g, grid, "spacing_x", "Spread / 2", &why));
+    CHECK(g.Find(grid)->In("spacing_x")->expr == "m2 / 2");
+    CHECK(RackFormulaShown(g, grid, "spacing_x") == "Spread / 2");
+}
+
+TEST(rack_set_value_number_and_formula)
+{
+    Graph g = Read("grid();");
+    const uint32_t grid = TypeId(g, "grid");
+    std::string why;
+    CHECK(RackSetValueText(g, grid, "spacing_x", "360 / 12", &why));
+    CHECK(g.Find(grid)->In("spacing_x")->expr.empty() && RackValueOf(g, grid, "spacing_x", -1, Ctx()).text == "30");
+    CHECK(RackSetValueText(g, grid, "spacing_x", "M2 * 2", &why));
+    CHECK(g.Find(grid)->In("spacing_x")->expr == "m2 * 2");
+}
+
+TEST(rack_set_value_row)
+{
+    Graph g = Read("grid() |> rotate();");
+    const uint32_t rot = TypeId(g, "rotate");
+    std::string why;
+    CHECK(RackSetValueText(g, rot, "rotation.z", "M3", &why));
+    CHECK(InputCode(g, rot, "rotation") == "vec(0, 0, m3)");
+    CHECK(RackSetValueText(g, rot, "rotation.x", "10", &why));
+    CHECK(InputCode(g, rot, "rotation") == "vec(10, 0, m3)");
+    Graph c = Read("grid() |> rotate();");
+    CHECK(RackSetValueText(c, TypeId(c, "rotate"), "rotation.y", "20", &why));
+    CHECK(InputCode(c, TypeId(c, "rotate"), "rotation") == "vec(0, 20, 0)");
+}
+
+TEST(rack_set_value_level)
+{
+    Graph g = Read("grid() |> circle() |> map(rotate());");
+    const uint32_t map = TypeId(g, "map");
+    std::string why;
+    CHECK(RackSetValueText(g, map, "#level", "2", &why));
+    CHECK(g.Find(map)->level == "2" && GraphToCode(g).find("level: 2") != std::string::npos);
+    CHECK(RackSetValueText(g, map, "#level", "leaves", &why) && g.Find(map)->level == "leaves");
+    CHECK(!RackSetValueText(g, map, "#level", "0", &why) && !RackSetValueText(g, map, "#level", "a", &why));
+    CHECK(g.Find(map)->level == "leaves");
+}
+
+TEST(rack_set_value_refuses)
+{
+    Graph g = Read("grid(count_x: 3);");
+    const uint32_t grid = TypeId(g, "grid");
+    const std::string before = GraphToCode(g);
+    std::string why;
+    CHECK(!RackSetValueText(g, grid, "count_x", "@index", &why) && !why.empty());
+    CHECK(!RackSetValueText(g, grid, "count_x", "spread * 2", &why));
+    CHECK(!RackSetValueText(g, grid, "count_x", "(", &why));
+    CHECK(GraphToCode(g) == before);
+}

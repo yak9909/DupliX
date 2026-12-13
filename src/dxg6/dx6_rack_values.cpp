@@ -1,6 +1,9 @@
 // DupliX 2 (design 08 "値の欄"; plan F4e): the rack's value fields. A field shows its input: a wire (a Macro node, an
 // Expression node, a component's wire), its formula (InputSlot::expr; a vector's row: the argument of vec(a, b, c)), or
 // its constant.
+#include <algorithm>
+#include <cctype>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -154,6 +157,94 @@ std::string RackFormulaShown(const Graph& g, uint32_t node, const std::string& i
     };
     rename(*e);
     return PrintExpr(*e);
+}
+
+std::string RackFormulaTyped(const Graph& g, const std::string& text)
+{
+    auto word = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
+    // the macros' names, longest first (one may hold another: "Spread" in "Spread X")
+    std::vector<std::pair<std::string, std::string>> names;
+    for (MacroKind kind : kMacroKinds) {
+        const MacroSetting* ms = MacroSettings(g, kind);
+        for (int k = 0; k < MacroDefFor(kind).count; k++)
+            if (!ms[k].name.empty()) names.push_back({ms[k].name, MacroCodeName(kind, k)});
+    }
+    std::stable_sort(names.begin(), names.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+    std::string s = text;
+    for (const auto& [name, tag] : names) {
+        for (size_t at = 0; (at = s.find(name, at)) != std::string::npos;) {
+            const size_t end = at + name.size();
+            if ((at > 0 && word(s[at - 1])) || (end < s.size() && word(s[end]))) {
+                at = end;
+                continue;
+            }
+            s.replace(at, name.size(), tag);
+            at += tag.size();
+        }
+    }
+    // the tags as the rack shows them (M3, F3M1) in the code's letters
+    std::string r;
+    for (size_t i = 0; i < s.size();) {
+        if (!word(s[i])) {
+            r += s[i++];
+            continue;
+        }
+        size_t j = i;
+        while (j < s.size() && word(s[j])) j++;
+        std::string w = s.substr(i, j - i);
+        std::string code = w;
+        std::transform(code.begin(), code.end(), code.begin(), [](unsigned char c) { return (char)std::tolower(c); });
+        if (MacroName(code)) w = code;
+        r += w;
+        i = j;
+    }
+    return r;
+}
+
+bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const std::string& text, std::string* why)
+{
+    auto fail = [&](const std::string& m) {
+        if (why) *why = m;
+        return false;
+    };
+    Node* n = g.Find(node);
+    if (!n) return fail("no such unit");
+    if (input == "#level") {
+        if (n->type != "map") return fail("only a Map has a level");
+        if (text == "leaves") {
+            n->level = text;
+            return true;
+        }
+        int k = 0;
+        const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), k);
+        if (ec != std::errc{} || end != text.data() + text.size() || k < 1) return fail("a level is a number from 1, or leaves");
+        n->level = k == 1 ? "" : text;
+        return true;
+    }
+    const std::string formula = RackFormulaTyped(g, text);
+    std::string base = input;
+    int axis = -1;
+    const bool row = PartName(input, &base, &axis) && n->In(base);
+    if (!row) return SetConstText(g, node, input, formula, why);
+    // a row: a number into a field with no formula is that component; anything else makes the whole field vec(x, y, z)
+    std::unique_ptr<Expr> typed;
+    Diag d;
+    if (!ParseExpr(formula, &typed, &d)) return fail("line " + std::to_string(d.pos.line) + " col " + std::to_string(d.pos.col) + ": " + d.msg);
+    Value v;
+    if (EvalConst(*typed, &v) && n->In(base)->expr.empty()) return SetConstText(g, node, input, formula, why);
+    std::unique_ptr<Expr> now;
+    if (!ParseExpr(InputCode(g, node, base), &now, &d)) return fail("this field cannot take a formula per row");
+    std::string parts[3];
+    Value c;
+    if (now->kind == Expr::Call && now->text == "vec" && now->args.size() == 3 && now->named.empty()) {
+        for (int a = 0; a < 3; a++) parts[a] = PrintExpr(*now->args[(size_t)a]);
+    } else if (EvalConst(*now, &c) && Convert(c, Type::Vector, &c)) {
+        parts[0] = Num(c.v.x), parts[1] = Num(c.v.y), parts[2] = Num(c.v.z);
+    } else {
+        return fail("the whole field is one formula: edit it whole");
+    }
+    parts[axis] = formula;
+    return SetConstText(g, node, base, "vec(" + parts[0] + ", " + parts[1] + ", " + parts[2] + ")", why);
 }
 
 }  // namespace dx5
