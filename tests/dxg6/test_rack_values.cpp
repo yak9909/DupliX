@@ -1,0 +1,129 @@
+// Plan F4e: the rack's value fields (design 08 "値の欄"): constants, macros, formulas, fields and named values as shown,
+// and text typed into a field.
+#include <string>
+
+#include "dxg6/edit.h"
+#include "dxg6/lang.h"
+#include "dxg6/rack2.h"
+#include "helpers.h"
+#include "test.h"
+
+using namespace dx5;
+
+namespace {
+
+uint32_t TypeId(const Graph& g, const std::string& type, int nth = 0)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == type && nth-- == 0) return n.id;
+    return 0;
+}
+
+// M2 = 40, M3 = 45
+EvalContext Ctx(double time = 0)
+{
+    EvalContext c = TestCtx();
+    c.time = time;
+    c.macro = [](int k, double) { return k == 1 ? 40.0 : k == 2 ? 45.0 : 0.0; };
+    return c;
+}
+
+}  // namespace
+
+TEST(rack_value_constants)
+{
+    const Graph g = Read("grid(count_x: 3, spacing_x: 12.5) |> rotate(rotation: vec(0, 0, 30), local: true);");
+    const uint32_t grid = TypeId(g, "grid"), rot = TypeId(g, "rotate");
+    const RackValue c = RackValueOf(g, grid, "count_x", -1, Ctx());
+    CHECK(c.text == "3" && c.editable && !c.macro && !c.formula);
+    CHECK(RackValueOf(g, grid, "spacing_x", -1, Ctx()).text == "12.5");
+    CHECK(RackValueOf(g, rot, "rotation", 2, Ctx()).text == "30");
+    CHECK(RackValueOf(g, rot, "rotation", 0, Ctx()).text == "0");
+    CHECK(RackValueOf(g, rot, "local", -1, Ctx()).text == "On");
+}
+
+TEST(rack_value_macro)
+{
+    Graph g = Read("grid(spacing_x: 12.5);");
+    const uint32_t grid = TypeId(g, "grid");
+    CHECK(LinkMacro(g, grid, "spacing_x", false, 1));
+    CHECK(RenameMacro(g, false, 1, "Spread"));
+    const RackValue v = RackValueOf(g, grid, "spacing_x", -1, Ctx());
+    CHECK(v.text == "40" && v.macro == MacroColourCode(false, 2) && v.name == "Spread" && !v.formula);
+    Graph f = Read("grid(spacing_x: m2);");
+    const RackValue w = RackValueOf(f, TypeId(f, "grid"), "spacing_x", -1, Ctx());
+    CHECK(w.text == "40" && w.macro == MacroColourCode(false, 2) && w.name == "M2" && !w.formula);
+}
+
+TEST(rack_value_component_macro)
+{
+    Graph g = Read("grid() |> rotate(rotation: vec(10, 0, 0));");
+    const uint32_t rot = TypeId(g, "rotate");
+    CHECK(LinkMacro(g, rot, "rotation.z", false, 2));
+    const RackValue z = RackValueOf(g, rot, "rotation", 2, Ctx());
+    CHECK(z.text == "45" && z.macro == MacroColourCode(false, 3) && z.name == "M3");
+    const RackValue x = RackValueOf(g, rot, "rotation", 0, Ctx());
+    CHECK(x.text == "10" && !x.macro && x.editable);
+}
+
+TEST(rack_value_vec_formula_rows)
+{
+    const Graph g = Read("grid() |> rotate(rotation: vec(0, 0, m3 * 2));");
+    const uint32_t rot = TypeId(g, "rotate");
+    const RackValue x = RackValueOf(g, rot, "rotation", 0, Ctx());
+    CHECK(x.text == "0" && x.editable && !x.formula);
+    const RackValue z = RackValueOf(g, rot, "rotation", 2, Ctx());
+    CHECK(z.text == "90" && z.formula && !z.editable && z.macro == MacroColourCode(false, 3));
+}
+
+TEST(rack_value_formula_of_macros)
+{
+    const Graph g = Read("grid(spacing_x: m2 / 2);");
+    const RackValue v = RackValueOf(g, TypeId(g, "grid"), "spacing_x", -1, Ctx());
+    CHECK(v.text == "20" && v.formula && !v.editable && !v.field && v.macro == MacroColourCode(false, 2));
+}
+
+TEST(rack_value_field)
+{
+    const Graph g = Read("grid() |> fade(opacity: @index * 10);");
+    const RackValue v = RackValueOf(g, TypeId(g, "fade"), "opacity", -1, Ctx());
+    CHECK(v.field && v.formula && !v.editable && v.text == "\xC6\x92 @index * 10");
+}
+
+TEST(rack_value_named)
+{
+    const Graph g = Read("tilt = 15;\ngrid() |> rotate(rotation: vec(0, 0, tilt));");
+    const RackValue z = RackValueOf(g, TypeId(g, "rotate"), "rotation", 2, Ctx());
+    CHECK(z.text == "\xC6\x92 tilt" && z.formula && !z.editable);
+    const Graph h = Read("half = 50;\ngrid() |> fade(opacity: half);");
+    CHECK(RackValueOf(h, TypeId(h, "fade"), "opacity", -1, Ctx()).text == "\xC6\x92 half");
+}
+
+TEST(rack_value_at_time)
+{
+    const Graph g = Read("grid() |> fade(opacity: time * 10);");
+    CHECK(RackValueOf(g, TypeId(g, "fade"), "opacity", -1, Ctx(2)).text == "20");
+}
+
+TEST(rack_value_level)
+{
+    const Graph a = Read("grid() |> circle() |> map(level: 2, rotate());");
+    CHECK(RackValueOf(a, TypeId(a, "map"), "#level", -1, Ctx()).text == "2");
+    const Graph b = Read("grid() |> map(rotate());");
+    CHECK(RackValueOf(b, TypeId(b, "map"), "#level", -1, Ctx()).text == "1");
+}
+
+TEST(rack_formula_shown)
+{
+    Graph g = Read("grid(spacing_x: m2 / 100);");
+    const uint32_t grid = TypeId(g, "grid");
+    CHECK(RackFormulaShown(g, grid, "spacing_x") == "M2 / 100");
+    CHECK(RenameMacro(g, false, 1, "Spread"));
+    CHECK(RackFormulaShown(g, grid, "spacing_x") == "Spread / 100");
+    Graph w = Read("grid();");
+    CHECK(LinkMacro(w, TypeId(w, "grid"), "spacing_x", false, 1));
+    CHECK(RenameMacro(w, false, 1, "Spread"));
+    CHECK(RackFormulaShown(w, TypeId(w, "grid"), "spacing_x") == "Spread");
+    const Graph r = Read("grid() |> rotate(rotation: vec(0, 0, m3 * 2));");
+    CHECK(RackFormulaShown(r, TypeId(r, "rotate"), "rotation", 2) == "M3 * 2");
+}

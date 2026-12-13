@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "dxg6/eval.h"
 #include "dxg6/graph.h"
 
 namespace dx5 {
@@ -151,6 +152,21 @@ bool MakeLocalCopy(Graph& g, uint32_t groupNode, std::string* newName);
 // How many calls of the user's group there are: in the drawn body and in the other groups' bodies (08 "ほかに N か所で
 // 使用中" is this minus 1).
 int RackGroupUses(const Graph& g, const std::string& name);
+
+// ---- the values' fields (08 "値の欄"; plan F4e) ----
+struct RackValue {
+    std::string text;      // "5", "0.5", "On", "ƒ @index * 15", "ƒ tilt"
+    int macro = 0;         // MacroColourCode of the macro that colours it; 0 none
+    std::string name;      // that macro's name, shown faint ("Spread"; "M3" when it has none)
+    bool formula = false, field = false;
+    bool editable = true;  // false for a formula (a click opens it)
+};
+// Input `input` of `node` (axis 0..2: a vector's row; -1 the whole input; "#level": a Map's level) as the rack shows it,
+// at ctx's time: a constant; one macro (its value, colour and name); a formula (its value, ƒ, the colour of its one
+// macro); a field (ƒ and its formula); a named value (ƒ and its name).
+RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, int axis, const EvalContext& ctx);
+// The field's (row's) formula with its macros written as their names ("Spread / 100"; "M3" without a name).
+std::string RackFormulaShown(const Graph& g, uint32_t node, const std::string& input, int axis = -1);
 
 // ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
 enum class SelKind { Index, Every, Random, Position };
