@@ -1,42 +1,42 @@
-DupliX graph 11
-revision 1
-nextid 15
-node 1 grid 30 90 g
-in 1 count_x const i:5
-in 1 count_y const i:5
-in 1 spacing_x const f:100
-in 1 spacing_y const f:100
-in 1 geometry const f:0
-node 2 set_scale 425 65 s
-in 2 geometry link 1 0 via 5
-in 2 scale const v:1,1,1
-in 2 selection const b:1
-node 3 set_scale 425 320 t
-in 3 geometry const f:0
-in 3 scale const v:1,1,1
-in 3 selection const b:1
-node 4 output 680 65 out
+DupliX graph 12
+revision 0
+nextid 14
+node 1 grid 30 90
+in 1 count_x const 5
+in 1 count_y const 5
+in 1 spacing_x const 100.0
+in 1 spacing_y const 100.0
+node 2 scale 425 65
+in 2 geometry link 1 0 via 9
+in 2 scale const vec(100, 100, 100)
+in 2 local const false
+in 2 selection const true
+node 3 scale 425 320
+in 3 scale const vec(100, 100, 100)
+in 3 local const false
+in 3 selection const true
+node 4 output 680 65
 in 4 geometry link 2 0
-node 6 math 150 520 ma op=add
-in 6 a const f:0
-in 6 b const f:0
-in 6 c const f:0
-node 7 math 245 520 mb op=add
-in 7 a link 6 0 via 10
-in 7 b const f:0
-in 7 c const f:0
-node 8 math 535 520 mp op=add
-in 8 a const f:0
-in 8 b const f:0
-in 8 c const f:0
-node 9 expr 770 310 formula
-in 9 x const f:3
-text 9 x + 1
-reroute 5 315 138 node 1 0
-reroute 10 410 495 node 6 0
-frame 12 13 - Child
-fnode 12 ma
-frame 13 0 366e8c Parent
-fnode 13 mp
-frame 14 0 - Overlay
-fnode 14 mb
+node 5 math 150 520 op=add
+in 5 a const 0.0
+in 5 b const 0.0
+in 5 c const 0.0
+node 6 math 245 520 op=add
+in 6 a link 5 0 via 10
+in 6 b const 0.0
+in 6 c const 0.0
+node 7 math 535 520 op=add
+in 7 a const 0.0
+in 7 b const 0.0
+in 7 c const 0.0
+node 8 expr 770 310
+in 8 x const 3.0
+text 8 "formula = x + 1"
+reroute 9 315 138 node 1 0
+reroute 10 410 495 node 5 0
+frame 11 12 - "Child"
+fnode 11 5
+frame 12 0 366e8c "Parent"
+fnode 12 7
+frame 13 0 - "Overlay"
+fnode 13 6

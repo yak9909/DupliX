@@ -3485,7 +3485,9 @@ void TestStep(const std::string& line)
         PostMouse(WM_MOUSEMOVE, g_test.cursor);
     } else if (c == "point") {
         POINT p{};
-        if (w.size() >= 3 && std::isdigit((unsigned char)w[1][0])) p = {(long)num(1), (long)num(2)};
+        // "point X Y" (both numbers; "point 3 title" names node 3)
+        auto number = [](const std::string& s) { return !s.empty() && (std::isdigit((unsigned char)s[0]) || s[0] == '-'); };
+        if (w.size() >= 3 && number(w[1]) && number(w[2])) p = {(long)num(1), (long)num(2)};
         else if (w.size() < 2 || !NodePoint(w, &p)) return Check(false, "no such point: " + line);
         g_test.cursor = p;
         PostMouse(WM_MOUSEMOVE, p);
@@ -3614,8 +3616,9 @@ void TestStep(const std::string& line)
         Check(f != frames.rend() && PartPicked(f->id) == (w[2] == "yes"), line);
     } else if (c == "expect-frame-order") {
         std::vector<std::string> names;
-        for (const dx5::Frame* f : dx5::FramesInDrawOrder(G())) names.push_back(f->name);
-        Check(std::vector<std::string>(w.begin() + 1, w.end()) == names, line);
+        std::string shown;
+        for (const dx5::Frame* f : dx5::FramesInDrawOrder(G())) names.push_back(f->name), shown += " " + f->name;
+        Check(std::vector<std::string>(w.begin() + 1, w.end()) == names, line + " (it is" + shown + ")");
     } else if (c == "expect-reroute-pos") {
         const dx5::Reroute* r = w.size() == 4 ? TestReroute(num(1)) : nullptr;
         Check(r && std::abs(r->x - num(2)) < 1e-8 && std::abs(r->y - num(3)) < 1e-8, line);

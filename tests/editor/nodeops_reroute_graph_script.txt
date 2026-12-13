@@ -1,0 +1,19 @@
+# tests/editor/nodeops_reroute_graph.txt (dxg6_test.exe script; reroutes and frames are added below by hand)
+clear
+add grid 30 90 as g
+set g count_x 5
+set g count_y 5
+set g spacing_x 100
+set g spacing_y 100
+add scale 425 65 as s
+add scale 425 320 as t
+add output 680 65 as out
+wire g s
+wire s out
+add math 150 520 as ma
+add math 245 520 as mb
+add math 535 520 as mp
+add expr 770 310 as e
+formula e formula = x + 1
+set e x 3
+# then by hand: s.geometry via reroute 9 (315 138, from node 1), mb.a from ma via reroute 10 (410 495), frames 11 Child (in 12: ma), 12 Parent 366e8c (mp), 13 Overlay (mb)

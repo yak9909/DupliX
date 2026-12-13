@@ -1,14 +1,15 @@
 # Run with -Graph tests/editor/nodeops_reroute_graph.txt.
 size 1380 880
 wait 350
+view-default
 expect-reroutes 2
-expect-via s geometry yes
-expect-via t geometry no
+expect-via 2 geometry yes
+expect-via 3 geometry no
 shot nodes build/test/editor/shots/b1d_frame_colored.png
 expect-file build/test/editor/shots/b1d_frame_colored.png
 
 # Shift-box the reroute to add it to the clicked node.
-point g title
+point grid title
 click
 hold shift
 point reroute 1
@@ -21,7 +22,7 @@ mark
 key g
 move 0 16 3
 click
-expect-moved g
+expect-moved grid
 expect-reroute-pos 1 315 154
 hold ctrl
 key z
@@ -36,23 +37,23 @@ hold ctrl
 key j
 release ctrl
 expect-frame Frame
-point t title
+point 3 title
 mark
 down
 point reroute 1
 move 8 -8
 up
-expect-link t geometry from g
-expect-link s geometry from t
-expect-frame Frame t
+expect-link 3 geometry from grid
+expect-link 2 geometry from 3
+expect-frame Frame 3
 expect-saves 1
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-not-moved t
-expect-link t geometry none
-expect-via s geometry yes
+expect-not-moved 3
+expect-link 3 geometry none
+expect-via 2 geometry yes
 expect-frame Frame
 hold ctrl
 key z
@@ -81,24 +82,24 @@ point reroute 1
 hold ctrl
 down
 move 20 0 2
-point t in geometry
+point 3 in geometry
 up
 release ctrl
-expect-via t geometry yes
+expect-via 3 geometry yes
 
 # Lift the wire from t and drop its routed end on out.
-point t in geometry
+point 3 in geometry
 down
 move 20 0 2
-point out in geometry
+point output in geometry
 up
-expect-via t geometry no
-expect-via out geometry yes
+expect-via 3 geometry no
+expect-via output geometry yes
 
 # A Shift-deselected node can be dragged alone, and G moves the remaining selection.
-point g title
+point grid title
 click
-point s title
+point 2 title
 hold shift
 click
 mark
@@ -106,17 +107,17 @@ down
 move 12 20 4
 up
 release shift
-expect-not-moved g
-expect-moved s
+expect-not-moved grid
+expect-moved 2
 mark
 key g
 move 10 0 3
 click
-expect-moved g
-expect-not-moved s
+expect-moved grid
+expect-not-moved 2
 
 # Shift adds the reroute to the node selection and toggles it back off.
-point g title
+point grid title
 click
 point reroute 1
 hold shift
@@ -126,7 +127,7 @@ mark
 key g
 move 8 0 3
 click
-expect-moved g
+expect-moved grid
 expect-reroute-pos 1 331 202
 point reroute 1
 hold shift
@@ -136,13 +137,13 @@ mark
 key g
 move 15 0 3
 click
-expect-moved g
+expect-moved grid
 expect-reroute-pos 1 331 202
 
-point g title
+point grid title
 click
 hold shift
-point s title
+point 2 title
 click
 point reroute 1
 click
@@ -150,7 +151,7 @@ release shift
 hold ctrl
 key j
 release ctrl
-expect-frame Frame g s
+expect-frame Frame grid 2
 hold ctrl
 key c
 release ctrl
@@ -162,7 +163,7 @@ key esc
 expect-reroutes 3
 expect-via last geometry yes
 expect-frame-order Parent Overlay Frame Frame Child
-expect-via s geometry yes
+expect-via 2 geometry yes
 point 455 420
 hold ctrl
 key z
@@ -193,27 +194,27 @@ mark
 key g
 move 15 0 3
 click
-expect-not-moved g
-expect-not-moved s
+expect-not-moved grid
+expect-not-moved 2
 
 # Right-clicking an unselected node leaves the picked members in the Frame.
-point s title
+point 2 title
 click
 point reroute 1
 hold shift
 click
 release shift
-point g title
+point grid title
 rclick
 expect-menu-item Remove from Frame yes
 menu-click Remove from Frame
-expect-frame Frame s
+expect-frame Frame 2
 
 # Rejoin, then remove the whole picked set, including the reroute.
-point g title
+point grid title
 click
 hold shift
-point s title
+point 2 title
 click
 point reroute 1
 click
@@ -221,22 +222,22 @@ release shift
 hold ctrl
 key j
 release ctrl
-expect-frame Frame g s
-point g title
+expect-frame Frame grid 2
+point grid title
 click
 hold shift
-point s title
+point 2 title
 click
 point reroute 1
 click
 release shift
-point g title
+point grid title
 rclick
 expect-menu-item Remove from Frame yes
 menu-click Remove from Frame
 expect-no-frame Frame
 expect-reroutes 2
-point g title
+point grid title
 rclick
 expect-menu-item Remove from Frame no
 key esc
@@ -245,8 +246,8 @@ point reroute 1
 click
 key x
 expect-reroutes 1
-expect-via s geometry no
-expect-via out geometry no
+expect-via 2 geometry no
+expect-via output geometry no
 
 # Child precedes Parent on disk. Its title also overlaps the later top-level Overlay.
 expect-frame-order Parent Overlay Child
@@ -254,14 +255,14 @@ point frame-title Child
 click
 key delete
 expect-no-frame Child
-expect-frame Parent mp ma
-expect-frame Overlay mb
+expect-frame Parent 7 5
+expect-frame Overlay 6
 
 # Copy a Frame containing two math nodes and their reroute, then paste inside Expression.
-point ma title
+point 5 title
 click
 hold shift
-point mb title
+point 6 title
 click
 point reroute 1
 click
@@ -269,11 +270,11 @@ release shift
 hold ctrl
 key j
 release ctrl
-expect-frame Frame ma mb
+expect-frame Frame 5 6
 hold ctrl
 key c
 release ctrl
-point formula title
+point expr title
 click
 key tab
 wait 200
@@ -291,37 +292,37 @@ expect-node last
 expect-via last a no
 key esc
 expect-reroutes 1
-expect-frame Frame ma mb
+expect-frame Frame 5 6
 point reroute 1
 hold ctrl
 down
-point s in scale
-expect-popout s scale no
+point 2 in scale
+expect-popout 2 scale no
 up
 release ctrl
-expect-adapter s scale no
-expect-via s scale yes
-expect-via s scale.x no
-expect-via s scale.y no
-expect-via s scale.z no
+expect-adapter 2 scale no
+expect-via 2 scale yes
+expect-via 2 scale.x no
+expect-via 2 scale.y no
+expect-via 2 scale.z no
 
 point reroute 1
 click
 key delete
 expect-reroutes 0
-expect-via mb a no
+expect-via 6 a no
 # A box that intersects a node without enclosing its Frame only picks the node.
-point t title
+point 3 title
 click
 hold ctrl
 key j
 release ctrl
-expect-frame Frame t
+expect-frame Frame 3
 point 100 380
 click
 shot nodes build/test/editor/shots/b1d_frame_default.png
 expect-file build/test/editor/shots/b1d_frame_default.png
-point t title
+point 3 title
 move 6 -56
 down
 move 145 100
@@ -330,135 +331,135 @@ expect-frame-picked Frame no
 mark
 key g
 move 0 20 3
-expect-moved t
+expect-moved 3
 key esc
-expect-not-moved t
+expect-not-moved 3
 
 # The drop cursor is left of the Frame even though most of s overlaps it.
-point s title
+point 2 title
 mark
 down
-point t title
+point 3 title
 move -58 0
 up
-expect-frame Frame t
+expect-frame Frame 3
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-not-moved s
+expect-not-moved 2
 
 # The cursor is just inside the right edge, with only a small overlap.
-point s title
+point 2 title
 mark
 down
-point t title
+point 3 title
 move 168 0
 shot nodes build/test/editor/shots/b1d_attach_target.png
 expect-file build/test/editor/shots/b1d_attach_target.png
 up
-expect-frame Frame s t
+expect-frame Frame 2 3
 expect-saves 1
 
 # Right-click cancels F and restores membership and position.
-point s title
+point 2 title
 click
 mark
 key g
 move -4 -10 3
 key f
-expect-frame Frame t
+expect-frame Frame 3
 rclick
-expect-frame Frame s t
-expect-not-moved s
+expect-frame Frame 2 3
+expect-not-moved 2
 expect-saves 0
 
 # The pointer stays in the remaining Frame around t when F detaches s.
-point s title
+point 2 title
 mark
 down
 move -4 -10 3
 key f
-expect-frame Frame t
+expect-frame Frame 3
 up
-expect-frame Frame t
+expect-frame Frame 3
 expect-saves 1
 
 # A new move attaches at the same Frame even after confirming with F off.
-point s title
+point 2 title
 click
 key g
 move 4 10 3
 click
-expect-frame Frame s t
+expect-frame Frame 2 3
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-frame Frame t
+expect-frame Frame 3
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-frame Frame s t
-expect-not-moved s
+expect-frame Frame 2 3
+expect-not-moved 2
 
 # A second F re-enables attachment for confirmation.
-point s title
+point 2 title
 click
 mark
 key g
 move -4 -10 3
 key f
-expect-frame Frame t
+expect-frame Frame 3
 expect-attach-target none
 key f
-expect-frame Frame t
+expect-frame Frame 3
 expect-attach-target Frame
 click
-expect-frame Frame s t
+expect-frame Frame 2 3
 expect-saves 1
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-frame Frame s t
-expect-not-moved s
+expect-frame Frame 2 3
+expect-not-moved 2
 
 # Dragging out retains membership. F detaches immediately and Esc restores it.
-point s title
+point 2 title
 down
 move 115 25 4
 up
-expect-frame Frame s t
-point s title
+expect-frame Frame 2 3
+point 2 title
 click
 mark
 key g
 move 0 50 4
 key f
-expect-frame Frame t
+expect-frame Frame 3
 key esc
-expect-frame Frame s t
-expect-not-moved s
+expect-frame Frame 2 3
+expect-not-moved 2
 
 # Undo the outside move, then undo the original drop in one step.
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-frame Frame s t
+expect-frame Frame 2 3
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-frame Frame t
+expect-frame Frame 3
 
 # Enclose the entire Frame, then use G and Delete on the selection.
-point t title
+point 3 title
 move -65 -60
 down
-move 250 215 4
+move 270 240 4
 up
 expect-frame-picked Frame yes
 shot nodes build/test/editor/shots/b1d_frame_selected.png
@@ -467,7 +468,7 @@ mark
 key g
 move -15 0 3
 click
-expect-moved t
+expect-moved 3
 key delete
 expect-frame-order Parent Frame
 end
