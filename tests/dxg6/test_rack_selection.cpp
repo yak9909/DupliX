@@ -238,3 +238,44 @@ TEST(make_separate_refuses_unshared)
     CHECK(!MakeSeparate(g, TypeId(g, "move")));
     CHECK(GraphToCode(g) == before);
 }
+
+// ---- final review of plan F4c ----
+
+TEST(selection_percent_is_clean_in_code)
+{
+    // I1: the percent's decimal, not its float noise
+    Graph g = Read("grid() |> rotate();");
+    const uint32_t r = TypeId(g, "rotate");
+    CHECK(WriteSelection(g, r, Spec({RandomRow(33.3, 0)})));
+    CHECK(InputCode(g, r, "selection") == "random() < 0.333");
+    CHECK(WriteSelection(g, r, Spec({RandomRow(0.7, 0)})));
+    CHECK(InputCode(g, r, "selection") == "random() < 0.007");
+    CHECK(SameRows(ReadSelection(g, r), Spec({RandomRow(0.7, 0)})));
+}
+
+TEST(selection_reversed_range_is_broken)
+{
+    // I2: a range read must be one it can write
+    const Graph g = Read("grid() |> rotate(selection: @index >= 5 && @index <= 2);");
+    CHECK(ReadSelection(g, TypeId(g, "rotate")).broken);
+}
+
+TEST(selection_named_value_used_elsewhere_is_not_rewritten)
+{
+    // I3: a value another formula reads is not rewritten through one unit's Selection
+    Graph g = Read("sel = @index == 0;\nt = sel || @index == 5;\ngrid() |> rotate(selection: sel) |> move(selection: t);");
+    const uint32_t r = TypeId(g, "rotate"), m = TypeId(g, "move");
+    const SelectionSpec before = ReadSelection(g, m);
+    CHECK(WriteSelection(g, r, Spec({EveryRow(2, 1)})));
+    CHECK(SameRows(ReadSelection(g, r), Spec({EveryRow(2, 1)})));
+    CHECK(InputCode(g, m, "selection") == "t");
+    CHECK(SameRows(ReadSelection(g, m), before));
+    for (const Node& n : g.nodes)
+        if (n.type == "expr" && n.text.rfind("sel ", 0) == 0) CHECK(n.text == "sel = @index == 0");
+}
+
+TEST(selection_value_read_elsewhere_is_not_shared)
+{
+    const Graph g = Read("sel = @index == 0;\nt = sel || @index == 5;\ngrid() |> rotate(selection: sel) |> move(selection: sel) |> fade(selection: t);");
+    CHECK(SelectionShared(g, TypeId(g, "rotate")) == 0);
+}

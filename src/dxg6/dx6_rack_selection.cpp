@@ -3,6 +3,7 @@
 #include <cctype>
 #include <charconv>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <memory>
 
@@ -59,7 +60,7 @@ bool IndexItem(const Expr* e, std::string* item)
     const Expr* a = A(e);
     const Expr* b = B(e);
     if (!Bin(a, ">=") || !Bin(b, "<=") || !IsAttr(A(a), "index") || !IsAttr(A(b), "index") || !CopyNumber(B(a), &lo) ||
-        !CopyNumber(B(b), &hi))
+        !CopyNumber(B(b), &hi) || lo > hi)  // a range it could not write back is no row (final review of plan F4c, I2)
         return false;
     *item = std::to_string(lo) + "-" + std::to_string(hi);
     return true;
@@ -224,7 +225,7 @@ bool ConditionText(const SelRow& r, std::string* out)
         break;
     case SelKind::Random:
         if (r.seed < 0 || !std::isfinite(r.percent)) return false;
-        c = "(random(" + (r.seed ? "seed: " + std::to_string(r.seed) : std::string()) + ") < " + Num(r.percent / 100) + ")";
+        c = "(random(" + (r.seed ? "seed: " + std::to_string(r.seed) : std::string()) + ") < " + Num(CleanFloat(r.percent / 100)) + ")";
         break;
     case SelKind::Position: {
         if (r.axis < 0 || r.axis > 2 || !std::isfinite(r.lo) || !std::isfinite(r.hi)) return false;
@@ -313,6 +314,34 @@ int Readers(const Graph& g, const Node& e)
     return k;
 }
 
+// how many places read this value: wires from its node, and its name in input formulas and other values' formulas
+int NameUses(const Graph& g, const Node& e)
+{
+    const std::string name = ValueName(e);
+    std::function<int(const Expr&)> count = [&](const Expr& x) {
+        int k = x.kind == Expr::Name && x.text == name;
+        for (const auto& a : x.args) k += count(*a);
+        for (const auto& a : x.named) k += count(*a.second);
+        for (const auto& a : x.sets) k += count(*a.second);
+        return k;
+    };
+    auto in = [&](const std::string& text) {
+        std::unique_ptr<Expr> x;
+        Diag d;
+        return !text.empty() && ParseExpr(text, &x, &d) ? count(*x) : 0;
+    };
+    int k = 0;
+    for (const Node& n : g.nodes) {
+        for (const InputSlot& s : n.inputs) {
+            k += s.link.from == e.id;
+            for (const Link& l : s.part) k += l.from == e.id;
+            k += in(s.expr);
+        }
+        if (n.type == "expr" && &n != &e) k += in(ValueFormula(n));
+    }
+    return k;
+}
+
 }  // namespace
 
 SelectionSpec ReadSelection(const Graph& g, uint32_t node)
@@ -340,8 +369,9 @@ bool WriteSelection(Graph& g, uint32_t node, const SelectionSpec& spec)
     std::string text, why;
     if (!n || !n->In("selection") || !SelectionText(spec, &text)) return false;
     const Graph before = g;
-    if (const Node* named = NamedValue(g, node)) {
-        // a shared value: every unit that reads it changes
+    if (const Node* named = NamedValue(g, node); named && NameUses(g, *named) == Readers(g, *named)) {
+        // a value only Selections read: every unit that reads it changes (one read anywhere else: this unit's own
+        // formula instead, final review of plan F4c, I3)
         if (!SetFormula(g, named->id, ValueName(*named) + " = " + text, &why)) {
             g = before;
             return false;
@@ -410,10 +440,14 @@ std::string SelectionSummary(const Graph& g, uint32_t node)
 int SelectionShared(const Graph& g, uint32_t node)
 {
     const Node* named = NamedValue(g, node);
-    if (!named || Readers(g, *named) < 2) return 0;
+    auto shared = [&](const Node& e) {
+        const int r = Readers(g, e);
+        return r >= 2 && NameUses(g, e) == r;  // read elsewhere too: each unit edits its own formula
+    };
+    if (!named || !shared(*named)) return 0;
     int k = 1;
     for (const Node& x : g.nodes)
-        if (x.type == "expr" && !x.owner && x.id < named->id && Readers(g, x) >= 2) k++;
+        if (x.type == "expr" && !x.owner && x.id < named->id && shared(x)) k++;
     return k;
 }
 
