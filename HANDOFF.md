@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-13、F4a（ラックのモデル）を実装。全体のレビュー中）
+# 引き継ぎメモ（最新: 2026-12-13、F4a（ラックのモデル）が完了。次は F4b の実行）
 
 ## 再開の手順
 
@@ -19,8 +19,8 @@
 - **F3c は実装済み（`bdf4123..edb220e`、計画 `docs/superpowers/plans/2026-12-11-edit-f3c.md`）。** `BuildLegs` が画面をまたぐ線も脚にする（`WireLeg::across`。中の画面では入口から、外の画面では入れ物へ。切れる、Reroute なし）。設計書 09 の「開いた画面ごと」を直した。`dxg6_test` 4361 件。
 - **F3c のレビューは済み（Critical・Important なし、Minor 4 件は台帳 `.superpowers/sdd/2026-12-11-edit-f3c/progress.md`。M1 の「入れ子のときエディターが返す位置の約束」は G で決める）。これで F3（a・b・c）は全部済み。**
 - **F4 は 5 つに分けた（Ruling、計画 `docs/superpowers/plans/2026-12-13-rack-f4a.md` の冒頭）: F4a モデル、F4b Layers と Pick Layer、F4c Selection、F4d Set Layer と編集、F4e 値の欄。** 新しい核では欄の式（`InputSlot::expr`）がノードにならないので、Selection・Pick Layer・Set Layer の値は欄の式に書く（決まった形を AST で読む）。
-- **F4a は実装済み（`6c345d2`、`src/dxg6/rack2.h`・`dx6_rack.cpp`、`dxg6_test` 4456 件 ALL PASS）。** 1 枚のラック、Merge・Map・Iterate の入れ子、文字のユニット、`RackLevelLabel`、「各コピーに」。台帳 `.superpowers/sdd/2026-12-13-rack-f4a/progress.md`。別の Opus の全体レビューを走らせた（結果を見て直す）。
-- **次の 1 手: F4a のレビューの指摘を直す → F4b の計画を書いて実行。** その後 F4c〜e、G。
+- **F4a は完了（`6c345d2`・レビューの直し `3ab10d6`、`src/dxg6/rack2.h`・`dx6_rack.cpp`、`dxg6_test` 4471 件 ALL PASS）。** 1 枚のラック、Merge・Map・Iterate の入れ子、文字のユニット、`RackLevelLabel`、「各コピーに」。別の Opus のレビューの Important 4 件を直した（Minor 4 件は台帳 `.superpowers/sdd/2026-12-13-rack-f4a/progress.md`）。
+- **次の 1 手: F4b を実行（計画 `docs/superpowers/plans/2026-12-13-rack-f4b.md` は書き済み）。** その後 F4c〜e の計画と実行、G。
 - 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
