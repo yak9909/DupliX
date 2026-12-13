@@ -1,46 +1,46 @@
-# Node view keyboard grabs and placement (default preset).
+# Node view keyboard grabs and placement (the default preset of the new core: grid, set_attr, output).
 size 960 600
 wait 300
 
 # A click confirms G. Escape and right-click restore where the node started.
-point g title
+point grid title
 click
 mark
 key g
 move 80 0 4
 release-capture
-expect-moved g
+expect-moved grid
 click
-expect-moved g
+expect-moved grid
 mark
 key g
 move 80 0 4
-expect-moved g
+expect-moved grid
 key esc
-expect-not-moved g
+expect-not-moved grid
 key g
 move 80 0 4
 rclick
-expect-not-moved g
+expect-not-moved grid
 expect-no-menu
 
 # The active node and the other selected nodes move together.
-point m2 title
+point set_attr title
 hold shift
 click
 release shift
 mark
 key g
 move 20 20 3
-expect-moved g
-expect-moved m2
+expect-moved grid
+expect-moved set_attr
 key esc
-expect-not-moved g
-expect-not-moved m2
+expect-not-moved grid
+expect-not-moved set_attr
 
 # Shift+A anchors the new Grid at the cursor. Undo is ignored until placement ends.
 point 300 450
-expect-count 7
+expect-count 3
 hold shift
 key a
 release shift
@@ -50,11 +50,11 @@ expect-menu-hot Grid
 key enter
 expect-no-menu
 expect-at last
-expect-count 8
+expect-count 4
 hold ctrl
 key z
 release ctrl
-expect-count 8
+expect-count 4
 move 30 30 3
 click
 expect-at last
@@ -63,7 +63,7 @@ expect-at last
 hold ctrl
 key z
 release ctrl
-expect-count 7
+expect-count 3
 expect-no-node last
 
 # Cancelling a new node's grab keeps it at the opening point, as one undo step.
@@ -77,14 +77,14 @@ mark
 move 30 30 3
 rclick
 expect-no-menu
-expect-count 8
+expect-count 4
 expect-not-moved last
 point 300 450
 expect-at last
 hold ctrl
 key z
 release ctrl
-expect-count 7
+expect-count 3
 
 # Escape restores an added node's starting position after the mouse is released by the host.
 point 300 450
@@ -98,23 +98,23 @@ move 30 30 3
 release-capture
 expect-moved last
 key esc
-expect-count 8
+expect-count 4
 expect-not-moved last
 point 300 450
 expect-at last
 hold ctrl
 key z
 release ctrl
-expect-count 7
+expect-count 3
 expect-no-node last
 
 # Copy the Grid, then duplicate a different node without replacing the clipboard.
-point g title
+point grid title
 click
 hold ctrl
 key c
 release ctrl
-point m2 title
+point set_attr title
 click
 point 300 450
 hold shift
@@ -124,19 +124,19 @@ mark
 move 40 30 3
 expect-moved last
 click
-expect-count 8
+expect-count 4
 expect-at last
 hold ctrl
 key z
 release ctrl
-expect-count 7
+expect-count 3
 
 # Ctrl+V still places a Grid at the cursor. Escape restores that position.
 point 300 450
 hold ctrl
 key v
 release ctrl
-expect-count 8
+expect-count 4
 expect-at last
 expect-title last Grid
 mark
@@ -148,5 +148,5 @@ expect-not-moved last
 hold ctrl
 key z
 release ctrl
-expect-count 7
+expect-count 3
 end
