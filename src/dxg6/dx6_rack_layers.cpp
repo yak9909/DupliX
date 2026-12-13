@@ -244,7 +244,10 @@ bool SetLayerText(const SetLayerSpec& spec, std::string* text)
 {
     if (spec.rows.empty() || spec.start < 1) return false;
     std::vector<double> table, chances, rows;
-    for (const SetLayerRow& r : spec.rows) {
+    for (size_t i = 0; i < spec.rows.size(); i++) {
+        const SetLayerRow& r = spec.rows[i];
+        // In sequence, two rows of one layer side by side read back as one row (final review of plan F4d, I3)
+        if (!spec.random && i && spec.rows[i - 1].layer == r.layer) return false;
         if (r.layer != -1 && (r.layer < 1 || r.layer > kNumLayers)) return false;
         const double v = r.layer < 1 ? -1 : r.layer - 1;
         if (spec.random) {

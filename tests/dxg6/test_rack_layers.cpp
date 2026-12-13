@@ -424,3 +424,13 @@ TEST(set_layer_sequence)
     CHECK(WriteSetLayer(g, s, SetRows({{1, 2}, {3, 1}})));
     CHECK(RackLayerSequence(g, s) == "1 1 3 \xE2\x94\x82 1 1 \xE2\x80\xA6   (copy by copy \xE2\x86\x92)");
 }
+
+TEST(set_layer_refuses_equal_neighbours)
+{
+    // I3: two In sequence rows of one layer side by side would read back as one row
+    Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0\"));");
+    const std::string before = GraphToCode(g);
+    CHECK(!WriteSetLayer(g, TypeId(g, "set_layer"), SetRows({{1, 1}, {1, 1}})));
+    CHECK(GraphToCode(g) == before);
+    CHECK(WriteSetLayer(g, TypeId(g, "set_layer"), SetRows({{1, 1}, {1, 1}}, true)));  // Random keeps both rows
+}

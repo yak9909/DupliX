@@ -5,6 +5,7 @@
 #include <set>
 
 #include "dxg6/edit.h"
+#include "dxg6/eval_internal.h"
 #include "dxg6/rack2.h"
 #include "dxg6/rack_internal.h"
 
@@ -98,6 +99,27 @@ bool Read(const Graph& g, uint32_t id)
         for (uint32_t r : n.results)
             if (r == id) return true;
     }
+    return false;
+}
+
+// the Set Layer units with no Merge unit above them in their chain (D46)
+std::set<uint32_t> MisplacedSetLayers(const Graph& g)
+{
+    std::set<uint32_t> out;
+    for (const Node& n : g.nodes) {
+        SetLayerSpec s;
+        if (n.type != "set_layer" || !ReadSetLayer(g, n.id, &s)) continue;
+        const std::vector<RackUnit> units = RackChainUnits(g, n.owner, n.lane);
+        for (size_t i = 0; i < units.size(); i++)
+            if (units[i].node == n.id && !HasMergeAbove(units, (int)i)) out.insert(n.id);
+    }
+    return out;
+}
+// does an edit leave a Set Layer without its Merge (one that had it before)? (final review of plan F4d, I2)
+bool LosesMerge(const std::set<uint32_t>& before, const Graph& g)
+{
+    for (uint32_t id : MisplacedSetLayers(g))
+        if (!before.count(id)) return true;
     return false;
 }
 
@@ -212,6 +234,8 @@ bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* w
     if (owner && calls == 1) return Refuse(why, "the last unit stays (remove the lane instead)");
     const Node* n = g.Find(u.node);
     if (!n) return Refuse(why, "no such unit");
+    const Graph before = g;
+    const std::set<uint32_t> misplaced = MisplacedSetLayers(g);
     const uint32_t above = Up(g, *n);
     std::set<uint32_t> values;
     ValuesInto(g, u.node, &values);
@@ -221,6 +245,10 @@ bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* w
         again = false;
         for (uint32_t v : values)
             if (g.Find(v) && !Read(g, v)) RemoveNode(g, v), again = true;
+    }
+    if (LosesMerge(misplaced, g)) {
+        g = before;
+        return Refuse(why, "a Set Layer below needs this Merge");
     }
     return true;
 }
@@ -272,6 +300,7 @@ bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner
     if (owner && !same && calls == 1) return Refuse(why, "the last unit of a chain stays");
     const uint32_t node = u.node;
     const Graph before = g;
+    const std::set<uint32_t> misplaced = MisplacedSetLayers(g);
     // out of its chain
     Give(g, TakersOf(g, node), Up(g, *g.Find(node)));
     SetGeo(g, node, 0);
@@ -294,6 +323,10 @@ bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner
     if (!WiresAllowed(g)) {
         g = before;
         return Refuse(why, "a value wired into it would cross a Map, Iterate or Merge lane");
+    }
+    if (LosesMerge(misplaced, g)) {
+        g = before;
+        return Refuse(why, "a Set Layer goes below a Merge");
     }
     return true;
 }
@@ -392,6 +425,17 @@ bool RackGroupUpTo(Graph& g, uint32_t owner, int lane, int unit, const std::stri
                 if (const uint32_t up = Up(g, *m)) nodes.push_back(up);
     }
     if (nodes.empty()) return Refuse(why, "nothing to group");
+    // a Pick Layer left below whose Layers would go inside the group would pick nothing (final review of plan F4d, C1)
+    std::set<uint32_t> inside(nodes.begin(), nodes.end());
+    for (bool again = true; again;) {
+        again = false;
+        for (const Node& n : g.nodes)
+            if (n.owner && inside.count(n.owner) && inside.insert(n.id).second) again = true;
+    }
+    for (const Node& n : g.nodes)
+        if (n.type == "pick" && !inside.count(n.id))
+            if (const Node* c = PickCandidates(g, n); c && inside.count(c->id))
+                return Refuse(why, "a Pick Layer below picks from these Layers: include it");
     const Graph before = g;
     uint32_t made = 0;
     if (!GroupSelection(g, nodes, name, &made)) {

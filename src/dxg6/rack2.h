@@ -111,7 +111,8 @@ struct SetLayerSpec {
 // index_table("<layer - 1 per row>", index: weighted_random("<Chance per row>", seed: s, rows: "<layer - 1 per row>")).
 // Read from the formula the code writes for it. False: not a set_layer, or not that shape.
 bool ReadSetLayer(const Graph& g, uint32_t node, SetLayerSpec* out);
-// False (graph untouched): not a set_layer, no rows, a layer out of range, x count not a whole number >= 1, Chance < 0.
+// False (graph untouched): not a set_layer, no rows, a layer out of range, x count not a whole number >= 1, Chance < 0,
+// or (In sequence) two rows of one layer side by side.
 bool WriteSetLayer(Graph& g, uint32_t node, const SetLayerSpec& spec);
 
 // ---- edits (08 "操作"; plan F4d): a chain is (owner, lane), a unit its place in RackChainUnits ----

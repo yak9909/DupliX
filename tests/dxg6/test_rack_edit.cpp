@@ -334,3 +334,28 @@ TEST(rack_group_uses)
     CHECK(RackGroupUses(g, "ring") == 3);
     CHECK(RackGroupUses(g, "duo") == 1);
 }
+
+// ---- final review of plan F4d ----
+
+TEST(rack_group_up_to_keeps_picks_their_layers)
+{
+    // C1: a Pick Layer below the cut whose Layers would go inside the group: refused (the picture would change)
+    Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 3, count_y: 2) |> pick(index_table(\"0 1\")) |> rotate();");
+    const std::string before = GraphToCode(g);
+    uint32_t node = 0;
+    std::string why;
+    CHECK(!RackGroupUpTo(g, 0, 0, 1, "", &node, &why) && !why.empty());
+    CHECK(GraphToCode(g) == before);
+}
+
+TEST(rack_set_layer_keeps_its_merge)
+{
+    // I2: moving or removing the Merge a Set Layer needs above it is refused
+    Graph g = Read("grid() |> merge(ident, circle()) |> set_layer(index_table(\"1\")) |> rotate();");
+    const std::string before = GraphToCode(g);
+    std::string why;
+    CHECK(!RackMoveUnit(g, 0, 0, 2, 0, 0, 5, &why));
+    CHECK(!RackRemoveUnit(g, 0, 0, 2, &why));
+    CHECK(GraphToCode(g) == before);
+    CHECK(RackRemoveUnit(g, 0, 0, 3, &why));  // the Set Layer itself goes
+}
