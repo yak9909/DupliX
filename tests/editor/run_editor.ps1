@@ -2,8 +2,28 @@
 # It runs on the hidden desktop (spike/tools/ae_bg.ps1: nothing shows on the user's screen); the script's checks read
 # the editor's own state and write to the log.
 #   pwsh tests/editor/run_editor.ps1 [-Script tests/editor/editor_test.txt] [-Graph FILE] [-TimeoutSec 120]
-param([string]$Script = (Join-Path $PSScriptRoot "editor_test.txt"), [string]$Graph = "", [int]$TimeoutSec = 120)
+#   pwsh tests/editor/run_editor.ps1 -All    every script below with its graph (the rack's scripts: plan G2)
+param([string]$Script = (Join-Path $PSScriptRoot "editor_test.txt"), [string]$Graph = "", [int]$TimeoutSec = 120, [switch]$All)
 $ErrorActionPreference = "Stop"
+if ($All) {
+    $runs = [ordered]@{
+        "editor_test.txt" = ""; "keys_test.txt" = ""; "nodeops_test.txt" = "nodeops_graph.txt";
+        "nodeops_reroute_test.txt" = "nodeops_reroute_graph.txt"; "link_search_test.txt" = "";
+        "nodeops_each_test.txt" = "nodeops_each_graph.txt"; "vec_test.txt" = "vec_graph.txt"; "shot_test.txt" = "";
+        "old_format_test.txt" = "old_format_graph.txt"
+    }
+    $failed = @()
+    foreach ($s in $runs.Keys) {
+        $a = @{ Script = (Join-Path $PSScriptRoot $s); TimeoutSec = 300 }
+        if ($runs[$s]) { $a.Graph = Join-Path $PSScriptRoot $runs[$s] }
+        $null = & $PSCommandPath @a 6>$null
+        $ok = $LASTEXITCODE -eq 0
+        Write-Host "$s : $(if ($ok) { 'PASS' } else { 'FAIL' })"
+        if (-not $ok) { $failed += $s }
+    }
+    Write-Host $(if ($failed) { "EDITOR ALL FAIL: $($failed -join ', ')" } else { "EDITOR ALL PASS" })
+    exit $(if ($failed) { 1 } else { 0 })
+}
 $root = Resolve-Path (Join-Path $PSScriptRoot "..\..")
 $exe = Join-Path $root "build\editor\DupliX2Editor.exe"
 if (-not (Test-Path $exe)) { throw "build it first: pwsh tools/build.ps1 -Target editor" }

@@ -5,7 +5,7 @@ shot nodes build/test/editor/shots/nodes.png
 expect-file build/test/editor/shots/nodes.png
 shot rack build/test/editor/shots/rack.png
 expect-file build/test/editor/shots/rack.png
-# Return to the node canvas and place a Geometry > Read node beside a Math node.
+# Return to the node canvas and place an Attribute node (the new core's per-copy reader) beside a Math node.
 point 44 12
 click
 point 125 650
@@ -13,12 +13,12 @@ hold ctrl
 key a
 release ctrl
 wait 250
-type position
+type attribute
 wait 150
-menu-click Position
+menu-click Attribute
 wait 200
 click
-expect-node position1
+expect-node attr
 point 375 650
 hold ctrl
 key a
@@ -29,9 +29,9 @@ wait 150
 menu-click Math
 wait 200
 click
-expect-node math1
+expect-node math
 fit
-expect-title-color position1 math1
+expect-title-color attr math
 shot nodes build/test/editor/shots/batch2_position_after.png
 expect-file build/test/editor/shots/batch2_position_after.png
 
@@ -43,7 +43,7 @@ release shift
 type points
 menu-click Points
 click
-expect-node points1
+expect-node points
 point 375 650
 hold shift
 key a
@@ -51,45 +51,45 @@ release shift
 type circle
 menu-click Circle
 click
-expect-node circle1
+expect-node circle
 point 625 650
 hold shift
 key a
 release shift
-type set position
-menu-click Set Position
+type move
+menu-click Move
 click
-expect-node set_position1
+expect-node move
 fit
-expect-socket-y g in geometry above in count_x
-expect-socket-y points1 in geometry above in count
-expect-socket-y circle1 in geometry above in count
-expect-socket-y set_position1 in geometry same out 0
-expect-socket-y set_position1 in geometry above in selection
+expect-socket-y grid in geometry above in count_x
+expect-socket-y points in geometry above in count
+expect-socket-y circle in geometry above in count
+expect-socket-y move in geometry same out 0
+expect-socket-y move in geometry above in selection
 
 # The displayed Geometry sockets accept wires at their new positions.
-point circle1 out 0
+point circle out 0
 down
 move 12 0 3
-point points1 in geometry
+point points in geometry
 up
-expect-link points1 geometry from circle1
-point points1 out 0
+expect-link points geometry from circle
+point points out 0
 down
 move 12 0 3
-point g in geometry
+point grid in geometry
 up
-expect-link g geometry from points1
+expect-link grid geometry from points
 
-point g title
+point grid title
 click
 shot nodes build/test/editor/shots/b1b_grid.png
 expect-file build/test/editor/shots/b1b_grid.png
-point circle1 title
+point circle title
 click
 shot nodes build/test/editor/shots/b1b_circle.png
 expect-file build/test/editor/shots/b1b_circle.png
-point set_position1 title
+point move title
 click
 shot nodes build/test/editor/shots/b1b_set_position.png
 expect-file build/test/editor/shots/b1b_set_position.png

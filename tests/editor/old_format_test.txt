@@ -1,0 +1,7 @@
+# Run with -Graph tests/editor/old_format_graph.txt: a graph saved by the old core (format 11). The new core does not
+# read it (no migration, D18): the editor opens the default graph, as AE's editor does for a graph it cannot read.
+size 960 600
+wait 300
+expect-count 3
+expect-code-has grid(count_x: i1
+end
