@@ -3,6 +3,8 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "dxg6/graph.h"
 
@@ -26,6 +28,15 @@ const Node* HeadOf(const Graph& g, uint32_t end);
 int DepthOfNode(const Graph& g, const Node& n, int guard = 0);
 // a unit's title: a user's group's name, else NodeDef::label
 std::string Title(const Graph& g, const Node& n);
+
+// the inputs and container lanes that take node id's geometry
+struct Takers {
+    std::vector<std::pair<uint32_t, std::string>> inputs;
+    std::vector<std::pair<uint32_t, size_t>> lanes;
+};
+Takers TakersOf(const Graph& g, uint32_t id);
+// each taker given node id's geometry (0: none)
+void Give(Graph& g, const Takers& t, uint32_t id);
 
 }  // namespace rackx
 }  // namespace dx5

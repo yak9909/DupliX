@@ -114,6 +114,21 @@ bool ReadSetLayer(const Graph& g, uint32_t node, SetLayerSpec* out);
 // False (graph untouched): not a set_layer, no rows, a layer out of range, x count not a whole number >= 1, Chance < 0.
 bool WriteSetLayer(Graph& g, uint32_t node, const SetLayerSpec& spec);
 
+// ---- edits (08 "操作"; plan F4d): a chain is (owner, lane), a unit its place in RackChainUnits ----
+// The kinds "+" offers before unit `at` of the chain: placements (Generate), "set_attr", "orbit", "align_outward",
+// "rotate", "scale", "move", "fade", "flatten", "merge", "map", "iterate", "pick_layer" (a Layers upstream),
+// "set_layer" (a Merge unit above in the chain), "layers" (the top of a lane or group body with no Layers), and the
+// user's groups. Empty where nothing can go (above the drawn body's Layers).
+std::vector<std::string> RackAddKinds(const Graph& g, uint32_t owner, int lane, int at);
+// A new unit before unit `at` (units.size(): the bottom) in its starting shape: arguments at their defaults; Merge
+// merge(ident, ident); Map map(rotate()); Iterate iterate(count: 2, move()); Pick Layer In sequence x 1; Set Layer
+// Layer 1 x 1; Layers This Layer. 0: refused (graph untouched, why).
+uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& kind, std::string* why);
+// The unit goes, and the value nodes only it was wired from (not a named value); what read it reads what it read. A
+// lane's Layers goes (the lane takes what comes from above). Refused (graph untouched, why): the drawn body's Layers, a
+// text unit, the last unit of a Map, an Iterate or a Merge lane.
+bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* why);
+
 // ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
 enum class SelKind { Index, Every, Random, Position };
 enum class SelMode { Add, Intersect, Subtract };  // OR, AND, AND NOT with the rows above (the first row's is unused)

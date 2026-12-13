@@ -1,0 +1,227 @@
+// DupliX 2 (design 08 "操作"; plan F4d): the rack's edits. A unit goes into its chain by its first geometry input and
+// out of it by giving what read it (geometry inputs, a container's results) what it read.
+#include <algorithm>
+#include <set>
+
+#include "dxg6/edit.h"
+#include "dxg6/rack2.h"
+#include "dxg6/rack_internal.h"
+
+namespace dx5 {
+
+using namespace rackx;
+
+namespace {
+
+bool Refuse(std::string* why, const char* text)
+{
+    if (why) *why = text;
+    return false;
+}
+
+void SetGeo(Graph& g, uint32_t node, uint32_t from)
+{
+    Node* n = g.Find(node);
+    const NodeDef* d = n ? DefFor(g, n->type) : nullptr;
+    const int k = d ? d->FirstGeometryInput() : -1;
+    if (k >= 0) n->In(d->inputs[(size_t)k].name)->link = from ? Link{from, 0, 0} : Link{};
+}
+
+// the node whose geometry goes on down from a unit (a Layers of This Layer: none)
+uint32_t OutOf(const RackUnit& u) { return u.node; }
+
+// the gap before unit `at`: the node above it and what takes that node's geometry there
+struct Gap {
+    uint32_t above = 0;
+    Takers takers;
+};
+bool GapAt(const Graph& g, uint32_t owner, int lane, const std::vector<RackUnit>& units, int at, Gap* gap, std::string* why)
+{
+    if (at < 0 || at > (int)units.size()) return Refuse(why, "no such place");
+    if (at == 0 && !units.empty() && units[0].kind == RackUnit::Layers) return Refuse(why, "nothing goes above the Layers");
+    if (at == 0 && !owner) return Refuse(why, "nothing goes above the Layers");
+    gap->above = at > 0 ? OutOf(units[(size_t)at - 1]) : 0;
+    if (at < (int)units.size()) {
+        const Node* below = g.Find(units[(size_t)at].node);
+        const NodeDef* d = below ? DefFor(g, below->type) : nullptr;
+        const int k = d ? d->FirstGeometryInput() : -1;
+        if (!below || k < 0 || IsCandidateMerge(*below)) return Refuse(why, "nothing goes above that unit");
+        gap->takers.inputs.push_back({below->id, d->inputs[(size_t)k].name});
+        return true;
+    }
+    if (gap->above) {
+        gap->takers = TakersOf(g, gap->above);
+        return true;
+    }
+    // the bottom of a chain with nothing in it but This Layer
+    if (!owner) {
+        if (const Node* out = g.OutputNode()) gap->takers.inputs.push_back({out->id, "geometry"});
+        return true;
+    }
+    const Node* c = g.Find(owner);
+    if (!c || lane < 0 || lane >= (int)c->results.size()) return Refuse(why, "no such chain");
+    gap->takers.lanes.push_back({owner, (size_t)lane});
+    return true;
+}
+
+bool HasMergeAbove(const std::vector<RackUnit>& units, int at)
+{
+    for (int i = 0; i < at && i < (int)units.size(); i++)
+        if (units[(size_t)i].kind == RackUnit::Merge) return true;
+    return false;
+}
+
+// the value nodes wired into a node (whole and component wires), up through other value nodes; not a named value
+void ValuesInto(const Graph& g, uint32_t node, std::set<uint32_t>* out)
+{
+    const Node* n = g.Find(node);
+    if (!n) return;
+    for (const InputSlot& s : n->inputs)
+        for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]}) {
+            const Node* v = l.from ? g.Find(l.from) : nullptr;
+            if (!v || v->type == "expr" || out->count(v->id)) continue;
+            const NodeDef* d = DefFor(g, v->type);
+            if (!d || d->FirstGeometryInput() >= 0 || (!d->outputs.empty() && d->outputs[0].type == Type::Geometry)) continue;
+            out->insert(v->id);
+            ValuesInto(g, v->id, out);
+        }
+}
+bool Read(const Graph& g, uint32_t id)
+{
+    for (const Node& n : g.nodes) {
+        for (const InputSlot& s : n.inputs) {
+            if (s.link.from == id) return true;
+            for (const Link& l : s.part)
+                if (l.from == id) return true;
+        }
+        for (uint32_t r : n.results)
+            if (r == id) return true;
+    }
+    return false;
+}
+
+// the node made for a new unit (0: unknown kind), placed at (x, y) in owner's lane
+uint32_t MakeUnit(Graph& g, const std::string& kind, double x, double y, uint32_t owner, int lane, uint32_t above)
+{
+    if (kind == "merge") {
+        const uint32_t m = AddNode(g, "merge", x, y, owner, lane);
+        g.Find(m)->fan = above != 0;
+        const uint32_t a = AddNode(g, "ident", x - kNodeColumnStep, y, m, 0);
+        const uint32_t b = AddNode(g, "ident", x - kNodeColumnStep, y + 70, m, 1);
+        g.Find(m)->results = {a, b};
+        return m;
+    }
+    if (kind == "map" || kind == "iterate") {
+        const uint32_t c = AddNode(g, kind, x, y, owner, lane);
+        const uint32_t in = AddNode(g, kind == "map" ? "rotate" : "move", x, y + 70, c, 0);
+        g.Find(c)->results = {in};
+        if (kind == "iterate") g.Find(c)->In("count")->value = Value::I(2);
+        return c;
+    }
+    if (kind == "set_layer") return AddNode(g, "set_layer", x, y, owner, lane);
+    const NodeDef* d = DefFor(g, kind);
+    if (!d || d->FirstGeometryInput() < 0 || d->outputs.empty() || d->outputs[0].type != Type::Geometry || d->category == "Hidden" ||
+        d->container || kind == "pick")
+        return 0;
+    return AddNode(g, kind, x, y, owner, lane);
+}
+
+}  // namespace
+
+std::vector<std::string> RackAddKinds(const Graph& g, uint32_t owner, int lane, int at)
+{
+    std::vector<std::string> kinds, out;
+    for (const NodeDef& d : AllDefs())
+        if (d.category == "Generate" && d.FirstGeometryInput() >= 0) kinds.push_back(d.name);
+    for (const char* k : {"set_attr", "orbit", "align_outward", "rotate", "scale", "move", "fade", "flatten", "merge", "map",
+                          "iterate", "pick_layer", "set_layer", "layers"})
+        kinds.push_back(k);
+    for (const UserGroup& u : g.groups) kinds.push_back(u.name);
+    for (const std::string& k : kinds) {
+        Graph probe = g;
+        std::string why;
+        if (RackAddUnit(probe, owner, lane, at, k, &why)) out.push_back(k);
+    }
+    return out;
+}
+
+uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& kind, std::string* why)
+{
+    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+    if (owner && units.empty()) return Refuse(why, "no such chain"), 0;
+    if (kind == "layers") {
+        if (!owner || at != 0 || units[0].kind == RackUnit::Layers) return Refuse(why, "Layers go at the top of a lane"), 0;
+        LayersSpec s;
+        s.rows = {LayersRow{}};
+        if (!WriteLayers(g, owner, lane, s)) return Refuse(why, "Layers cannot go there"), 0;
+        const std::vector<RackUnit> now = RackChainUnits(g, owner, lane);
+        return now.empty() ? 0 : now[0].node;
+    }
+    Gap gap;
+    if (!GapAt(g, owner, lane, units, at, &gap, why)) return 0;
+    if (kind == "set_layer" && !HasMergeAbove(units, at)) return Refuse(why, "a Set Layer goes below a Merge"), 0;
+    const Node* ref = g.Find(gap.above ? gap.above : (at < (int)units.size() ? units[(size_t)at].node : 0));
+    const double x = ref ? ref->x + (gap.above ? kNodeColumnStep : -kNodeColumnStep) : 0, y = ref ? ref->y : 0;
+    const Graph before = g;
+    if (kind == "pick_layer") {
+        if (!gap.above) return Refuse(why, "no Layers to pick from"), 0;
+        const uint32_t id = AddNode(g, "pick", x, y, owner, lane);
+        SetGeo(g, id, gap.above);
+        Give(g, gap.takers, id);
+        LayersSpec layers;
+        PickLayerSpec s;
+        if (ReadPickLayerCandidates(g, id, &layers)) {
+            s.n.assign(layers.rows.size(), 1);
+            if (WritePickLayer(g, id, s)) return id;
+        }
+        g = before;
+        return Refuse(why, "no Layers to pick from"), 0;
+    }
+    const uint32_t id = MakeUnit(g, kind, x, y, owner, lane, gap.above);
+    if (!id) {
+        g = before;
+        return Refuse(why, "unknown kind"), 0;
+    }
+    SetGeo(g, id, gap.above);
+    Give(g, gap.takers, id);
+    if (kind == "set_layer") {
+        SetLayerSpec s;
+        s.rows = {SetLayerRow{}};
+        if (!WriteSetLayer(g, id, s)) {
+            g = before;
+            return Refuse(why, "the Set Layer cannot be written"), 0;
+        }
+    }
+    return id;
+}
+
+bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* why)
+{
+    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+    if (unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
+    const RackUnit& u = units[(size_t)unit];
+    if (u.kind == RackUnit::Layers) {
+        if (!owner) return Refuse(why, "the Layers stay");
+        if (!WriteLayers(g, owner, lane, LayersSpec{})) return Refuse(why, "the Layers cannot go");
+        return true;
+    }
+    if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
+    int calls = 0;
+    for (const RackUnit& x : units) calls += x.kind != RackUnit::Layers;
+    if (owner && calls == 1) return Refuse(why, "the last unit stays (remove the lane instead)");
+    const Node* n = g.Find(u.node);
+    if (!n) return Refuse(why, "no such unit");
+    const uint32_t above = Up(g, *n);
+    std::set<uint32_t> values;
+    ValuesInto(g, u.node, &values);
+    Give(g, TakersOf(g, u.node), above);
+    RemoveNode(g, u.node);
+    for (bool again = true; again;) {
+        again = false;
+        for (uint32_t v : values)
+            if (g.Find(v) && !Read(g, v)) RemoveNode(g, v), again = true;
+    }
+    return true;
+}
+
+}  // namespace dx5

@@ -15,30 +15,9 @@ namespace dx5 {
 
 using namespace rackx;
 
-namespace {
-
-// a candidate node's row
-LayersRow RowOf(const Node& n)
-{
-    LayersRow r;
-    if (n.type == "layer") {
-        r.layer = n.setting < 0 ? -1 : n.setting + 1;
-    } else if (n.type == "layer_range") {
-        const InputSlot* k = n.In("k");
-        const InputSlot* c = n.In("count");
-        r.layer = k ? (int)AsInt(k->value) + 1 : 1;
-        r.count = c ? (int)AsInt(c->value) : 1;
-    } else {
-        r.group = n.type;
-    }
-    return r;
-}
+namespace rackx {
 
 // the inputs and container lanes that take node id's geometry
-struct Takers {
-    std::vector<std::pair<uint32_t, std::string>> inputs;
-    std::vector<std::pair<uint32_t, size_t>> lanes;
-};
 Takers TakersOf(const Graph& g, uint32_t id)
 {
     Takers t;
@@ -56,6 +35,27 @@ void Give(Graph& g, const Takers& t, uint32_t id)
 {
     for (const auto& [node, input] : t.inputs) g.Find(node)->In(input)->link = id ? Link{id, 0, 0} : Link{};
     for (const auto& [node, k] : t.lanes) g.Find(node)->results[k] = id;
+}
+
+}  // namespace rackx
+
+namespace {
+
+// a candidate node's row
+LayersRow RowOf(const Node& n)
+{
+    LayersRow r;
+    if (n.type == "layer") {
+        r.layer = n.setting < 0 ? -1 : n.setting + 1;
+    } else if (n.type == "layer_range") {
+        const InputSlot* k = n.In("k");
+        const InputSlot* c = n.In("count");
+        r.layer = k ? (int)AsInt(k->value) + 1 : 1;
+        r.count = c ? (int)AsInt(c->value) : 1;
+    } else {
+        r.group = n.type;
+    }
+    return r;
 }
 
 // the end of the chain in owner's lane (0: none)
