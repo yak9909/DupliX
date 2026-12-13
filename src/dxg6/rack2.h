@@ -96,4 +96,36 @@ std::string RackLayerSequence(const Graph& g, uint32_t node);
 // why) for a chain with no Layers, origins not one per row, or rows WriteLayers refuses.
 bool RackSetLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec, const std::vector<int>& origin, std::string* why);
 
+// ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
+enum class SelKind { Index, Every, Random, Position };
+enum class SelMode { Add, Intersect, Subtract };  // OR, AND, AND NOT with the rows above (the first row's is unused)
+struct SelRow {
+    SelKind kind = SelKind::Index;
+    SelMode mode = SelMode::Intersect;
+    bool invert = false;
+    std::string indices = "1";  // Index: copy numbers from 1, "1, 3, 5", "10-20"
+    int every = 2, start = 1;   // Every: @index % every == start - 1
+    double percent = 50;        // Random: random(seed:) < percent / 100
+    int seed = 0;               // Random (D47: 0 or more)
+    int axis = 0;               // Position: 0 x, 1 y, 2 z; lo <= @position.<axis> <= hi
+    double lo = 0, hi = 0;
+};
+struct SelectionSpec {
+    std::vector<SelRow> rows;  // empty: all
+    bool broken = false;       // not the fixed shape: shown as its formula
+    std::string formula;
+};
+// The fixed shape (code numbers from 0): Index items `@index == k` or `@index >= a && @index <= b` joined by ||; Every
+// `@index % e == s`; Random `random(seed: s) < p` (`random()` for seed 0); Position `@position.x >= lo && @position.x
+// <= hi`; Invert `!(…)`; the rows folded from the left by ||, && and `&& !(…)`. Read from the formula the code writes
+// for the input (a wire of nodes too).
+SelectionSpec ReadSelection(const Graph& g, uint32_t node);
+// Its formula written (empty rows: the default, all). False (graph untouched): no selection input, or a row it cannot
+// write (indices that do not read, every < 1, start < 1, seed < 0, an axis out of range).
+bool WriteSelection(Graph& g, uint32_t node, const SelectionSpec& spec);
+// "All", "Index of circle = 1, 3 and Random 50%", "... and 2 more"; broken: "ƒ <formula>"
+std::string SelectionSummary(const Graph& g, uint32_t node);
+// The name of the placement that made the level the unit writes ("circle", "grid"); "copy" when none is known.
+std::string SelectionNoun(const Graph& g, uint32_t node);
+
 }  // namespace dx5
