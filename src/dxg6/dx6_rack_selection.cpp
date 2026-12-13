@@ -287,6 +287,32 @@ std::string MapNoun(const Graph& g, const Node& map)
     return l.empty() ? "copy" : Lower(l);
 }
 
+// the named value a unit's Selection is (its Expression node in the drawn body), or null
+const Node* NamedValue(const Graph& g, uint32_t node)
+{
+    const Node* n = g.Find(node);
+    if (!n || !n->In("selection")) return nullptr;
+    const std::string code = InputCode(g, node, "selection");
+    for (const Node& x : g.nodes)
+        if (x.type == "expr" && !x.owner && x.text.size() > code.size() && x.text.compare(0, code.size() + 3, code + " = ") == 0)
+            return &x;
+    return nullptr;
+}
+std::string ValueName(const Node& e) { return e.text.substr(0, e.text.find(' ')); }
+std::string ValueFormula(const Node& e)
+{
+    const size_t eq = e.text.find(" = ");
+    return eq == std::string::npos ? "" : e.text.substr(eq + 3);
+}
+// how many units' Selection is this value
+int Readers(const Graph& g, const Node& e)
+{
+    int k = 0;
+    for (const Node& n : g.nodes)
+        k += n.In("selection") && NamedValue(g, n.id) == &e;
+    return k;
+}
+
 }  // namespace
 
 SelectionSpec ReadSelection(const Graph& g, uint32_t node)
@@ -294,7 +320,8 @@ SelectionSpec ReadSelection(const Graph& g, uint32_t node)
     SelectionSpec s;
     const Node* n = g.Find(node);
     if (!n || !n->In("selection")) return s;
-    const std::string code = InputCode(g, node, "selection");
+    const Node* named = NamedValue(g, node);
+    const std::string code = named ? ValueFormula(*named) : InputCode(g, node, "selection");
     if (code == "true") return s;
     std::unique_ptr<Expr> e;
     Diag d;
@@ -313,6 +340,14 @@ bool WriteSelection(Graph& g, uint32_t node, const SelectionSpec& spec)
     std::string text, why;
     if (!n || !n->In("selection") || !SelectionText(spec, &text)) return false;
     const Graph before = g;
+    if (const Node* named = NamedValue(g, node)) {
+        // a shared value: every unit that reads it changes
+        if (!SetFormula(g, named->id, ValueName(*named) + " = " + text, &why)) {
+            g = before;
+            return false;
+        }
+        return true;
+    }
     if (!SetConstText(g, node, "selection", text, &why)) {
         g = before;
         return false;
@@ -370,6 +405,29 @@ std::string SelectionSummary(const Graph& g, uint32_t node)
     }
     if (s.rows.size() > 2) t += " ... and " + std::to_string(s.rows.size() - 2) + " more";
     return t;
+}
+
+int SelectionShared(const Graph& g, uint32_t node)
+{
+    const Node* named = NamedValue(g, node);
+    if (!named || Readers(g, *named) < 2) return 0;
+    int k = 1;
+    for (const Node& x : g.nodes)
+        if (x.type == "expr" && !x.owner && x.id < named->id && Readers(g, x) >= 2) k++;
+    return k;
+}
+
+bool MakeSeparate(Graph& g, uint32_t node)
+{
+    if (!SelectionShared(g, node)) return false;
+    const std::string formula = ValueFormula(*NamedValue(g, node));
+    const Graph before = g;
+    std::string why;
+    if (!SetConstText(g, node, "selection", formula, &why)) {
+        g = before;
+        return false;
+    }
+    return true;
 }
 
 }  // namespace dx5

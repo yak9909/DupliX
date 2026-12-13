@@ -200,3 +200,41 @@ TEST(selection_noun_in_map)
     CHECK(SelectionNoun(g, TypeId(g, "rotate")) == "grid");
     CHECK(SelectionNoun(g, TypeId(g, "map")) == "grid");
 }
+
+// ---- shared Selections (Task 2) ----
+
+TEST(selection_shared_and_separate)
+{
+    Graph g = Read("sel = @index % 2 == 0;\ngrid() |> rotate(selection: sel) |> move(selection: sel);");
+    const uint32_t r = TypeId(g, "rotate"), m = TypeId(g, "move");
+    CHECK(SelectionShared(g, r) == 1 && SelectionShared(g, m) == 1);
+    CHECK(SameRows(ReadSelection(g, r), Spec({EveryRow(2, 1)})));
+    const SelectionSpec two = Spec({EveryRow(2, 1), RandomRow(50, 0)});
+    CHECK(WriteSelection(g, r, two));
+    CHECK(SameRows(ReadSelection(g, m), two));
+    CHECK(InputCode(g, r, "selection") == "sel");
+    CHECK(MakeSeparate(g, r));
+    CHECK(SelectionShared(g, r) == 0 && SelectionShared(g, m) == 0);
+    CHECK(SameRows(ReadSelection(g, r), two));
+    CHECK(InputCode(g, r, "selection") != "sel" && InputCode(g, m, "selection") == "sel");
+    CHECK(TypeId(g, "expr") != 0);
+}
+
+TEST(selection_shared_numbers)
+{
+    const Graph g = Read("a = @index == 0;\nb = @index == 1;\n"
+                         "grid() |> rotate(selection: a) |> move(selection: a) |> fade(selection: b) |> scale(selection: b);");
+    const uint32_t e0 = TypeId(g, "expr"), e1 = TypeId(g, "expr", 1);
+    const bool aFirst = g.Find(e0)->text.rfind("a ", 0) == 0 ? e0 < e1 : e1 < e0;
+    CHECK(SelectionShared(g, TypeId(g, "rotate")) == (aFirst ? 1 : 2));
+    CHECK(SelectionShared(g, TypeId(g, "fade")) == (aFirst ? 2 : 1));
+}
+
+TEST(make_separate_refuses_unshared)
+{
+    Graph g = Read("sel = @index == 0;\ngrid() |> rotate(selection: sel) |> move(selection: @index == 1);");
+    const std::string before = GraphToCode(g);
+    CHECK(!MakeSeparate(g, TypeId(g, "rotate")));
+    CHECK(!MakeSeparate(g, TypeId(g, "move")));
+    CHECK(GraphToCode(g) == before);
+}

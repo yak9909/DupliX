@@ -127,5 +127,12 @@ bool WriteSelection(Graph& g, uint32_t node, const SelectionSpec& spec);
 std::string SelectionSummary(const Graph& g, uint32_t node);
 // The name of the placement that made the level the unit writes ("circle", "grid"); "copy" when none is known.
 std::string SelectionNoun(const Graph& g, uint32_t node);
+// A Selection that is a named value's name (`sel = …;`, a wire from its Expression node too) is read and written
+// through that value: writing one changes every unit that reads it. 0: no other unit's Selection reads the same value;
+// else 1, 2, ...: the shared values numbered by their nodes' ids.
+int SelectionShared(const Graph& g, uint32_t node);
+// The shared value's formula copied into this unit's own Selection (the others keep reading the value). False (graph
+// untouched) when it is not shared.
+bool MakeSeparate(Graph& g, uint32_t node);
 
 }  // namespace dx5
