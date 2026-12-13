@@ -1,0 +1,6 @@
+# tests/editor/nodeops_each_graph.txt (dxg6_test.exe script): a user's group, its body opened with Tab in the test
+clear
+code
+ring = () => grid(count_x: 3) |> scale();
+ring();
+end
