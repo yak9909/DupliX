@@ -1,0 +1,24 @@
+# tests/editor/vec_graph.txt (dxg6_test.exe script): the old core's Modify (Position and Rotation vectors) as a user's group (posrot: modify is a built-in name)
+clear
+code
+posrot = (position: vec(0, 0, 0), rotation: vec(0, 0, 0)) => move(position: position) |> rotate(rotation: rotation);
+points(count: 1);
+end
+remove points
+remove output
+add posrot 290 35 as g
+add posrot 290 405 as g2
+add vmath 20 360 as v
+add posrot 585 35 as t
+add math 20 200 as m
+set m a 3
+add output 585 405 as out
+wire g t
+wire t out
+link g position.x m2
+link g position.y m2
+link g2 rotation.x m2
+link g2 rotation.y m2
+name m2 Spacing
+range m2 0 400
+move 9 20 40
