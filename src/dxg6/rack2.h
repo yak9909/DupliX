@@ -135,6 +135,12 @@ bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* w
 bool RackCanDrop(const Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to);
 // No unit's arguments change. False (graph untouched, why) when RackCanDrop is false.
 bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to, std::string* why);
+// A Merge unit's lanes (not a Layers merge: its rows are RackSetLayers'). Add: a new lane `ident` at the bottom.
+// Remove: two lanes stay at least. Duplicate: the lane's nodes (their insides too) copied with their arguments and seeds
+// right after it, so the copy draws the same (D45-23). False (graph untouched, why) otherwise.
+bool RackAddLane(Graph& g, uint32_t mergeNode, std::string* why);
+bool RackRemoveLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
+bool RackDuplicateLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
 
 // ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
 enum class SelKind { Index, Every, Random, Position };

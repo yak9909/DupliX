@@ -218,3 +218,52 @@ TEST(rack_move_refuses)
     CHECK(!RackMoveUnit(g, 0, 0, 3, 0, 0, 0, &why));     // above the Layers
     CHECK(GraphToCode(g) == before);
 }
+
+// ---- a Merge unit's lanes (Task 4) ----
+
+TEST(rack_lanes_add_remove)
+{
+    Graph g = Read("grid() |> merge(ident, circle(count: 3));");
+    const uint32_t m = TypeId(g, "merge");
+    std::string why;
+    CHECK(RackAddLane(g, m, &why));
+    CHECK(GraphToCode(g) == Code("grid() |> merge(ident, circle(count: 3), ident);"));
+    CHECK(RackRemoveLane(g, m, 1, &why));
+    CHECK(GraphToCode(g) == Code("grid() |> merge(ident, ident);"));
+    CHECK(!RackRemoveLane(g, m, 0, &why) && !why.empty());
+    Graph l = Read("merge(layer[0], layer[1]) |> grid();");
+    const std::string before = GraphToCode(l);
+    CHECK(!RackAddLane(l, TypeId(l, "merge"), &why) && !RackDuplicateLane(l, TypeId(l, "merge"), 0, &why));
+    CHECK(GraphToCode(l) == before);
+}
+
+TEST(rack_duplicate_lane)
+{
+    Graph g = Read("grid() |> merge(ident, circle(count: 3) |> rotate(rotation: vec(0, 0, 10)));");
+    std::string why;
+    CHECK(RackDuplicateLane(g, TypeId(g, "merge"), 1, &why));
+    CHECK(GraphToCode(g) == Code("grid() |> merge(ident, circle(count: 3) |> rotate(rotation: vec(0, 0, 10)),"
+                                 " circle(count: 3) |> rotate(rotation: vec(0, 0, 10)));"));
+    Graph n = Read("grid() |> merge(map(rotate()), ident);");
+    CHECK(RackDuplicateLane(n, TypeId(n, "merge"), 0, &why));
+    CHECK(Rereads(n) && GraphToCode(n) == Code("grid() |> merge(map(rotate()), map(rotate()), ident);"));
+}
+
+TEST(rack_duplicate_lane_same_picture)
+{
+    Graph g = Read("grid(count_x: 2, count_y: 1) |> merge(ident, circle(count: 3) |> @{ @x = @x + random(seed: 3) * 50 });");
+    const auto before = Run(GraphToCode(g));
+    std::string why;
+    CHECK(RackDuplicateLane(g, TypeId(g, "merge"), 1, &why));
+    const auto after = Run(GraphToCode(g));
+    CHECK(after.size() == before.size() + 6);
+    // every copy of the duplicated lane lies on one of the original lane's
+    int matched = 0;
+    for (const auto& a : after)
+        for (const auto& b : before)
+            if (a.pos[0] == b.pos[0] && a.pos[1] == b.pos[1] && a.pos[2] == b.pos[2]) {
+                matched++;
+                break;
+            }
+    CHECK(matched == (int)after.size());
+}

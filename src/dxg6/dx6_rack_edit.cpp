@@ -1,6 +1,7 @@
 // DupliX 2 (design 08 "操作"; plan F4d): the rack's edits. A unit goes into its chain by its first geometry input and
 // out of it by giving what read it (geometry inputs, a container's results) what it read.
 #include <algorithm>
+#include <map>
 #include <set>
 
 #include "dxg6/edit.h"
@@ -294,6 +295,85 @@ bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner
         g = before;
         return Refuse(why, "a value wired into it would cross a Map, Iterate or Merge lane");
     }
+    return true;
+}
+
+namespace {
+
+bool IsMergeUnit(const Graph& g, uint32_t id)
+{
+    const Node* m = g.Find(id);
+    return m && m->type == "merge" && !IsLayersMerge(g, *m);
+}
+
+}  // namespace
+
+bool RackAddLane(Graph& g, uint32_t mergeNode, std::string* why)
+{
+    if (!IsMergeUnit(g, mergeNode)) return Refuse(why, "not a Merge unit");
+    Node* m = g.Find(mergeNode);
+    const int lane = (int)m->results.size();
+    const double x = m->x - kNodeColumnStep, y = m->y + 70.0 * lane;
+    const uint32_t id = AddNode(g, "ident", x, y, mergeNode, lane);
+    g.Find(mergeNode)->results.push_back(id);
+    return true;
+}
+
+bool RackRemoveLane(Graph& g, uint32_t mergeNode, int lane, std::string* why)
+{
+    if (!IsMergeUnit(g, mergeNode)) return Refuse(why, "not a Merge unit");
+    if (lane < 0 || lane >= (int)g.Find(mergeNode)->results.size()) return Refuse(why, "no such lane");
+    if (g.Find(mergeNode)->results.size() <= 2) return Refuse(why, "a Merge keeps two lanes");
+    std::vector<uint32_t> gone;
+    for (const Node& n : g.nodes)
+        if (n.owner == mergeNode && n.lane == lane) gone.push_back(n.id);
+    for (uint32_t id : gone) RemoveNode(g, id);
+    for (Node& n : g.nodes)
+        if (n.owner == mergeNode && n.lane > lane) n.lane--;
+    Node* m = g.Find(mergeNode);
+    m->results.erase(m->results.begin() + lane);
+    return true;
+}
+
+bool RackDuplicateLane(Graph& g, uint32_t mergeNode, int lane, std::string* why)
+{
+    if (!IsMergeUnit(g, mergeNode)) return Refuse(why, "not a Merge unit");
+    if (lane < 0 || lane >= (int)g.Find(mergeNode)->results.size()) return Refuse(why, "no such lane");
+    // the lane's nodes and everything inside them
+    std::set<uint32_t> copied;
+    for (const Node& n : g.nodes)
+        if (n.owner == mergeNode && n.lane == lane) copied.insert(n.id);
+    for (bool again = true; again;) {
+        again = false;
+        for (const Node& n : g.nodes)
+            if (n.owner && copied.count(n.owner) && copied.insert(n.id).second) again = true;
+    }
+    for (Node& n : g.nodes)
+        if (n.owner == mergeNode && n.lane > lane) n.lane++;
+    std::map<uint32_t, uint32_t> fresh;
+    for (uint32_t id : copied) fresh[id] = g.nextId++;
+    auto map = [&](uint32_t id) {
+        auto it = fresh.find(id);
+        return it == fresh.end() ? id : it->second;
+    };
+    std::vector<Node> made;
+    for (uint32_t id : copied) {
+        Node c = *g.Find(id);
+        c.id = map(id);
+        if (c.owner == mergeNode) c.lane = lane + 1;
+        else c.owner = map(c.owner);
+        c.y += 70;
+        for (InputSlot& s : c.inputs) {
+            s.link.from = map(s.link.from), s.link.via = 0;
+            for (Link& l : s.part) l.from = map(l.from), l.via = 0;
+        }
+        for (uint32_t& r : c.results) r = map(r);
+        made.push_back(c);
+    }
+    for (Node& c : made) g.nodes.push_back(std::move(c));
+    Node* m = g.Find(mergeNode);
+    const uint32_t r = m->results[(size_t)lane];
+    m->results.insert(m->results.begin() + lane + 1, r ? map(r) : 0u);
     return true;
 }
 
