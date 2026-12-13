@@ -224,4 +224,77 @@ bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* w
     return true;
 }
 
+namespace {
+
+// does a wire anywhere cross containers the wrong way?
+bool WiresAllowed(const Graph& g)
+{
+    for (const Node& n : g.nodes)
+        for (const InputSlot& s : n.inputs)
+            for (const Link& l : {s.link, s.part[0], s.part[1], s.part[2]})
+                if (l.from && !LinkAllowed(g, l.from, n.id)) return false;
+    return true;
+}
+
+// is `inner` (a container, or 0) inside node `outer` (or outer itself)?
+bool Within(const Graph& g, uint32_t inner, uint32_t outer)
+{
+    for (size_t steps = 0; inner && steps <= g.nodes.size(); ++steps) {
+        if (inner == outer) return true;
+        const Node* n = g.Find(inner);
+        inner = n ? n->owner : 0;
+    }
+    return false;
+}
+
+}  // namespace
+
+bool RackCanDrop(const Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to)
+{
+    Graph probe = g;
+    std::string why;
+    return RackMoveUnit(probe, owner, lane, from, toOwner, toLane, to, &why);
+}
+
+bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to, std::string* why)
+{
+    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+    if (from < 0 || from >= (int)units.size()) return Refuse(why, "no such unit");
+    const RackUnit& u = units[(size_t)from];
+    if (u.kind == RackUnit::Layers) return Refuse(why, "the Layers stay at the top");
+    if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
+    const bool same = owner == toOwner && lane == toLane;
+    if (same && (to == from || to == from + 1)) return Refuse(why, "it is there already");
+    if (Within(g, toOwner, u.node)) return Refuse(why, "a unit cannot go into itself");
+    int calls = 0;
+    for (const RackUnit& x : units) calls += x.kind != RackUnit::Layers;
+    if (owner && !same && calls == 1) return Refuse(why, "the last unit of a chain stays");
+    const uint32_t node = u.node;
+    const Graph before = g;
+    // out of its chain
+    Give(g, TakersOf(g, node), Up(g, *g.Find(node)));
+    SetGeo(g, node, 0);
+    g.Find(node)->owner = toOwner, g.Find(node)->lane = toLane;
+    // into the other chain (its units without this one)
+    const std::vector<RackUnit> target = RackChainUnits(g, toOwner, toLane);
+    const int at = same && from < to ? to - 1 : to;
+    Gap gap;
+    std::string reason;
+    if (!GapAt(g, toOwner, toLane, target, at, &gap, &reason)) {
+        g = before;
+        return Refuse(why, "it cannot go there");
+    }
+    if (g.Find(node)->type == "set_layer" && !HasMergeAbove(target, at)) {
+        g = before;
+        return Refuse(why, "a Set Layer goes below a Merge");
+    }
+    SetGeo(g, node, gap.above);
+    Give(g, gap.takers, node);
+    if (!WiresAllowed(g)) {
+        g = before;
+        return Refuse(why, "a value wired into it would cross a Map, Iterate or Merge lane");
+    }
+    return true;
+}
+
 }  // namespace dx5

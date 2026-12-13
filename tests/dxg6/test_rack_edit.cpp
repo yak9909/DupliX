@@ -146,3 +146,75 @@ TEST(rack_edits_keep_lane_results)
     CHECK(RackAddUnit(p, TypeId(p, "map"), 0, 0, "fade", &why) != 0);
     CHECK(Rereads(p) && GraphToCode(p) == Code("grid() |> map(fade() |> rotate() |> points());"));
 }
+
+// ---- drag (Task 3) ----
+
+TEST(rack_move_in_chain)
+{
+    Graph g = Read("grid() |> rotate() |> move() |> fade();");
+    std::string why;
+    CHECK(!RackCanDrop(g, 0, 0, 2, 0, 0, 2) && !RackCanDrop(g, 0, 0, 2, 0, 0, 3));
+    CHECK(RackCanDrop(g, 0, 0, 4, 0, 0, 2));
+    CHECK(RackMoveUnit(g, 0, 0, 4, 0, 0, 2, &why));
+    CHECK(GraphToCode(g) == Code("grid() |> fade() |> rotate() |> move();"));
+    CHECK(RackMoveUnit(g, 0, 0, 2, 0, 0, 5, &why));
+    CHECK(GraphToCode(g) == Code("grid() |> rotate() |> move() |> fade();"));
+}
+
+TEST(rack_move_keeps_arguments)
+{
+    Graph g = Read("grid(count_x: 3) |> rotate(rotation: vec(0, 0, 10)) |> move(position: vec(5, 0, 0))"
+                   " |> fade(opacity: 50) |> scale(scale: vec(50, 50, 50));");
+    std::vector<std::pair<uint32_t, std::string>> calls;
+    for (const Node& n : g.nodes)
+        if (n.type != "output") calls.push_back({n.id, UnitCode(g, n.id)});
+    std::string why;
+    CHECK(RackMoveUnit(g, 0, 0, 5, 0, 0, 2, &why));
+    CHECK(RackMoveUnit(g, 0, 0, 5, 0, 0, 2, &why));
+    CHECK(RackMoveUnit(g, 0, 0, 4, 0, 0, 6, &why));
+    CHECK(RackMoveUnit(g, 0, 0, 1, 0, 0, 4, &why));
+    for (const auto& [id, code] : calls) CHECK(UnitCode(g, id) == code);
+}
+
+TEST(rack_move_into_and_out_of_containers)
+{
+    Graph g = Read("grid() |> rotate() |> map(move()) |> merge(ident, circle());");
+    std::string why;
+    const uint32_t map = TypeId(g, "map"), merge = TypeId(g, "merge");
+    CHECK(RackMoveUnit(g, 0, 0, 2, map, 0, 1, &why));
+    CHECK(Rereads(g) && GraphToCode(g) == Code("grid() |> map(move() |> rotate()) |> merge(ident, circle());"));
+    CHECK(RackMoveUnit(g, map, 0, 1, merge, 1, 0, &why));
+    CHECK(Rereads(g) && GraphToCode(g) == Code("grid() |> map(move()) |> merge(ident, rotate() |> circle());"));
+    CHECK(RackMoveUnit(g, merge, 1, 0, 0, 0, 4, &why));
+    CHECK(Rereads(g) && GraphToCode(g) == Code("grid() |> map(move()) |> merge(ident, circle()) |> rotate();"));
+}
+
+TEST(rack_move_across_containers)
+{
+    // a value from the body goes into a container; one from inside a container does not come out
+    Graph g = Read("grid() |> rotate() |> map(move());");
+    CHECK(LinkMacro(g, TypeId(g, "rotate"), "rotation.z", false, 3));
+    std::string why;
+    CHECK(RackMoveUnit(g, 0, 0, 2, TypeId(g, "map"), 0, 1, &why));
+    CHECK(Rereads(g));
+    Graph h = Read("grid() |> map(move() |> fade());");
+    const uint32_t map = TypeId(h, "map");
+    CHECK(LinkMacro(h, TypeId(h, "move"), "position.x", false, 3));
+    const std::string before = GraphToCode(h);
+    CHECK(!RackCanDrop(h, map, 0, 0, 0, 0, 3));
+    CHECK(!RackMoveUnit(h, map, 0, 0, 0, 0, 3, &why) && !why.empty());
+    CHECK(GraphToCode(h) == before);
+}
+
+TEST(rack_move_refuses)
+{
+    Graph g = Read("grid() |> place(template: circle()) |> rotate() |> map(move() |> fade());");
+    const std::string before = GraphToCode(g);
+    std::string why;
+    const uint32_t map = TypeId(g, "map");
+    CHECK(!RackMoveUnit(g, 0, 0, 0, 0, 0, 3, &why));     // the Layers
+    CHECK(!RackMoveUnit(g, 0, 0, 2, 0, 0, 4, &why));     // a text unit
+    CHECK(!RackMoveUnit(g, 0, 0, 4, map, 0, 1, &why));   // a Map into itself
+    CHECK(!RackMoveUnit(g, 0, 0, 3, 0, 0, 0, &why));     // above the Layers
+    CHECK(GraphToCode(g) == before);
+}

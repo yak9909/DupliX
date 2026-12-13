@@ -128,6 +128,13 @@ uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::stri
 // lane's Layers goes (the lane takes what comes from above). Refused (graph untouched, why): the drawn body's Layers, a
 // text unit, the last unit of a Map, an Iterate or a Merge lane.
 bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* why);
+// Can unit `from` of chain (owner, lane) go to the gap before unit `to` of chain (toOwner, toLane) (units.size(): the
+// bottom)? Not the Layers or a text unit, not where it is, not above a drawn body's Layers, not into its own inside, not
+// the last unit of a container's chain, not where a wire would cross containers (LinkAllowed), not a Set Layer where no
+// Merge unit is above.
+bool RackCanDrop(const Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to);
+// No unit's arguments change. False (graph untouched, why) when RackCanDrop is false.
+bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to, std::string* why);
 
 // ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
 enum class SelKind { Index, Every, Random, Position };
