@@ -86,7 +86,7 @@ uint32_t AddPickLayer(Graph& g, uint32_t after);
 // downstream over the same Layers with no Selection), "Set Layer below sets every copy" (a Set Layer downstream with no
 // Selection), else "". target: the unit it points to.
 std::string PickLayerOverride(const Graph& g, uint32_t pickNode, uint32_t* target = nullptr);
-// The sample line of an In sequence Pick Layer (08 "見本の 1 行"): the first round and the start of the next, by layer
+// The sample line of an In sequence Pick Layer or Set Layer (08 "見本の 1 行"): the first round and the start of the next, by layer
 // number from 1, then "(row by row →)" after a Grid or "(copy by copy →)". "" for anything else.
 std::string RackLayerSequence(const Graph& g, uint32_t node);
 // The Layers of the chain in owner's lane written; origin[i] is the old row new row i was (-1: new). The Pick Layers
@@ -95,6 +95,24 @@ std::string RackLayerSequence(const Graph& g, uint32_t node);
 // were). A second row with no Pick Layer adds one right below the chain's first placement. False (graph untouched,
 // why) for a chain with no Layers, origins not one per row, or rows WriteLayers refuses.
 bool RackSetLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec, const std::vector<int>& origin, std::string* why);
+
+// ---- Set Layer (08 "Set Layer"; plan F4d): set_layer(<value>), the leaves' Layer values (-1 This Layer, 0..7) ----
+struct SetLayerRow {
+    int layer = 1;  // 1..8, -1 This Layer
+    double n = 1;   // x count (In sequence) or Chance (Random)
+};
+struct SetLayerSpec {
+    bool random = false;
+    int start = 1;  // In sequence
+    int seed = 0;   // Random
+    std::vector<SetLayerRow> rows;
+};
+// The value's fixed shape: In sequence index_table("<layer - 1 per row, x count each>", offset: start - 1); Random
+// index_table("<layer - 1 per row>", index: weighted_random("<Chance per row>", seed: s, rows: "<layer - 1 per row>")).
+// Read from the formula the code writes for it. False: not a set_layer, or not that shape.
+bool ReadSetLayer(const Graph& g, uint32_t node, SetLayerSpec* out);
+// False (graph untouched): not a set_layer, no rows, a layer out of range, x count not a whole number >= 1, Chance < 0.
+bool WriteSetLayer(Graph& g, uint32_t node, const SetLayerSpec& spec);
 
 // ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
 enum class SelKind { Index, Every, Random, Position };

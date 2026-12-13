@@ -191,8 +191,16 @@ RackUnit UnitOf(const Graph& g, const Node& n)
         u.fields = {{"selection", -1, "Selection", true}};
         return u;
     }
-    // a Set Layer comes with plan F4d
-    if (!d || n.type == "set_layer" || GeoInputs(*d) != 1) return TextUnit(g, n);
+    if (n.type == "set_layer") {
+        // a Set Layer: its value in the fixed shape (plan F4d)
+        SetLayerSpec s;
+        if (!ReadSetLayer(g, n.id, &s)) return TextUnit(g, n);
+        RackUnit u;
+        u.kind = RackUnit::Call, u.node = n.id, u.name = "Set Layer";
+        u.fields = {{"selection", -1, "Selection", true}};
+        return u;
+    }
+    if (!d || GeoInputs(*d) != 1) return TextUnit(g, n);
     for (const InputDef& in : d->inputs)
         if (in.type != Type::Geometry)
             if (const InputSlot* s = n.In(in.name); s && !FieldInput(g, *s)) return TextUnit(g, n);

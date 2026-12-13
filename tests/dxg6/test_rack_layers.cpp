@@ -344,3 +344,83 @@ TEST(layers_one_group_row)
     CHECK(CodeToGraph(GraphToCode(g), Graph(), &again, &errors, &notes));
     CHECK(ReadLayers(again, 0, 0, &s) && SameRows(s, Rows({Row(-1, 1, "ring")})));
 }
+
+// ---- Set Layer (plan F4d Task 1) ----
+
+namespace {
+
+SetLayerSpec SetRows(std::vector<SetLayerRow> rows, bool random = false, int start = 1, int seed = 0)
+{
+    SetLayerSpec s;
+    s.rows = std::move(rows), s.random = random, s.start = start, s.seed = seed;
+    return s;
+}
+bool SameSet(const SetLayerSpec& a, const SetLayerSpec& b)
+{
+    if (a.random != b.random || a.rows.size() != b.rows.size() || (!a.random && a.start != b.start) || (a.random && a.seed != b.seed))
+        return false;
+    for (size_t i = 0; i < a.rows.size(); i++)
+        if (a.rows[i].layer != b.rows[i].layer || a.rows[i].n != b.rows[i].n) return false;
+    return true;
+}
+
+}  // namespace
+
+TEST(set_layer_in_sequence)
+{
+    const Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0 0 2\", offset: 1));");
+    SetLayerSpec s;
+    CHECK(ReadSetLayer(g, TypeId(g, "set_layer"), &s));
+    CHECK(SameSet(s, SetRows({{1, 2}, {3, 1}}, false, 2)));
+    const auto u = RackModel(g);
+    CHECK(!u.empty() && u.back().kind == RackUnit::Call && u.back().name == "Set Layer");
+    if (!u.empty()) CHECK(u.back().fields.size() == 1 && u.back().fields[0].selection);
+}
+
+TEST(set_layer_random)
+{
+    const Graph g = Read("grid() |> merge(ident, circle(count: 2))"
+                         " |> set_layer(index_table(\"0 -1\", index: weighted_random(\"70 30\", seed: 4, rows: \"0 -1\")));");
+    SetLayerSpec s;
+    CHECK(ReadSetLayer(g, TypeId(g, "set_layer"), &s));
+    CHECK(SameSet(s, SetRows({{1, 70}, {-1, 30}}, true, 1, 4)));
+}
+
+TEST(set_layer_write_round_trip)
+{
+    for (const char* src : {"grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0 0 2\", offset: 1));",
+                            "grid() |> merge(ident, circle(count: 2))"
+                            " |> set_layer(index_table(\"0 -1\", index: weighted_random(\"70 30\", seed: 4, rows: \"0 -1\")));"}) {
+        Graph g = Read(src);
+        const std::string before = GraphToCode(g);
+        SetLayerSpec s;
+        CHECK(ReadSetLayer(g, TypeId(g, "set_layer"), &s));
+        CHECK(WriteSetLayer(g, TypeId(g, "set_layer"), s));
+        CHECK(GraphToCode(g) == before);
+    }
+    const Graph f = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(@index);");
+    SetLayerSpec s;
+    CHECK(!ReadSetLayer(f, TypeId(f, "set_layer"), &s));
+    CHECK(!RackModel(f).empty() && RackModel(f).back().kind == RackUnit::Text);
+}
+
+TEST(set_layer_write_refuses)
+{
+    Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0\"));");
+    const uint32_t s = TypeId(g, "set_layer");
+    const std::string before = GraphToCode(g);
+    CHECK(!WriteSetLayer(g, s, SetRows({})));
+    CHECK(!WriteSetLayer(g, s, SetRows({{9, 1}})));
+    CHECK(!WriteSetLayer(g, s, SetRows({{1, 1.5}})));
+    CHECK(!WriteSetLayer(g, s, SetRows({{1, -1}}, true)));
+    CHECK(!WriteSetLayer(g, TypeId(g, "grid"), SetRows({{1, 1}})));
+    CHECK(GraphToCode(g) == before);
+}
+
+TEST(set_layer_sequence)
+{
+    Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0\"));");
+    const uint32_t s = TypeId(g, "set_layer");
+    CHECK(WriteSetLayer(g, s, SetRows({{1, 2}, {3, 1}})));
+    CHECK(RackLayerSequence(g, s) == "1 1 3 \xE2\x94\x82 1 1 \xE2\x80\xA6   (copy by copy \xE2\x86\x92)");
+}
