@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-14、F4d が完了。次は F4e（値の欄）の実行）
+# 引き継ぎメモ（最新: 2026-12-14、F4e（値の欄）を実装。全体のレビュー中）
 
 ## 再開の手順
 
@@ -23,7 +23,8 @@
 - **F4b は実装済み（`6cacdb8..8e29b59`、計画 `docs/superpowers/plans/2026-12-13-rack-f4b.md`、`src/dxg6/dx6_rack_layers.cpp`・`rack_internal.h`、`dxg6_test` 4609 件 ALL PASS）。** Layers の読み書き（`(owner, lane)` で鎖を指す）、Pick Layer の値の式 `index_table(…)`・`weighted_random(…)` ⇔ 行、見本の 1 行、上書きの注記、`RackSetLayers`。候補のたどり方 `PickCandidates` を評価と共通にした。台帳 `.superpowers/sdd/2026-12-13-rack-f4b/progress.md`。別の Opus のレビューの Critical 1・Important 1 を直した（`aba8464`。Minor 5 件は台帳）。
 - **F4c は実装済み（`e8947f4..d999b5e`、`src/dxg6/dx6_rack_selection.cpp`、`dxg6_test` 4812 件 ALL PASS）。** Selection は `selection` の欄の式の決まった形 ⇔ 行（ノードで組んだものも読む）、要約、名詞、共有（名前を付けた値の式）と Make Separate。08 の「ノードとの往復」を「コードとの往復」に書き直した（筆者の判断）。台帳 `.superpowers/sdd/2026-12-13-rack-f4c/progress.md`。別の Opus のレビューの Important 4 件を直した（`78f68b8`。09 の「Selection の塊の Frame」も外した。Minor 7 件は台帳）。
 - **F4d は実装済み（`caf3943..3e1e75f`、`src/dxg6/dx6_rack_edit.cpp`、`dxg6_test` 5041 件 ALL PASS）。** Set Layer（値の式 ⇔ 行）、ユニットを足す・消す・ドラッグで動かす（入れ物の中へ・外へも）、レーンを足す・消す・複製、ここまでをグループにする、Make Local Copy、`RackGroupUses`。台帳 `.superpowers/sdd/2026-12-13-rack-f4d/progress.md`。別の Opus のレビューの Critical 1・Important 2 を直した（`35fdfa6`。Minor 3 件は台帳）。
-- **次の 1 手: F4e を実行（計画 `docs/superpowers/plans/2026-12-14-rack-f4e.md` は書き済み、2 Task）。** これで F が全部済む。その後 G の計画。
+- **F4e は実装済み（`18a1055..02fa58f`、`src/dxg6/dx6_rack_values.cpp`、`dxg6_test` 5128 件 ALL PASS）。** `RackValueOf`（定数・マクロ・式・Field・名前を付けた値・ベクトルの行・`#level`）、`RackFormulaShown(g, node, input, axis)`、`RackFormulaTyped`、`RackSetValueText`（行は `vec(…)` 全体の式に）。台帳 `.superpowers/sdd/2026-12-14-rack-f4e/progress.md`。別の Opus の全体レビューを走らせた（結果を見て直す）。
+- **次の 1 手: F4e のレビューの指摘を直す。これで F（F1〜F4）が全部済む。その次は G の計画（AE とエディターを `src/dxg6` に切り替え、古い核 `src/dxg5` を消す）。** G でエディターのラックの描画を 1 枚のラック（`RackModel` が鎖の一覧でなくなった）に書き直す。
 - 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
