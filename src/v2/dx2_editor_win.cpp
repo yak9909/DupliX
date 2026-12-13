@@ -3554,6 +3554,8 @@ void TestStep(const std::string& line)
         PostMessageW(g_win.wnd, WM_KEYUP, (WPARAM)vk, 0);
     } else if (c == "type") {
         for (char ch : Rest(line, 1)) PostMessageW(g_win.wnd, WM_CHAR, (WPARAM)(unsigned char)ch, 0);
+    } else if (c == "expect-no-edit-box") {
+        Check(!g_win.edit, line);
     } else if (c == "edit") {
         if (!g_win.edit) return Check(false, "no edit box for: " + line);
         SetWindowTextW(g_win.edit, W(Rest(line, 1)).c_str());

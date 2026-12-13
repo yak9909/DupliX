@@ -74,6 +74,18 @@ TEST(script_node_ref_ambiguous)
     CHECK(ScriptNodeRef(g, "circle", &why) == 0 && why.find("ambiguous") != std::string::npos);
 }
 
+// review G1 (Review Focus 4): a statement renamed to another statement's name is refused, the graph unchanged
+TEST(set_formula_refuses_another_statements_name)
+{
+    Graph g = Read("grid();");
+    const uint32_t a = AddNode(g, "expr", 0, 0), b = AddNode(g, "expr", 0, 100);
+    std::string why;
+    CHECK(SetFormula(g, a, "a = 3", &why) && SetFormula(g, b, "b = 4", &why));
+    const std::string before = GraphToCode(g);
+    CHECK(!SetFormula(g, b, "a = 7", &why) && why.find("another statement") != std::string::npos);
+    CHECK(GraphToCode(g) == before);
+}
+
 TEST(expr_unknown_names_become_inputs)
 {
     uint32_t e = 0;

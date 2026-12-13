@@ -248,4 +248,117 @@ expect-menu-item Disconnect Macro yes
 menu-click Disconnect Macro
 expect-link last spacing_x none
 expect-const last spacing_x 100.0
-end
+# review G1 I2: a field holding a formula (a macro's name) is not dragged (08 "値のドラッグ"): the formula stays
+fit
+mark
+point 1 value count_x
+down
+move 30 0 4
+up
+wait 150
+key esc
+expect-field 1 count_x 5 | Count
+expect-code-has count_x: i1
+
+# review G1 I1: a row of a vector written as vec(...) is not dragged either: the other rows keep their formulas
+point 650 470
+hold ctrl
+key a
+release ctrl
+type move
+key enter
+hold alt
+click
+release alt
+expect-title last Move
+point last value position.x
+click
+wait 150
+edit M2
+wait 200
+expect-code-has vec(m2, 0, 0)
+point last value position.z
+down
+move 30 0 4
+up
+wait 150
+key esc
+expect-code-has vec(m2, 0, 0)
+
+# review G1 I4 (Review Focus 3): Tab opens a built-in group read only; a change inside is refused; Esc goes back
+point 1 title
+click
+key tab
+wait 200
+expect-no-node set_attr
+point 300 450
+hold ctrl
+key a
+release ctrl
+type math
+key enter
+hold alt
+click
+release alt
+wait 100
+expect-status A built-in group cannot be changed
+key esc
+wait 200
+expect-node set_attr
+
+# review G1 I4 (Review Focus 4): an Expression renamed to another statement's name is refused
+point 120 470
+hold ctrl
+key a
+release ctrl
+type expression
+key enter
+hold alt
+click
+release alt
+point last op
+click
+wait 150
+edit a = 3
+point 60 560
+click
+wait 150
+point 300 470
+hold ctrl
+key a
+release ctrl
+type expression
+key enter
+hold alt
+click
+release alt
+point last op
+click
+wait 150
+edit b = 4
+point 60 560
+click
+wait 150
+expect-code-has b = 4
+point last op
+click
+wait 150
+edit a = 7
+point 60 560
+click
+wait 150
+expect-status another statement's name
+expect-code-has b = 4
+
+# review G1 I6: a double-click in the Rack view does not edit the node graph
+point 120 13
+click
+wait 150
+point 1 title
+dbl
+up
+wait 150
+expect-no-edit-box
+point 44 13
+click
+wait 150end
