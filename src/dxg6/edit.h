@@ -212,5 +212,8 @@ const std::vector<PresetInfo>& Presets();
 // <macro> is m<k>, i<k>, or f3m<k>. <n> is an alias, a node id, or a node type the graph has one of. '#' starts a
 // comment. `value` and `expose` add to `writes`; nothing else writes a macro's value.
 bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error);
+// A node named as RunScript names it: a node id ("12") or a node type the graph has exactly one of ("circle"). 0 when
+// there is none; *why says "ambiguous: 2 nodes of type circle" or "no node <ref>". (Aliases are the script's own.)
+uint32_t ScriptNodeRef(const Graph& g, const std::string& ref, std::string* why = nullptr);
 
 }  // namespace dx5

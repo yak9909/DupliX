@@ -55,6 +55,25 @@ double FirstX(const Graph& g, const EvalContext& ctx = TestCtx())
 
 // ---- Task 1: an Expression node's inputs ----
 
+// plan G1: the editor's test scripts name nodes as RunScript does
+TEST(script_node_ref)
+{
+    const Graph g = Read("grid() |> circle();");
+    const uint32_t circle = FindType(g, "circle");
+    CHECK(circle && ScriptNodeRef(g, "circle") == circle);
+    CHECK(ScriptNodeRef(g, std::to_string(circle)) == circle);
+    std::string why;
+    CHECK(ScriptNodeRef(g, "nope", &why) == 0 && !why.empty());
+    CHECK(ScriptNodeRef(g, "99999", &why) == 0);
+}
+
+TEST(script_node_ref_ambiguous)
+{
+    const Graph g = Read("grid() |> circle() |> circle();");
+    std::string why;
+    CHECK(ScriptNodeRef(g, "circle", &why) == 0 && why.find("ambiguous") != std::string::npos);
+}
+
 TEST(expr_unknown_names_become_inputs)
 {
     uint32_t e = 0;

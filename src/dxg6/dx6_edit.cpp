@@ -1423,6 +1423,19 @@ bool ScriptNum(const std::string& s, double* v)
 
 }  // namespace
 
+uint32_t ScriptNodeRef(const Graph& g, const std::string& ref, std::string* why)
+{
+    double v = 0;
+    if (ScriptNum(ref, &v) && v >= 1 && g.Find((uint32_t)v)) return (uint32_t)v;
+    uint32_t found = 0;
+    int count = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == ref) found = n.id, count++;
+    if (count == 1) return found;
+    if (why) *why = count > 1 ? "ambiguous: " + std::to_string(count) + " nodes of type " + ref : "no node " + ref;
+    return 0;
+}
+
 bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* writes, std::string* error)
 {
     std::map<std::string, uint32_t> alias;
@@ -1467,13 +1480,7 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
         if (t.empty()) continue;
         auto node = [&](const std::string& s, uint32_t* id) {
             if (auto it = alias.find(s); it != alias.end()) return *id = it->second, g.Find(*id) != nullptr;
-            double v = 0;
-            if (ScriptNum(s, &v) && v >= 1) return *id = (uint32_t)v, g.Find(*id) != nullptr;
-            uint32_t found = 0;
-            int count = 0;
-            for (const Node& n : g.nodes)
-                if (n.type == s) found = n.id, count++;
-            return *id = found, count == 1;
+            return (*id = ScriptNodeRef(g, s)) != 0;
         };
         auto tail = [&](size_t from) {
             std::string s;
