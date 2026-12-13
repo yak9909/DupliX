@@ -26,7 +26,7 @@
 - **F4e は実装済み（`18a1055..02fa58f`、`src/dxg6/dx6_rack_values.cpp`、`dxg6_test` 5128 件 ALL PASS）。** `RackValueOf`（定数・マクロ・式・Field・名前を付けた値・ベクトルの行・`#level`）、`RackFormulaShown(g, node, input, axis)`、`RackFormulaTyped`、`RackSetValueText`（行は `vec(…)` 全体の式に）。台帳 `.superpowers/sdd/2026-12-14-rack-f4e/progress.md`。別の Opus の全体レビューは利用枠（5 時間枠 94%）で途中まで。指摘（Important 3、Minor 4）は台帳の末尾。
 - **F4e のレビューの指摘の直しは済み（12/14、`dxg6_test` 5153 件 ALL PASS）。** I1: 定数の欄は全部の桁を出す（`Num`。マクロと式の値は 6 桁のまま）。I2: `p.y` も名前を付けた値として「ƒ p.y」。I3 は試験で確かめると不具合ではなかった（コードは `vec(m2 * 2, 0, m3)` で読み直しても同じ。つながりの切れた Macro ノードは残す: 欄全体の式と同じ扱い、Ruling）。「未確認」だった、全体を線でつないだベクトルの行に数を打つと何も変わらず true を返す不具合も直した（断る）。Minor 2 件も直した。残りの Minor は台帳。
 - **F4e の残りの範囲のレビュー（別の Opus、12/14）の Important 4 件も直した（`dxg6_test` 5172 件 ALL PASS）。** グループの中で引数を読む欄が 0 と出ていた、`tilt=20` が名前を付けた値にならない、マクロ名の置き換えが `@index`・`seed:`・文字列の中にも及ぶ、行に Float3 マクロや `vec(…)` を打てた。Minor 7 件は台帳（`ExprName` の同じ欠点は G で）。**これで F（F1〜F4）は全部済み。**
-- **利用者の回答待ち:** 設計書 08 の表は `time` を読む式を Field（ƒ）としているが、計画とコードは今の時刻の値を出す（台帳の M2）。どちらにするか。
+- **`time` の見せ方は決まった（12/14、D49）:** `time` を使う式はラックで今の時刻の値を出す（コードのまま）。08 の表を直した。`time` は組み込みのまま残す。
 - **次の 1 手: G の計画を書く（AE とエディターを `src/dxg6` に切り替え、古い核 `src/dxg5` を消す）。** G でエディターのラックの描画を 1 枚のラック（`RackModel` が鎖の一覧でなくなった）に書き直す。F の台帳に残した Minor と「G で決める」項目（F3c の M1 など）を計画に入れる。
 - 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
@@ -65,7 +65,7 @@
 
 ## 読むもの
 
-- **設計書:** `docs/design/DupliX2.md` と `docs/design/DupliX2/01〜09`・`decisions.md`（D1〜D48）。
+- **設計書:** `docs/design/DupliX2.md` と `docs/design/DupliX2/01〜09`・`decisions.md`（D1〜D49）。
 - **計画:** `docs/superpowers/plans/2026-12-10-core-e.md`（新しい核。F・G の分け方は冒頭）、`2026-12-11-speed.md`（速さ）。
 - **台帳:** `.superpowers/sdd/2026-12-10-core-e/`（E と直し、`final-review.md`）、`.superpowers/sdd/2026-12-11-speed/`（E2、`final-review.md`）。
 - **試験:** `tools/build.ps1 -Target dxg6` → `build/dxg6/dxg6_test.exe`（`only <名前の一部>` で絞れる）。AE の試験は `docs/ae-test-harness.md`（G から）。
