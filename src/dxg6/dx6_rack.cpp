@@ -1,7 +1,9 @@
 // DupliX 2 (design 08; plan F4a): the rack's units from the graph.
 #include "dxg6/rack2.h"
 
+#include <algorithm>
 #include <cstdlib>
+#include <map>
 
 #include "dxg6/edit.h"
 #include "dxg6/eval_internal.h"
@@ -45,42 +47,83 @@ int GeoReaders(const Graph& g, uint32_t id)
 
 bool IsLayerSource(const Node& n) { return n.type == "layer" || n.type == "layer_range"; }
 
-// a user's group called as a source: it takes no geometry
-bool IsSourceGroupCall(const Graph& g, const Node& n)
+bool IsLayersMerge(const Graph& g, const Node& m, int guard = 0);
+
+// the head of the chain that ends at `end`: walking up, stopping at a candidate merge (what it receives is its lanes')
+const Node* HeadOf(const Graph& g, uint32_t end)
 {
-    const UserGroup* u = FindUserGroup(g, n.type);
-    return u && u->def.FirstGeometryInput() < 0;
+    const Node* x = g.Find(end);
+    for (size_t steps = 0; x && !IsCandidateMerge(*x) && steps <= g.nodes.size(); ++steps) {
+        const uint32_t up = Up(g, *x);
+        if (!up) break;
+        x = g.Find(up);
+    }
+    return x;
 }
 
-// a candidate merge whose every lane is one source (08 "Layers"; D46)
-bool IsLayersMerge(const Graph& g, const Node& m)
+// a user's group called as a source: its body starts from a source and so ignores what it is given (every group read
+// from code has a geometry parameter: final review of plan F4a, I4)
+bool IsSourceGroupCall(const Graph& g, const Node& n, int guard = 0)
 {
-    if (!IsCandidateMerge(m) || m.results.empty() || Up(g, m)) return false;
+    const UserGroup* u = FindUserGroup(g, n.type);
+    if (!u || !u->body || guard > kMaxGroupDepth) return false;
+    const Node* h = HeadOf(*u->body, u->result);
+    return h && (IsLayerSource(*h) || IsLayersMerge(*u->body, *h, guard + 1) || IsSourceGroupCall(*u->body, *h, guard + 1));
+}
+
+// a candidate merge whose every lane is one source (08 "Layers"; D46). The reader puts a group call that only one lane
+// starts with before the merge (plan E, decision 3): that lane's result is 0 and the call is the merge's input.
+bool IsLayersMerge(const Graph& g, const Node& m, int guard)
+{
+    if (!IsCandidateMerge(m) || m.results.empty()) return false;
+    const Node* shared = Up(g, m) ? g.Find(Up(g, m)) : nullptr;
+    if (shared && (Up(g, *shared) || GeoReaders(g, shared->id) != 1 || !IsSourceGroupCall(g, *shared, guard))) return false;
     for (uint32_t r : m.results) {
+        if (!r && shared) continue;
         const Node* x = g.Find(r);
-        if (!x || x->owner != m.id || Up(g, *x) || !(IsLayerSource(*x) || IsSourceGroupCall(g, *x))) return false;
+        if (!x || x->owner != m.id || Up(g, *x) || !(IsLayerSource(*x) || IsSourceGroupCall(g, *x, guard))) return false;
     }
     return true;
 }
 
-// the change of depth of a unit of this type (02 "3 つの種類"); a user's group: the sum along its body
-int DepthOf(const Graph& g, const std::string& type, int guard = 0)
+int DepthOfNode(const Graph& g, const Node& n, int guard = 0);
+
+// the change of depth along the chain that ends at `end` (stopping at a candidate merge, whose lanes count)
+int ChainDepth(const Graph& g, uint32_t end, int guard)
+{
+    int sum = 0;
+    const Node* x = g.Find(end);
+    for (size_t steps = 0; x && steps <= g.nodes.size(); ++steps) {
+        sum += DepthOfNode(g, *x, guard);
+        if (IsCandidateMerge(*x)) break;
+        const uint32_t up = Up(g, *x);
+        x = up ? g.Find(up) : nullptr;
+    }
+    return sum;
+}
+
+// the change of depth of a unit (02 "3 つの種類"): a map's is its chain's, a merge's its deepest lane's, an iterate's
+// the sign of its chain's (Ruling), a user's group's the sum along its body
+int DepthOfNode(const Graph& g, const Node& n, int guard)
 {
     if (guard > kMaxGroupDepth) return 0;
-    if (type == "flatten") return -1;
-    if (const UserGroup* u = FindUserGroup(g, type)) {
-        if (!u->body) return 0;
-        const Graph& b = *u->body;
-        int sum = 0;
-        size_t steps = 0;
-        for (const Node* x = b.Find(u->result); x && steps <= b.nodes.size(); ++steps) {
-            sum += DepthOf(b, x->type, guard + 1);
-            const uint32_t up = Up(b, *x);
-            x = up ? b.Find(up) : nullptr;
-        }
-        return sum;
+    if (n.type == "flatten") return -1;
+    if (n.type == "map" || n.type == "iterate") {
+        const int inner = n.results.empty() || !n.results[0] ? 0 : ChainDepth(g, n.results[0], guard + 1);
+        return n.type == "map" ? inner : (inner > 0) - (inner < 0);
     }
-    const NodeDef* d = DefFor(g, type);
+    if (n.type == "merge") {
+        bool any = false;
+        int best = 0;
+        for (uint32_t r : n.results) {
+            const uint32_t end = r ? r : (IsCandidateMerge(n) ? Up(g, n) : 0);
+            const int d = end ? ChainDepth(g, end, guard + 1) : 0;
+            best = any ? std::max(best, d) : d, any = true;
+        }
+        return best;
+    }
+    if (const UserGroup* u = FindUserGroup(g, n.type)) return u->body ? ChainDepth(*u->body, u->result, guard + 1) : 0;
+    const NodeDef* d = DefFor(g, n.type);
     return d && d->category == "Generate" ? 1 : 0;
 }
 
@@ -160,7 +203,7 @@ RackUnit UnitOf(const Graph& g, const Node& n)
         u.lanes.push_back(Chain(g, n.results.empty() ? 0 : n.results[0], n.id, 0, false, n.type == "map"));
         return u;
     }
-    u.depth = Sign(DepthOf(g, n.type));
+    u.depth = Sign(DepthOfNode(g, n));
     if (n.type == "set_attr") u.text = n.text;
     if (n.type == "flatten") u.text = n.level;
     if (u.depth > 0) u.kind = RackUnit::Placement;
@@ -181,8 +224,22 @@ std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int la
             break;
         }
         nodes.push_back(x);
+        if (IsCandidateMerge(*x)) break;  // what it receives is its lanes' (a call the reader put before it)
         const uint32_t up = Up(g, *x);
         x = up ? g.Find(up) : nullptr;
+    }
+    // inside a map, which units write each copy: along the whole chain, as dx6_map.cpp evaluates it (its head and what
+    // lies past a text unit count too: final review of plan F4a, I1)
+    std::map<uint32_t, bool> eachOf;
+    if (inMap) {
+        std::vector<const Node*> all;  // bottom first
+        for (const Node* x = g.Find(end); x && x->owner == owner && x->lane == lane && all.size() <= g.nodes.size();) {
+            all.push_back(x);
+            const uint32_t up = Up(g, *x);
+            x = up ? g.Find(up) : nullptr;
+        }
+        bool each = true;
+        for (size_t i = all.size(); i-- > 0;) eachOf[all[i]->id] = each = each && EachCopyIn(g, all[i]->type);
     }
     std::vector<RackUnit> units;
     size_t first = nodes.size();
@@ -199,15 +256,9 @@ std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int la
         l.kind = RackUnit::Layers, l.name = "Layers";
         units.push_back(l);
     }
-    bool each = inMap;
-    for (size_t i = first; i-- > 0;) {
-        RackUnit u = UnitOf(g, *nodes[i]);
-        if (inMap) {
-            each = each && EachCopyIn(g, nodes[i]->type);
-            u.eachCopy = each;
-        }
-        units.push_back(std::move(u));
-    }
+    for (size_t i = first; i-- > 0;) units.push_back(UnitOf(g, *nodes[i]));
+    for (RackUnit& u : units)
+        if (auto it = eachOf.find(u.node); u.node && it != eachOf.end()) u.eachCopy = it->second;
     return units;
 }
 
@@ -254,7 +305,11 @@ std::string RackLevelLabel(const Graph& g, uint32_t mapNode)
         if (const uint32_t up = Up(g, *cur)) {
             const Node* x = g.Find(up);
             if (!x || x->type == "merge" || x->type == "flatten") return "";
-            if (DepthOf(g, x->type) > 0 && --k == 0) return Title(g, *x);
+            // a unit that adds more than one level, or a container that changes them: no name rather than a wrong one
+            // (final review of plan F4a, I3)
+            const int d = DepthOfNode(g, *x);
+            if (d < 0 || d > 1 || (d != 0 && (x->type == "map" || x->type == "iterate"))) return "";
+            if (d == 1 && --k == 0) return Title(g, *x);
             cur = x;
             continue;
         }

@@ -251,3 +251,42 @@ TEST(rack_group_depth)
     CHECK(b && b->kind == K::Placement && b->depth == 1);
     CHECK(t && t->kind == K::Group && t->depth == 0 && t->canOpen);
 }
+
+// ---- final review of plan F4a ----
+
+TEST(rack_map_each_copy_counts_the_head)
+{
+    // I1: a Layer value at the head of a map's chain works inside each copy, so everything below it does too
+    const auto u = RackModel(Read("circle(count: 4) |> map(layer[0] |> rotate());"));
+    CHECK(u.size() == 3 && u[2].lanes.size() == 1 && u[2].lanes[0].size() == 2);
+    if (u.size() == 3 && u[2].lanes.size() == 1 && u[2].lanes[0].size() == 2) CHECK(!u[2].lanes[0][1].eachCopy);
+}
+
+TEST(rack_group_depth_through_containers)
+{
+    // I2: a map's depth is its chain's, a merge's its lanes'
+    const RackUnit* a = Named(RackModel(Read("g = () => map(points(2));\ncircle() |> g();")), "g");
+    CHECK(a && a->kind == K::Placement && a->depth == 1);
+    const auto mu = RackModel(Read("g = () => merge(points(2), circle());\ngrid() |> g();"));
+    const RackUnit* b = Named(mu, "g");
+    CHECK(b && b->kind == K::Placement && b->depth == 1);
+}
+
+TEST(rack_level_label_past_containers)
+{
+    // I3: a map or iterate that adds levels upstream: no name rather than a wrong one
+    const Graph a = Read("grid() |> iterate(count: 2, circle()) |> map(rotate());");
+    CHECK(RackLevelLabel(a, TypeId(a, "map")) == "");
+    const Graph b = Read("grid() |> map(circle()) |> map(level: 2, rotate());");
+    CHECK(RackLevelLabel(b, TypeId(b, "map", 1)) == "" || RackLevelLabel(b, TypeId(b, "map", 1)) == "Circle");
+    CHECK(RackLevelLabel(b, TypeId(b, "map", 1)) != "Grid");
+}
+
+TEST(rack_layers_row_from_source_group)
+{
+    // I4: a user's group whose body starts from a source is a Layers row (the reader puts the call before the merge)
+    const Graph g = Read("two = () => merge(layer[0], layer[1]);\nmerge(two(), layer[2]) |> grid();");
+    const auto u = RackModel(g);
+    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement}));
+    if (!u.empty()) CHECK(u[0].node == TypeId(g, "merge"));
+}
