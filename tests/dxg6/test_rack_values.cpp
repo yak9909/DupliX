@@ -130,6 +130,27 @@ TEST(rack_value_named_member)
     CHECK(v.text == "\xC6\x92 p.y" && v.formula && !v.editable);
 }
 
+// review 2 I1: a field of a group's body that reads the group's parameter shows the formula, not a made-up value
+TEST(rack_value_group_parameter)
+{
+    const Graph g = Read("ring = (n: 6, a: 15) => circle(count: n) |> rotate(rotation: vec(0, 0, a * 2));\nring(n: 6);");
+    Graph body;
+    RackGroupBody(g, TypeId(g, "ring"), &body);
+    const RackValue c = RackValueOf(body, TypeId(body, "circle"), "count", -1, Ctx());
+    CHECK(c.text == "\xC6\x92 n" && c.formula && !c.editable);
+    const RackValue z = RackValueOf(body, TypeId(body, "rotate"), "rotation", 2, Ctx());
+    CHECK(z.text == "\xC6\x92 a * 2" && z.formula && !z.editable);
+}
+
+// review 2 I2: a statement written without spaces ("tilt=20") is a named value too
+TEST(rack_value_named_unspaced)
+{
+    Graph g = Read("tilt = 15;\ngrid() |> fade(opacity: tilt);");
+    std::string why;
+    CHECK(SetFormula(g, TypeId(g, "expr"), "tilt=20", &why));
+    CHECK(RackValueOf(g, TypeId(g, "fade"), "opacity", -1, Ctx()).text == "\xC6\x92 tilt");
+}
+
 TEST(rack_formula_shown)
 {
     Graph g = Read("grid(spacing_x: m2 / 100);");
@@ -158,6 +179,13 @@ TEST(rack_formula_typed_names)
     CHECK(RenameMacro(x, false, 0, "x"));
     CHECK(RackFormulaTyped(x, "F3M1.x + x") == "f3m1.x + m1");
     CHECK(RackFormulaTyped(x, "0..x") == "0..m1");
+    // review 2 I3: an attribute, a named argument and a string keep their words
+    Graph y = Read("grid();");
+    CHECK(RenameMacro(y, false, 0, "index") && RenameMacro(y, false, 1, "seed") && RenameMacro(y, false, 2, "Spread"));
+    CHECK(RackFormulaTyped(y, "@index * index") == "@index * m1");
+    CHECK(RackFormulaTyped(y, "random(seed: 3) * seed") == "random(seed: 3) * m2");
+    CHECK(RackFormulaTyped(y, "index_table(\"Spread\") + Spread") == "index_table(\"Spread\") + m3");
+    CHECK(RackFormulaTyped(y, "seed > 0 ? seed : 1") == "m2 > 0 ? m2 : 1");
     const uint32_t grid = TypeId(g, "grid");
     std::string why;
     CHECK(RackSetValueText(g, grid, "spacing_x", "Spread / 2", &why));
@@ -227,6 +255,21 @@ TEST(rack_value_macro_rounded)
     EvalContext c = Ctx();
     c.macro = [](int, double) { return 1.0 / 3; };
     CHECK(RackValueOf(g, TypeId(g, "grid"), "spacing_x", -1, c).text == "0.333333");
+}
+
+// review 2 I4: a row is one number: a Float3 macro or a vec(...) formula is refused
+TEST(rack_set_value_row_refuses_three_numbers)
+{
+    Graph g = Read("grid() |> rotate(rotation: vec(1, 2, 3));");
+    const uint32_t rot = TypeId(g, "rotate");
+    const std::string before = GraphToCode(g);
+    std::string why;
+    CHECK(!RackSetValueText(g, rot, "rotation.x", "F3M1", &why) && !why.empty());
+    CHECK(!RackSetValueText(g, rot, "rotation.x", "F3M1 * 2", &why));
+    CHECK(!RackSetValueText(g, rot, "rotation.x", "vec(M1, 0, 0)", &why));
+    CHECK(GraphToCode(g) == before);
+    CHECK(RackSetValueText(g, rot, "rotation.x", "F3M1.y", &why));
+    CHECK(InputCode(g, rot, "rotation") == "vec(f3m1.y, 2, 3)");
 }
 
 TEST(rack_set_value_level)

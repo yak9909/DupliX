@@ -74,11 +74,39 @@ bool FieldExpr(const Expr& e)
     return false;
 }
 
-// is `name` a value statement (an Expression node's name) of the drawn body?
+// is `name` a value statement (an Expression node's name, "tilt = 15" or "tilt=15") of the drawn body?
 bool IsValueName(const Graph& g, const std::string& name)
 {
+    auto trim = [](std::string s) {
+        while (!s.empty() && std::isspace((unsigned char)s.back())) s.pop_back();
+        size_t i = 0;
+        while (i < s.size() && std::isspace((unsigned char)s[i])) i++;
+        return s.substr(i);
+    };
     for (const Node& n : g.nodes)
-        if (n.type == "expr" && !n.owner && n.text.compare(0, name.size() + 3, name + " = ") == 0) return true;
+        if (n.type == "expr" && !n.owner) {
+            const size_t eq = n.text.find('=');
+            if (eq != std::string::npos && trim(n.text.substr(0, eq)) == name) return true;
+        }
+    return false;
+}
+
+// is `name` a parameter of the group whose body g is (a Group Input node)?
+bool IsParamName(const Graph& g, const std::string& name)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == "param" && n.text == name) return true;
+    return false;
+}
+
+// does the formula read a parameter of the group (its value comes from each call)?
+bool ReadsParam(const Graph& g, const Expr& e)
+{
+    if (e.kind == Expr::Name && IsParamName(g, e.text)) return true;
+    for (const auto& a : e.args)
+        if (ReadsParam(g, *a)) return true;
+    for (const auto& a : e.named)
+        if (ReadsParam(g, *a.second)) return true;
     return false;
 }
 
@@ -87,6 +115,20 @@ bool IsNamedValue(const Graph& g, const Expr& e)
 {
     if (e.kind == Expr::Name) return IsValueName(g, e.text);
     return e.kind == Expr::Member && e.args.size() == 1 && e.args[0]->kind == Expr::Name && IsValueName(g, e.args[0]->text);
+}
+
+// does the formula give three numbers where a row wants one: a Float3 macro read whole, or vec(...)?
+bool GivesThreeNumbers(const Expr& e)
+{
+    MacroKind kind;
+    int k = 0;
+    if (e.kind == Expr::Name && MacroName(e.text, &kind, &k) && kind == MacroKind::Float3) return true;
+    if (e.kind == Expr::Call) return e.text == "vec";  // another function's value is its own (length(F3M1))
+    if (e.kind == Expr::Unary || e.kind == Expr::Binary)
+        for (const auto& a : e.args)
+            if (GivesThreeNumbers(*a)) return true;
+    if (e.kind == Expr::Cond && e.args.size() == 3) return GivesThreeNumbers(*e.args[1]) || GivesThreeNumbers(*e.args[2]);
+    return false;  // f3m1.x is one number
 }
 
 // the field's formula as an expression: the input's code, or for a row the argument of vec(a, b, c) (null: none)
@@ -137,8 +179,9 @@ RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, i
         r.text = "\xC6\x92 " + PrintExpr(*e);
         return r;
     }
-    if (field) {
-        r.formula = true, r.editable = false, r.field = true;
+    // a group's body: a formula reading its parameters has a value per call, so its formula is shown
+    if (field || ReadsParam(g, *e)) {
+        r.formula = true, r.editable = false, r.field = field;
         r.text = "\xC6\x92 " + RackFormulaShown(g, node, input, axis);
         return r;
     }
@@ -178,6 +221,17 @@ std::string RackFormulaShown(const Graph& g, uint32_t node, const std::string& i
 std::string RackFormulaTyped(const Graph& g, const std::string& text)
 {
     auto word = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
+    // the word s[at, end) names something else than a macro: an attribute (@index), a member (F3M1.x; a range's 0..x is
+    // a word), a named argument (random(seed: 3)), or it is in a string ("Spread")
+    auto notMacro = [&](const std::string& s, size_t at, size_t end) {
+        if (std::count(s.begin(), s.begin() + (std::ptrdiff_t)at, '"') % 2 == 1) return true;
+        if (at > 0 && s[at - 1] == '@') return true;
+        if (at > 0 && s[at - 1] == '.' && !(at > 1 && s[at - 2] == '.')) return true;
+        size_t a = at, b = end;
+        while (a > 0 && std::isspace((unsigned char)s[a - 1])) a--;
+        while (b < s.size() && std::isspace((unsigned char)s[b])) b++;
+        return b < s.size() && s[b] == ':' && a > 0 && (s[a - 1] == '(' || s[a - 1] == ',');
+    };
     // the macros' names, longest first (one may hold another: "Spread" in "Spread X")
     std::vector<std::pair<std::string, std::string>> names;
     for (MacroKind kind : kMacroKinds) {
@@ -190,9 +244,7 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text)
     for (const auto& [name, tag] : names) {
         for (size_t at = 0; (at = s.find(name, at)) != std::string::npos;) {
             const size_t end = at + name.size();
-            // a whole word, not a member's name after "." (F3M1.x; a range's 0..x is a word)
-            const bool member = at > 0 && s[at - 1] == '.' && !(at > 1 && s[at - 2] == '.');
-            if ((at > 0 && word(s[at - 1])) || member || (end < s.size() && word(s[end]))) {
+            if ((at > 0 && word(s[at - 1])) || (end < s.size() && word(s[end])) || notMacro(s, at, end)) {
                 at = end;
                 continue;
             }
@@ -212,7 +264,7 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text)
         std::string w = s.substr(i, j - i);
         std::string code = w;
         std::transform(code.begin(), code.end(), code.begin(), [](unsigned char c) { return (char)std::tolower(c); });
-        if (MacroName(code)) w = code;
+        if (MacroName(code) && !notMacro(s, i, j)) w = code;
         r += w;
         i = j;
     }
@@ -248,6 +300,7 @@ bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const s
     std::unique_ptr<Expr> typed;
     Diag d;
     if (!ParseExpr(formula, &typed, &d)) return fail("line " + std::to_string(d.pos.line) + " col " + std::to_string(d.pos.col) + ": " + d.msg);
+    if (GivesThreeNumbers(*typed)) return fail(input + " is one number (write F3M1.x for a Float3 macro's row)");
     Value v;
     if (EvalConst(*typed, &v) && n->In(base)->expr.empty() && !n->In(base)->link.from)
         return SetConstText(g, node, input, formula, why);
