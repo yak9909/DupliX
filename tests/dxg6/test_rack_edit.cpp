@@ -267,3 +267,70 @@ TEST(rack_duplicate_lane_same_picture)
             }
     CHECK(matched == (int)after.size());
 }
+
+// ---- groups (Task 5) ----
+
+namespace {
+
+bool SamePicture(const std::vector<dxg::Element>& a, const std::vector<dxg::Element>& b)
+{
+    if (a.size() != b.size()) return false;
+    for (size_t i = 0; i < a.size(); i++)
+        for (int k = 0; k < 3; k++)
+            if (std::fabs(a[i].pos[k] - b[i].pos[k]) > 1e-9 || std::fabs(a[i].scale[k] - b[i].scale[k]) > 1e-9 ||
+                a[i].source != b[i].source)
+                return false;
+    return true;
+}
+
+}  // namespace
+
+TEST(rack_group_up_to)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();");
+    uint32_t node = 0;
+    std::string why;
+    CHECK(RackGroupUpTo(g, 0, 0, 2, "", &node, &why));
+    const auto u = RackModel(g);
+    CHECK(u.size() == 3);
+    if (u.size() == 3) {
+        CHECK(u[0].kind == RackUnit::Layers && u[0].node == 0);
+        CHECK(u[1].node == node && u[1].canOpen && u[1].kind == RackUnit::Placement);
+        CHECK(u[2].name == "Rotate");
+    }
+    std::vector<std::string> names;
+    for (const RackUnit& x : RackGroupBody(g, node)) names.push_back(x.name);
+    CHECK((names == std::vector<std::string>{"Layers", "Grid", "Pick Layer"}));
+}
+
+TEST(rack_group_up_to_same_picture)
+{
+    for (const char* src : {"merge(layer[0], layer[1]) |> grid(count_x: 3, count_y: 2) |> pick(index_table(\"0 1\")) |> rotate(rotation: vec(0, 0, 20));",
+                            "grid(count_x: 3, count_y: 2) |> scale(scale: vec(50, 50, 50)) |> rotate(rotation: vec(0, 0, 20));"}) {
+        Graph g = Read(src);
+        const auto before = Run(GraphToCode(g));
+        uint32_t node = 0;
+        std::string why;
+        CHECK(RackGroupUpTo(g, 0, 0, 2, "", &node, &why));
+        CHECK(SamePicture(Run(GraphToCode(g)), before));
+    }
+}
+
+TEST(make_local_copy)
+{
+    Graph g = Read("ring = (count: 6) => circle(count: count);\nring(count: 3) |> grid() |> ring(count: 4);");
+    const uint32_t first = TypeId(g, "ring"), second = TypeId(g, "ring", 1);
+    std::string name;
+    CHECK(MakeLocalCopy(g, second, &name) && name == "ring_copy");
+    CHECK(g.Find(second)->type == "ring_copy" && g.Find(first)->type == "ring");
+    CHECK(RackGroupUses(g, "ring") == 1 && RackGroupUses(g, "ring_copy") == 1);
+    CHECK(Rereads(g));
+    CHECK(!MakeLocalCopy(g, TypeId(g, "grid"), &name));
+}
+
+TEST(rack_group_uses)
+{
+    const Graph g = Read("ring = (count: 6) => circle(count: count);\nduo = () => ring();\nring() |> grid() |> ring(count: 2) |> duo();");
+    CHECK(RackGroupUses(g, "ring") == 3);
+    CHECK(RackGroupUses(g, "duo") == 1);
+}

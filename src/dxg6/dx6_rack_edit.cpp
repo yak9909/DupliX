@@ -377,4 +377,58 @@ bool RackDuplicateLane(Graph& g, uint32_t mergeNode, int lane, std::string* why)
     return true;
 }
 
+bool RackGroupUpTo(Graph& g, uint32_t owner, int lane, int unit, const std::string& name, uint32_t* groupNode, std::string* why)
+{
+    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+    if (unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
+    std::vector<uint32_t> nodes;
+    for (int i = 0; i <= unit; i++) {
+        const uint32_t id = units[(size_t)i].node;
+        if (!id) continue;  // This Layer: nothing at the head
+        nodes.push_back(id);  // a container brings its inside
+        // a Layers merge's group row the reader put before it
+        if (units[(size_t)i].kind == RackUnit::Layers)
+            if (const Node* m = g.Find(id); m && m->type == "merge")
+                if (const uint32_t up = Up(g, *m)) nodes.push_back(up);
+    }
+    if (nodes.empty()) return Refuse(why, "nothing to group");
+    const Graph before = g;
+    uint32_t made = 0;
+    if (!GroupSelection(g, nodes, name, &made)) {
+        g = before;
+        return Refuse(why, "these units cannot become a group");
+    }
+    if (groupNode) *groupNode = made;
+    return true;
+}
+
+bool MakeLocalCopy(Graph& g, uint32_t groupNode, std::string* newName)
+{
+    Node* n = g.Find(groupNode);
+    const UserGroup* u = n ? FindUserGroup(g, n->type) : nullptr;
+    if (!u) return false;
+    std::string name = u->name + "_copy";
+    for (int i = 2; FindUserGroup(g, name); i++) name = u->name + "_copy" + std::to_string(i);
+    UserGroup c = *u;
+    c.name = name;
+    c.def.name = name;
+    size_t at = 0;
+    for (size_t i = 0; i < g.groups.size(); i++)
+        if (g.groups[i].name == u->name) at = i + 1;
+    g.groups.insert(g.groups.begin() + (long)at, c);
+    g.Find(groupNode)->type = name;
+    if (newName) *newName = name;
+    return true;
+}
+
+int RackGroupUses(const Graph& g, const std::string& name)
+{
+    int k = 0;
+    for (const Node& n : g.nodes) k += n.type == name;
+    for (const UserGroup& u : g.groups)
+        if (u.body && u.name != name)
+            for (const Node& n : u.body->nodes) k += n.type == name;
+    return k;
+}
+
 }  // namespace dx5

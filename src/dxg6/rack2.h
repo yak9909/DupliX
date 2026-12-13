@@ -141,6 +141,15 @@ bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner
 bool RackAddLane(Graph& g, uint32_t mergeNode, std::string* why);
 bool RackRemoveLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
 bool RackDuplicateLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
+// 「ここまでをグループにする」: the chain's units from the top down to `unit` (their Layers and insides too) become a
+// call of a new group (GroupSelection; an empty name gives group1, group2, ...). False (graph untouched, why) where
+// GroupSelection refuses.
+bool RackGroupUpTo(Graph& g, uint32_t owner, int lane, int unit, const std::string& name, uint32_t* groupNode, std::string* why);
+// The user's group this call uses, copied as <name>_copy (_copy2, ...) for this call alone (05 "グループ").
+bool MakeLocalCopy(Graph& g, uint32_t groupNode, std::string* newName);
+// How many calls of the user's group there are: in the drawn body and in the other groups' bodies (08 "ほかに N か所で
+// 使用中" is this minus 1).
+int RackGroupUses(const Graph& g, const std::string& name);
 
 // ---- Selection (08 "Selection"; plan F4c): a unit's `selection` formula in a fixed shape, as rows ----
 enum class SelKind { Index, Every, Random, Position };
