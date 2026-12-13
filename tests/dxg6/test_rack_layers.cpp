@@ -116,3 +116,144 @@ TEST(layers_write_refuses)
     CHECK(!WriteLayers(g, 0, 0, Rows({Row(-1, 1, "nope")})));
     CHECK(GraphToCode(g) == before);
 }
+
+// ---- Pick Layer (Task 2) ----
+
+namespace {
+
+PickLayerSpec Seq(std::vector<double> n, int start = 1)
+{
+    PickLayerSpec s;
+    s.n = std::move(n), s.start = start;
+    return s;
+}
+PickLayerSpec Rnd(std::vector<double> n, int seed)
+{
+    PickLayerSpec s;
+    s.random = true, s.n = std::move(n), s.seed = seed;
+    return s;
+}
+
+}  // namespace
+
+TEST(pick_layer_in_sequence)
+{
+    const Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(index_table(\"0 0 1\", offset: 1));");
+    PickLayerSpec s;
+    CHECK(ReadPickLayer(g, TypeId(g, "pick"), &s));
+    CHECK(!s.random && s.n == std::vector<double>({2, 1}) && s.start == 2);
+    const auto u = RackModel(g);
+    CHECK(u.size() == 3);
+    if (u.size() == 3) {
+        CHECK(u[2].kind == RackUnit::Call && u[2].name == "Pick Layer");
+        CHECK(u[2].fields.size() == 1 && u[2].fields[0].selection);
+    }
+}
+
+TEST(pick_layer_random)
+{
+    const Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(weighted_random(\"70 30\", seed: 3, rows: \"0 1\"));");
+    PickLayerSpec s;
+    CHECK(ReadPickLayer(g, TypeId(g, "pick"), &s));
+    CHECK(s.random && s.n == std::vector<double>({70, 30}) && s.seed == 3 && s.keys.empty());
+}
+
+TEST(pick_layer_write_round_trip)
+{
+    for (const char* src : {"merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 0 1\", offset: 1));",
+                            "merge(layer[0], layer[1]) |> grid() |> pick(weighted_random(\"70 30\", seed: 3, rows: \"0 1\"));"}) {
+        Graph g = Read(src);
+        const std::string before = GraphToCode(g);
+        PickLayerSpec s;
+        CHECK(ReadPickLayer(g, TypeId(g, "pick"), &s));
+        CHECK(WritePickLayer(g, TypeId(g, "pick"), s));
+        CHECK(GraphToCode(g) == before);
+    }
+    // a row of three layers is three candidates; This Layer counts as -1 in rows
+    Graph g = Read("merge(layer[0], layer_range(2, count: 3), layer) |> grid() |> pick();");
+    const uint32_t p = TypeId(g, "pick");
+    CHECK(WritePickLayer(g, p, Seq({1, 2, 1})));
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer_range(2, count: 3), layer) |> grid() |> pick(index_table(\"0 1 1 2 2 3 3 4\"));"));
+    CHECK(WritePickLayer(g, p, Rnd({10, 20, 5}, 0)));
+    CHECK(GraphToCode(g) ==
+          Code("merge(layer[0], layer_range(2, count: 3), layer) |> grid() |> pick(weighted_random(\"10 20 20 20 5\", seed: 0, rows: \"0 2-4 -1\"));"));
+    PickLayerSpec back;
+    CHECK(ReadPickLayer(g, p, &back) && back.random && back.n == std::vector<double>({10, 20, 5}));
+    // refused: one count per row, whole numbers
+    const std::string before = GraphToCode(g);
+    CHECK(!WritePickLayer(g, p, Seq({1, 1})));
+    CHECK(!WritePickLayer(g, p, Seq({1, 1.5, 1})));
+    CHECK(GraphToCode(g) == before);
+}
+
+TEST(pick_layer_not_the_shape_is_text)
+{
+    const Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(@index % 2);");
+    PickLayerSpec s;
+    CHECK(!ReadPickLayer(g, TypeId(g, "pick"), &s));
+    const auto u = RackModel(g);
+    CHECK(!u.empty() && u.back().kind == RackUnit::Text);
+}
+
+TEST(pick_layer_in_map_reads_outer_layers)
+{
+    const Graph g = Read("merge(layer[0], layer[1]) |> grid() |> map(pick(index_table(\"1 0\")));");
+    LayersSpec s;
+    CHECK(ReadPickLayerCandidates(g, TypeId(g, "pick"), &s) && s.rows.size() == 2);
+}
+
+TEST(pick_layer_same_layer_twice)
+{
+    Graph g = Read("merge(layer[0], layer[0]) |> grid() |> pick(index_table(\"0 0 1\"));");
+    const uint32_t p = TypeId(g, "pick");
+    PickLayerSpec s;
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({2, 1}));
+    CHECK(WritePickLayer(g, p, Seq({1, 3})));
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({1, 3}));
+}
+
+TEST(pick_layer_from_nodes)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick();");
+    const uint32_t p = TypeId(g, "pick");
+    const uint32_t t = AddNodeAt(g, "index_table", -300, 200);
+    g.Find(t)->text = "0 1";
+    g.Find(t)->In("offset")->value = Value::I(1);
+    std::string why;
+    CHECK(Connect(g, t, 0, p, "value", &why));
+    PickLayerSpec s;
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({1, 1}) && s.start == 2);
+    CHECK(WritePickLayer(g, p, s));
+    CHECK(g.Find(p)->In("value")->link.from == 0 && !g.Find(p)->In("value")->expr.empty());
+}
+
+TEST(add_pick_layer_below)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> rotate();");
+    CHECK(AddPickLayer(g, TypeId(g, "grid")) != 0);
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();"));
+    Graph h = Read("grid() |> rotate();");
+    CHECK(AddPickLayer(h, TypeId(h, "grid")) == 0);
+    CHECK(GraphToCode(h) == Code("grid() |> rotate();"));
+}
+
+TEST(pick_layer_override_note)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> circle(count: 3) |> pick(index_table(\"0 1 1\"));");
+    const uint32_t top = TypeId(g, "pick"), below = TypeId(g, "pick", 1);
+    uint32_t target = 0;
+    CHECK(PickLayerOverride(g, top, &target) == "Pick Layer below re-picks every copy" && target == below);
+    CHECK(PickLayerOverride(g, below, &target) == "");
+    Graph h = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> pick(index_table(\"1 0\"), selection: @index > 0);");
+    CHECK(PickLayerOverride(h, TypeId(h, "pick"), &target) == "");
+    Graph s = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> merge(ident, circle(count: 2)) |> set_layer(1);");
+    CHECK(PickLayerOverride(s, TypeId(s, "pick"), &target) == "Set Layer below sets every copy" && target == TypeId(s, "set_layer"));
+}
+
+TEST(rack_layer_sequence)
+{
+    const Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 0 1\"));");
+    CHECK(RackLayerSequence(g, TypeId(g, "pick")) == "1 1 2 \xE2\x94\x82 1 1 \xE2\x80\xA6   (row by row \xE2\x86\x92)");
+    const Graph c = Read("merge(layer[0], layer) |> circle() |> pick(index_table(\"0 1\"));");
+    CHECK(RackLayerSequence(c, TypeId(c, "pick")) == "1 This Layer \xE2\x94\x82 1 \xE2\x80\xA6   (copy by copy \xE2\x86\x92)");
+}

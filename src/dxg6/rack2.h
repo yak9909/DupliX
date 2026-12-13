@@ -62,4 +62,32 @@ bool ReadLayers(const Graph& g, uint32_t owner, int lane, LayersSpec* out);
 // that is not a source, or a drawn body whose Layers is not shown.
 bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec);
 
+// ---- Pick Layer (08 "Pick Layer"; D46): pick(<value>) over the nearest Layers upstream ----
+struct PickLayerSpec {
+    bool random = false;
+    int start = 1;          // In sequence: Start at copy (from 1: offset + 1)
+    int seed = 0;           // Random
+    std::vector<double> n;  // per Layers row: x count (In sequence) or Chance (Random); 0 allowed
+    std::vector<int> keys;  // Random, per row: its key; empty: the rows' places * 16
+};
+// Its value's fixed shape over the candidates (a row of c layers is c of them): In sequence
+// index_table("<candidate numbers, x count each>", offset: start - 1); Random weighted_random("<Chance per candidate>",
+// seed: s, rows: "<per row: k, k-(k+c-1), -1 for This Layer or a group>", keys: "<per row, when not the default>").
+// Read from the formula the code writes for it (a wire of nodes too). False: no Layers upstream, or not that shape.
+bool ReadPickLayer(const Graph& g, uint32_t pickNode, PickLayerSpec* out);
+// The rows of the Layers it picks from (the nearest candidate merge upstream, PickCandidates).
+bool ReadPickLayerCandidates(const Graph& g, uint32_t pickNode, LayersSpec* out);
+// Its value written as that formula. False (graph untouched): no Layers upstream, n (keys) not one per row, a count
+// that is not a whole number >= 0, or a Chance < 0.
+bool WritePickLayer(Graph& g, uint32_t pickNode, const PickLayerSpec& spec);
+// A Pick Layer (In sequence, x 1 per row) right below `after` in its chain. 0 (graph untouched): no Layers upstream.
+uint32_t AddPickLayer(Graph& g, uint32_t after);
+// The note on a Pick Layer's Order (08 "上書きの見せ方"): "Pick Layer below re-picks every copy" (a Pick Layer
+// downstream over the same Layers with no Selection), "Set Layer below sets every copy" (a Set Layer downstream with no
+// Selection), else "". target: the unit it points to.
+std::string PickLayerOverride(const Graph& g, uint32_t pickNode, uint32_t* target = nullptr);
+// The sample line of an In sequence Pick Layer (08 "見本の 1 行"): the first round and the start of the next, by layer
+// number from 1, then "(row by row →)" after a Grid or "(copy by copy →)". "" for anything else.
+std::string RackLayerSequence(const Graph& g, uint32_t node);
+
 }  // namespace dx5

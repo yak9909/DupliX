@@ -1,8 +1,13 @@
 // DupliX 2 (design 08 "Layers", "Pick Layer"; plan F4b): the candidates at a chain's head, and what picks from them.
 #include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <memory>
 #include <utility>
 
 #include "dxg6/edit.h"
+#include "dxg6/eval_internal.h"
+#include "dxg6/lang.h"
 #include "dxg6/rack2.h"
 #include "dxg6/rack_internal.h"
 
@@ -112,6 +117,128 @@ void RemoveLayersNodes(Graph& g, uint32_t layers, bool keepMerge)
     }
 }
 
+// a Layers merge's rows (a lane with result 0 is the call the reader put before the merge)
+bool MergeRows(const Graph& g, const Node& m, LayersSpec* s)
+{
+    const Node* shared = Up(g, m) ? g.Find(Up(g, m)) : nullptr;
+    for (uint32_t r : m.results) {
+        const Node* x = r ? g.Find(r) : shared;
+        if (!x) return false;
+        s->rows.push_back(RowOf(*x));
+    }
+    return true;
+}
+
+// ---- Pick Layer's value ----
+
+// how many candidates a row is
+int Spread(const LayersRow& r) { return r.group.empty() && r.layer >= 1 ? r.count : 1; }
+
+std::vector<double> NumbersOf(const std::string& text)
+{
+    std::vector<double> v;
+    for (size_t i = 0; i < text.size();) {
+        while (i < text.size() && text[i] == ' ') i++;
+        if (i >= text.size()) break;
+        size_t j = i;
+        while (j < text.size() && text[j] != ' ') j++;
+        char* end = nullptr;
+        const std::string tok = text.substr(i, j - i);
+        const double d = std::strtod(tok.c_str(), &end);
+        if (!end || *end) return {};
+        v.push_back(d);
+        i = j;
+    }
+    return v;
+}
+std::string Joined(const std::vector<double>& v)
+{
+    std::string s;
+    for (double x : v) s += (s.empty() ? "" : " ") + Num(x);
+    return s;
+}
+
+// the value formula a spec writes over these Layers (false: not writable)
+bool PickText(const LayersSpec& layers, const PickLayerSpec& s, std::string* text)
+{
+    const size_t rows = layers.rows.size();
+    if (!rows || s.n.size() != rows || (!s.keys.empty() && s.keys.size() != rows)) return false;
+    std::vector<double> nums;
+    if (!s.random) {
+        if (s.start < 1) return false;
+        int cand = 0;
+        for (size_t i = 0; i < rows; i++) {
+            const double n = s.n[i];
+            if (!(n >= 0) || n != std::floor(n) || n > 1000) return false;
+            for (int j = 0; j < Spread(layers.rows[i]); j++, cand++)
+                for (int k = 0; k < (int)n; k++) nums.push_back(cand);
+        }
+        *text = "index_table(\"" + Joined(nums) + "\"" + (s.start > 1 ? ", offset: " + std::to_string(s.start - 1) : "") + ")";
+        return true;
+    }
+    std::string rowText, keyText;
+    bool defaultKeys = true;
+    for (size_t i = 0; i < rows; i++) {
+        const LayersRow& r = layers.rows[i];
+        if (!(s.n[i] >= 0) || !std::isfinite(s.n[i])) return false;
+        for (int j = 0; j < Spread(r); j++) nums.push_back(s.n[i]);
+        std::string row = !r.group.empty() || r.layer < 1 ? "-1" : std::to_string(r.layer - 1);
+        if (r.group.empty() && r.layer >= 1 && r.count > 1) row += "-" + std::to_string(r.layer - 1 + r.count - 1);
+        rowText += (rowText.empty() ? "" : " ") + row;
+        const int key = s.keys.empty() ? (int)i * 16 : s.keys[i];
+        defaultKeys = defaultKeys && key == (int)i * 16;
+        keyText += (keyText.empty() ? "" : " ") + std::to_string(key);
+    }
+    *text = "weighted_random(\"" + Joined(nums) + "\", seed: " + std::to_string(s.seed) + ", rows: \"" + rowText + "\"" +
+            (defaultKeys ? "" : ", keys: \"" + keyText + "\"") + ")";
+    return true;
+}
+
+// a formula in the code's fixed form ("" when it does not read)
+std::string Canon(const std::string& text)
+{
+    std::unique_ptr<Expr> e;
+    Diag d;
+    return ParseExpr(text, &e, &d) ? PrintExpr(*e) : "";
+}
+
+const Expr* Named(const Expr& call, const char* name)
+{
+    for (const auto& a : call.named)
+        if (a.first == name) return a.second.get();
+    return nullptr;
+}
+bool IntArg(const Expr* e, int* v)
+{
+    Value x;
+    if (!e || !EvalConst(*e, &x) || x.type != Type::Int) return false;
+    *v = (int)x.i;
+    return true;
+}
+
+bool SelectsAll(const Node& n)
+{
+    const InputSlot* s = n.In("selection");
+    return s && !s->link.from && s->expr.empty() && !HasAdapter(*s) && AsFloat(s->value) != 0;
+}
+
+// the nearest unit upstream that adds a level (out of a container's chain into its input)
+const Node* NearestPlacement(const Graph& g, const Node& from)
+{
+    const Node* cur = &from;
+    for (size_t steps = 0; cur && steps <= 2 * g.nodes.size() + 2; ++steps) {
+        if (const uint32_t up = Up(g, *cur)) {
+            const Node* x = g.Find(up);
+            if (x && DepthOfNode(g, *x) > 0) return x;
+            cur = x;
+            continue;
+        }
+        if (!cur->owner) break;
+        cur = g.Find(cur->owner);
+    }
+    return nullptr;
+}
+
 }  // namespace
 
 bool ReadLayers(const Graph& g, uint32_t owner, int lane, LayersSpec* out)
@@ -123,17 +250,147 @@ bool ReadLayers(const Graph& g, uint32_t owner, int lane, LayersSpec* out)
     if (!l) {
         s.rows = {LayersRow{}};
     } else if (l->type == "merge") {
-        const Node* shared = Up(g, *l) ? g.Find(Up(g, *l)) : nullptr;
-        for (uint32_t r : l->results) {
-            const Node* x = r ? g.Find(r) : shared;
-            if (!x) return false;
-            s.rows.push_back(RowOf(*x));
-        }
+        if (!MergeRows(g, *l, &s)) return false;
     } else {
         s.rows = {RowOf(*l)};
     }
     *out = s;
     return true;
+}
+
+bool ReadPickLayerCandidates(const Graph& g, uint32_t pickNode, LayersSpec* out)
+{
+    const Node* p = g.Find(pickNode);
+    const Node* m = p && p->type == "pick" ? PickCandidates(g, *p) : nullptr;
+    LayersSpec s;
+    if (!m || !IsLayersMerge(g, *m) || !MergeRows(g, *m, &s)) return false;
+    *out = s;
+    return true;
+}
+
+bool ReadPickLayer(const Graph& g, uint32_t pickNode, PickLayerSpec* out)
+{
+    LayersSpec layers;
+    if (!ReadPickLayerCandidates(g, pickNode, &layers)) return false;
+    std::unique_ptr<Expr> e;
+    Diag d;
+    if (!ParseExpr(InputCode(g, pickNode, "value"), &e, &d) || e->kind != Expr::Call || e->args.size() != 1 ||
+        e->args[0]->kind != Expr::Str)
+        return false;
+    std::vector<size_t> firsts;  // each row's first candidate
+    size_t first = 0;
+    for (const LayersRow& r : layers.rows) firsts.push_back(first), first += (size_t)Spread(r);
+    const std::vector<double> nums = NumbersOf(e->args[0]->text);
+    PickLayerSpec s;
+    if (e->text == "index_table") {
+        int offset = 0;
+        if (const Expr* o = Named(*e, "offset"); o && !IntArg(o, &offset)) return false;
+        for (size_t f : firsts) s.n.push_back((double)std::count(nums.begin(), nums.end(), (double)f));
+        s.start = offset + 1;
+    } else if (e->text == "weighted_random") {
+        s.random = true;
+        if (!IntArg(Named(*e, "seed"), &s.seed)) return false;
+        for (size_t f : firsts) s.n.push_back(f < nums.size() ? nums[f] : 0);
+        if (const Expr* k = Named(*e, "keys")) {
+            if (k->kind != Expr::Str) return false;
+            for (double x : NumbersOf(k->text)) s.keys.push_back((int)x);
+        }
+    } else {
+        return false;
+    }
+    // the shape: what this spec writes is what is there
+    std::string want;
+    if (!PickText(layers, s, &want) || Canon(want) != PrintExpr(*e)) return false;
+    *out = s;
+    return true;
+}
+
+bool WritePickLayer(Graph& g, uint32_t pickNode, const PickLayerSpec& spec)
+{
+    LayersSpec layers;
+    std::string text, why;
+    if (!ReadPickLayerCandidates(g, pickNode, &layers) || !PickText(layers, spec, &text)) return false;
+    return SetConstText(g, pickNode, "value", text, &why);
+}
+
+uint32_t AddPickLayer(Graph& g, uint32_t after)
+{
+    const Node* a = g.Find(after);
+    if (!a) return 0;
+    const Takers takers = TakersOf(g, after);
+    const uint32_t id = AddNode(g, "pick", a->x + kNodeColumnStep, a->y, a->owner, a->lane);
+    g.Find(id)->In("geometry")->link = {after, 0, 0};
+    LayersSpec layers;
+    PickLayerSpec s;
+    if (ReadPickLayerCandidates(g, id, &layers)) {
+        s.n.assign(layers.rows.size(), 1);
+        Give(g, takers, id);
+        if (WritePickLayer(g, id, s)) return id;
+        Give(g, takers, after);
+    }
+    RemoveNode(g, id);
+    return 0;
+}
+
+std::string PickLayerOverride(const Graph& g, uint32_t pickNode, uint32_t* target)
+{
+    if (target) *target = 0;
+    const Node* p = g.Find(pickNode);
+    const Node* cands = p && p->type == "pick" ? PickCandidates(g, *p) : nullptr;
+    if (!cands) return "";
+    std::vector<uint32_t> todo = {pickNode}, seen;
+    while (!todo.empty()) {
+        const uint32_t id = todo.back();
+        todo.pop_back();
+        if (std::find(seen.begin(), seen.end(), id) != seen.end()) continue;
+        seen.push_back(id);
+        const Takers t = TakersOf(g, id);
+        std::vector<uint32_t> next;
+        for (const auto& in : t.inputs) next.push_back(in.first);
+        for (const auto& lane : t.lanes) next.push_back(lane.first);  // a lane's result: on from its container
+        for (uint32_t nid : next) {
+            const Node* n = g.Find(nid);
+            if (!n) continue;
+            PickLayerSpec ps;
+            if (n->type == "pick" && SelectsAll(*n) && PickCandidates(g, *n) == cands && ReadPickLayer(g, n->id, &ps)) {
+                if (target) *target = n->id;
+                return "Pick Layer below re-picks every copy";
+            }
+            if (n->type == "set_layer" && SelectsAll(*n)) {
+                if (target) *target = n->id;
+                return "Set Layer below sets every copy";
+            }
+            todo.push_back(nid);
+        }
+    }
+    return "";
+}
+
+std::string RackLayerSequence(const Graph& g, uint32_t node)
+{
+    PickLayerSpec s;
+    LayersSpec layers;
+    if (!ReadPickLayer(g, node, &s) || s.random || !ReadPickLayerCandidates(g, node, &layers)) return "";
+    std::unique_ptr<Expr> e;
+    Diag d;
+    if (!ParseExpr(InputCode(g, node, "value"), &e, &d)) return "";
+    const std::vector<double> values = NumbersOf(e->args[0]->text);
+    if (values.empty()) return "";
+    std::vector<std::string> labels;  // per candidate
+    for (const LayersRow& r : layers.rows)
+        for (int k = 0; k < Spread(r); ++k)
+            labels.push_back(!r.group.empty() ? r.group : r.layer < 1 ? "This Layer" : std::to_string(r.layer + k));
+    const size_t nextHead = std::clamp<size_t>(values.size() - 1, 1, 3);
+    std::string out;
+    for (size_t i = 0; i < values.size() + nextHead; ++i) {
+        if (i) out += i == values.size() ? " \xE2\x94\x82 " : " ";
+        const size_t v = (size_t)values[(i + (size_t)(s.start - 1)) % values.size()];
+        out += v < labels.size() ? labels[v] : "?";
+    }
+    out += " \xE2\x80\xA6";
+    const Node* place = g.Find(node) ? NearestPlacement(g, *g.Find(node)) : nullptr;
+    out += place && place->type == "grid" ? "   (row by row \xE2\x86\x92)" : "   (copy by copy \xE2\x86\x92)";
+    return out;
 }
 
 bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec)

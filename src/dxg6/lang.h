@@ -21,6 +21,9 @@ std::string GraphToCode(const Graph& g);
 // One call as the body's code writes it, on one line: without the chain left of its `|>`; a container with its chains
 // inside (plan F4a: what a rack's text unit shows).
 std::string UnitCode(const Graph& g, uint32_t node);
+// One input's value as the code writes it: a constant, its formula, or the nodes wired into it folded into a formula
+// (plan F4b: the rack reads a Pick Layer's or a Selection's fixed shape from it). "" for no such input.
+std::string InputCode(const Graph& g, uint32_t node, const std::string& input);
 // The same graph (design 05 "往復の決まり"): positions and ids are not compared; value nodes are folded into the
 // formulas of the inputs they feed. `why`: the first difference.
 bool SameGraph(const Graph& a, const Graph& b, std::string* why);

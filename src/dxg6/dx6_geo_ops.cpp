@@ -221,28 +221,30 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
     return out;
 }
 
-GeoPtr Evaluator::Pick(const Node& n, const GeoPtr& g, const FieldScope& scope)
+const Node* PickCandidates(const Graph& g, const Node& pick)
 {
     // the candidate merge nearest upstream (design 02 "pick"; plan E, decision 3): along the geometry inputs, out of a
     // container's chain into the container's input
-    const Node* merge = nullptr;
-    const Node* cur = &n;
-    for (size_t steps = 0; cur && steps <= 2 * g_.nodes.size() + 2; ++steps) {
-        const NodeDef* d = Def(cur->type);
+    const Node* cur = &pick;
+    for (size_t steps = 0; cur && steps <= 2 * g.nodes.size() + 2; ++steps) {
+        const NodeDef* d = DefFor(g, cur->type);
         const int k = d ? d->FirstGeometryInput() : -1;
         const InputSlot* s = k >= 0 ? cur->In(d->inputs[k].name) : nullptr;
         if (s && s->link.from) {
-            const Node* up = g_.Find(s->link.from);
-            if (up && IsCandidateMerge(*up)) {
-                merge = up;
-                break;
-            }
+            const Node* up = g.Find(s->link.from);
+            if (up && IsCandidateMerge(*up)) return up;
             cur = up;
             continue;
         }
         if (k < 0 || !cur->owner) break;  // a source, or the start of the body
-        cur = g_.Find(cur->owner);
+        cur = g.Find(cur->owner);
     }
+    return nullptr;
+}
+
+GeoPtr Evaluator::Pick(const Node& n, const GeoPtr& g, const FieldScope& scope)
+{
+    const Node* merge = PickCandidates(g_, n);
     // the entries that hold the merge's result, on each path at its own depth (final review I1)
     LevelView view;
     if (merge) view = ViewHolders(g, Depth(*Geo(merge->id, 0)), ctx_->maxElements);

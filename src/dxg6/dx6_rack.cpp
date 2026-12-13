@@ -182,8 +182,17 @@ std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int la
 RackUnit UnitOf(const Graph& g, const Node& n)
 {
     const NodeDef* d = DefFor(g, n.type);
-    // a Pick Layer and a Set Layer come with plan F4b and F4d
-    if (!d || n.type == "pick" || n.type == "set_layer" || GeoInputs(*d) != 1) return TextUnit(g, n);
+    if (n.type == "pick") {
+        // a Pick Layer: its value in the fixed shape over a Layers upstream (plan F4b)
+        PickLayerSpec s;
+        if (!ReadPickLayer(g, n.id, &s)) return TextUnit(g, n);
+        RackUnit u;
+        u.kind = RackUnit::Call, u.node = n.id, u.name = "Pick Layer";
+        u.fields = {{"selection", -1, "Selection", true}};
+        return u;
+    }
+    // a Set Layer comes with plan F4d
+    if (!d || n.type == "set_layer" || GeoInputs(*d) != 1) return TextUnit(g, n);
     for (const InputDef& in : d->inputs)
         if (in.type != Type::Geometry)
             if (const InputSlot* s = n.In(in.name); s && !FieldInput(g, *s)) return TextUnit(g, n);

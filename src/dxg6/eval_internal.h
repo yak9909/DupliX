@@ -57,6 +57,8 @@ const std::string* GroupSource(const std::string& name);
 std::shared_ptr<Geometry> MakeCopies(size_t n, uint64_t key, const GeoIn& in);
 // Does a unit of this type, inside a map, write each copy (Entry -> Entry) rather than work inside it (dx6_map.cpp)?
 bool EachCopyIn(const Graph& g, const std::string& type, int depth = 0);
+// The candidate merge a pick picks from: the nearest upstream, out of a container's chain into its input (null: none).
+const Node* PickCandidates(const Graph& g, const Node& pick);
 
 class Evaluator {
 public:

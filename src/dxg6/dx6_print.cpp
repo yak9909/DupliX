@@ -203,6 +203,12 @@ public:
 
     // one call on one line (UnitCode)
     std::string OneUnit(const Node& n) { return Unit(n, false, 0); }
+    // one input's value (InputCode)
+    std::string OneArg(const Node& n, const InputSlot& in)
+    {
+        const InputDef* d = InputDefOf(g_, n, in.name);
+        return Arg(n, in, d && d->type == Type::Any);
+    }
 
 private:
     const Graph& g_;
@@ -533,6 +539,19 @@ std::string UnitCode(const Graph& g, uint32_t node)
         if (x.type == "expr") taken.insert(x.text.substr(0, x.text.find(' ')));
     Writer w(g, true, &taken);
     return w.OneUnit(*n);
+}
+
+std::string InputCode(const Graph& g, uint32_t node, const std::string& input)
+{
+    const Node* n = g.Find(node);
+    const InputSlot* in = n ? n->In(input) : nullptr;
+    if (!in) return "";
+    std::set<std::string> taken;
+    for (const UserGroup& u : g.groups) taken.insert(u.name);
+    for (const Node& x : g.nodes)
+        if (x.type == "expr") taken.insert(x.text.substr(0, x.text.find(' ')));
+    Writer w(g, true, &taken);
+    return w.OneArg(*n, *in);
 }
 
 }  // namespace dx5
