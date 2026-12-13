@@ -1,7 +1,7 @@
 """Checks tests/ae/dx2_graph.jsx (run by run_dx2_graph.ps1).
 
 1. The elements the effect evaluated (DUPLIX2_DUMP, one block per PreRender: "t <s> layer <w> <h>") are the ones
-   dxg5_test.exe eval gives for the same graph and macro values (the macros' keys are linear).
+   dxg6_test.exe eval gives for the same graph and macro values (the macros' keys are linear).
 2. Pixels of the saved frames: the copies are where the graph puts them, turned and faded as it says.
 Usage: check_dx2_graph.py <dir>"""
 import subprocess
@@ -12,7 +12,7 @@ from pathlib import Path
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
-DXG5_TEST = ROOT / "build" / "dxg5" / "dxg5_test.exe"
+DXG6_TEST = ROOT / "build" / "dxg6" / "dxg6_test.exe"
 SCRIPT = Path(__file__).resolve().parent / "dx2_graph_script.txt"
 
 
@@ -36,9 +36,10 @@ def graph_of(script: str, tmp: Path) -> Path:
     s = tmp / "script.txt"
     s.write_text(script, encoding="utf-8")
     g = tmp / f"graph_{abs(hash(script))}.txt"
-    r = subprocess.run([str(DXG5_TEST), "script", str(s), str(g)], capture_output=True, text=True)
-    if r.returncode:
-        raise RuntimeError(f"dxg5_test script: {r.stderr}")
+    r = subprocess.run([str(DXG6_TEST), "script", str(s), str(g)], capture_output=True, text=True)
+    if r.returncode:  # a script in the old core's language (plan G3 rewrites them): its checks fail, the rest go on
+        print(f"dxg6_test script: {r.stderr.strip()}")
+        return None
     return g
 
 
@@ -53,11 +54,13 @@ def script_for(seed: int) -> str:
     return "\n".join(out) + "\n"
 
 
-def expected(graph: Path, t: float, macros: dict) -> list:
-    args = [str(DXG5_TEST), "eval", str(graph), f"{t}"] + [f"{k}={v}" for k, v in macros.items()]
+def expected(graph, t: float, macros: dict) -> list:
+    if graph is None:
+        return ["(no graph)"]
+    args = [str(DXG6_TEST), "eval", str(graph), f"{t}"] + [f"{k}={v}" for k, v in macros.items()]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
-        raise RuntimeError(f"dxg5_test eval: {r.stderr}")
+        raise RuntimeError(f"dxg6_test eval: {r.stderr}")
     return r.stdout.splitlines()
 
 
