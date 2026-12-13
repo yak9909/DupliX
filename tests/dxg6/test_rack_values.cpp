@@ -111,6 +111,23 @@ TEST(rack_value_level)
     CHECK(RackValueOf(a, TypeId(a, "map"), "#level", -1, Ctx()).text == "2");
     const Graph b = Read("grid() |> map(rotate());");
     CHECK(RackValueOf(b, TypeId(b, "map"), "#level", -1, Ctx()).text == "1");
+    CHECK(RackValueOf(b, TypeId(b, "grid"), "#level", -1, Ctx()).text.empty());
+}
+
+// review F4e I1: an editable field shows every digit (typing it back keeps the value)
+TEST(rack_value_editable_digits)
+{
+    const Graph g = Read("grid(spacing_x: 1234567.5) |> rotate(rotation: vec(0.1234567, 0, 0));");
+    CHECK(RackValueOf(g, TypeId(g, "grid"), "spacing_x", -1, Ctx()).text == "1234567.5");
+    CHECK(RackValueOf(g, TypeId(g, "rotate"), "rotation", 0, Ctx()).text == "0.1234567");
+}
+
+// review F4e I2: a statement's member (p.y) is a named value
+TEST(rack_value_named_member)
+{
+    const Graph g = Read("p = (x: 10, y: 20);\ngrid() |> fade(opacity: p.y);");
+    const RackValue v = RackValueOf(g, TypeId(g, "fade"), "opacity", -1, Ctx());
+    CHECK(v.text == "\xC6\x92 p.y" && v.formula && !v.editable);
 }
 
 TEST(rack_formula_shown)
@@ -137,6 +154,9 @@ TEST(rack_formula_typed_names)
     CHECK(RackFormulaTyped(g, "Spread X / 2 + Spread") == "m3 / 2 + m2");
     CHECK(RackFormulaTyped(g, "M3 / 100") == "m3 / 100");
     CHECK(RackFormulaTyped(g, "F3M1.x * I2") == "f3m1.x * i2");
+    Graph x = Read("grid();");
+    CHECK(RenameMacro(x, false, 0, "x"));
+    CHECK(RackFormulaTyped(x, "F3M1.x + x") == "f3m1.x + m1");
     const uint32_t grid = TypeId(g, "grid");
     std::string why;
     CHECK(RackSetValueText(g, grid, "spacing_x", "Spread / 2", &why));
@@ -167,6 +187,23 @@ TEST(rack_set_value_row)
     Graph c = Read("grid() |> rotate();");
     CHECK(RackSetValueText(c, TypeId(c, "rotate"), "rotation.y", "20", &why));
     CHECK(InputCode(c, TypeId(c, "rotate"), "rotation") == "vec(0, 20, 0)");
+}
+
+// review F4e I3: a formula typed into a row keeps the other rows' macro wires as their macros
+TEST(rack_set_value_row_keeps_wired_macro)
+{
+    Graph g = Read("grid() |> rotate(rotation: vec(10, 0, 0));");
+    const uint32_t rot = TypeId(g, "rotate");
+    CHECK(LinkMacro(g, rot, "rotation.z", false, 2));
+    std::string why;
+    CHECK(RackSetValueText(g, rot, "rotation.x", "M2 * 2", &why));
+    CHECK(InputCode(g, rot, "rotation") == "vec(m2 * 2, 0, m3)");
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("vec(m2 * 2, 0, m3)") != std::string::npos);
+    const Graph back = Read(code);
+    CHECK(GraphToCode(back) == code);
+    const RackValue z = RackValueOf(g, rot, "rotation", 2, Ctx());
+    CHECK(z.text == "45" && z.macro == MacroColourCode(false, 3));
 }
 
 TEST(rack_set_value_level)

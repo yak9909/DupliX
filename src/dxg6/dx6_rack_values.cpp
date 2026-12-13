@@ -19,14 +19,21 @@ namespace dx5 {
 
 namespace {
 
-std::string ValueText(const Value& v)
+// an editable field shows every digit (typed back, it keeps the value); a formula's value is rounded to 6 digits
+std::string ValueText(const Value& v, bool exact)
 {
-    char b[96];
+    auto num = [&](double x) {
+        if (std::fabs(x) < 1e-12) x = 0;
+        if (exact) return Num(x);
+        char b[32];
+        std::snprintf(b, sizeof(b), "%.6g", x);
+        return std::string(b);
+    };
     switch (v.type) {
-    case Type::Int: std::snprintf(b, sizeof(b), "%lld", (long long)v.i); return b;
+    case Type::Int: return std::to_string((long long)v.i);
     case Type::Bool: return v.b() ? "On" : "Off";
-    case Type::Float: std::snprintf(b, sizeof(b), "%.6g", std::fabs(v.f) < 1e-12 ? 0.0 : v.f); return b;
-    case Type::Vector: std::snprintf(b, sizeof(b), "%.6g, %.6g, %.6g", v.v.x, v.v.y, v.v.z); return b;
+    case Type::Float: return num(v.f);
+    case Type::Vector: return num(v.v.x) + ", " + num(v.v.y) + ", " + num(v.v.z);
     default: return "\xE2\x80\xA6";  // …
     }
 }
@@ -75,6 +82,13 @@ bool IsValueName(const Graph& g, const std::string& name)
     return false;
 }
 
+// is the formula a named value: a statement's name (tilt) or one of its outputs (p.y)?
+bool IsNamedValue(const Graph& g, const Expr& e)
+{
+    if (e.kind == Expr::Name) return IsValueName(g, e.text);
+    return e.kind == Expr::Member && e.args.size() == 1 && e.args[0]->kind == Expr::Name && IsValueName(g, e.args[0]->text);
+}
+
 // the field's formula as an expression: the input's code, or for a row the argument of vec(a, b, c) (null: none)
 std::unique_ptr<Expr> FieldExprOf(const Graph& g, uint32_t node, const std::string& input, int axis, bool* whole)
 {
@@ -97,7 +111,7 @@ RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, i
     const Node* n = g.Find(node);
     if (!n) return r;
     if (input == "#level") {
-        r.text = n->level.empty() ? "1" : n->level;
+        if (n->type == "map") r.text = n->level.empty() ? "1" : n->level;
         return r;
     }
     const InputSlot* s = n->In(input);
@@ -113,14 +127,14 @@ RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, i
     Value constant;
     if (!e) return r;
     if (EvalConst(*e, &constant)) {
-        r.text = ValueText(whole ? component(constant) : constant);
+        r.text = ValueText(whole ? component(constant) : constant, true);
         return r;
     }
     // a named value, a field: shown as ƒ
     const bool field = whole ? InputIsField(g, *n, input) : FieldExpr(*e);
-    if (e->kind == Expr::Name && IsValueName(g, e->text)) {
+    if (IsNamedValue(g, *e)) {
         r.formula = true, r.editable = false, r.field = field;
-        r.text = "\xC6\x92 " + e->text;
+        r.text = "\xC6\x92 " + PrintExpr(*e);
         return r;
     }
     if (field) {
@@ -136,7 +150,7 @@ RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, i
     r.editable = !r.formula;
     dxg::EvalResult res;
     Evaluator ev(g, ctx, res);
-    r.text = ValueText(component(ev.Single(*n, input, FieldScope{})));
+    r.text = ValueText(component(ev.Single(*n, input, FieldScope{})), r.editable);
     return r;
 }
 
@@ -174,7 +188,8 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text)
     for (const auto& [name, tag] : names) {
         for (size_t at = 0; (at = s.find(name, at)) != std::string::npos;) {
             const size_t end = at + name.size();
-            if ((at > 0 && word(s[at - 1])) || (end < s.size() && word(s[end]))) {
+            // a whole word, not a member's name after "." (F3M1.x)
+            if ((at > 0 && (word(s[at - 1]) || s[at - 1] == '.')) || (end < s.size() && word(s[end]))) {
                 at = end;
                 continue;
             }
