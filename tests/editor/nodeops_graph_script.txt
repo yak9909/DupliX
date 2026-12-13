@@ -1,0 +1,22 @@
+clear
+add grid 250 40 as g
+add scale 480 220 as s
+add output 480 60 as out
+wire g s
+wire s out
+link g count_x i1
+link g count_y i1
+link g spacing_x m2
+link g spacing_y m2
+connectexpr s scale
+formula expr scale_scale = m3 / 100
+name i1 Count
+name m2 Spacing
+name m3 Scale
+range i1 1 50
+range m2 0 400
+range m3 0 200
+move 4 20 40
+move 5 20 130
+move 6 250 290
+move 7 20 290

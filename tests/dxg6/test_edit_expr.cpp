@@ -8,6 +8,7 @@
 #include "dxg6/edit.h"
 #include "dxg6/eval.h"
 #include "dxg6/lang.h"
+#include "dxg6/viewparts.h"
 #include "helpers.h"
 #include "test.h"
 
@@ -354,6 +355,18 @@ TEST(open_expression_inside)
     CHECK(OpNode(inside, "mul") && OpNode(inside, "add"));
     const uint32_t macro = TypeId(inside, "macro");
     CHECK(macro && inside.Find(macro)->setting == 3);
+}
+
+// plan G1: an opened Expression's output is its interface, as a group's input is: Ctrl+X / Ctrl+Delete keep it
+TEST(open_expression_output_kept)
+{
+    uint32_t e = 0;
+    Graph g = WithInputs(&e);
+    Graph inside;
+    CHECK(OpenExpression(g, e, &inside));
+    const uint32_t out = TypeId(inside, "expr_output");
+    CHECK(out && IsGroupInterfaceNode(*inside.Find(out)));
+    CHECK(!DeleteKeepingLinks(inside, {out}) && inside.Find(out));
 }
 
 TEST(open_close_unchanged)

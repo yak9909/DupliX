@@ -3152,7 +3152,7 @@ void FitAll()
 // (the menus, drags and edit boxes run as they do for a user); the checks read the editor's own state, never the
 // screen. Points are the window's client points. KEY below names a node as RunScript does: its id, or a node type the
 // graph has one of ("dump" logs the ids); "last" is the last node added.
-//   size W H | zoom Z | fit | wait MS | hold ctrl|shift | release ctrl|shift | mark | log TEXT | dump | end
+//   size W H | zoom Z | fit | view-default (pan 30 30, zoom 1) | wait MS | hold ctrl|shift | release ctrl|shift | mark | log TEXT | dump | end
 //   point X Y | point KEY title|body|op|value INPUT|out N|in INPUT    the cursor (the next steps use it)
 //   down | up | click | dbl | rclick | move DX DY [STEPS]             at the cursor / from it (the button held)
 //   release-capture                                                release the mouse and check that the editor recaptures it
@@ -3376,6 +3376,11 @@ void TestStep(const std::string& line)
         ZoomAt({(cr.left + cr.right) / 2, (cr.top + cr.bottom) / 2}, num(1));
     } else if (c == "fit") {
         FitAll();
+    } else if (c == "view-default") {
+        // the view a window had before it fitted the graph on opening (pan 30, 30; zoom 1): scripts that point at
+        // fixed client points start from it
+        g_win.panX = 30, g_win.panY = 30, g_win.zoom = 1;
+        Redraw();
     } else if (c == "shot") {
         if (w.size() < 3 || (w[1] != "nodes" && w[1] != "rack")) return Check(false, "expected: shot nodes|rack PATH");
         const bool rack = w[1] == "rack";

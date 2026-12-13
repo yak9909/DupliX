@@ -725,7 +725,8 @@ void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLa
     }
 }
 
-bool IsGroupInterfaceNode(const Node& node) { return node.type == "param"; }
+// a group's input, or an opened Expression's output (its interface: it is written back from them)
+bool IsGroupInterfaceNode(const Node& node) { return node.type == "param" || node.type == "expr_output"; }
 
 bool DeleteKeepingLinks(Graph& g, const std::vector<uint32_t>& ids)
 {

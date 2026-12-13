@@ -1,41 +1,43 @@
-# Frame commands on the default graph.
+# Frame commands on tests/editor/nodeops_graph.txt (the old default graph's layout, made on the new core by
+# nodeops_graph_script.txt; run with -Graph).
 size 1100 650
 wait 300
-point g title
+view-default
+point grid title
 click
-point s title
+point scale title
 hold shift
 click
 release shift
 hold ctrl
 key j
 release ctrl
-expect-frame Frame g s
+expect-frame Frame grid scale
 
 point frame-title Frame
 click
 dbl
 up
 edit Grid part
-expect-frame Grid part g s
+expect-frame Grid part grid scale
 
 mark
 point frame-title Grid part
 down
 move 36 24 4
 up
-expect-moved g
-expect-moved s
-expect-same-move g s
+expect-moved grid
+expect-moved scale
+expect-same-move grid scale
 point frame-title Grid part
 mark
 key g
 move 21 13 3
-expect-moved g
-expect-same-move g s
+expect-moved grid
+expect-same-move grid scale
 key esc
-expect-not-moved g
-expect-not-moved s
+expect-not-moved grid
+expect-not-moved scale
 shot nodes build/test/editor/shots/nodeops_frame.png
 expect-file build/test/editor/shots/nodeops_frame.png
 
@@ -45,10 +47,10 @@ point frame-title Grid part
 click
 key delete
 expect-no-frame Grid part
-expect-node g
-expect-node s
+expect-node grid
+expect-node scale
 
-point s.scale title
+point expr title
 click
 key tab
 hold ctrl
@@ -69,7 +71,7 @@ expect-saves 0
 
 # Cut the formula's wire to Return and reconnect it with Lazy Connect.
 # The cut also clears the earlier Reroute refusal in the status line.
-expect-link return value from line_value
+expect-link expr_output value from math
 mark
 point 620 280
 hold ctrl
@@ -77,51 +79,51 @@ rdown
 move 0 70 5
 rup
 release ctrl
-expect-link return value none
+expect-link expr_output value none
 expect-status
 expect-saves 1
 
 mark
-point line_value title
+point math title
 hold alt
 rdown
-point return title
+point expr_output title
 rup
 release alt
-expect-link return value from line_value
+expect-link expr_output value from math
 expect-saves 1
 
 # The Expression interface is protected even when deleting with links kept.
-point line_value title
+point math title
 click
 hold ctrl
 key c
 release ctrl
-point return title
+point expr_output title
 click
 mark
 hold ctrl
 key delete
 release ctrl
-expect-node return
-expect-link return value from line_value
+expect-node expr_output
+expect-link expr_output value from math
 expect-saves 0
 
-point return title
+point expr_output title
 click
 mark
 hold ctrl
 key x
 release ctrl
-expect-node return
-expect-link return value from line_value
+expect-node expr_output
+expect-link expr_output value from math
 expect-saves 0
 
 key esc
 expect-no-frame Frame
 expect-reroutes 0
-expect-node m3
-expect-link s.scale m3 from m3
+expect-node 7
+expect-link expr m3 from 7
 expect-count 7
 
 # Cutting only Return preserves the last copied node.
@@ -146,7 +148,7 @@ release alt
 expect-no-menu
 
 # These two pixels straddle the midpoint of the Grid to Set Scale wire.
-expect-link s geometry from g
+expect-link scale geometry from grid
 mark
 point 530 252
 hold shift
@@ -165,7 +167,7 @@ rdown
 move 2 0 1
 rup
 release ctrl
-expect-link s geometry from g
+expect-link scale geometry from grid
 expect-no-menu
 expect-saves 0
 
@@ -177,12 +179,12 @@ move 22 0 6
 rup
 release shift
 expect-reroutes 1
-expect-via s geometry yes
+expect-via scale geometry yes
 key delete
 expect-reroutes 0
-expect-node s.scale
-expect-link s geometry from g
-expect-via s geometry no
+expect-node expr
+expect-link scale geometry from grid
+expect-via scale geometry no
 
 # Cross the wire again and capture the stroke while the button is still held.
 mark
@@ -194,26 +196,26 @@ shot nodes build/test/editor/shots/nodeops_knife.png
 expect-file build/test/editor/shots/nodeops_knife.png
 release ctrl
 rup
-expect-link s geometry none
+expect-link scale geometry none
 expect-saves 1
 
 # Move Output away from Grid's socket before wiring both targets from Grid.
-point out title
+point output title
 down
 move 95 0 6
 up
-point g out 0
+point grid out 0
 down
 move 16 0 3
-point s in geometry
+point scale in geometry
 up
-point g out 0
+point grid out 0
 down
 move 16 0 3
-point out in geometry
+point output in geometry
 up
-expect-link s geometry from g
-expect-link out geometry from g
+expect-link scale geometry from grid
+expect-link output geometry from grid
 mark
 point 530 70
 hold shift
@@ -222,15 +224,15 @@ drag 0 250 224
 rup
 release shift
 expect-reroutes 1
-expect-via s geometry yes
-expect-via out geometry yes
+expect-via scale geometry yes
+expect-via output geometry yes
 expect-saves 1
 
 # Free Set Scale's Scale input, then connect Math by dragging from node to node.
-point s in scale
+point scale in scale
 rclick
 menu-click Unwire
-expect-link s scale none
+expect-link scale scale none
 point 350 545
 hold ctrl
 key a
@@ -238,27 +240,27 @@ release ctrl
 type math
 menu-click Math
 click
-expect-node math1
+expect-node math
 mark
-point g title
+point grid title
 hold alt
 rdown
-point math1 title
+point math title
 rup
 release alt
 expect-status no connectable sockets
 expect-saves 0
 
 mark
-point math1 title
+point math title
 hold alt
 rdown
-point s title
+point scale title
 rup
 release alt
-expect-link s scale from math1
-expect-part s scale x none
-expect-adapter s scale no
+expect-link scale scale from math
+expect-part scale scale x none
+expect-adapter scale scale no
 expect-saves 1
 
 # A stationary Ctrl+RMB does not open a menu or edit the graph.
@@ -271,7 +273,7 @@ release ctrl
 expect-no-menu
 expect-saves 0
 expect-reroutes 1
-expect-link s scale from math1
+expect-link scale scale from math
 
 # Lazy Pick shows outputs first, then disables incompatible inputs for the chosen output.
 point 770 575
@@ -287,7 +289,7 @@ point last title
 hold shift
 hold alt
 rdown
-point s title
+point scale title
 rup
 release alt
 release shift
@@ -298,40 +300,40 @@ expect-saves 0
 expect-menu-item Scale yes
 menu-click Scale
 expect-no-menu
-expect-link s scale from last
-expect-part s scale x none
-expect-adapter s scale no
+expect-link scale scale from last
+expect-part scale scale x none
+expect-adapter scale scale no
 expect-saves 1
 
 # Make room for Set Position and give Grid a direct wire to Output.
-point g title
+point grid title
 down
 move -42 0 5
 up
-point out title
+point output title
 down
 move 115 0 6
 up
-point g out 0
+point grid out 0
 down
 move 16 0 3
-point out in geometry
+point output in geometry
 up
-expect-link out geometry from g
+expect-link output geometry from grid
 
 point 720 465
 hold shift
 key a
 release shift
-type set position
-menu-click Set Position
+type move
+menu-click Move
 # Place it without inserting it onto the whole Scale wire behind it.
 hold alt
 click
 release alt
-expect-title last Set Position
+expect-title last Move
 expect-link last geometry none
-expect-link s scale from separate_xyz1
+expect-link scale scale from separate_xyz
 
 # G previews the wire before committing the move, insertion and downstream offset.
 point last title
@@ -343,20 +345,20 @@ point 610 150
 expect-status Auto-Offset: Downstream
 shot nodes build/test/editor/shots/nodeops_insert.png
 expect-file build/test/editor/shots/nodeops_insert.png
-expect-link out geometry from g
+expect-link output geometry from grid
 expect-saves 0
 click
-expect-link out geometry from last
-expect-link last geometry from g
-expect-moved out
+expect-link output geometry from last
+expect-link last geometry from grid
+expect-moved output
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-link out geometry from g
+expect-link output geometry from grid
 expect-link last geometry none
 expect-not-moved last
-expect-not-moved out
+expect-not-moved output
 
 # Dropping the title with the mouse commits the same insertion in one step.
 point last title
@@ -364,17 +366,17 @@ mark
 down
 move -110 -315 8
 up
-expect-link out geometry from last
-expect-link last geometry from g
-expect-moved out
+expect-link output geometry from last
+expect-link last geometry from grid
+expect-moved output
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-link out geometry from g
+expect-link output geometry from grid
 expect-link last geometry none
 expect-not-moved last
-expect-not-moved out
+expect-not-moved output
 
 # Holding Alt over the same wire still moves the node, without inserting it.
 mark
@@ -385,9 +387,9 @@ hold alt
 click
 release alt
 expect-moved last
-expect-link out geometry from g
+expect-link output geometry from grid
 expect-link last geometry none
-expect-not-moved out
+expect-not-moved output
 expect-saves 1
 hold ctrl
 key z
@@ -403,55 +405,55 @@ point 610 150
 key t
 expect-status Auto-Offset: Upstream
 click
-expect-link out geometry from last
-expect-link last geometry from g
-expect-moved g
-expect-not-moved out
+expect-link output geometry from last
+expect-link last geometry from grid
+expect-moved grid
+expect-not-moved output
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-link out geometry from g
-expect-not-moved g
+expect-link output geometry from grid
+expect-not-moved grid
 
 # Move the wired Set Scale onto the same wire. Its own links and Output's link stay put.
-point s title
+point scale title
 click
 mark
 key g
 move -36 -233 8
 expect-status
 click
-expect-moved s
-expect-link s geometry from g
-expect-link s scale from separate_xyz1
-expect-link out geometry from g
-expect-not-moved out
+expect-moved scale
+expect-link scale geometry from grid
+expect-link scale scale from separate_xyz
+expect-link output geometry from grid
+expect-not-moved output
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-not-moved s
+expect-not-moved scale
 
 # Wire Set Scale into a second branch, leaving Grid to Output available for insertion.
-point s out 0
+point scale out 0
 down
 move 16 0 3
-point set_position1 in geometry
+point move in geometry
 up
-expect-link set_position1 geometry from s
+expect-link move geometry from scale
 
 # A stationary Alt+click and movement of exactly 3 px leave the graph alone.
-point g title
+point grid title
 click
-point s title
+point scale title
 mark
 hold alt
 click
 expect-alt-up-handled
-expect-not-moved s
-expect-link s geometry from g
-expect-link set_position1 geometry from s
+expect-not-moved scale
+expect-link scale geometry from grid
+expect-link move geometry from scale
 expect-saves 0
 
 hold alt
@@ -459,48 +461,48 @@ down
 move 3 0 1
 up
 expect-alt-up-handled
-expect-not-moved s
-expect-link s geometry from g
-expect-link set_position1 geometry from s
+expect-not-moved scale
+expect-link scale geometry from grid
+expect-link move geometry from scale
 expect-saves 0
 
 # Ctrl+drag moves the wired node with its links in place.
-point s title
+point scale title
 mark
 hold ctrl
 down
 move 0 85 6
 up
 release ctrl
-expect-moved s
-expect-link s geometry from g
-expect-link s scale from separate_xyz1
-expect-link set_position1 geometry from s
+expect-moved scale
+expect-link scale geometry from grid
+expect-link scale scale from separate_xyz
+expect-link move geometry from scale
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-not-moved s
+expect-not-moved scale
 
 # Crossing the threshold detaches immediately, even before release.
-point s title
+point scale title
 mark
 hold alt
 down
 move 0 85 6
 expect-alt-up-handled
-expect-link s geometry none
-expect-link set_position1 geometry from g
-expect-moved s
+expect-link scale geometry none
+expect-link move geometry from grid
+expect-moved scale
 expect-saves 0
 key esc
 up
-expect-not-moved s
-expect-link s geometry from g
-expect-link set_position1 geometry from s
+expect-not-moved scale
+expect-link scale geometry from grid
+expect-link move geometry from scale
 expect-saves 0
 
-point s title
+point scale title
 mark
 hold alt
 down
@@ -509,138 +511,138 @@ rclick
 up
 expect-alt-up-handled
 expect-no-menu
-expect-not-moved s
-expect-link s geometry from g
-expect-link set_position1 geometry from s
+expect-not-moved scale
+expect-link scale geometry from grid
+expect-link move geometry from scale
 expect-saves 0
 
-point s title
+point scale title
 mark
 hold alt
 down
 move 0 85 6
 up
 expect-alt-up-handled
-expect-node s
-expect-moved s
-expect-link s geometry none
-expect-link s scale none
-expect-link set_position1 geometry from g
-expect-link out geometry from g
+expect-node scale
+expect-moved scale
+expect-link scale geometry none
+expect-link scale scale none
+expect-link move geometry from grid
+expect-link output geometry from grid
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-not-moved s
-expect-link s geometry from g
-expect-link s scale from separate_xyz1
-expect-link set_position1 geometry from s
+expect-not-moved scale
+expect-link scale geometry from grid
+expect-link scale scale from separate_xyz
+expect-link move geometry from scale
 
 # The detached node can insert onto the other branch on the same drag.
-point s title
+point scale title
 mark
 hold alt
 down
 point 610 150
 expect-alt-up-handled
 up
-expect-link out geometry from s
-expect-link s geometry from g
-expect-link s scale none
-expect-link set_position1 geometry from g
+expect-link output geometry from scale
+expect-link scale geometry from grid
+expect-link scale scale none
+expect-link move geometry from grid
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-not-moved s
-expect-not-moved out
-expect-link out geometry from g
-expect-link s geometry from g
-expect-link s scale from separate_xyz1
-expect-link set_position1 geometry from s
+expect-not-moved scale
+expect-not-moved output
+expect-link output geometry from grid
+expect-link scale geometry from grid
+expect-link scale scale from separate_xyz
+expect-link move geometry from scale
 
 # Dragging a picked node moves the selection and keeps its internal wire.
-point s title
+point scale title
 click
-point set_position1 title
+point move title
 hold shift
 click
 release shift
-point s title
+point scale title
 mark
 hold alt
 down
 move -25 -55 6
 up
 expect-alt-up-handled
-expect-moved s
-expect-same-move s set_position1
-expect-link s geometry none
-expect-link set_position1 geometry from s
-expect-link out geometry from g
+expect-moved scale
+expect-same-move scale move
+expect-link scale geometry none
+expect-link move geometry from scale
+expect-link output geometry from grid
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-not-moved s
-expect-not-moved set_position1
-expect-link s geometry from g
-expect-link set_position1 geometry from s
+expect-not-moved scale
+expect-not-moved move
+expect-link scale geometry from grid
+expect-link move geometry from scale
 
 # Opening Math's operator menu makes it active without clearing the other picks.
-point s title
+point scale title
 click
-point set_position1 title
+point move title
 hold shift
 click
 release shift
-point math1 op
+point math op
 click
 expect-menu-levels 1
 key esc
 expect-no-menu
-point math1 title
+point math title
 mark
 hold alt
 down
 move -25 -55 6
 up
 expect-alt-up-handled
-expect-moved math1
-expect-same-move math1 s
-expect-same-move math1 set_position1
-expect-link s geometry none
-expect-link set_position1 geometry from s
-expect-link out geometry from g
+expect-moved math
+expect-same-move math scale
+expect-same-move math move
+expect-link scale geometry none
+expect-link move geometry from scale
+expect-link output geometry from grid
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-not-moved math1
-expect-not-moved s
-expect-not-moved set_position1
-expect-link s geometry from g
-expect-link set_position1 geometry from s
+expect-not-moved math
+expect-not-moved scale
+expect-not-moved move
+expect-link scale geometry from grid
+expect-link move geometry from scale
 hold ctrl
 key z
 release ctrl
-expect-link set_position1 geometry none
+expect-link move geometry none
 
 # Cut Set Scale out of the chain and verify that one undo restores it.
-point s out 0
+point scale out 0
 down
 move 16 0 3
-point out in geometry
+point output in geometry
 up
-expect-link out geometry from s
-point s title
+expect-link output geometry from scale
+point scale title
 click
 mark
 hold ctrl
 key x
 release ctrl
-expect-no-node s
-expect-link out geometry from g
+expect-no-node scale
+expect-link output geometry from grid
 expect-saves 1
 
 # Paste the cut node directly onto the restored wire, then undo the paste and cut.
@@ -650,41 +652,41 @@ hold ctrl
 key v
 release ctrl
 click
-expect-title last Set Scale
-expect-link out geometry from last
-expect-link last geometry from g
+expect-title last Scale
+expect-link output geometry from last
+expect-link last geometry from grid
 expect-saves 1
 hold ctrl
 key z
 release ctrl
-expect-link out geometry from g
+expect-link output geometry from grid
 hold ctrl
 key z
 release ctrl
-expect-node s
-expect-link out geometry from s
-expect-link s geometry from g
+expect-node scale
+expect-link output geometry from scale
+expect-link scale geometry from grid
 
 # Ctrl+Delete reconnects the wire and leaves a different node in the clipboard.
-expect-title set_position1 Set Position
-point set_position1 title
+expect-title move Move
+point move title
 click
 hold ctrl
 key c
 release ctrl
-point s title
+point scale title
 click
 mark
 hold ctrl
 key delete
 release ctrl
-expect-no-node s
-expect-link out geometry from g
+expect-no-node scale
+expect-link output geometry from grid
 expect-saves 1
 point 140 545
 hold ctrl
 key v
 release ctrl
 click
-expect-title last Set Position
+expect-title last Move
 end
