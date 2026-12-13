@@ -314,3 +314,33 @@ TEST(set_layers_refused_leaves_graph)
     Graph h = Read("grid() |> merge(points(2), ident);");
     CHECK(!RackSetLayers(h, TypeId(h, "merge"), 0, Rows({Row(1)}), {-1}, &why));
 }
+
+// ---- final review of plan F4b ----
+
+TEST(set_layers_drop_pick_alone_in_a_lane)
+{
+    // C1: a lane whose only unit was the dropped Pick Layer keeps a unit that changes nothing, and the code reads back
+    for (const char* src : {"merge(layer[0], layer[1]) |> grid() |> map(pick(index_table(\"0 1\")));",
+                            "merge(layer[0], layer[1]) |> grid() |> merge(pick(index_table(\"0 1\")), ident) |> rotate();"}) {
+        Graph g = Read(src);
+        std::string why;
+        CHECK(RackSetLayers(g, 0, 0, Rows({Row(-1)}), {-1}, &why));
+        Graph again;
+        std::vector<Diag> errors, notes;
+        CHECK(CodeToGraph(GraphToCode(g), Graph(), &again, &errors, &notes));
+        CHECK(TypeId(g, "pick") == 0);
+    }
+}
+
+TEST(layers_one_group_row)
+{
+    // I2: a lone group row reads back as a group row
+    Graph g = Read("ring = () => circle(count: 3);\ngrid();");
+    CHECK(WriteLayers(g, 0, 0, Rows({Row(-1, 1, "ring")})));
+    LayersSpec s;
+    CHECK(ReadLayers(g, 0, 0, &s) && SameRows(s, Rows({Row(-1, 1, "ring")})));
+    Graph again;
+    std::vector<Diag> errors, notes;
+    CHECK(CodeToGraph(GraphToCode(g), Graph(), &again, &errors, &notes));
+    CHECK(ReadLayers(again, 0, 0, &s) && SameRows(s, Rows({Row(-1, 1, "ring")})));
+}

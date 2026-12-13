@@ -421,14 +421,17 @@ bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec)
 
     const bool thisLayerOnly = spec.rows.empty() || (spec.rows.size() == 1 && spec.rows[0].group.empty() && spec.rows[0].layer == -1);
     const Node* old = g.Find(layers);
-    const bool keepMerge = old && old->type == "merge" && spec.rows.size() >= 2;
+    // one group row is a merge of one lane too: a group call alone at the head is a unit, not Layers (final review of
+    // plan F4b, I2)
+    const bool asMerge = spec.rows.size() >= 2 || (spec.rows.size() == 1 && !spec.rows[0].group.empty());
+    const bool keepMerge = old && old->type == "merge" && asMerge;
     RemoveLayersNodes(g, layers, keepMerge);
     if (spec.rows.empty() || (!owner && thisLayerOnly)) {
         Give(g, takers, 0);
         return true;
     }
     uint32_t head = 0;
-    if (spec.rows.size() == 1) {
+    if (!asMerge) {
         head = AddRow(g, spec.rows[0], x, y, owner, lane);
     } else {
         head = keepMerge ? layers : AddNode(g, "merge", x, y, owner, lane);
@@ -496,8 +499,15 @@ bool RackSetLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec, c
         // fewer than two candidates: nothing to pick from; the chain joins where each Pick Layer was
         for (const Pick& p : picks) {
             const Node* n = g.Find(p.id);
-            const uint32_t up = n ? Up(g, *n) : 0;
-            Give(g, TakersOf(g, p.id), up);
+            if (!n) continue;
+            uint32_t up = Up(g, *n);
+            const Takers t = TakersOf(g, p.id);
+            if (!up && !t.lanes.empty()) {
+                // it was all its lane had: `@{ }`, which changes nothing, keeps the lane a chain (final review of plan
+                // F4b, C1)
+                up = AddNode(g, "set_attr", n->x, n->y, n->owner, n->lane);
+            }
+            Give(g, t, up);
             RemoveNode(g, p.id);
         }
         return true;
