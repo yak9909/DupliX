@@ -147,10 +147,12 @@ RackValue RackValueOf(const Graph& g, uint32_t node, const std::string& input, i
     MacrosIn(*e, &macros);
     if (macros.size() == 1) MacroLook(g, macros[0].first, macros[0].second, &r.macro, &r.name);
     r.formula = e->kind != Expr::Name || macros.size() != 1;
-    r.editable = !r.formula;
+    // a row of a vector wired or written whole (a Float3 Macro) is not typed into on its own
+    r.editable = !r.formula && !(row && whole);
     dxg::EvalResult res;
     Evaluator ev(g, ctx, res);
-    r.text = ValueText(component(ev.Single(*n, input, FieldScope{})), r.editable);
+    // a macro's value now, rounded: typing into its field replaces the wire, so the digits are not typed back
+    r.text = ValueText(component(ev.Single(*n, input, FieldScope{})), false);
     return r;
 }
 
@@ -188,8 +190,9 @@ std::string RackFormulaTyped(const Graph& g, const std::string& text)
     for (const auto& [name, tag] : names) {
         for (size_t at = 0; (at = s.find(name, at)) != std::string::npos;) {
             const size_t end = at + name.size();
-            // a whole word, not a member's name after "." (F3M1.x)
-            if ((at > 0 && (word(s[at - 1]) || s[at - 1] == '.')) || (end < s.size() && word(s[end]))) {
+            // a whole word, not a member's name after "." (F3M1.x; a range's 0..x is a word)
+            const bool member = at > 0 && s[at - 1] == '.' && !(at > 1 && s[at - 2] == '.');
+            if ((at > 0 && word(s[at - 1])) || member || (end < s.size() && word(s[end]))) {
                 at = end;
                 continue;
             }
@@ -246,7 +249,8 @@ bool RackSetValueText(Graph& g, uint32_t node, const std::string& input, const s
     Diag d;
     if (!ParseExpr(formula, &typed, &d)) return fail("line " + std::to_string(d.pos.line) + " col " + std::to_string(d.pos.col) + ": " + d.msg);
     Value v;
-    if (EvalConst(*typed, &v) && n->In(base)->expr.empty()) return SetConstText(g, node, input, formula, why);
+    if (EvalConst(*typed, &v) && n->In(base)->expr.empty() && !n->In(base)->link.from)
+        return SetConstText(g, node, input, formula, why);
     std::unique_ptr<Expr> now;
     if (!ParseExpr(InputCode(g, node, base), &now, &d)) return fail("this field cannot take a formula per row");
     std::string parts[3];

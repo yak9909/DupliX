@@ -157,6 +157,7 @@ TEST(rack_formula_typed_names)
     Graph x = Read("grid();");
     CHECK(RenameMacro(x, false, 0, "x"));
     CHECK(RackFormulaTyped(x, "F3M1.x + x") == "f3m1.x + m1");
+    CHECK(RackFormulaTyped(x, "0..x") == "0..m1");
     const uint32_t grid = TypeId(g, "grid");
     std::string why;
     CHECK(RackSetValueText(g, grid, "spacing_x", "Spread / 2", &why));
@@ -204,6 +205,28 @@ TEST(rack_set_value_row_keeps_wired_macro)
     CHECK(GraphToCode(back) == code);
     const RackValue z = RackValueOf(g, rot, "rotation", 2, Ctx());
     CHECK(z.text == "45" && z.macro == MacroColourCode(false, 3));
+}
+
+// review F4e (not yet checked): a number typed into a row of a vector wired whole (a Float3 Macro)
+TEST(rack_set_value_row_of_wired_vector)
+{
+    Graph g = Read("grid() |> rotate();");
+    const uint32_t rot = TypeId(g, "rotate");
+    CHECK(LinkMacroK(g, rot, "rotation", MacroKind::Float3, 0));
+    const std::string before = GraphToCode(g);
+    CHECK(!RackValueOf(g, rot, "rotation", 0, Ctx()).editable);
+    std::string why;
+    CHECK(!RackSetValueText(g, rot, "rotation.x", "5", &why) && !why.empty());
+    CHECK(GraphToCode(g) == before);
+}
+
+// review F4e advisor: a macro's value now is rounded (it is not typed back: typing replaces the wire)
+TEST(rack_value_macro_rounded)
+{
+    Graph g = Read("grid(spacing_x: m1);");
+    EvalContext c = Ctx();
+    c.macro = [](int, double) { return 1.0 / 3; };
+    CHECK(RackValueOf(g, TypeId(g, "grid"), "spacing_x", -1, c).text == "0.333333");
 }
 
 TEST(rack_set_value_level)
