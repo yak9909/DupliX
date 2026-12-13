@@ -89,5 +89,11 @@ std::string PickLayerOverride(const Graph& g, uint32_t pickNode, uint32_t* targe
 // The sample line of an In sequence Pick Layer (08 "見本の 1 行"): the first round and the start of the next, by layer
 // number from 1, then "(row by row →)" after a Grid or "(copy by copy →)". "" for anything else.
 std::string RackLayerSequence(const Graph& g, uint32_t node);
+// The Layers of the chain in owner's lane written; origin[i] is the old row new row i was (-1: new). The Pick Layers
+// over it follow (08): a new row is x 1 (Random: the others' mean Chance) on the topmost one with no Selection, x 0
+// (Chance 0) on the others, with the next free key; when it no longer has two rows they go (the chain joined where they
+// were). A second row with no Pick Layer adds one right below the chain's first placement. False (graph untouched,
+// why) for a chain with no Layers, origins not one per row, or rows WriteLayers refuses.
+bool RackSetLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec, const std::vector<int>& origin, std::string* why);
 
 }  // namespace dx5

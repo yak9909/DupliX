@@ -444,3 +444,100 @@ bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec)
 }
 
 }  // namespace dx5
+
+namespace dx5 {
+
+namespace {
+
+bool Refuse(std::string* why, const char* text)
+{
+    if (why) *why = text;
+    return false;
+}
+
+// the Pick Layers in these units and their nested racks, in the rack's order
+void PicksIn(const std::vector<RackUnit>& units, std::vector<uint32_t>* out)
+{
+    for (const RackUnit& u : units) {
+        if (u.name == "Pick Layer") out->push_back(u.node);
+        for (const auto& lane : u.lanes) PicksIn(lane, out);
+    }
+}
+
+}  // namespace
+
+bool RackSetLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec, const std::vector<int>& origin, std::string* why)
+{
+    LayersSpec old;
+    if (!ReadLayers(g, owner, lane, &old)) return Refuse(why, "no Layers here");
+    if (origin.size() != spec.rows.size()) return Refuse(why, "one origin per row");
+    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+    const uint32_t layers = units[0].node;
+    struct Pick {
+        uint32_t id;
+        PickLayerSpec spec;
+        bool all;
+    };
+    std::vector<Pick> picks;
+    {
+        std::vector<uint32_t> ids;
+        PicksIn(units, &ids);
+        for (uint32_t id : ids) {
+            const Node* p = g.Find(id);
+            Pick k{id, {}, p && SelectsAll(*p)};
+            if (layers && p && PickCandidates(g, *p) == g.Find(layers) && ReadPickLayer(g, id, &k.spec)) picks.push_back(k);
+        }
+    }
+    const Graph before = g;
+    if (!WriteLayers(g, owner, lane, spec)) return Refuse(why, "the rows cannot be written");
+    const std::vector<RackUnit> now = RackChainUnits(g, owner, lane);
+    const Node* merge = now.empty() || now[0].kind != RackUnit::Layers ? nullptr : g.Find(now[0].node);
+    if (!merge || merge->type != "merge") {
+        // fewer than two candidates: nothing to pick from; the chain joins where each Pick Layer was
+        for (const Pick& p : picks) {
+            const Node* n = g.Find(p.id);
+            const uint32_t up = n ? Up(g, *n) : 0;
+            Give(g, TakersOf(g, p.id), up);
+            RemoveNode(g, p.id);
+        }
+        return true;
+    }
+    bool firstAll = true;
+    for (const Pick& p : picks) {
+        PickLayerSpec n = p.spec;
+        n.n.clear(), n.keys.clear();
+        int nextKey = 0;
+        for (size_t i = 0; i < p.spec.n.size(); i++)
+            nextKey = std::max(nextKey, (p.spec.keys.empty() ? (int)i * 16 : p.spec.keys[i]) / 16 + 1);
+        double mean = 0;
+        for (double v : p.spec.n) mean += v;
+        mean = p.spec.n.empty() ? 1 : mean / (double)p.spec.n.size();
+        for (size_t i = 0; i < spec.rows.size(); i++) {
+            const int o = origin[i];
+            if (o >= 0 && o < (int)p.spec.n.size()) {
+                n.n.push_back(p.spec.n[(size_t)o]);
+                n.keys.push_back(p.spec.keys.empty() ? o * 16 : p.spec.keys[(size_t)o]);
+            } else {
+                n.n.push_back(p.all && firstAll ? (p.spec.random ? mean : 1) : 0);
+                n.keys.push_back(16 * nextKey++);
+            }
+        }
+        if (p.all) firstAll = false;
+        bool def = true;
+        for (size_t i = 0; i < n.keys.size(); i++) def = def && n.keys[i] == (int)i * 16;
+        if (def || !n.random) n.keys.clear();
+        if (!WritePickLayer(g, p.id, n)) {
+            g = before;
+            return Refuse(why, "a Pick Layer cannot follow the rows");
+        }
+    }
+    if (picks.empty() && old.rows.size() <= 1 && spec.rows.size() >= 2)
+        for (const RackUnit& u : now)
+            if (u.kind == RackUnit::Placement) {
+                AddPickLayer(g, u.node);
+                break;
+            }
+    return true;
+}
+
+}  // namespace dx5

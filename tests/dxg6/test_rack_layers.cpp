@@ -257,3 +257,60 @@ TEST(rack_layer_sequence)
     const Graph c = Read("merge(layer[0], layer) |> circle() |> pick(index_table(\"0 1\"));");
     CHECK(RackLayerSequence(c, TypeId(c, "pick")) == "1 This Layer \xE2\x94\x82 1 \xE2\x80\xA6   (copy by copy \xE2\x86\x92)");
 }
+
+// ---- Layers edits carry the Pick Layers (Task 3) ----
+
+TEST(set_layers_follows_picks)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> circle(count: 2) |> pick(index_table(\"1\"));");
+    const uint32_t top = TypeId(g, "pick"), below = TypeId(g, "pick", 1);
+    std::string why;
+    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)}), {0, 1, -1}, &why));
+    PickLayerSpec a, b;
+    CHECK(ReadPickLayer(g, top, &a) && a.n == std::vector<double>({1, 1, 1}));
+    CHECK(ReadPickLayer(g, below, &b) && b.n == std::vector<double>({0, 1, 0}));
+    CHECK(RackSetLayers(g, 0, 0, Rows({Row(2), Row(1), Row(3)}), {1, 0, 2}, &why));
+    CHECK(ReadPickLayer(g, below, &b) && b.n == std::vector<double>({1, 0, 0}));
+}
+
+TEST(set_layers_second_row_adds_pick)
+{
+    Graph g = Read("grid() |> rotate();");
+    std::string why;
+    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2)}), {-1, -1}, &why));
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();"));
+    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)}), {0, 1, -1}, &why));
+    CHECK(TypeId(g, "pick", 1) == 0);
+}
+
+TEST(set_layers_back_to_this_layer_drops_picks)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\"))"
+                   " |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();");
+    std::string why;
+    CHECK(RackSetLayers(g, 0, 0, Rows({Row(-1)}), {-1}, &why));
+    CHECK(GraphToCode(g) == Code("grid() |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();"));
+}
+
+TEST(set_layers_random_adds_mean_and_keeps_keys)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(weighted_random(\"70 30\", seed: 1, rows: \"0 1\"));");
+    const uint32_t p = TypeId(g, "pick");
+    std::string why;
+    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)}), {0, 1, -1}, &why));
+    PickLayerSpec s;
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({70, 30, 50}) && s.keys.empty());
+    CHECK(RackSetLayers(g, 0, 0, Rows({Row(2), Row(3)}), {1, 2}, &why));
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({30, 50}) && s.keys == std::vector<int>({16, 32}));
+}
+
+TEST(set_layers_refused_leaves_graph)
+{
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\"));");
+    const std::string before = GraphToCode(g);
+    std::string why;
+    CHECK(!RackSetLayers(g, 0, 0, Rows({Row(1), Row(2)}), {0}, &why) && !why.empty());
+    CHECK(GraphToCode(g) == before);
+    Graph h = Read("grid() |> merge(points(2), ident);");
+    CHECK(!RackSetLayers(h, TypeId(h, "merge"), 0, Rows({Row(1)}), {-1}, &why));
+}
