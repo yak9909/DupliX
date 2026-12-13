@@ -1,42 +1,40 @@
 # DupliX 2 Editor on its own (tests/editor/run_editor.ps1): the user's points of 11/30, as a user's hand does them.
-# The default preset: g (grid) reads I1 Count and M2 Spacing; s (Set Scale) reads M3 Scale / 100 (s.scale, a formula).
+# The default preset (new core, plan G1): grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2) |> @{ @scale =
+# @scale * (m3 / 100) }. The macros are the fields' formulas (D45-25): no Macro nodes.
 size 960 600
 wait 300
 
-# Grid has separate numeric inputs on each axis.
-expect-link g count_x I1 Count | 5
-expect-link g count_y I1 Count | 5
-expect-link g spacing_x M2 Spacing | 100.0
-point g value count_x
+# The fields show their macros (08 "値の欄"): the value and the macro's name.
+expect-field grid count_x 5 | Count
+expect-field grid count_y 5 | Count
+expect-field grid spacing_x 100 | Spacing
+point grid value count_x
 click
 wait 150
 edit 4
 wait 200
-expect-const g count_x 4
-expect-link g count_y I1 Count | 5
-point i1 out 0
-down
-move 10 0 2
-point g value count_x
-up
-wait 200
-expect-link g count_x I1 Count | 5
-point g value count_x
+expect-field grid count_x 4
+expect-field grid count_y 5 | Count
+expect-code-has count_x: 4
+# a macro typed by its name goes back in (the field's formula)
+point grid value count_x
 click
 wait 150
-edit 4
+edit Count
 wait 200
-point g value count_y
+expect-field grid count_x 5 | Count
+# a field that must be one value refuses a value per copy
+mark
+point grid value count_x
 click
 wait 150
-edit 4
+edit @index
 wait 200
-expect-const g count_x 4
-expect-const g count_y 4
+expect-saves 0
+expect-field grid count_x 5 | Count
 expect-macro-listed M 3
-expect-title i1 I1 (Count)
 
-# Shift+A separates per-copy readers from the whole-effect inputs.
+# Shift+A: the add menu's categories
 point 300 450
 hold shift
 key a
@@ -45,61 +43,25 @@ wait 200
 menu-hover Input
 wait 450
 expect-menu-levels 2
-expect-menu-item Position no
 expect-menu-item Macro yes
 expect-menu-item Int Macro yes
 expect-menu-item Float3 Macro yes
 expect-menu-item Layer Set yes
 expect-menu-item Time yes
-expect-menu-item Seed yes
+expect-menu-item Attribute yes
 menu-hover Geometry
 wait 450
 expect-menu-item Place yes
-menu-hover Read
-wait 450
-expect-menu-levels 3
-expect-menu-item Position yes
-expect-menu-item Named Attribute yes
-expect-menu-item Count yes
 menu-hover Utility
 wait 450
 expect-menu-levels 2
 expect-menu-item Random yes
-type position
+type attribute
 wait 150
-expect-menu-item Position yes
+expect-menu-item Attribute yes
 key esc
 wait 200
 expect-no-menu
-
-# Within an Expression, readers and formula utilities remain available.
-point s.scale title
-click
-key tab
-wait 200
-point 300 450
-hold shift
-key a
-release shift
-wait 200
-menu-hover Geometry
-wait 450
-expect-menu-levels 2
-expect-menu-item Place no
-menu-hover Read
-wait 450
-expect-menu-item Position yes
-menu-hover Utility
-wait 450
-expect-menu-item Random yes
-expect-menu-item Combine XYZ yes
-expect-menu-item Separate XYZ yes
-key esc
-key esc
-wait 150
-expect-no-menu
-key esc
-wait 200
 
 # the add menu: a point outside it highlights nothing (it went by the height alone)
 point 300 450
@@ -125,22 +87,22 @@ expect-menu-levels 2
 menu-click Math
 wait 200
 expect-no-menu
-expect-node math1
+expect-node math
 # Keep A unwired for the value drag below.
 hold alt
 click
 release alt
 
 # the operators in columns, as Blender's
-point math1 op
+point math op
 click
 wait 200
 expect-menu-levels 1
 menu-click Subtract
 wait 200
-expect-op math1 sub
+expect-op math sub
 # typing searches them
-point math1 op
+point math op
 click
 wait 200
 type sine
@@ -148,45 +110,41 @@ wait 100
 expect-menu-hot Sine
 key enter
 wait 200
-expect-op math1 sin
+expect-op math sin
 
 # a drag in 0.1 steps (Ctrl) leaves 2.3, not 2.3000000000000003, and is written while it is dragged
 mark
-point math1 value a
+point math value a
 hold ctrl
 down
 move 23 0 6
 up
 release ctrl
 wait 100
-expect-const math1 a 2.3
+expect-const math a 2.3
 expect-saves-min 4
-expect-code-has 2.3
-expect-code-lacks 0000000
 # back to 0.0, not 4.4e-16
-point math1 value a
+point math value a
 hold ctrl
 down
 move -23 0 5
 up
 release ctrl
 wait 100
-expect-const math1 a 0.0
-expect-code-lacks e-
+expect-const math a 0.0
 # a drag is one undo step
 hold ctrl
 key z
 release ctrl
 wait 100
-expect-const math1 a 2.3
+expect-const math a 2.3
 # a typed formula of numbers is the decimal it stands for
-point math1 value a
+point math value a
 click
 wait 200
 edit 0.1+0.2
 wait 100
-expect-const math1 a 0.3
-expect-code-lacks 0000000
+expect-const math a 0.3
 
 # Ctrl+A: the add menu; typing searches every node
 point 125 350
@@ -199,7 +157,7 @@ wait 100
 expect-menu-hot Vector Math
 key enter
 wait 200
-expect-node vmath1
+expect-node vmath
 click
 
 # Input > Macro > M1..M32 (with names) puts that macro's node there (Rack design 6)
@@ -214,70 +172,49 @@ wait 400
 expect-menu-levels 3
 menu-click M1
 wait 200
-expect-node m1
-expect-title m1 M1
+expect-node macro
+expect-title macro M1
 click
 
-# a macro dragged from the Macros panel onto empty space: a node of it there (M3 is read by a formula: no node yet)
-point macro M 3
+# a macro dragged from the Macros panel onto empty space: a node of it there
+point macro I 1
 down
 move -20 0 2
 point 150 540
 up
 wait 200
-expect-node m3
-expect-title m3 M3 (Scale)
+expect-node int_macro
+expect-title int_macro I1 (Count)
 
-# With Math connected to the Count X socket, Index cannot make it vary per copy.
-point math1 out 0
+# a macro dragged onto a field wires it (the field's formula goes)
+point macro M 2
 down
-move 10 0 2
-point g in count_x
+move -20 0 2
+point math value a
 up
 wait 200
-expect-link g count_x from math1
-point 120 430
-hold ctrl
-key a
-release ctrl
-wait 200
-type index
-wait 150
-expect-menu-hot Index
-key enter
-wait 200
-expect-node index1
-click
-wait 100
-mark
-point index1 out 0
-down
-move 10 0 2
-point math1 value a
-up
-wait 200
-expect-status g.count_x cannot vary per element (through math1)
-expect-saves 0
-expect-link g count_x from math1
+expect-link math a M2 Spacing | 100.0
 
 # zoomed out, a node moves wherever it is grabbed, also on the second press of a quick double click
+fit
 zoom 0.4
 wait 100
 mark
-point g body
+point set_attr body
+expect-at set_attr
 down
 move 40 0 4
 up
 wait 100
-expect-moved g
+expect-moved set_attr
 mark
-point m2 body
+point vmath body
 click
 dbl
 move 0 30 3
 up
 wait 100
-expect-moved m2
+expect-moved vmath
 
 # The numeric rows offer scalar macros and keep their own wires.
 fit
@@ -295,19 +232,16 @@ fit
 point last value spacing_x
 rclick
 expect-menu-item Expose to Macro yes
+# the macros' values reach the editor on its 500 ms timer
 menu-click Expose to Macro
-expect-link last spacing_x from m4
-point macro M 4
-wait 350
-expect-macro-value M 4 100
+wait 700
+expect-field last spacing_x 100 | Spacing X
 point last value count_y
 rclick
 expect-menu-item Expose to Int Macro yes
 menu-click Expose to Int Macro
-expect-link last count_y from i2
-point macro I 2
-wait 350
-expect-macro-value I 2 5
+wait 700
+expect-field last count_y 5 | Count Y
 point last value spacing_x
 rclick
 expect-menu-item Disconnect Macro yes

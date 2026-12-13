@@ -912,6 +912,36 @@ int TextW(HDC dc, const std::string& s)
     return sz.cx;
 }
 
+// the macros' values the last render had (else their defaults): what a field's formula is computed with
+dx5::EvalContext ValueCtx()
+{
+    dx5::EvalContext c;
+    c.macro = [](int k, double) { return CurrentMacroValue(MacroKind::Float, k).f; };
+    c.intMacro = [](int k, double) { return CurrentMacroValue(MacroKind::Int, k).i; };
+    c.macro3 = [](int k, double) { return CurrentMacroValue(MacroKind::Float3, k).v; };
+    c.layersSet = 0xff;
+    return c;
+}
+
+// A field that holds a formula (InputSlot::expr, 09 "入力欄"; a vector's row: its argument of vec(...)), drawn in its
+// box as the rack shows it (08 "値の欄"): a macro's value in its colour and its name dim, "ƒ" and the formula, or the
+// value a formula of macros gives. False when the field holds no formula.
+bool PaintFieldFormula(HDC dc, const dx5::Graph& g, const dx5::Node& n, int input, int axis, RECT inner)
+{
+    const dx5::InputSlot& in = n.inputs[input];
+    if (in.link.from || in.expr.empty() || (axis >= 0 && in.part[axis].from)) return false;
+    const dx5::RackValue v = dx5::RackValueOf(g, n.id, in.name, axis, ValueCtx());
+    const COLORREF c = v.macro ? MacroColor(v.macro) : v.formula ? RGB(120, 150, 175) : kText;
+    const std::string value = v.formula && !v.field && v.text.rfind("\xC6\x92", 0) != 0 ? "\xC6\x92 " + v.text : v.text;
+    Text(dc, value, inner, c, DT_RIGHT);
+    if (!v.name.empty() && !v.formula) {
+        RECT nm = inner;
+        nm.right -= TextW(dc, value) + Z(8);
+        if (nm.right > nm.left) Text(dc, v.name, nm, kDim, DT_LEFT);
+    }
+    return true;
+}
+
 std::string ComponentText(const dx5::InputSlot& in, int axis)
 {
     const dx5::Value v = dx5::XYZComponent(in.value, axis);
@@ -945,7 +975,8 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         Text(dc, letter, inner, kDim, DT_LEFT);
         const int nameL = inner.left + TextW(dc, letter) + Z(8);
         if (!row.link.from) {
-            Text(dc, ComponentText(in, a), inner, kText, DT_RIGHT);
+            if (!PaintFieldFormula(dc, g, n, i, a, {nameL, inner.top, inner.right, inner.bottom}))
+                Text(dc, ComponentText(in, a), inner, kText, DT_RIGHT);
             continue;
         }
         // a macro: its value at the right in the macro's colour (Rack design 2.3, as the rack colours it), then its
@@ -1251,7 +1282,7 @@ void PaintNodes(HDC dc, const RECT& client)
                 if (!in.link.from) {
                     FillRect(dc, vr, RGB(40, 40, 44));
                     vr.left += Z(5), vr.right -= Z(5);
-                    Text(dc, ConstText(n, in), vr, kText, DT_RIGHT);
+                    if (!PaintFieldFormula(dc, g, n, i, -1, vr)) Text(dc, ConstText(n, in), vr, kText, DT_RIGHT);
                 } else {
                     // a wired input has no value field; a formula shows its text, a macro its number, name and value
                     const LinkShow ls = LinkShown(g, in);
@@ -3133,7 +3164,7 @@ void FitAll()
 //   expect-value-boxes-aligned: all visible rack value boxes share the same left edge.
 //   expect-title KEY TEXT | expect-title-color KEY REFERENCE
 //   expect-const KEY INPUT TEXT | expect-link KEY INPUT TEXT ("name | value", "none", or "from KEY")
-//   expect-value KEY INPUT.x|y|z NUMBER
+//   expect-value KEY INPUT.x|y|z NUMBER | expect-field KEY INPUT[.x] TEXT (RackValueOf: "40 | Spacing", "ƒ @index")
 //   expect-code-has TEXT | expect-code-lacks TEXT | expect-moved KEY (since mark) | expect-saves N | expect-saves-min N (since mark)
 //   expect-macro-listed M|I|F3 N | expect-op KEY OP | expect-status [TEXT] (empty if omitted) | expect-node KEY
 //   expect-not-moved KEY (since mark) | expect-at KEY (under the cursor) | expect-no-node KEY | expect-count N
@@ -3613,6 +3644,19 @@ void TestStep(const std::string& line)
         const dx5::Node* n = w.size() == 3 ? NodeByRef(w[1]) : nullptr;
         const dx5::Node* reference = w.size() == 3 ? NodeByRef(w[2]) : nullptr;
         Check(n && reference && TitleColor(*n) == TitleColor(*reference), line);
+    } else if (c == "expect-field") {
+        // expect-field KEY INPUT[.x] TEXT: the field as the node view and the rack show it (RackValueOf: "40 | Spacing"
+        // for a macro, "ƒ @index * 10" for a field's formula)
+        const dx5::Node* n = w.size() > 3 ? NodeByRef(w[1]) : nullptr;
+        std::string base = w.size() > 3 ? w[2] : "";
+        int axis = -1;
+        if (dx5::PartName(base, nullptr, &axis)) base = base.substr(0, base.size() - 2);
+        std::string t = "(no input)";
+        if (n && n->In(base)) {
+            const dx5::RackValue v = dx5::RackValueOf(G(), n->id, base, axis, ValueCtx());
+            t = v.text + (v.name.empty() ? "" : " | " + v.name);
+        }
+        Check(t == Rest(line, 3), line + " (it is " + t + ")");
     } else if (c == "expect-const" || c == "expect-link" || c == "expect-value") {
         const dx5::Node* n = w.size() > 2 ? NodeByRef(w[1]) : nullptr;
         std::string base = w.size() > 2 ? w[2] : "";
@@ -4446,6 +4490,8 @@ HWND CreateEditorWindow(Session* s, HWND owner)
                                960, 600, owner, nullptr, inst, nullptr);
     g_win.wnd = wnd;
     if (wnd) ShowWindow(wnd, SW_SHOWNORMAL);
+    // the whole graph in view: the new core places nodes read from code by its own layout (left of 0 too)
+    if (wnd) FitAll();
     if (wnd) SetTimer(wnd, kProblemTimer, 500, nullptr);
     return wnd;
 }
