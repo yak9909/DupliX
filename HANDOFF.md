@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-15、G3a・G3b1 は完了。G3b2 の計画を書いた）
+# 引き継ぎメモ（最新: 2026-12-15、G3a・G3b1 は完了。G3b2 の 6 Task は済み、全体レビュー中）
 
 ## 再開の手順
 
@@ -45,7 +45,8 @@
 - **G3b は 3 つに分けた（Ruling、計画 `docs/superpowers/plans/2026-12-14-core-g3b1.md` の冒頭）: G3b1 核、G3b2 エディター、G3b3 AE の調べと速さ。Minor の選び方もそこ。**
 - **G3b1 の 5 Task は済み（`0060cdd..3766289`、push 済み、`dxg6_test` 5323 件 ALL PASS、EDITOR ALL PASS）。** `tilt=20` の名前、map の中の Origin ノードは各コピーの位置（式の `origin` と同じ）、コードの `vec(m2, m2, 100)`・`vec(t, 0, 100)` は要素の線として読む（09 の 49 行目）、Map・Iterate の最後のユニットの断りの文、`GroupSeedReaders`（Seed の届く先）、`MapApplyChanged`（掛け方の変化）。08 と D50 に筆者の判断 2 つ（Intersect ＋ Invert は Subtract に読み直す、Seed が「効く」は乱数の値が変わること）。台帳 `.superpowers/sdd/2026-12-14-core-g3b1/progress.md`（Ruling 4 件）。
 - **G3b1 の全体レビュー（別の Opus）の直しは済み（`cd64c78`、`dxg6_test` ALL PASS、EDITOR ALL PASS）。これで G3b1 は完了。** I1: `tilt=20` は `tilt = 20` の形で保存（コードが読み直せる）。I2: ラックの「ここまでをグループにする」は、その単位にだけつながる Macro ノードも入れる（引数のないグループ）。M3 を重要に上げて直した: 「この Seed はどこにも効きません」は `GroupSeedChangesDraw`（Seed を 2 通りにして評価し、描く絵を比べる）で決める（08・D50 を書き直した）。Minor 3 件は台帳（**M2 は G3b2 で必ず扱う:** `MapApplyChanged` は描く本体の map だけを見る。開いたグループの本体の map にも呼ぶ）。
-- **G3b2 の計画を書いた（`docs/superpowers/plans/2026-12-15-editor-g3b2.md`、6 Task）。Task 1〜3 は済み（`48a5ddf..9addae9`、push 済み）: ラックの Seed の添え書き、掛け方の変化の知らせ、Add ▸ Geometry ▸ Read（Attribute の名前の行も足した）。次の 1 手: Task 4 から**（台帳 `.superpowers/sdd/2026-12-15-editor-g3b2/progress.md`）。
+- **G3b2 の 6 Task は済み（`48a5ddf..68a65c2`、push 済み、`dxg6_test` ALL PASS、EDITOR ALL PASS 19 本、AE `run_dx2_graph -Bpc 8` PASS）。** ラックの Seed の添え書き（`+ call's Seed N`・`This Seed has no effect`）、Map の掛け方が変わったときの状態の行の知らせ（グループの本体の中の map も）、Add ▸ Geometry ▸ Read（16 項目、Attribute の名前の行で名前を直せる）、Rotation の欄の度数の行（Affine）、Flatten の levels の行、Minor（レーンの線のないノードが Code/Apply で消えない、ホイールの細かい量、変わらないラックの操作は保存しない）。台帳 `.superpowers/sdd/2026-12-15-editor-g3b2/progress.md`（Ruling 10 件）。
+- **次の 1 手: G3b2 の全体レビュー（別の Opus、範囲 `d1ecc3a..68a65c2`）の指摘を直す**（12/15 に依頼。結果が残っていなければ頼み直す）→ G3b3（AE の調べと速さ）の計画。
 - **G3b に入れるもの:** エディターの Esc の後に AE の台本が止まる件の原因（上）、下の「G3 の範囲」のうち AE の試験以外、macro3 の警告の調べ（dev-log 6 節の 12/14 19:00 の行）、速さ（dev-log 11 節: カメラを動かして 2000 枚の描画 v1 約 73 ms・v2 約 106 ms）、`run_dx2_user_perf` のための新しい核での場面。
 - G3 の範囲（元のメモ）: AE の試験（`run_dx2_graph.ps1 -Bpc 8`・`run_dx2_fast_match.ps1`）を新しい言語の台本で通す、古い核（`src/dxg5`・`tests/dxg5`・ビルドの `dxg5`）を消す、G1 の台帳で G3 に回した項目（`.superpowers/sdd/2026-12-14-switch-g1/progress.md`: Add メニューの Read の置き場所、Affine の Rotation の度数の行、古い台本の C・D・F など）、F の台帳で G に回した核の項目（`ExprName` の `tilt=20`、09 の「vec(…) の各要素の線」の読み取り、式の `origin` と Origin ノードの食い違い、F3c の M1）、08 のグループの Seed の添え書き・「この Seed はどこにも効きません」・掛け方が変わったときの知らせ（G2b の Ruling）、G2a・G2b の Minor から選ぶもの。 G2b で扱うこと（助言で決めた）: ユニットを (owner, lane, unit) で指す、左の一覧なし、`LayersRow::group`、Map の `#level` と `RackLevelLabel`、「各コピーに」の見出し、Iterate の回数、レーンの複製、ここまでをグループにする、Make Separate、「ほかに N か所で使用中」、▸ で開いた利用者のグループを直せるか（Ruling）、08 のグループの Seed の添え書きと掛け方が変わったときの知らせ（核にまだない: 核の関数と試験から）、`rack_test.txt`・`rack2_test.txt` の書き直しと `-All`。古いラックの描画は `git show f20c732:src/v2/dx2_editor_win.cpp` の 909〜1463 行・3305〜3848 行。Random の Seed は 0 から（D47、古いコードの `max(1, i)` は写さない）。
 - G1 の後は、AE のプラグインのラックは G2b まで空で、古い核で保存した aep のグラフは読めない（何も描かない。D18）。
