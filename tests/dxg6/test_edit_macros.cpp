@@ -228,6 +228,15 @@ TEST(used_layers_from_layer_values)
     CHECK(UsedLayers(g) == ((1u << 0) | (1u << 2)));
 }
 
+// plan G3a (fast_match case 4): a Set Layer's layers are checked out too (its value is a layer number or a table of
+// them, not a Layer node): all of them, as for a value read from a formula
+TEST(used_layers_from_set_layer)
+{
+    CHECK((UsedLayers(Read("points(1) |> set_layer(0);")) & 1u) != 0);
+    CHECK((UsedLayers(Read("grid() |> merge(ident, circle()) |> set_layer(index_table(\"0 2\"));")) & (1u << 2)) != 0);
+    CHECK(UsedLayers(Read("points(1);")) == 0);
+}
+
 TEST(expose_never_writes_used_macro)
 {
     Graph g = Read("grid(count_x: 2, count_y: 2, spacing_x: m1, spacing_y: m1);");
