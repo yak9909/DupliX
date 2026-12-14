@@ -231,7 +231,12 @@ bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* w
     if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
     int calls = 0;
     for (const RackUnit& x : units) calls += x.kind != RackUnit::Layers;
-    if (owner && calls == 1) return Refuse(why, "the last unit stays (remove the lane instead)");
+    if (owner && calls == 1) {
+        // a Map or an Iterate has one chain and no lane to remove (plan G3b1)
+        const Node* o = g.Find(owner);
+        const std::string what = o && o->type == "map" ? "the Map" : o && o->type == "iterate" ? "the Iterate" : "the lane";
+        return Refuse(why, ("the last unit stays (remove " + what + " instead)").c_str());
+    }
     const Node* n = g.Find(u.node);
     if (!n) return Refuse(why, "no such unit");
     const Graph before = g;

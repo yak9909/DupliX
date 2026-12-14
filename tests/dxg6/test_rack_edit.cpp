@@ -359,3 +359,19 @@ TEST(rack_set_layer_keeps_its_merge)
     CHECK(GraphToCode(g) == before);
     CHECK(RackRemoveUnit(g, 0, 0, 3, &why));  // the Set Layer itself goes
 }
+
+// plan G3b1 Task 3: the last unit of a Map's or an Iterate's chain is refused with the container's name (they have no
+// lane to remove); a Merge lane's says the lane
+TEST(rack_remove_last_unit_in_map_says_map)
+{
+    std::string why;
+    Graph m = Read("grid() |> map(rotate());");
+    CHECK(!RackRemoveUnit(m, TypeId(m, "map"), 0, 0, &why));
+    CHECK(why == "the last unit stays (remove the Map instead)");
+    Graph i = Read("grid() |> iterate(3, rotate());");
+    CHECK(!RackRemoveUnit(i, TypeId(i, "iterate"), 0, 0, &why));
+    CHECK(why == "the last unit stays (remove the Iterate instead)");
+    Graph l = Read("grid() |> merge(rotate(), ident);");
+    CHECK(!RackRemoveUnit(l, TypeId(l, "merge"), 0, 0, &why));
+    CHECK(why == "the last unit stays (remove the lane instead)");
+}
