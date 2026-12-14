@@ -84,6 +84,34 @@ key z
 release ctrl
 wait 300
 expect-rack layers grid map(rotate points) merge(ident | circle) scale
+# review G2b I1: the selection follows its unit (Points), so X now takes Points, not Rotate; undone
+key x
+wait 150
+expect-rack layers grid map(rotate) merge(ident | circle) scale
+hold ctrl
+key z
+release ctrl
+wait 300
+# review G2b I2: X while a header is held does nothing
+point rack rotate title
+down
+key x
+up
+wait 150
+expect-rack layers grid map(rotate points) merge(ident | circle) scale
+# review G2b I3: "+" on a lane's title adds at the lane's top (here a Layers, which only goes there)
+point rack 5 laneadd 2
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Layers
+wait 200
+expect-rack layers grid map(rotate points) merge(ident | layers circle) scale
+hold ctrl
+key z
+release ctrl
+wait 300
 
 # "+" on Circle's header: a Move below it, in lane 2
 point rack circle add
@@ -155,6 +183,7 @@ click
 wait 200
 
 # lanes: + Lane, Duplicate Lane, the X of a third lane
+rack-scroll 300
 point rack merge addlane
 click
 wait 200
