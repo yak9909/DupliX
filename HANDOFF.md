@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-14、G1 は全体レビューの直しまで済み。次は G2 の計画）
+# 引き継ぎメモ（最新: 2026-12-14、G2a の 3 Task は済み・全体レビュー中。次は G2b（ラック）の計画）
 
 ## 再開の手順
 
@@ -32,7 +32,10 @@
 - **G1 Task 3 は済み（`34fbfa0..d18b870`）:** エディターの台本 9 本が新しい核で通る（`pwsh tests/editor/run_editor.ps1 -All` → EDITOR ALL PASS）。エディターは開くときに全体を見せる（FitAll）、ノード表示で欄の式を見せる（`PaintFieldFormula`、試験の命令 `expect-field`・`view-default`）。座標に頼る台本は古い並びを新しい核で作った試験用グラフ（`tests/editor/*_graph_script.txt` → `*_graph.txt`）で開く。外した確かめ（Set Block・pick の From・Set Rotation の度数の行）と G3 に回した項目は台帳の Ruling。
 - **G1 Task 4 は済み（`71370e2`）:** AE（`run_dx2_graph.ps1 -Bpc 8`）で既定のグラフの項目（A の要素・画素、b_undo、エディターの開閉）と B は新しい核で通った。古い言語の台本の項目（C・D・F、Code の画面、マウスの点）は G3（台帳）。
 - **G1 の全体レビューの直しは済み（12/14、`dxg6_test` 5195 件 ALL PASS、`run_editor.ps1 -All` EDITOR ALL PASS、`-Target v2` のビルドも通る）。** I1・I2: 式のある欄（とその行）はドラッグしない（`Scrubbable`）。Focus 4: 原因は複数行の欄に前後の改行が入ること（`"\na = 3"` で名前が読めなかった）。核の `SetFormula` で前後の空白を除く。I6: ラックでのダブルクリックはノードの画面に届かない（`nodeops_reroute_test` に足した。直す前は RED を確かめた）。I3: コピーしたノードは `g_clip`（窓ごとの `Win` の外。読んで確かめただけ、Ruling）。I5（Map などを開けない）は G2 へ（Ruling）。Minor 7 件は台帳。
-- **次の 1 手: G2（エディターのラック、と I5 の Map・Iterate・Merge を Tab で開く）の計画を書いて実行する。** 分け方は計画 `docs/superpowers/plans/2026-12-14-switch-g1.md` の冒頭、台帳 `.superpowers/sdd/2026-12-14-switch-g1/progress.md`。G1 の後は、AE のプラグインのラックは G2 まで空で、古い核で保存した aep のグラフは読めない（何も描かない。D18）。
+- **G2 は 2 つに分けた（Ruling、計画 `docs/superpowers/plans/2026-12-14-switch-g2a.md` の冒頭）: G2a ノード表示で Map・Iterate・Merge を開く（G1 の I5）、G2b エディターのラック。**
+- **G2a の 3 Task は済み（`e742fe7..90e3443`、`dxg6_test` 5218 件 ALL PASS、`run_editor.ps1 -All` 10 本 EDITOR ALL PASS）。** 核に `SetLaneResult`・`PasteNodes(…, owner, lane)`。エディターの `Frame::container`（グラフを写さない画面）、`ViewId()` で描く・選ぶ・線の脚・Frame を絞る、出口とレーンの枠、`ShowInNodes` は入れ物を開いて届く。台本 `container_test.txt`。09 に「出口」「レーンの枠」（筆者の判断）を足した → 利用者に伝える。台帳 `.superpowers/sdd/2026-12-14-switch-g2a/progress.md`。
+- **次の 1 手: G2a の全体レビュー（別の Opus）と直し → G2b（ラック）の計画を書いて実行。** G2b で扱うこと（助言で決めた）: ユニットを (owner, lane, unit) で指す、左の一覧なし、`LayersRow::group`、Map の `#level` と `RackLevelLabel`、「各コピーに」の見出し、Iterate の回数、レーンの複製、ここまでをグループにする、Make Separate、「ほかに N か所で使用中」、▸ で開いた利用者のグループを直せるか（Ruling）、08 のグループの Seed の添え書きと掛け方が変わったときの知らせ（核にまだない: 核の関数と試験から）、`rack_test.txt`・`rack2_test.txt` の書き直しと `-All`。古いラックの描画は `git show f20c732:src/v2/dx2_editor_win.cpp` の 909〜1463 行・3305〜3848 行。Random の Seed は 0 から（D47、古いコードの `max(1, i)` は写さない）。
+- G1 の後は、AE のプラグインのラックは G2b まで空で、古い核で保存した aep のグラフは読めない（何も描かない。D18）。
 - 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
