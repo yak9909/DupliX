@@ -5,6 +5,7 @@
 //          the effect queues dx2_live_script.txt's script (Count X = 3: a 3 x 5 grid) for the idle hook
 //   edited: frame 0 again, no purge (the dump must show 15 elements)
 //   macro: Copy Scale (Macro 3) = 50, frame 0 again, no purge (15 elements, copy scale 0.5)
+//   time: the comp's time at 1 s and that frame rendered (run_dx2_live: the editor logs "time 1")
 (function () {
     var outDir = $.getenv("DUPLIX_TEST_DIR");
     var logFile = new File(outDir + "/jsx.log");
@@ -54,6 +55,14 @@
             fx2.property(dx2(7)).setValue(50);  // Macro 3 = Copy Scale
             png(find("L"), "l_macro");
             log("macro ok");
+        } else if (step == "time") {
+            // the comp's time at 1 s, a frame there rendered: the open editor takes that time (plan G3b3)
+            var lc = find("L");
+            lc.time = 1;
+            var f = new File(outDir + "/l_time.png");
+            lc.saveFrameToPng(1, f);
+            for (var k = 0; k < 100 && !f.exists; k++) $.sleep(100);
+            log("time ok");
         }
     } catch (e) {
         log("EXCEPTION " + String(e.message) + " (line " + String(e.line) + ")");

@@ -49,6 +49,8 @@ try {
     Send-Step "edited" 60
     Start-Sleep -Seconds 2
     Send-Step "macro" 60
+    Send-Step "time" 60
+    Start-Sleep -Seconds 2  # the editor's timer takes the reported time meanwhile
     # closed without saving (a modified project made AE ask where to save it when it was closed: 11/30)
     $cj = Join-Path $env:TEMP "duplix_close_project.jsx"
     Copy-Item (Join-Path $PSScriptRoot "close_project.jsx") $cj -Force
@@ -77,5 +79,7 @@ if (-not ($counts["edited"] -contains 15) -and -not (($counts["viewer"] -contain
     Write-Host "edited: WRONG (frame 0 not rendered with the edited graph)"; $ok = $false
 }
 if (-not ($counts["macro"] -contains 15)) { Write-Host "macro: WRONG (the macro's render did not use the edited graph)"; $ok = $false }
+# plan G3b3: the open editor evaluates at the time the render read
+if (-not (Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: editor: time 1$" -Quiet)) { Write-Host "time: WRONG (the editor did not take the render's time 1 s)"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 LIVE PASS" } else { "DX2 LIVE FAIL" })
 exit $(if ($ok) { 0 } else { 1 })

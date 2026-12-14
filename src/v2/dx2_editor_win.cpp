@@ -215,6 +215,7 @@ struct Win {
     std::vector<std::string> problems;  // what the last render of this graph found (the Overview shows one line)
     // the macros' values (a render's): shown where a macro is wired and on Macro nodes
     MacroSnapshot macros;
+    double time = 0;  // the layer time at AE's current time indicator (SetEditorTime; 0 on its own)
     uint64_t dragSerial = 0;  // the drag going on (its writes are one undo step)
     int liveWrites = 0;       // written while that drag went on
     int saves = 0;            // changes written (tests)
@@ -1664,8 +1665,10 @@ dx5::EvalContext ValueCtx()
     c.intMacro = [](int k, double) { return CurrentMacroValue(MacroKind::Int, k).i; };
     c.macro3 = [](int k, double) { return CurrentMacroValue(MacroKind::Float3, k).v; };
     c.layersSet = 0xff;
+    c.time = g_win.time;  // D49, D50: at the current time
     return c;
 }
+
 
 // A field that holds a formula (InputSlot::expr, 09 "入力欄"; a vector's row: its argument of vec(...)), drawn in its
 // box as the rack shows it (08 "値の欄"): a macro's value in its colour and its name dim, "ƒ" and the formula, or the
@@ -5057,6 +5060,9 @@ void TestStep(const std::string& line)
         const auto it = w.size() > 2 ? g_win.rackRows.find(w[1] + "|" + w[2]) : g_win.rackRows.end();
         const std::string actual = it == g_win.rackRows.end() ? "(no such row)" : it->second;
         Check(actual == Rest(line, 3), line + " (it is " + actual + ")");
+    } else if (c == "report-time") {
+        ed::SetEditorTime(num(1));
+        UpdateWindow(g_win.wnd);
     } else if (c == "wheel") {
         POINT sp = g_test.cursor;
         ClientToScreen(g_win.wnd, &sp);
@@ -6287,6 +6293,15 @@ bool EditorShot(const std::wstring& path, int view)
     if (bitmap) DeleteObject(bitmap);
     DeleteDC(mem);
     return saved;
+}
+
+// the layer time at AE's current time indicator (plan G3b3): the values are made at it
+void SetEditorTime(double seconds)
+{
+    if (seconds == g_win.time) return;
+    Log("editor: time %g", seconds);
+    g_win.time = seconds;
+    if (g_win.wnd) Redraw();
 }
 
 void GraphReloaded(HWND wnd)

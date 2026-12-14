@@ -1,0 +1,5 @@
+# tests/editor/time_graph.txt (dxg6_test.exe script): a field reading time (plan G3b3 Task 1)
+clear
+code
+grid(count_x: 2, count_y: 1, spacing_x: time * 10);
+end

@@ -1,0 +1,10 @@
+DupliX graph 12
+revision 0
+nextid 3
+node 1 grid -220 0
+in 1 count_x const 2
+in 1 count_y const 1
+in 1 spacing_x expr "time * 10"
+in 1 spacing_y const 100.0
+node 2 output 0 0
+in 2 geometry link 1 0

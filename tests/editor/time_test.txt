@@ -1,0 +1,14 @@
+# Plan G3b3 Task 1: the editor evaluates at the time the last render read (D49: a formula of time shows its value
+# now). Run with -Graph tests/editor/time_graph.txt: grid(count_x: 2, count_y: 1, spacing_x: time * 10);
+# report-time T: as if a render had reported time T.
+size 1100 980
+wait 300
+point 120 13
+click
+wait 200
+# no render yet: time 0
+expect-field grid spacing_x 0
+report-time 2
+wait 200
+expect-field grid spacing_x 20
+end

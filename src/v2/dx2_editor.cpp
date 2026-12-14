@@ -376,6 +376,37 @@ void CloseSession(bool gone)
 }
 
 // Reload after AE's undo, or close the editor when the effect leaves the current project.
+// The effect's layer time at the comp's current time indicator (not updated while AE renders), or false.
+bool LayerTimeNow(const ed::EffectTarget& target, double* seconds)
+{
+    Suite<AEGP_ProjSuite6> ps(g_pica, kAEGPProjSuite, kAEGPProjSuiteVersion6);
+    Suite<AEGP_ItemSuite9> is(g_pica, kAEGPItemSuite, kAEGPItemSuiteVersion9);
+    Suite<AEGP_CompSuite12> cs(g_pica, kAEGPCompSuite, kAEGPCompSuiteVersion12);
+    Suite<AEGP_LayerSuite9> ls(g_pica, kAEGPLayerSuite, kAEGPLayerSuiteVersion9);
+    A_long projects = 0;
+    AEGP_ProjectH project = nullptr;
+    AEGP_ItemH item = nullptr;
+    if (!ps || !is || !cs || !ls || ps->AEGP_GetNumProjects(&projects) || !projects ||
+        ps->AEGP_GetProjectByIndex(0, &project) || !project || is->AEGP_GetFirstProjItem(project, &item))
+        return false;
+    while (item) {
+        A_long id = 0;
+        AEGP_ItemH next = nullptr;
+        if (!is->AEGP_GetItemID(item, &id) && id == target.compId) break;
+        if (is->AEGP_GetNextProjItem(project, item, &next)) return false;
+        item = next;
+    }
+    AEGP_CompH comp = nullptr;
+    AEGP_LayerH layer = nullptr;
+    A_Time compTime{0, 1}, layerTime{0, 1};
+    if (!item || cs->AEGP_GetCompFromItem(item, &comp) || !comp || ls->AEGP_GetLayerFromLayerID(comp, target.layerId, &layer) ||
+        !layer || is->AEGP_GetItemCurrentTime(item, &compTime) ||
+        ls->AEGP_ConvertCompToLayerTime(layer, &compTime, &layerTime) || !layerTime.scale)
+        return false;
+    *seconds = (double)layerTime.value / (double)layerTime.scale;
+    return true;
+}
+
 void TendSession()
 {
     ed::Session* s = g_session;
@@ -400,6 +431,7 @@ void TendSession()
         CloseSession(true);
         return;
     }
+    if (double t = 0; LayerTimeNow(s->target, &t)) ed::SetEditorTime(t);
     if (QueuedFor(s->target.origin)) return;  // our own write comes first
     const auto q1 = PClock::now();
     std::string text;

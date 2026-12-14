@@ -44,6 +44,9 @@ void WindowGone(Session* s);
 HWND CreateEditorWindow(Session* s, HWND owner);
 // The graph changed outside the editor (AE's undo): redraw it as it is now.
 void GraphReloaded(HWND wnd);
+// The time of the effect's layer at AE's current time indicator (seconds): the editor's values are made at it (D49:
+// a formula of time shows its value now; D50). From the idle hook; the editor on its own stays at 0.
+void SetEditorTime(double seconds);
 // Fits the node view of the open editor to the client area.
 void EditorFitAll();
 // Saves the editor's client area as a PNG. View 0 is Nodes, view 1 is Rack.
