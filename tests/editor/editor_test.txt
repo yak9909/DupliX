@@ -48,17 +48,18 @@ expect-menu-item Int Macro yes
 expect-menu-item Float3 Macro yes
 expect-menu-item Layer Set yes
 expect-menu-item Time yes
-expect-menu-item Attribute yes
+expect-menu-item Attribute no
 menu-hover Geometry
 wait 450
 expect-menu-item Place yes
+expect-menu-item Read yes
 menu-hover Utility
 wait 450
 expect-menu-levels 2
 expect-menu-item Random yes
-type attribute
+type world pos
 wait 150
-expect-menu-item Attribute yes
+expect-menu-item World Position yes
 key esc
 wait 200
 expect-no-menu

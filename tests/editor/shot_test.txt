@@ -13,9 +13,9 @@ hold ctrl
 key a
 release ctrl
 wait 250
-type attribute
+type named attribute
 wait 150
-menu-click Attribute
+menu-click Named Attribute
 wait 200
 click
 expect-node attr

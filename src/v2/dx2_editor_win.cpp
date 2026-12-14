@@ -311,11 +311,11 @@ bool IsMacroNode(const dx5::Node& n, MacroKind* kind = nullptr) { return dx5::Ma
 // Formula and dropdown rows sit between the outputs and the inputs.
 int TextRows(const dx5::Node& n)
 {
-    if (dx5::IsMathFamily(n.type)) return 1;
+    if (dx5::IsMathFamily(n.type) || n.type == "attr") return 1;  // an Attribute's name (plan G3b2 Task 3)
     if (n.type != "expr") return 0;
     return std::max(1, (int)std::count(n.text.begin(), n.text.end(), '\n') + 1);
 }
-bool HasTextRow(const dx5::Node& n) { return n.type == "expr"; }
+bool HasTextRow(const dx5::Node& n) { return n.type == "expr" || n.type == "attr"; }
 // inputs drawn: a math node hides those its operator does not use (design v5 6.2)
 bool Shown(const dx5::Node& n, int k) { return dx5::InputVisible(G(), n, k); }
 bool IsPopout(const dx5::Node& n, int k)
@@ -2687,6 +2687,21 @@ void EndEdit(bool commit)
         // the formula applies when it is committed: its inputs and outputs follow it, wires kept by name (8.3)
         dx5::Node* n = G().Find(g_win.editNode);
         if (!n) return Redraw();
+        if (n->type == "attr") {
+            // an Attribute's name: letters, digits, _ and . (world.position)
+            std::string name = text;
+            name.erase(0, name.find_first_not_of(" \t\r\n"));
+            name.erase(name.find_last_not_of(" \t\r\n") + 1);
+            if (name.empty() || !std::all_of(name.begin(), name.end(), [](char c) {
+                    return std::isalnum((unsigned char)c) || c == '_' || c == '.';
+                }))
+                return Refused("an attribute's name: letters, digits, _ and .");
+            if (name != n->text) {
+                n->text = name;
+                Save("attribute name");
+            }
+            return Redraw();
+        }
         const dx5::Graph before = G();
         std::string why;
         if (!dx5::SetFormula(G(), n->id, text, &why)) return Refused("formula: " + why);
@@ -3300,7 +3315,13 @@ void FinishRightDrag(Drag drag, POINT p)
 }
 
 enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES,
-              M_EXPOSE3, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700 };
+              M_EXPOSE3, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDREAD = 900 };
+// Add ▸ Geometry ▸ Read (09's table): an Attribute node reading each name ("" Named Attribute: the name typed later)
+constexpr std::pair<const char*, const char*> kReadItems[] = {
+    {"Position", "position"}, {"Index", "index"}, {"ID", "id"}, {"Rotation", "rotation"}, {"Scale", "scale"},
+    {"Conv", "conv"}, {"World Position", "world.position"}, {"World Rotation", "world.rotation"},
+    {"World Scale", "world.scale"}, {"Opacity", "opacity"}, {"Pick", "pick"}, {"Visible", "visible"},
+    {"Weight", "weight"}, {"Named Attribute", ""}, {"Count", "count"}, {"Iteration", "iteration"}};
 
 constexpr int kMacroMenuSlots = dx5::kNumMacros;
 constexpr int kMacroMenuSize = kMacroMenuSlots * std::size(dx5::kMacroKinds);
@@ -3380,8 +3401,19 @@ void AddMenu(POINT client, bool fromShortcut = false)
                 c.sub.push_back(m);
             }
         std::vector<MenuItem> submenus;
+        if (std::string(cat) == "Geometry") {
+            MenuItem read;
+            read.text = "Read";
+            for (size_t k = 0; k < std::size(kReadItems); k++) {
+                MenuItem it;
+                it.text = kReadItems[k].first, it.id = M_ADDREAD + (int)k, it.alias = kReadItems[k].second;
+                read.sub.push_back(it);
+            }
+            submenus.push_back(std::move(read));
+        }
         for (const dx5::NodeDef* def : dx5::NodeMenuDefs(cat, inExpr, !g_win.frames.empty())) {
             const dx5::NodeDef& d = *def;
+            if (d.name == "attr") continue;  // placed by Geometry ▸ Read
             const int i = static_cast<int>(def - defs.data());
             MenuItem it;
             it.text = MenuLabel(d), it.id = M_ADD + (int)i, it.alias = d.name;
@@ -3416,6 +3448,12 @@ void AddMenu(POINT client, bool fromShortcut = false)
         }
     } else if (id >= M_ADD && id < M_ADD + (int)(defs.size() + G().groups.size())) {
         AddAt(client, (size_t)(id - M_ADD));
+    } else if (id >= M_ADDREAD && id < M_ADDREAD + (int)std::size(kReadItems)) {
+        const dx5::Pt p = ToGraph(client);
+        if (const uint32_t nid = dx5::AddNodeAt(G(), "attr", p.x, p.y, ViewId(), LaneAt(p))) {
+            G().Find(nid)->text = kReadItems[id - M_ADDREAD].second;
+            GrabAddedNode(nid);
+        }
     }
     Redraw();
 }
@@ -5597,7 +5635,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             RECT er = TextRect(*n);
             er.bottom = std::max(er.bottom, er.top + Z(kRowH) * (TextRows(*n) + 2));  // room for a new line
             er.right = std::max(er.right, er.left + 320);
-            BeginEdit(er, n->text, g_win.zFont, true);
+            if (n->type == "attr") er.bottom = er.top + Z(kRowH);  // an Attribute's name: one line, Enter applies it
+            BeginEdit(er, n->text, g_win.zFont, n->type == "expr");
         } else if (hi.what == Hit::Canvas) {
             // Shift adds the box's contents to the current selection.
             if (!shift) g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();

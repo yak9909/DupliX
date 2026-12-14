@@ -232,3 +232,15 @@ TEST(field_math_node_and_wire)
     const Column c = ev.EvalField(*grid, *grid->In("spacing_x"), ctx, FieldScope());
     CHECK(c.size() == 3 && c.Get(2).i == 12);
 }
+
+// plan G3b2 Task 3: the names Add ▸ Geometry ▸ Read gives an Attribute node all read (no "no attribute" warning)
+TEST(read_menu_names_read)
+{
+    for (const char* name : {"position", "index", "id", "rotation", "scale", "conv", "world.position", "world.rotation",
+                             "world.scale", "opacity", "pick", "visible", "weight", "count", "iteration"}) {
+        std::vector<std::string> warnings;
+        Run(std::string("points(2) |> @{ @tmp = @") + name + " };", TestCtx(), &warnings);
+        for (const std::string& w : warnings) std::printf("  @%s: %s\n", name, w.c_str());
+        CHECK(warnings.empty());
+    }
+}

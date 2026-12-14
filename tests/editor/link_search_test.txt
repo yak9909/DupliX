@@ -138,8 +138,8 @@ point 95 740
 hold ctrl
 key a
 release ctrl
-type attribute
-menu-click Attribute
+type named attribute
+menu-click Named Attribute
 click
 expect-title last Attribute
 mark
