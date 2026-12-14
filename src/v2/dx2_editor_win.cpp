@@ -223,6 +223,7 @@ struct Win {
     std::vector<bool> rackShades;
     std::vector<RECT> rackValueBoxes;
     std::string rackMessage;
+    std::map<std::string, std::string> rackNotes;  // the last paint's Seed notes, by the unit's type (tests)
     int rackScroll = 0, rackHeight = 0;
     std::set<uint32_t> rackOpened, rackSelections;  // groups opened with ▸; Selections unfolded
     RackAt rackSelected;
@@ -1175,6 +1176,10 @@ struct RackPainter {
     void FieldRows(const dx5::Graph& g, const dx5::Node& n, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void Selection(const dx5::Graph& g, uint32_t id, RackAt at, int left, bool editable);
     void OpenedBody(const dx5::Graph& g, const dx5::Node& n, const dx5::RackUnit& u, RackAt at, int left, bool editable);
+    // 08 "Seed": inside a group opened with ▸, the units its call's Seed reaches and that Seed ("" when the default)
+    std::set<uint32_t> seedReaders;
+    std::string callSeed;
+    std::string SeedNote(const dx5::Graph& g, const dx5::RackUnit& u, bool editable);
 };
 
 void RackPainter::Units(const dx5::Graph& g, const std::vector<dx5::RackUnit>& units, uint32_t owner, int lane, int left,
@@ -1239,8 +1244,43 @@ void RackPainter::Header(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at,
     SelectObject(dc, g_win.bold);
     Text(dc, title, {titleLeft, y, right - 52, h.bottom}, kText, DT_LEFT);
     SelectObject(dc, g_win.font);
+    // the Seed note goes beside the Seed field; a unit without one shows it here
+    const bool seedField = std::any_of(u.fields.begin(), u.fields.end(), [](const dx5::RackField& f) { return f.input == "seed"; });
+    if (!seedField && u.kind != RackKind::Layers && u.kind != RackKind::Text)
+        if (const std::string note = SeedNote(g, u, editable); !note.empty())
+            Text(dc, note, {right - 260, y, right - 34, h.bottom}, kDim, DT_RIGHT);
     if (editable) Hit(Button("+", right - 26, 24), SHit::Add, u.node, at, true);
     y += kSRowH + 2;
+}
+
+// whether a call's Seed changes what is drawn (D50: at this frame), kept while the graph, the time and the macros stay
+bool SeedHasEffect(const dx5::Graph& g, uint32_t call, const dx5::EvalContext& ctx)
+{
+    static std::map<std::string, bool> known;
+    std::string key = dx5::Serialize(g) + "#" + std::to_string(call) + "#" + std::to_string(ctx.time) + "#" +
+                      std::to_string(ctx.seed) + "#" + std::to_string(ctx.layersSet);
+    for (int k = 0; k < 32; k++) {
+        if (ctx.macro) key += "," + std::to_string(ctx.macro(k, ctx.time));
+        if (ctx.intMacro) key += "," + std::to_string(ctx.intMacro(k, ctx.time));
+    }
+    if (known.size() > 64) known.clear();
+    if (auto it = known.find(key); it != known.end()) return it->second;
+    return known[key] = dx5::GroupSeedChangesDraw(g, call, ctx);
+}
+
+// the unit's Seed note (08 "Seed"): "+ call's Seed N" on a unit the opened call's Seed reaches, "This Seed has no
+// effect" on a call (in the drawn graph) whose Seed changes nothing drawn; recorded for the tests
+std::string RackPainter::SeedNote(const dx5::Graph& g, const dx5::RackUnit& u, bool editable)
+{
+    std::string note;
+    const dx5::Node* n = g.Find(u.node);
+    if (!n) return note;
+    if (!callSeed.empty() && seedReaders.count(u.node)) note = "+ call's Seed " + callSeed;
+    const dx5::NodeDef* d = dx5::DefFor(g, n->type);
+    if (note.empty() && editable && d && d->group && d->Input("seed") >= 0 && !SeedHasEffect(g, u.node, ctx))
+        note = "This Seed has no effect";
+    g_win.rackNotes[n->type] = note;
+    return note;
 }
 
 // a step the rack cannot show as a unit: its code (08 "作り"); a click opens the code view
@@ -1382,6 +1422,9 @@ void RackPainter::FieldRows(const dx5::Graph& g, const dx5::Node& n, const dx5::
         if (v.formula && !v.field && v.text.rfind("\xC6\x92", 0) != 0) v.text += "  \xC6\x92";  // ƒ
         RackHit& h = Hit(Field(left, label, v), SHit::Value, id, at, editable);
         h.input = k, h.axis = f.axis;
+        if (f.input == "seed")
+            if (const std::string note = SeedNote(g, u, editable); !note.empty())
+                Text(dc, note, {MoreX(), y, right, y + kSInH}, kDim, DT_LEFT);
         y += kSInH;
     }
 }
@@ -1446,7 +1489,20 @@ void RackPainter::OpenedBody(const dx5::Graph& g, const dx5::Node& n, const dx5:
     bool readOnly = false;
     const auto steps = dx5::RackGroupBody(g, u.node, &body, &readOnly);
     const int top = y;
+    // 08 "Seed": the call's Seed, when not the default, beside the units it reaches
+    const auto readers = dx5::GroupSeedReaders(g, u.node);
+    const std::set<uint32_t> savedReaders = seedReaders;
+    const std::string savedSeed = callSeed;
+    seedReaders = std::set<uint32_t>(readers.begin(), readers.end());
+    callSeed.clear();
+    if (const dx5::InputSlot* s = n.In("seed")) {
+        const dx5::NodeDef* d = dx5::DefFor(g, n.type);
+        const int k = d ? d->Input("seed") : -1;
+        const bool dflt = !s->link.from && s->expr.empty() && k >= 0 && dx5::AsInt(s->value) == dx5::AsInt(d->inputs[(size_t)k].dflt);
+        if (!dflt) callSeed = dx5::RackValueOf(g, u.node, "seed", -1, ctx).text;
+    }
     Units(body, steps, 0, 0, left + kRackIndent, false);
+    seedReaders = savedReaders, callSeed = savedSeed;
     FillRect(dc, {left + 6, top, left + 8, y}, kRackGuide);
     if (!readOnly && dx5::FindUserGroup(g, n.type)) {
         if (editable) Hit(Button("\xE2\x9C\x8E Edit", left + 16, 70), SHit::EditGroup, u.node, at, true);  // ✎
@@ -1498,6 +1554,7 @@ void PaintRack(HDC dc)
 {
     RackResolveSelection();
     g_win.rackHits.clear();
+    g_win.rackNotes.clear();
     g_win.rackShades.clear();
     g_win.rackValueBoxes.clear();
     const RECT c = CanvasRect();
@@ -4901,6 +4958,12 @@ void TestStep(const std::string& line)
         TestShowRack();
         const std::string tree = RackTreeText(G(), dx5::RackModel(G()));
         Check(tree == Rest(line, 1), line + " (it is " + tree + ")");
+    } else if (c == "expect-rack-note") {
+        TestShowRack();
+        const std::string want = Rest(line, 2) == "-" ? "" : Rest(line, 2);
+        const auto it = w.size() > 1 ? g_win.rackNotes.find(w[1]) : g_win.rackNotes.end();
+        const std::string actual = it == g_win.rackNotes.end() ? "(no such unit)" : it->second;
+        Check(actual == want, line + " (it is " + actual + ")");
     } else if (c == "expect-rack-message") {
         TestShowRack();
         Check(g_win.rackMessage == Rest(line, 1), line + " (it is " + g_win.rackMessage + ")");

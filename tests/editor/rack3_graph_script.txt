@@ -1,0 +1,7 @@
+# tests/editor/rack3_graph.txt (dxg6_test.exe script): groups with a Seed in the rack (plan G3b2)
+clear
+code
+g = (seed: 0) => grid(count_x: 2, count_y: 1) |> @{ @opacity = random(seed: 3) };
+h = (seed: 0) => grid(count_x: 3, count_y: 1);
+g(seed: 5) |> merge(ident, h(seed: 2));
+end

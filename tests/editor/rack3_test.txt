@@ -1,0 +1,36 @@
+# Plan G3b2: groups with a Seed in the rack (08 "Seed", D50). Run with -Graph tests/editor/rack3_graph.txt:
+#   g = (seed: 0) => grid(count_x: 2, count_y: 1) |> @{ @opacity = random(seed: 3) };
+#   h = (seed: 0) => grid(count_x: 3, count_y: 1);
+#   g(seed: 5) |> merge(ident, h(seed: 2));
+# expect-rack-note REF TEXT|-: the note beside the unit REF in the rack (-: none). A unit inside a group opened with ▸
+# is named by its type in the body (set_attr).
+size 1100 980
+wait 300
+point 120 13
+click
+wait 200
+expect-rack layers g merge(ident | h)
+# h's Seed changes nothing drawn (nothing reads its copies' ids); g's does (a random inside)
+expect-rack-note h This Seed has no effect
+expect-rack-note g -
+# g opened: its random unit takes the call's Seed
+point rack g open
+click
+wait 200
+expect-rack-note set_attr + call's Seed 5
+# the call's Seed back to its default (the body closed first: its units' hits take the body's ids), then opened again:
+# no note
+point rack g open
+click
+wait 200
+point rack g value seed
+click
+wait 200
+edit 0
+wait 300
+expect-code-lacks seed: 5
+point rack g open
+click
+wait 200
+expect-rack-note set_attr -
+end

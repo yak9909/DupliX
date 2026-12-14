@@ -1,0 +1,40 @@
+DupliX graph 12
+revision 0
+nextid 6
+group g 0
+gparam seed int 1 0 0
+gparam geometry geometry 0 0 -
+nextid 3
+node 1 grid -220 0
+in 1 count_x const 2
+in 1 count_y const 1
+in 1 spacing_x const 100.0
+in 1 spacing_y const 100.0
+node 2 set_attr 0 0
+in 2 geometry link 1 0
+in 2 selection const true
+text 2 "@opacity = random(seed: 3)"
+gresult 2
+end
+group h 0
+gparam seed int 1 0 0
+gparam geometry geometry 0 0 -
+nextid 2
+node 1 grid 0 0
+in 1 count_x const 3
+in 1 count_y const 1
+in 1 spacing_x const 100.0
+in 1 spacing_y const 100.0
+gresult 1
+end
+node 1 g -440 0
+in 1 seed const 5
+node 2 merge -220 0 form=fan
+in 2 geometry link 1 0
+node 3 ident -440 280 owner=2 lane=0
+node 4 h -440 350 owner=2 lane=1
+in 4 seed const 2
+node 5 output 0 0
+in 5 geometry link 2 0
+result 2 0 3
+result 2 1 4
