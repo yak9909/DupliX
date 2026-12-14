@@ -1,0 +1,32 @@
+# run_dx2_graph.ps1, comp D (seed 3: the default grid and a circle of 7 not wired, dx2_graph_script.txt): the editor in
+# AE driven as a hand would (dx2_editor_win.cpp's test script, DUPLIX2_EDITOR_TEST_SEED=3). Tab opens the circle (a
+# built-in group: read only), Esc goes back; the circle's output wired into the Output; its Count refuses a formula
+# with an unknown name, then takes 9.
+wait 2500
+fit
+wait 300
+point circle title
+click
+key tab
+wait 300
+key esc
+wait 300
+point circle out 0
+down
+point output in geometry
+up
+wait 500
+expect-link output geometry from circle
+point circle value count
+click
+wait 300
+edit nope * 2
+wait 500
+expect-status 知らない名前: nope
+point circle value count
+click
+wait 300
+edit 9
+wait 500
+expect-const circle count 9
+end

@@ -452,10 +452,12 @@ ed::Session* Open(PF_InData* in_data)
     Log("editor: opened on instance %llu (effect %llu, revision %u, window %p)", (unsigned long long)inst,
         (unsigned long long)target.origin, (unsigned)s->graph.revision, (void*)s->wnd);
     if (!s->wnd) s->closing = true;
-    // tests: DUPLIX2_EDITOR_TEST=<file> drives the editor as a user would, once (dx2_editor_win.cpp's test script)
+    // tests: DUPLIX2_EDITOR_TEST=<file> drives the editor as a user would, once (dx2_editor_win.cpp's test script);
+    // with DUPLIX2_EDITOR_TEST_SEED=<n> only after the test script of seed n (MaybeRunTestScript)
     static bool tested = false;
     char test[MAX_PATH] = {0};
-    if (s->wnd && !tested && GetEnvironmentVariableA("DUPLIX2_EDITOR_TEST", test, sizeof(test))) {
+    if (s->wnd && !tested && GetEnvironmentVariableA("DUPLIX2_EDITOR_TEST_SEED", nullptr, 0) == 0 &&
+        GetEnvironmentVariableA("DUPLIX2_EDITOR_TEST", test, sizeof(test))) {
         tested = true;
         ed::StartTestScript(test, false);
     }
@@ -694,6 +696,12 @@ void MaybeRunTestScript(PF_InData* in_data, int changed, int seed)
     std::lock_guard<std::mutex> lk(g_mu);
     if (!g_queue.empty()) g_queue.back().notBefore = std::chrono::steady_clock::now() + std::chrono::milliseconds(1500);
     Log("test script: queued (revision %u, %zu macro(s))", (unsigned)s->graph.revision, macros.size());
+    // DUPLIX2_EDITOR_TEST_SEED=<n> (tests/ae/run_dx2_graph.ps1): this seed's editor is then driven as a hand would,
+    // by the editor test script DUPLIX2_EDITOR_TEST
+    char testSeed[16] = {0}, test[MAX_PATH] = {0};
+    if (s->wnd && GetEnvironmentVariableA("DUPLIX2_EDITOR_TEST_SEED", testSeed, sizeof(testSeed)) && std::atoi(testSeed) == seed &&
+        GetEnvironmentVariableA("DUPLIX2_EDITOR_TEST", test, sizeof(test)))
+        ed::StartTestScript(test, false);
     // DUPLIX2_TEST_SCRIPT_CLOSE=1 (tests/ae/run_dx2_vs_v1_perf.ps1): the editor closes now (the queued write has its own target)
     char close[8] = {0};
     if (GetEnvironmentVariableA("DUPLIX2_TEST_SCRIPT_CLOSE", close, sizeof(close)) && close[0] == '1' && s->wnd)

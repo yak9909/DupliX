@@ -4,6 +4,7 @@
    dxg6_test.exe eval gives for the same graph and macro values (the macros' keys are linear).
 2. Pixels of the saved frames: the copies are where the graph puts them, turned and faded as it says.
 Usage: check_dx2_graph.py <dir>"""
+import re
 import subprocess
 import sys
 import tempfile
@@ -99,13 +100,13 @@ def main() -> int:
         got = b.get((20, 20, 0.0)) or []
         check("C Macro 1 = 80 in the render (Expose to a hidden row)", any(g == want for g in got),
               f"({want[0]}; {len(got)} blocks)")
-        # D: the mouse wired the circle into the Output and typed 9 into its Count; then the Code view refused
-        # "x = nope" and applied a circle of 6 (radius 80, Set Scale 0.5)
-        mouse = graph_of(script_for(3) + "wire circle1 out\nset circle1 count 9\n"
-                         "code\nc = circle(count: 6, radius: 80)\ns = c |> set_scale(scale: 0.5)\noutput(s)\nend\n", tmp)
-        want = expected(mouse, 0, {})
+        # D: the editor test script wired the circle into the Output and typed 9 into its Count (dx2_graph_editor.txt);
+        # then the Code view refused "x = nope" and applied a circle of 6 (radius 80, scale 0.5)
+        # (D is rendered only at the end: the circle of 9 the test script typed is checked by that script itself)
         got = b.get((25, 25, 0.0)) or []
-        check("D wired and typed with the mouse, then code applied (a circle of 6)", any(g == want for g in got),
+        mouse = graph_of("code\ncircle(count: 6, radius: 80) |> @{ @scale = @scale * 0.5 };\nend\n", tmp)
+        want = expected(mouse, 0, {})
+        check("D then code applied (a circle of 6)", any(g == want for g in got),
               f"({want[0]}; got {[g[0] for g in got]})")
         # E: the Overview's Circle button: the circle graph with its macros (Int Macro 1 = 12, Macro 2 = 300, Macro 3 = 100)
         preset = graph_of("preset Circle\n", tmp)
@@ -178,13 +179,18 @@ def main() -> int:
     # the editor (plugin.log): opened on B, reloaded after AE's undo, closed when B's effect went away
     log = (d / "plugin.log").read_text(encoding="utf-8", errors="replace") if (d / "plugin.log").exists() else ""
     check("editor opened", "dx2: editor: opened on instance" in log)
-    check("code view refused code that does not read", "dx2: editor: code refused: line 1 col 5: unknown name 'nope'" in log)
+    check("the editor test script passed in AE (comp D)", "EDITOR TEST PASS" in log)
+    check("code view refused code that does not read",
+          re.search(r"dx2: editor: code refused: line 1 col \d+: 知らない名前: nope", log) is not None)
     check("code view applied code", "dx2: write (apply code)" in log)
-    check("the wheel zooms the node view (3 notches)", "dx2: editor: zoom 1.331" in log)
-    check("a wire let go near a socket snaps to it", "dx2: write (wire)" in log)
-    check("a value's field refuses a formula with names", "dx2: editor: refused: a formula goes in an Expression node" in log)
-    check("Tab opens a built-in group (read only)", "dx2: editor: open circle1 (read only)" in log)
-    check("Tab goes back", "dx2: editor: back to the graph" in log)
+    zooms = [float(z) for z in re.findall(r"dx2: editor: zoom ([\d.]+)", log)]
+    check("the wheel zooms the node view (3 notches of x1.1)",
+          len(zooms) >= 3 and all(abs(zooms[i + 1] / zooms[i] - 1.1) < 0.01 for i in range(len(zooms) - 3, len(zooms) - 1)),
+          str(zooms[-3:]))
+    check("a wire let go on a socket connects", "dx2: write (wire)" in log)
+    check("a value's field refuses a formula with an unknown name", "dx2: editor: refused: 知らない名前: nope" in log)
+    check("Tab opens a built-in group (read only)", re.search(r"dx2: editor: open circle \d+ \(read only\)", log) is not None)
+    check("Esc goes back", "dx2: editor: back to the graph" in log)
     check("editor reloaded after the undo", "dx2: editor: the graph changed outside the editor" in log)
     check("editor closed with its instance", "dx2: editor: session closed" in log and ", gone)" in log)
     print("DX2 GRAPH PASS" if ok else "DX2 GRAPH FAIL")
