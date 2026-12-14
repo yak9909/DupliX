@@ -308,6 +308,53 @@ std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode, Graph* b
     return units;
 }
 
+namespace {
+
+// does the text call random(…) or weighted_random(…) (a name followed by "(")?
+bool CallsRandom(const std::string& t)
+{
+    auto ident = [](char c) { return std::isalnum((unsigned char)c) || c == '_'; };
+    for (size_t i = 0; i < t.size();) {
+        if (!ident(t[i]) || (i && ident(t[i - 1]))) {
+            i++;
+            continue;
+        }
+        size_t e = i;
+        while (e < t.size() && ident(t[e])) e++;
+        const std::string name = t.substr(i, e - i);
+        size_t p = e;
+        while (p < t.size() && std::isspace((unsigned char)t[p])) p++;
+        if ((name == "random" || name == "weighted_random") && p < t.size() && t[p] == '(') return true;
+        i = e;
+    }
+    return false;
+}
+
+bool HasSeed(const Graph& g, const Node& n)
+{
+    const NodeDef* d = DefFor(g, n.type);
+    return d && d->group && d->Input("seed") >= 0;
+}
+
+}  // namespace
+
+std::vector<uint32_t> GroupSeedReaders(const Graph& g, uint32_t groupNode)
+{
+    const Node* call = g.Find(groupNode);
+    if (!call || !HasSeed(g, *call)) return {};
+    Graph body;
+    bool readOnly = false;
+    if (!OpenGroup(g, groupNode, &body, &readOnly)) return {};
+    std::vector<uint32_t> out;
+    for (const Node& n : body.nodes) {
+        bool reads = n.type == "random" || n.type == "weighted_random" || CallsRandom(n.text);
+        for (const InputSlot& in : n.inputs) reads = reads || CallsRandom(in.expr);
+        if (!reads && HasSeed(body, n)) reads = !GroupSeedReaders(body, n.id).empty();
+        if (reads) out.push_back(n.id);
+    }
+    return out;
+}
+
 std::string RackStepCode(const Graph& g, uint32_t node) { return UnitCode(g, node); }
 
 std::string RackLevelLabel(const Graph& g, uint32_t mapNode)

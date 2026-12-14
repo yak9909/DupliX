@@ -44,6 +44,12 @@ std::string RackStepCode(const Graph& g, uint32_t node);
 // The unit that made the level a Map works on (its level counted from the outside; none: the outermost): "Circle".
 // "" when no placement upstream makes it (a Merge or a Flatten on the way, or past the top).
 std::string RackLevelLabel(const Graph& g, uint32_t mapNode);
+// 08 "Seed": the nodes of a group call's body (ids as RackGroupBody's body gives them) that its Seed changes: Random and
+// Weighted Random nodes, nodes whose formulas or text call random(…) / weighted_random(…), and calls of groups with a
+// Seed that reach one themselves; containers' insides too. Empty: the Seed reaches nothing (or the node is not a call of
+// a group with a Seed). A placement's copy ids also take the Seed but are not counted (08: it "works" when a random
+// value changes). Plan G3b1.
+std::vector<uint32_t> GroupSeedReaders(const Graph& g, uint32_t groupNode);
 
 // ---- Layers (08 "Layers"; plan F4b): the candidates at a chain's head ----
 struct LayersRow {

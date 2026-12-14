@@ -290,3 +290,52 @@ TEST(rack_layers_row_from_source_group)
     CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement}));
     if (!u.empty()) CHECK(u[0].node == TypeId(g, "merge"));
 }
+
+// ---- plan G3b1 Task 4: where a group call's Seed reaches (08 "Seed") ----
+namespace {
+uint32_t CallOf(const Graph& g, const std::string& type)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == type) return n.id;
+    return 0;
+}
+// the types of the body's nodes the call's Seed reaches
+std::vector<std::string> ReaderTypes(const Graph& g, uint32_t call)
+{
+    Graph body;
+    RackGroupBody(g, call, &body);
+    std::vector<std::string> out;
+    for (uint32_t id : GroupSeedReaders(g, call))
+        if (const Node* n = body.Find(id)) out.push_back(n->type);
+    return out;
+}
+}  // namespace
+
+TEST(group_seed_readers_random_node)
+{
+    const Graph g = Read("g = (seed: 0) => grid() |> @{ @opacity = random(seed: 3) * 100 };\ng(seed: 5);");
+    CHECK((ReaderTypes(g, CallOf(g, "g")) == std::vector<std::string>{"set_attr"}));
+}
+
+TEST(group_seed_readers_nested)
+{
+    const Graph g = Read("inner = (seed: 0) => grid() |> @{ @opacity = random() * 100 };\n"
+                         "outer = (seed: 0) => inner() |> move(position: vec(10, 0, 0));\nouter(seed: 2);");
+    CHECK((ReaderTypes(g, CallOf(g, "outer")) == std::vector<std::string>{"inner"}));
+}
+
+TEST(group_seed_readers_none)
+{
+    const Graph g = Read("g = (seed: 0) => grid() |> move(position: vec(10, 0, 0));\ng(seed: 5);");
+    CHECK(GroupSeedReaders(g, CallOf(g, "g")).empty());
+    // a group without a Seed, and a node that is not a call: nothing
+    const Graph h = Read("h = () => grid() |> @{ @opacity = random() * 100 };\nh();");
+    CHECK(GroupSeedReaders(h, CallOf(h, "h")).empty());
+    CHECK(GroupSeedReaders(h, h.OutputNode()->id).empty());
+}
+
+TEST(group_seed_readers_in_map)
+{
+    const Graph g = Read("g = (seed: 0) => grid() |> map(@{ @opacity = random() * 100 });\ng(seed: 5);");
+    CHECK((ReaderTypes(g, CallOf(g, "g")) == std::vector<std::string>{"set_attr"}));
+}
