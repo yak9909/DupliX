@@ -1081,3 +1081,74 @@ TEST(final_expr_macro_stays_in_its_lane)
     const InputSlot* m3 = g.Find(e)->In("m3");
     CHECK(m3 && m3->link.from && m3->link.from != other);
 }
+
+// ---- plan G2a Task 1: a lane's result set in an opened container; pasting into a container ----
+
+namespace {
+// grid() |> merge(ident, circle(count: 3)) with a Points node added to lane 1, wired from the circle
+Graph MergeWithPoints(uint32_t* merge, uint32_t* points)
+{
+    Graph g = Read("grid() |> merge(ident, circle(count: 3));");
+    *merge = FindType(g, "merge");
+    *points = AddNodeAt(g, "points", 0, 0, *merge, 1);
+    std::string why;
+    CHECK(Connect(g, FindType(g, "circle"), 0, *points, "geometry", &why));
+    return g;
+}
+}  // namespace
+
+TEST(set_lane_result_sets)
+{
+    uint32_t merge = 0, points = 0;
+    Graph g = MergeWithPoints(&merge, &points);
+    std::string why;
+    CHECK(SetLaneResult(g, merge, 1, points, &why));
+    CHECK(g.Find(merge)->results.size() == 2 && g.Find(merge)->results[1] == points);
+    const std::string code = GraphToCode(g);
+    CHECK(code.find("circle(count: 3) |> points(") != std::string::npos);
+    CHECK(GraphToCode(Read(code)) == code);
+}
+
+TEST(set_lane_result_refuses_other_lane)
+{
+    uint32_t merge = 0, points = 0;
+    Graph g = MergeWithPoints(&merge, &points);
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!SetLaneResult(g, merge, 1, FindType(g, "ident"), &why) && !why.empty());
+    CHECK(!SetLaneResult(g, merge, 0, points, &why));
+    CHECK(!SetLaneResult(g, merge, 1, FindType(g, "grid"), &why));
+    CHECK(!SetLaneResult(g, merge, 2, points, &why));
+    CHECK(!SetLaneResult(g, FindType(g, "grid"), 0, points, &why));
+    CHECK(Serialize(g) == before);
+}
+
+TEST(set_lane_result_refuses_value_node)
+{
+    Graph g = Read("grid() |> map(rotate());");
+    const uint32_t map = FindType(g, "map");
+    const uint32_t math = AddNodeAt(g, "math", 0, 0, map, 0);
+    const std::string before = Serialize(g);
+    std::string why;
+    CHECK(!SetLaneResult(g, map, 0, math, &why) && !why.empty());
+    CHECK(Serialize(g) == before);
+}
+
+TEST(paste_nodes_into_container)
+{
+    Graph g = Read("grid() |> map(rotate());");
+    const uint32_t map = FindType(g, "map");
+    int body = 0;
+    for (const Node& n : g.nodes) body += n.owner == 0;
+    const std::string text = CopyNodes(g, {FindType(g, "grid")});
+    std::string why;
+    const auto ids = PasteNodes(g, text, 0, 0, &why, map, 0);
+    CHECK(ids.size() == 1);
+    const Node* pasted = ids.empty() ? nullptr : g.Find(ids[0]);
+    CHECK(pasted && pasted->owner == map && pasted->lane == 0);
+    int after = 0;
+    for (const Node& n : g.nodes) after += n.owner == 0;
+    CHECK(after == body);
+    // not a container: refused
+    CHECK(PasteNodes(g, text, 0, 0, &why, FindType(g, "rotate"), 0).empty() && !why.empty());
+}

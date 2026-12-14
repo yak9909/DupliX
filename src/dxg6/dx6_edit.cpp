@@ -1285,9 +1285,42 @@ std::string CopyNodes(const Graph& g, const std::vector<uint32_t>& ids)
     return Serialize(clip);
 }
 
-std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, double cy, std::string* why)
+namespace {
+bool IsContainerType(const std::string& t) { return t == "map" || t == "iterate" || t == "merge"; }
+bool Refuse(std::string* why, const char* text)
+{
+    if (why) *why = text;
+    return false;
+}
+}  // namespace
+
+bool SetLaneResult(Graph& g, uint32_t container, int lane, uint32_t node, std::string* why)
 {
     if (why) why->clear();
+    Node* c = g.Find(container);
+    if (!c || !IsContainerType(c->type)) return Refuse(why, "not a Map, an Iterate or a Merge");
+    if (lane < 0 || lane >= (int)c->results.size()) return Refuse(why, "no such lane");
+    const Node* n = g.Find(node);
+    if (!n || n->owner != container || n->lane != lane) return Refuse(why, "the result of a lane is a node in that lane");
+    const auto outputs = OutputsOf(g, *n);
+    if (outputs.empty() || OutputType(g, *n, 0) != Type::Geometry) return Refuse(why, "the result of a lane is geometry");
+    c->results[(size_t)lane] = node;
+    return true;
+}
+
+std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, double cy, std::string* why, uint32_t owner,
+                                 int lane)
+{
+    if (why) why->clear();
+    if (owner) {
+        const Node* c = g.Find(owner);
+        if (!c || !IsContainerType(c->type) || lane < 0 || lane >= (int)c->results.size()) {
+            if (why) *why = "nodes are pasted into a Map, an Iterate or a Merge lane";
+            return {};
+        }
+    } else {
+        lane = 0;
+    }
     Graph clip;
     if (text.empty() || !Parse(text, &clip, why)) return {};
     clip.nodes.erase(std::remove_if(clip.nodes.begin(), clip.nodes.end(), [](const Node& n) { return !CanCopyNode(n); }),
@@ -1331,7 +1364,7 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         n.id = remap(n.id);
         if (!n.owner) n.x += dx, n.y += dy;
         n.owner = remap(n.owner);
-        if (!n.owner) n.lane = 0;
+        if (!n.owner) n.owner = owner, n.lane = lane;  // the pasted top nodes go where they are pasted
         for (uint32_t& r : n.results) r = remap(r);
         for (InputSlot& in : n.inputs)
             for (Link* l : {&in.link, &in.part[0], &in.part[1], &in.part[2]}) {
