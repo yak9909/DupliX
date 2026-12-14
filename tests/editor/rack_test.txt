@@ -1,228 +1,62 @@
-# DupliX 2 Editor: the rack view (Rack design 2, 3, 4.5), as a user's hand does it (tests/editor/run_editor.ps1 -Script ...).
-# The default preset: g (grid, I1 Count, M2 Spacing) -> s (Set Scale, scale = m3 / 100) -> out.
-size 960 600
+# Plan G2b: the editor's rack (design 08). Run with -Graph tests/editor/rack_graph.txt:
+# grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2) |> map(rotate() |> points(2)) |> merge(ident, circle(count: 3)) |> scale();
+size 1100 980
 wait 300
-# Dragging Grid Count X in Nodes preserves I1 and its wire.
-mark
-point g value count_x
-down
-move -30 0 3
-wait 100
-expect-macro-value I 1 5
-up
-wait 200
-expect-macro-value I 1 5
-expect-link g count_x I1 Count | 5
-expect-saves 0
-
-# the Rack tab
 point 120 13
 click
 wait 200
-expect-chains *Grid of This Layer
-expect-units 0 layers grid set_scale
 
-# Dragging Grid Count X in the rack preserves I1 and its wire.
+# ---- Task 1: one rack, nested chains, the value fields ----
+expect-rack layers grid map(rotate points) merge(ident | circle) scale
+expect-value-boxes-aligned
+expect-row-shade 1 off
+expect-row-shade 2 on
+expect-rack-message
+
+# a field holding a macro is not dragged (08 "値のドラッグ")
 mark
-point rack part 1 value count_x
+point rack grid value count_x
 down
 move 30 0 3
-wait 100
-expect-macro-value I 1 5
 up
 wait 200
-expect-macro-value I 1 5
-expect-link g count_x I1 Count | 5
-point rack part 1 value count_x
-down
-move -30 0 3
-wait 100
-expect-macro-value I 1 5
-up
-wait 200
-expect-macro-value I 1 5
-expect-link g count_x I1 Count | 5
 expect-saves 0
 
-# a grid's field: M2 Spacing X typed over with 150 (the macro's wire comes off)
-point rack part 1 value spacing_x
+# a constant typed over a macro's field, then dragged right by 30 px (one undo step)
+point rack grid value spacing_x
 click
 wait 150
 edit 150
 wait 200
-expect-const g spacing_x 150.0
 expect-code-has spacing_x: 150, spacing_y: m2
-# a constant dragged right by 30 px: +30 (written while dragged, one undo step)
-point rack part 1 value spacing_x
+point rack grid value spacing_x
 down
 move 30 0 3
-wait 100
 up
 wait 200
-expect-const g spacing_x 180.0
-# Ctrl: 0.1 a pixel
-point rack part 1 value spacing_x
-hold ctrl
-down
-move 30 0 3
-wait 100
-up
-release ctrl
-wait 200
-expect-const g spacing_x 183.0
+expect-code-has spacing_x: 180, spacing_y: m2
 
-# a vector's row, right-clicked: the menu acts on the row (Rack design 6.6). Count Y: Disconnect Macro keeps 5
-point rack part 1 value count_y
-rclick
+# a vector's row typed with a macro's name: the field's formula
+point rack scale value scale.x
+click
+wait 150
+edit Spacing / 2
 wait 200
-menu-click Disconnect Macro
-wait 200
-expect-const g count_y 5
-expect-link g count_x I1 Count | 5
-# Spacing X: Reset (the default), its wire and the other rows as they were
-point rack part 1 value spacing_x
+expect-code-has scale(scale: vec(m2 / 2, 100, 100))
+
+# a value's right click: Reset
+point rack circle value count
 rclick
 wait 200
 menu-click Reset
 wait 200
-expect-const g spacing_x 100.0
-expect-link g spacing_y M2 Spacing | 100.0
-# a formula of macros typed into a field: an Expression (Spacing Y: M2 * 2)
-point rack part 1 value spacing_y
-click
-wait 150
-edit Spacing * 2
-wait 200
-expect-code-has m2 * 2
-# a macro dragged from the Macros panel onto Spacing X
-point macro M 3
-down
-point rack part 1 value spacing_x
-wait 100
-up
-wait 200
-expect-link g spacing_x M3 Scale | 100.0
+expect-code-lacks circle(count: 3)
 
-# Orbit is a separate unit. Type a rotation, then drag it (Shift: 10 per pixel).
-size 960 920
-point rack part 1 add
-click
-wait 200
-menu-hover Change
-wait 450
-menu-click Orbit
-wait 200
-expect-units 0 layers grid orbit set_scale
-point rack part 2 value rotation.z
+# the Map's level, typed
+point rack map level
 click
 wait 150
-edit 45
+edit leaves
 wait 200
-expect-value s_orbit rotation.z 45
-point rack part 2 value rotation.z
-hold shift
-down
-move 5 0 5
-wait 100
-up
-release shift
-wait 200
-expect-value s_orbit rotation.z 95
-rack-select 0 2
-key x
-wait 150
-
-# A Rotate added under Grid: edit the rotation and its Pivot choice.
-point rack part 1 add
-click
-wait 200
-menu-hover Change
-wait 450
-menu-click Rotate
-wait 200
-expect-units 0 layers grid rotate set_scale
-point rack part 2 value rotation.z
-click
-wait 150
-edit 30
-wait 200
-expect-code-has rotate(rotation: vec(0, 0, 30)
-point rack part 2 value pivot
-click
-wait 200
-menu-click Origin
-wait 150
-expect-code-has pivot: 1
-point rack part 2 title
-rclick
-wait 200
-menu-click Move Down
-wait 200
-expect-units 0 layers grid set_scale rotate
-point rack part 3 title
-rclick
-wait 200
-menu-click Move Up
-wait 200
-expect-units 0 layers grid rotate set_scale
-point rack part 2 title
-rclick
-wait 200
-menu-click Remove
-wait 200
-expect-units 0 layers grid set_scale
-
-# A second chain appears under Copies. Its Merge's own rack starts empty.
-point rack newchain
-click
-wait 250
-expect-chains Grid of This Layer | *Grid of This Layer
-expect-units 1 layers grid
-point rack merge
-click
-wait 200
-expect-units merge
-point rack addend
-click
-wait 200
-menu-hover Change
-wait 450
-menu-click Fade
-wait 250
-expect-units merge fade
-
-# Rename a chain and add Align Outward.
-point rack chain 0
-rclick
-wait 200
-menu-click Rename
-wait 150
-edit Stars
-wait 200
-point rack chain 0
-click
-wait 200
-expect-chains *Stars | Grid of This Layer
-point rack part 1 add
-click
-wait 200
-menu-hover Change
-wait 450
-menu-click Align Outward
-wait 200
-expect-units 0 layers grid align_outward set_scale
-expect-title s_align_outward Align Outward
-expect-summary 0 2 All
-
-# Nodes also offers Align Outward in its Add menu.
-point 44 12
-click
-point 625 650
-hold shift
-key a
-release shift
-type align outward
-menu-click Align Outward
-click
-expect-title last Align Outward
+expect-code-has map(level: leaves
 end

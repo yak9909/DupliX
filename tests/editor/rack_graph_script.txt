@@ -1,0 +1,6 @@
+# tests/editor/rack_graph.txt (dxg6_test.exe script): the rack's test graph (plan G2b): a Map's chain, a Merge's lanes
+clear
+code
+grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2) |> map(rotate() |> points(2)) |> merge(ident, circle(count: 3)) |> scale();
+end
+name m2 Spacing

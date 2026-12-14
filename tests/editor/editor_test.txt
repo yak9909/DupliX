@@ -360,11 +360,14 @@ expect-code-has b = 4
 point 120 13
 click
 wait 150
+mark
 point 1 title
 dbl
 up
 wait 150
-expect-no-edit-box
+key esc
+wait 150
+expect-saves 0
 point 44 13
 click
 wait 150end

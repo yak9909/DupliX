@@ -2,7 +2,7 @@
 # It runs on the hidden desktop (spike/tools/ae_bg.ps1: nothing shows on the user's screen); the script's checks read
 # the editor's own state and write to the log.
 #   pwsh tests/editor/run_editor.ps1 [-Script tests/editor/editor_test.txt] [-Graph FILE] [-TimeoutSec 120]
-#   pwsh tests/editor/run_editor.ps1 -All    every script below with its graph (the rack's scripts: plan G2)
+#   pwsh tests/editor/run_editor.ps1 -All    every script below with its graph
 param([string]$Script = (Join-Path $PSScriptRoot "editor_test.txt"), [string]$Graph = "", [int]$TimeoutSec = 120, [switch]$All)
 $ErrorActionPreference = "Stop"
 if ($All) {
@@ -10,7 +10,7 @@ if ($All) {
         "editor_test.txt" = ""; "keys_test.txt" = ""; "nodeops_test.txt" = "nodeops_graph.txt";
         "nodeops_reroute_test.txt" = "nodeops_reroute_graph.txt"; "link_search_test.txt" = "";
         "nodeops_each_test.txt" = "nodeops_each_graph.txt"; "vec_test.txt" = "vec_graph.txt"; "shot_test.txt" = "";
-        "old_format_test.txt" = "old_format_graph.txt"; "container_test.txt" = "container_graph.txt"
+        "old_format_test.txt" = "old_format_graph.txt"; "container_test.txt" = "container_graph.txt"; "rack_test.txt" = "rack_graph.txt"
     }
     $failed = @()
     foreach ($s in $runs.Keys) {

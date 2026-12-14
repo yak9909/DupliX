@@ -1,0 +1,37 @@
+DupliX graph 12
+revision 0
+nextid 10
+macro 2 0 100 Spacing
+node 1 grid -880 0
+in 1 count_x expr "i1"
+in 1 count_y expr "i1"
+in 1 spacing_x expr "m2"
+in 1 spacing_y expr "m2"
+node 2 map -660 0
+in 2 geometry link 1 0
+in 2 order const 0.0
+in 2 selection const true
+node 3 rotate -1100 1120 owner=2 lane=0
+in 3 rotation const vec(0, 0, 0)
+in 3 local const false
+in 3 selection const true
+node 4 points -880 840 owner=2 lane=0
+in 4 count const 2
+in 4 geometry link 3 0
+node 5 merge -440 0 form=fan
+in 5 geometry link 2 0
+node 6 ident -660 280 owner=5 lane=0
+node 7 circle -660 350 owner=5 lane=1
+in 7 count const 3
+in 7 radius const 300.0
+in 7 sweep const 360.0
+node 8 scale -220 0
+in 8 geometry link 5 0
+in 8 scale const vec(100, 100, 100)
+in 8 local const false
+in 8 selection const true
+node 9 output 0 0
+in 9 geometry link 8 0
+result 2 0 4
+result 5 0 6
+result 5 1 7
