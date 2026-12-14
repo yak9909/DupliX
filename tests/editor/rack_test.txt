@@ -59,4 +59,122 @@ wait 150
 edit leaves
 wait 200
 expect-code-has map(level: leaves
+
+# ---- Task 2: the units' operations ----
+# a lane's only unit cannot go (Review Focus 3)
+mark
+rack-select circle
+key x
+wait 150
+expect-saves 0
+expect-rack layers grid map(rotate points) merge(ident | circle) scale
+# a unit inside the Map goes with X; then the Map's last one cannot
+rack-select rotate
+key x
+wait 150
+expect-rack layers grid map(points) merge(ident | circle) scale
+mark
+rack-select points
+key x
+wait 150
+expect-saves 0
+# undo with a unit selected that comes back (Review Focus 1)
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-rack layers grid map(rotate points) merge(ident | circle) scale
+
+# "+" on Circle's header: a Move below it, in lane 2
+point rack circle add
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Move
+wait 200
+expect-rack layers grid map(rotate points) merge(ident | circle move) scale
+
+# drags: out of the lane to the body's end; above the Layers (no line, Review Focus 2); a lane's only unit out
+rack-scroll 250
+rack-drag move to end body
+wait 150
+expect-rack layers grid map(rotate points) merge(ident | circle) scale move
+mark
+rack-drag circle to end body
+wait 150
+rack-scroll 0
+rack-drag grid to layers
+wait 150
+expect-saves 0
+expect-rack layers grid map(rotate points) merge(ident | circle) scale move
+# into the Map's chain, before Points
+rack-scroll 250
+rack-drag move to points
+wait 150
+expect-rack layers grid map(rotate move points) merge(ident | circle) scale
+
+# the header's right click: Move Down, Move Up
+point rack move title
+rclick
+wait 200
+menu-click Move Down
+wait 200
+expect-rack layers grid map(rotate points move) merge(ident | circle) scale
+point rack move title
+rclick
+wait 200
+menu-click Move Up
+wait 200
+expect-rack layers grid map(rotate move points) merge(ident | circle) scale
+
+# Group up to here, undone
+rack-scroll 0
+point rack grid title
+rclick
+wait 200
+menu-click Group up to here
+wait 200
+expect-code-has group1
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-code-lacks group1
+
+# Show in Nodes on a unit inside the Map: the Map's view, the node picked (Review Focus 4)
+point rack rotate title
+rclick
+wait 200
+menu-click Show in Nodes
+wait 300
+expect-view map
+expect-drawn rotate yes
+point 120 13
+click
+wait 200
+
+# lanes: + Lane, Duplicate Lane, the X of a third lane
+point rack merge addlane
+click
+wait 200
+expect-rack layers grid map(rotate move points) merge(ident | circle | ident) scale
+point rack merge lane 2
+rclick
+wait 200
+menu-click Duplicate Lane
+wait 200
+expect-rack layers grid map(rotate move points) merge(ident | circle | circle | ident) scale
+rack-scroll 300
+point rack merge removelane 4
+click
+wait 200
+expect-rack layers grid map(rotate move points) merge(ident | circle | circle) scale
+
+# a built-in group opened with ▸ shows its body, read only; the value column stays one column
+rack-scroll 0
+point rack grid open
+click
+wait 200
+expect-value-boxes-aligned
 end
