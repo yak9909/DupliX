@@ -102,6 +102,10 @@ const std::string& BuildId()
                      fa.nFileSizeLow);
             s += b;
         }
+        // tests: DUPLIX_CACHE_SALT (as DupliX's): a new salt makes AE render again instead of reading its disk cache,
+        // so a test run twice on one build sees its draws (run_dx2_occ.ps1, 12/14)
+        char salt[64] = {0};
+        if (GetEnvironmentVariableA("DUPLIX_CACHE_SALT", salt, sizeof(salt))) s += std::string(" salt ") + salt;
         return s;
     }();
     return id;

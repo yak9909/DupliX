@@ -20,9 +20,10 @@ Copy-Item (Join-Path $PSScriptRoot "dx2_occ.jsx") $jsx -Force
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX_OCC_TRACE = "1"
+$env:DUPLIX_CACHE_SALT = [guid]::NewGuid().ToString()  # each run draws (AE's disk cache keeps the last run's frames)
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_fast_match_script.txt"
 $ae = Start-AeHidden -Exe $exe -Arguments ""
-Remove-Item env:DUPLIX_LOG, env:DUPLIX_OCC_TRACE, env:DUPLIX2_TEST_SCRIPT -ErrorAction SilentlyContinue
+Remove-Item env:DUPLIX_LOG, env:DUPLIX_OCC_TRACE, env:DUPLIX_CACHE_SALT, env:DUPLIX2_TEST_SCRIPT -ErrorAction SilentlyContinue
 function Send-Step([string]$step, [int]$wait) {
     Set-Content -Encoding utf8NoBOM (Join-Path $out "step.txt") $step
     Add-Content (Join-Path $out "plugin.log") "== step $step"
