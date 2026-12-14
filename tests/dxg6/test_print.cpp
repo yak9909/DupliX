@@ -359,3 +359,64 @@ TEST(print_keeps_unwired_node_in_lane)
     CHECK(scales == 1 && rotates == 1);
     CHECK(FormatElements(Evaluate(g, TestCtx())) == FormatElements(Evaluate(back, TestCtx())));
 }
+
+// G3b2 final review P1: a math node wired into two inputs is a value statement with its name (the loop that wrote them
+// erased and re-inserted the map entry it stood on)
+TEST(print_math_used_twice_reads_back)
+{
+    Graph g = Read("grid() |> move(position: vec(0, 0, 0));");
+    uint32_t grid = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == "grid") grid = n.id;
+    const uint32_t add = AddNodeAt(g, "math_add", -600, 0);
+    CHECK(SetConst(g, add, "a", 2) && SetConst(g, add, "b", 3));
+    std::string why;
+    CHECK(Connect(g, add, 0, grid, "count_x", &why) && Connect(g, add, 0, grid, "count_y", &why));
+    const std::string code = GraphToCode(g);
+    Graph back;
+    std::vector<Diag> errors;
+    CHECK(CodeToGraph(code, g, &back, &errors, nullptr));
+    if (!errors.empty()) std::printf("%s\n  %s\n", code.c_str(), errors[0].msg.c_str());
+    CHECK(FormatElements(Evaluate(g, TestCtx())) == FormatElements(Evaluate(back, TestCtx())));
+}
+
+// G3b2 final review C1: a container whose output is wired to nothing does not double on each Code / Apply
+TEST(print_unwired_container_stays_one)
+{
+    Graph g = Read("grid() |> map(rotate() |> scale());");
+    const Node* out = g.OutputNode();
+    CHECK(out != nullptr);
+    if (out) g.Find(out->id)->In("geometry")->link = {};
+    for (int pass = 0; pass < 2; pass++) {
+        Graph back;
+        std::vector<Diag> errors;
+        CHECK(CodeToGraph(GraphToCode(g), g, &back, &errors, nullptr));
+        g = back;
+    }
+    int rotates = 0, scales = 0, maps = 0;
+    for (const Node& n : g.nodes) rotates += n.type == "rotate", scales += n.type == "scale", maps += n.type == "map";
+    CHECK(rotates == 1 && scales == 1 && maps == 1);
+}
+
+// G3b2 final review I1: values an unwired lane unit reads come out written too
+TEST(print_unwired_lane_unit_with_value)
+{
+    Graph g = Read("grid() |> map(rotate() |> scale());");
+    uint32_t map = 0, rotate = 0, scale = 0, grid = 0;
+    for (const Node& n : g.nodes) {
+        if (n.type == "map") map = n.id;
+        if (n.type == "rotate") rotate = n.id;
+        if (n.type == "scale") scale = n.id;
+        if (n.type == "grid") grid = n.id;
+    }
+    std::string why;
+    CHECK(SetLaneResult(g, map, 0, rotate, &why));
+    const uint32_t add = AddNodeAt(g, "math_add", -600, 0);
+    CHECK(SetConst(g, add, "a", 2) && SetConst(g, add, "b", 3));
+    CHECK(Connect(g, add, 0, grid, "count_x", &why) && Connect(g, add, 0, scale, "scale", &why));
+    const std::string code = GraphToCode(g);
+    Graph back;
+    std::vector<Diag> errors;
+    CHECK(CodeToGraph(code, g, &back, &errors, nullptr));
+    if (!errors.empty()) std::printf("%s\n  %s\n", code.c_str(), errors[0].msg.c_str());
+}

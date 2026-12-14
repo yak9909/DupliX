@@ -246,7 +246,9 @@ private:
             // an operation used in two places: a value statement
             if (IsMathFamily(n.type) && valueUses_[n.id] >= 2) valueName_[n.id] = Fresh("value_");
         }
-        for (const auto& kv : valueName_) extraValues[kv.second] = kv.second + " = " + ValueBody(kv.first) + ";";
+        // ValueBody takes the entry out and puts it back: walk a copy (G3b2 final review P1)
+        const std::map<uint32_t, std::string> names(valueName_.begin(), valueName_.end());
+        for (const auto& kv : names) extraValues[kv.second] = kv.second + " = " + ValueBody(kv.first) + ";";
     }
 
     std::string ValueBody(uint32_t id)
@@ -434,19 +436,12 @@ std::string GroupText(const UserGroup& u, std::set<std::string>* taken)
 
 }  // namespace
 
-std::string GraphToCode(const Graph& g)
+std::string GraphToCode(const Graph& source)
 {
-    std::set<std::string> taken;
-    for (const UserGroup& u : g.groups) taken.insert(u.name);
-    for (const Node& n : g.nodes)
-        if (n.type == "expr") taken.insert(n.text.substr(0, n.text.find(' ')));
-    Writer w(g, true, &taken);
-
-    // the body
-    std::string body;
+    // what the body draws (from the Output, through wires and lane results)
     std::set<uint32_t> reached;
     std::function<void(uint32_t)> reach = [&](uint32_t id) {
-        const Node* n = w.Find(id);
+        const Node* n = source.Find(id);
         if (!n || !reached.insert(id).second) return;
         for (const InputSlot& s : n->inputs) {
             if (s.link.from) reach(s.link.from);
@@ -455,19 +450,39 @@ std::string GraphToCode(const Graph& g)
         }
         for (uint32_t r : n->results) reach(r);
     };
+    if (const Node* out = source.OutputNode()) reach(out->id);
+    // a unit left unwired inside a container (a lane's former result: G2a M5) is written as unused_<n> and read back in
+    // the drawn body; its chain is cut where it reaches a unit the body draws (that unit is written in its lane, which
+    // the code cannot name from outside), so nothing is written twice. One writer over that copy writes everything.
+    Graph g = source;
+    for (Node& n : g.nodes)
+        if (n.owner && !reached.count(n.id))
+            for (InputSlot& s : n.inputs)
+                if (s.link.from && reached.count(s.link.from))
+                    if (const Node* f = source.Find(s.link.from); f && GivesGeometry(source, *f)) s.link = {};
+
+    std::set<std::string> taken;
+    for (const UserGroup& u : g.groups) taken.insert(u.name);
+    for (const Node& n : g.nodes)
+        if (n.type == "expr") taken.insert(n.text.substr(0, n.text.find(' ')));
+    Writer w(g, true, &taken);
+
+    // the body
+    std::string body;
     if (const Node* out = g.OutputNode()) {
-        reach(out->id);
         const InputSlot* in = out->In("geometry");
         body = Comments(out->label, "") + (in && in->link.from ? w.Chain(in->link.from, true, 0) : std::string("layer")) + ";\n";
     }
-    // units wired to nothing: unused_<n>, the ends ordered by position
+    // units wired to nothing: unused_<n>, the ends ordered by position. A lane's result is wired (Node::results): a
+    // container drawn by nothing is one end with its lanes (G3b2 final review C1)
     std::set<uint32_t> wired;  // the nodes some input is wired from (counted once: final review minor 4)
-    for (const Node& m : g.nodes)
+    for (const Node& m : g.nodes) {
         for (const InputSlot& s : m.inputs)
             if (s.link.from) wired.insert(s.link.from);
+        for (uint32_t r : m.results) wired.insert(r);
+    }
     std::vector<const Node*> ends;
     for (const Node& n : g.nodes) {
-        // one inside a container too (a lane's former result: G2a M5); read back, it sits in the drawn body
         if (n.type == "expr" || n.type == "output" || reached.count(n.id) || !GivesGeometry(g, n)) continue;
         if (!wired.count(n.id)) ends.push_back(&n);
     }
@@ -478,25 +493,12 @@ std::string GraphToCode(const Graph& g)
     });
     std::map<std::string, std::string> groups;
     int unusedCount = 0;
-    // an end inside a container: its chain is cut where it reaches a unit the body draws (that unit is written in its
-    // lane; the code has no way to name it from the drawn body), so nothing is written twice (G2a M5)
-    Graph cut;
-    std::unique_ptr<Writer> inside;
-    for (const Node* e : ends) {
-        if (!e->owner || inside) continue;
-        cut = g;
-        for (Node& n : cut.nodes)
-            if (!reached.count(n.id))
-                for (InputSlot& s : n.inputs)
-                    if (s.link.from && reached.count(s.link.from) && GivesGeometry(g, *g.Find(s.link.from))) s.link = {};
-        inside = std::make_unique<Writer>(cut, true, &taken);
-    }
     for (const Node* e : ends) {
         std::string name;
         do name = "unused_" + std::to_string(++unusedCount);
         while (taken.count(name));
         taken.insert(name);
-        groups[name] = name + " = () => " + (e->owner ? inside->Chain(e->id, true, name.size() + 9) : w.Chain(e->id, true, name.size() + 9)) + ";";
+        groups[name] = name + " = () => " + w.Chain(e->id, true, name.size() + 9) + ";";
     }
     for (const UserGroup& u : g.groups) groups[u.name] = GroupText(u, &taken);
     for (const auto& kv : w.extraGroups) groups[kv.first] = kv.second;
