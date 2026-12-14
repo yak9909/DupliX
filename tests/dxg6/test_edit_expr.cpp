@@ -158,7 +158,8 @@ TEST(expand_name_use)
     CHECK(s.expr.empty() && OpOf(g, s.link.from) && OpOf(g, s.link.from)->op == "mul");
     CHECK(SameDraw(before, Evaluate(g, TestCtx())));
 
-    for (const char* code : {"a = @index * 2;\npoints(3) |> move(position: vec(a, 0, 0));",
+    // read by name in a formula (vec(a, 0, 0) is a component wire since plan G3b1)
+    for (const char* code : {"a = @index * 2;\npoints(3) |> move(position: vec(a * 3, 0, 0));",
                              "a = @index * 2;\npoints(3) |> @{ @x = a * 2 };", "a = 2;\nb = a + 1;\npoints(3) |> scale(scale: b);"}) {
         Graph r = Read(code);
         const std::string rb = Serialize(r);
@@ -286,7 +287,7 @@ TEST(collapse_refuses_inner_source)
 
 TEST(collapse_refuses_statement_read_by_name)
 {
-    Graph g = Read("a = 2;\npoints(3) |> move(position: vec(a, 0, 0)) |> scale(scale: vec(50, 50, 50));");
+    Graph g = Read("a = 2;\npoints(3) |> move(position: vec(a * 3, 0, 0)) |> scale(scale: vec(50, 50, 50));");
     std::string why;
     CHECK(Connect(g, Statement(g, "a"), 0, TypeId(g, "scale"), "scale.x", &why));
     const std::string before = Serialize(g);
@@ -427,7 +428,7 @@ TEST(close_renames_output)
     const InputSlot& s = *g.Find(TypeId(g, "scale"))->In("scale");
     CHECK(s.expr.empty() && s.link.from == e);
 
-    Graph r = Read("a = 2;\npoints(3) |> move(position: vec(a, 0, 0));");
+    Graph r = Read("a = 2;\npoints(3) |> move(position: vec(a * 3, 0, 0));");
     const std::string before = Serialize(r);
     CHECK(OpenExpression(r, Statement(r, "a"), &inside));
     inside.Find(TypeId(inside, "expr_output"))->text = "b";

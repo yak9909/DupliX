@@ -385,7 +385,68 @@ private:
             to->expr.clear();
             return true;
         }
+        if (type == Type::Vector && !def->structural && VecParts(s, id, input, a)) return true;
         to->expr = PrintExpr(a);
+        return true;
+    }
+
+    // 09 "XYZ のアダプター": `vec(a, b, c)` whose components are each a number, a macro or a value statement's name,
+    // one at least not a number: the names become component wires (one Macro node per macro in the input), the numbers
+    // the components' values. Anything else stays the field's formula.
+    bool VecParts(Scope& s, uint32_t id, const std::string& input, const Expr& a)
+    {
+        if (a.kind != Expr::Call || a.text != "vec" || a.args.size() != 3 || !a.named.empty()) return false;
+        enum { Number, Macro, Statement } what[3];
+        double num[3] = {0, 0, 0};
+        bool wired = false;
+        for (int k = 0; k < 3; k++) {
+            const Expr& c = *a.args[k];
+            Value v;
+            if (EvalConst(c, &v) && (v.type == Type::Float || v.type == Type::Int)) {
+                what[k] = Number, num[k] = AsFloat(v);
+                continue;
+            }
+            if (c.kind != Expr::Name) return false;
+            if (s.group)
+                for (const Param& p : s.group->params)
+                    if (p.name == c.text) return false;
+            if (MacroName(c.text)) what[k] = Macro;
+            else if (!s.group && values_.count(c.text) && values_.at(c.text)->value->kind != Expr::Tuple) what[k] = Statement;
+            else return false;
+            wired = true;
+        }
+        if (!wired) return false;
+        const Node* n = s.g->Find(id);
+        const uint32_t owner = n->owner;
+        const int lane = n->lane;
+        std::map<std::string, uint32_t> macros;
+        Link parts[3];
+        for (int k = 0; k < 3; k++) {
+            if (what[k] == Number) continue;
+            const std::string& name = a.args[k]->text;
+            uint32_t from = 0;
+            if (what[k] == Macro) {
+                if (auto it = macros.find(name); it != macros.end()) {
+                    from = it->second;
+                } else {
+                    MacroKind kind;
+                    int m = 0;
+                    MacroName(name, &kind, &m);
+                    from = AddNode(*s.g, MacroDefFor(kind).nodeType, 0, 0, owner, lane);  // as PlaceMacroNodeK
+                    s.g->Find(from)->setting = m + 1;
+                    macros[name] = from;
+                }
+            } else {
+                for (const Node& x : s.g->nodes)
+                    if (x.type == "expr" && !x.owner && x.text.substr(0, x.text.find(' ')) == name) from = x.id;
+            }
+            if (!from) return false;
+            parts[k] = {from, 0, 0};
+        }
+        InputSlot* to = s.g->Find(id)->In(input);
+        to->expr.clear();
+        to->value = Value::V({num[0], num[1], num[2]});
+        for (int k = 0; k < 3; k++) to->part[k] = parts[k];
         return true;
     }
 

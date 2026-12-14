@@ -49,7 +49,9 @@ TEST(read_value_in_lane_and_map)
     if (!map || !rot || !grid || !lyr || !out) return;
     CHECK(rot->owner == map->id && rot->lane == 0);
     CHECK(map->results.size() == 1 && map->results[0] == rot->id);
-    CHECK(rot->In("rotation")->expr == "vec(0, 0, tilt)");
+    // 09: a value's name in vec(…) is a component wire (plan G3b1 Task 2)
+    CHECK(rot->In("rotation")->expr.empty() && rot->In("rotation")->part[2].from &&
+          g.Find(rot->In("rotation")->part[2].from)->type == "expr");
     CHECK(rot->In("geometry")->link.from == 0);  // receives each copy
     CHECK(map->In("geometry")->link.from == grid->id);
     CHECK(grid->In("geometry")->link.from == lyr->id);
@@ -66,7 +68,7 @@ TEST(read_value_in_lane_and_map)
     const Graph h = Read("tilt = @index * 15;\nmerge(grid() |> rotate(rotation: vec(0, 0, tilt)), line());");
     const Node* r2 = First(h, "rotate");
     const Node* m2 = First(h, "merge");
-    CHECK(r2 && m2 && r2->owner == m2->id && r2->lane == 0 && r2->In("rotation")->expr == "vec(0, 0, tilt)");
+    CHECK(r2 && m2 && r2->owner == m2->id && r2->lane == 0 && First(h, "expr") && r2->In("rotation")->part[2].from == First(h, "expr")->id);
 }
 
 TEST(read_value_in_group_body_is_unknown)
@@ -284,4 +286,61 @@ TEST(read_refuses_spec_errors)
     // 02: @parent at the outermost level
     CHECK(Has(ReadError("points(1) |> @{ @x = @parent.x };"), "parent"));
     CHECK(ReadError("points(2) |> grid() |> map(level: 2, @{ @x = @parent.x });") == "");
+}
+
+// ---- plan G3b1 Task 2: a vec(…) argument whose components are constants, macros or value names becomes component
+// wires (09 "XYZ のアダプター": the code) ----
+namespace {
+const InputSlot& PositionOf(const Graph& g, int nth = 0)
+{
+    int seen = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == "move" && seen++ == nth) return *n.In("position");
+    static InputSlot none;
+    return none;
+}
+}  // namespace
+
+TEST(read_vec_parts_macro)
+{
+    const Graph g = Read("grid() |> move(position: vec(m2, m2, 100));");
+    const InputSlot& p = PositionOf(g);
+    CHECK(p.expr.empty());
+    CHECK(p.part[0].from && p.part[0].from == p.part[1].from);  // one Macro node for M2
+    CHECK(!p.part[2].from && p.value.v.z == 100);
+    const Node* m = g.Find(p.part[0].from);
+    MacroKind kind;
+    CHECK(m && MacroKindOfNode(m->type, &kind) && m->setting == 2);
+}
+
+TEST(read_vec_parts_named)
+{
+    const Graph g = Read("t = 30;\ngrid() |> move(position: vec(t, 0, 100));");
+    const InputSlot& p = PositionOf(g);
+    CHECK(p.expr.empty());
+    const Node* t = g.Find(p.part[0].from);
+    CHECK(t && t->type == "expr" && t->text == "t = 30");
+    CHECK(!p.part[1].from && !p.part[2].from && p.value.v.y == 0 && p.value.v.z == 100);
+}
+
+TEST(read_vec_stays_formula)
+{
+    CHECK(PositionOf(Read("grid() |> move(position: vec(m2, m2 * 2, 100));")).expr == "vec(m2, m2 * 2, 100)");
+    CHECK(PositionOf(Read("grid() |> move(position: vec(@index, 0, 0));")).expr == "vec(@index, 0, 0)");
+}
+
+TEST(read_vec_parts_roundtrip)
+{
+    for (const char* code : {"grid() |> move(position: vec(m2, m2, 100));",
+                             "t = 30;\ngrid() |> move(position: vec(t, 0, 100));",
+                             "grid() |> map(move(position: vec(i1, 0, m3)));"}) {
+        const Graph a = Read(code);
+        const std::string once = GraphToCode(a);
+        const Graph b = Read(once);
+        CHECK(GraphToCode(b) == once);
+        const InputSlot& pa = PositionOf(a);
+        const InputSlot& pb = PositionOf(b);
+        for (int k = 0; k < 3; k++) CHECK(!pa.part[k].from == !pb.part[k].from);
+        if (!pa.part[0].from) std::printf("  no component wire after reading: %s\n", once.c_str());
+    }
 }

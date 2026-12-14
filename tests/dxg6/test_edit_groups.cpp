@@ -282,7 +282,10 @@ TEST(group_selection_chain)
 {
     Graph g = Read("grid(count_x: 3, count_y: 2) |> scale(scale: vec(50, 50, 50)) |> move(position: vec(m2, 0, 0));");
     const auto before = Evaluate(g, MacroCtx());
-    const uint32_t gn = Grouped(g, {TypeId(g, "scale"), TypeId(g, "move")});
+    // M2 is a Macro node wired into position.x (09; plan G3b1 Task 2): grouped with the chain
+    const uint32_t m2 = g.Find(TypeId(g, "move"))->In("position")->part[0].from;
+    CHECK(m2 != 0);
+    const uint32_t gn = Grouped(g, {TypeId(g, "scale"), TypeId(g, "move"), m2});
     CHECK(gn && g.Find(gn)->type == "group1");
     const UserGroup* u = FindUserGroup(g, "group1");
     CHECK(u && u->params.size() == 1 && u->params[0].type == Type::Geometry);
