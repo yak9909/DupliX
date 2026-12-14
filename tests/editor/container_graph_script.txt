@@ -1,0 +1,5 @@
+# tests/editor/container_graph.txt (dxg6_test.exe script): a Map holding an Iterate, then a Merge of two lanes (plan G2a)
+clear
+code
+grid() |> map(iterate(count: 2, move()) |> rotate()) |> merge(ident, circle(count: 3));
+end

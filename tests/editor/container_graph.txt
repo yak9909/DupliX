@@ -1,0 +1,35 @@
+DupliX graph 12
+revision 0
+nextid 10
+node 1 grid -660 0
+in 1 count_x const 5
+in 1 count_y const 5
+in 1 spacing_x const 100.0
+in 1 spacing_y const 100.0
+node 2 map -440 0
+in 2 geometry link 1 0
+in 2 order const 0.0
+in 2 selection const true
+node 3 iterate -880 840 owner=2 lane=0
+in 3 count const 2
+node 4 move -1100 1400 owner=3 lane=0
+in 4 position const vec(0, 0, 0)
+in 4 selection const true
+node 5 rotate -660 840 owner=2 lane=0
+in 5 geometry link 3 0
+in 5 rotation const vec(0, 0, 0)
+in 5 local const false
+in 5 selection const true
+node 6 merge -220 0 form=fan
+in 6 geometry link 2 0
+node 7 ident -440 280 owner=6 lane=0
+node 8 circle -440 350 owner=6 lane=1
+in 8 count const 3
+in 8 radius const 300.0
+in 8 sweep const 360.0
+node 9 output 0 0
+in 9 geometry link 6 0
+result 2 0 5
+result 3 0 4
+result 6 0 7
+result 6 1 8

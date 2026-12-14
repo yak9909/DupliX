@@ -1,0 +1,153 @@
+# Plan G2a: Map / Iterate / Merge opened in the node view. Run with -Graph tests/editor/container_graph.txt:
+# grid() |> map(iterate(count: 2, move()) |> rotate()) |> merge(ident, circle(count: 3));
+size 1200 800
+fit
+wait 300
+
+# The drawn body shows only its own nodes (Review Focus 3).
+expect-view body
+expect-drawn grid yes
+expect-drawn map yes
+expect-drawn move no
+expect-drawn rotate no
+expect-drawn circle no
+
+# Nested views open with Tab and close one at a time (Review Focus 5).
+point map title
+click
+key tab
+wait 300
+expect-view map
+expect-drawn rotate yes
+expect-drawn iterate yes
+expect-drawn grid no
+expect-drawn move no
+point iterate title
+click
+key tab
+wait 300
+expect-view iterate
+expect-drawn move yes
+expect-drawn rotate no
+key esc
+wait 200
+expect-view map
+key esc
+wait 200
+expect-view body
+
+# A Merge: a node added beside lane 2 goes into lane 2; wired from the circle and into exit 2 it is the lane's result.
+point merge title
+click
+key tab
+wait 300
+expect-view merge
+expect-drawn ident yes
+expect-drawn circle yes
+point lane 2
+move 320 0
+hold shift
+key a
+release shift
+type points
+key enter
+hold alt
+click
+release alt
+wait 150
+expect-title last Points
+expect-drawn last yes
+point circle out 0
+down
+point last in geometry
+up
+wait 150
+expect-link last geometry from circle
+point last out 0
+down
+point exit 2
+up
+wait 200
+expect-lane-result merge 2 last
+expect-code-has circle(count: 3) |> points(
+
+# Lane 1's node into exit 2: refused, nothing written (Review Focus 2).
+mark
+point ident out 0
+down
+point exit 2
+up
+wait 200
+expect-status the result of a lane is a node in that lane
+expect-lane-result merge 2 last
+expect-saves 0
+
+# Ctrl+C / Ctrl+V inside the Merge: the copy goes into the lane under the cursor, not the body (Review Focus 4).
+point last title
+click
+hold ctrl
+key c
+release ctrl
+point lane 2
+move 320 140
+hold ctrl
+key v
+release ctrl
+hold alt
+click
+release alt
+wait 200
+expect-drawn last yes
+key esc
+wait 200
+expect-view body
+expect-drawn last no
+
+# Undo inside an opened container keeps the view; undoing the container itself goes back to the body (Review Focus 1).
+point map title
+click
+key tab
+wait 300
+expect-view map
+point 600 600
+hold shift
+key a
+release shift
+type move
+key enter
+hold alt
+click
+release alt
+wait 150
+expect-drawn last yes
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-view map
+expect-no-node last
+key esc
+wait 200
+point 900 650
+hold shift
+key a
+release shift
+type merge
+key enter
+hold alt
+click
+release alt
+wait 150
+expect-title last Merge
+point last title
+click
+key tab
+wait 300
+expect-view last
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-view body
+expect-no-node last
+end
