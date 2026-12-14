@@ -1215,3 +1215,16 @@ TEST(rotation_field_degree_rows)
     CHECK(SetConst(g, a, "rotation.x", 30));  // again: y stays 45 (no 44.9999)
     CHECK(XYZComponents(g.Find(a)->In("rotation")->value).y == 45);
 }
+
+// G3b2 final review I2: past 90 degrees of Y the rows show the same rotation as another triple (Y within ±90: 01 keeps a
+// quaternion), but what was typed is the rotation set
+TEST(rotation_rows_past_90)
+{
+    Graph g;
+    const uint32_t a = AddNodeAt(g, "affine", 0, 0);
+    CHECK(SetConst(g, a, "rotation.y", 120));
+    const Value& v = g.Find(a)->In("rotation")->value;
+    CHECK(SameRotation(v.q, QuatXYZ(0, 120, 0), 1e-12));
+    const Vec3 rows = XYZComponents(v);
+    CHECK(std::abs(rows.y) <= 90 && SameRotation(QuatXYZ(rows.x, rows.y, rows.z), v.q, 1e-9));
+}

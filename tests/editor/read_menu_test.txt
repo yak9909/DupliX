@@ -39,4 +39,29 @@ wait 200
 edit opacity
 wait 300
 expect-op last opacity
+# a name the code cannot read is refused (G3b2 final review I3)
+point last op
+click
+wait 200
+edit 2a
+wait 300
+expect-op last opacity
+point last op
+click
+wait 200
+edit a..b
+wait 300
+expect-op last opacity
+# Named Attribute comes with the table's name, never empty (an empty one printed "@": code that does not read)
+point 300 700
+hold shift
+key a
+release shift
+wait 300
+type named attribute
+wait 150
+menu-click Named Attribute
+click
+wait 300
+expect-op last name
 end

@@ -1180,6 +1180,7 @@ struct RackPainter {
     // 08 "Seed": inside a group opened with ▸, the units its call's Seed reaches and that Seed ("" when the default)
     std::set<uint32_t> seedReaders;
     std::string callSeed;
+    std::string seedKey;  // SeedKey of the drawn graph, made at the first seeded call of this paint
     std::string SeedNote(const dx5::Graph& g, const dx5::RackUnit& u, bool editable);
 };
 
@@ -1260,19 +1261,34 @@ void RackPainter::Header(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at,
     y += kSRowH + 2;
 }
 
-// whether a call's Seed changes what is drawn (D50: at this frame), kept while the graph, the time and the macros stay
-bool SeedHasEffect(const dx5::Graph& g, uint32_t call, const dx5::EvalContext& ctx)
+// whether a call's Seed changes what is drawn (D50: at this frame). One answer kept per call with the key it was
+// found for (the saved graph, the time, the seed, the layers set and the macros: made once a paint); while a drag goes
+// on the last answer stands (two evaluations a paint would follow the mouse: G3b2 final review I4)
+std::string SeedKey(const dx5::Graph& g, const dx5::EvalContext& ctx)
 {
-    static std::map<std::string, bool> known;
-    std::string key = dx5::Serialize(g) + "#" + std::to_string(call) + "#" + std::to_string(ctx.time) + "#" +
-                      std::to_string(ctx.seed) + "#" + std::to_string(ctx.layersSet);
+    std::string key = dx5::Serialize(g);
+    char b[96];
+    std::snprintf(b, sizeof b, "#%.17g#%.17g#%d#%u", ctx.time, ctx.frameTime, ctx.seed, ctx.layersSet);
+    key += b;
     for (int k = 0; k < 32; k++) {
         if (ctx.macro) key += "," + std::to_string(ctx.macro(k, ctx.time));
         if (ctx.intMacro) key += "," + std::to_string(ctx.intMacro(k, ctx.time));
+        if (ctx.macro3) {
+            const dx5::Vec3 v = ctx.macro3(k, ctx.time);
+            key += "," + std::to_string(v.x) + "/" + std::to_string(v.y) + "/" + std::to_string(v.z);
+        }
     }
-    if (known.size() > 64) known.clear();
-    if (auto it = known.find(key); it != known.end()) return it->second;
-    return known[key] = dx5::GroupSeedChangesDraw(g, call, ctx);
+    return key;
+}
+
+bool SeedHasEffect(const dx5::Graph& g, uint32_t call, const dx5::EvalContext& ctx, const std::string& key)
+{
+    static std::map<uint32_t, std::pair<std::string, bool>> known;  // by the call's node id
+    auto it = known.find(call);
+    if (it != known.end() && (it->second.first == key || g_win.drag != Drag::None)) return it->second.second;
+    const bool effect = dx5::GroupSeedChangesDraw(g, call, ctx);
+    known[call] = {key, effect};
+    return effect;
 }
 
 // the unit's Seed note (08 "Seed"): "+ call's Seed N" on a unit the opened call's Seed reaches, "This Seed has no
@@ -1284,8 +1300,10 @@ std::string RackPainter::SeedNote(const dx5::Graph& g, const dx5::RackUnit& u, b
     if (!n) return note;
     if (!callSeed.empty() && seedReaders.count(u.node)) note = "+ call's Seed " + callSeed;
     const dx5::NodeDef* d = dx5::DefFor(g, n->type);
-    if (note.empty() && editable && d && d->group && d->Input("seed") >= 0 && !SeedHasEffect(g, u.node, ctx))
-        note = "This Seed has no effect";
+    if (note.empty() && editable && d && d->group && d->Input("seed") >= 0) {
+        if (seedKey.empty()) seedKey = SeedKey(g, ctx);
+        if (!SeedHasEffect(g, u.node, ctx, seedKey)) note = "This Seed has no effect";
+    }
     g_win.rackNotes[n->type] = note;
     return note;
 }
@@ -2708,10 +2726,13 @@ void EndEdit(bool commit)
             std::string name = text;
             name.erase(0, name.find_first_not_of(" \t\r\n"));
             name.erase(name.find_last_not_of(" \t\r\n") + 1);
-            if (name.empty() || !std::all_of(name.begin(), name.end(), [](char c) {
-                    return std::isalnum((unsigned char)c) || c == '_' || c == '.';
-                }))
-                return Refused("an attribute's name: letters, digits, _ and .");
+            // as the code reads @name (dx6_lex.cpp): a letter or _ first, then words joined by single dots
+            bool ok = !name.empty() && (std::isalpha((unsigned char)name[0]) || name[0] == '_') && name.back() != '.';
+            for (size_t i = 0; ok && i < name.size(); i++) {
+                const char c = name[i];
+                ok = std::isalnum((unsigned char)c) || c == '_' || (c == '.' && name[i + 1] != '.');
+            }
+            if (!ok) return Refused("an attribute's name: a letter or _ first, then letters, digits, _ and single dots");
             if (name != n->text) {
                 n->text = name;
                 Save("attribute name");
@@ -3333,12 +3354,12 @@ void FinishRightDrag(Drag drag, POINT p)
 
 enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES,
               M_EXPOSE3, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDREAD = 900 };
-// Add ▸ Geometry ▸ Read (09's table): an Attribute node reading each name ("" Named Attribute: the name typed later)
+// Add ▸ Geometry ▸ Read (09's table): an Attribute node reading each name (Named Attribute: "name", typed over later)
 constexpr std::pair<const char*, const char*> kReadItems[] = {
     {"Position", "position"}, {"Index", "index"}, {"ID", "id"}, {"Rotation", "rotation"}, {"Scale", "scale"},
     {"Conv", "conv"}, {"World Position", "world.position"}, {"World Rotation", "world.rotation"},
     {"World Scale", "world.scale"}, {"Opacity", "opacity"}, {"Pick", "pick"}, {"Visible", "visible"},
-    {"Weight", "weight"}, {"Named Attribute", ""}, {"Count", "count"}, {"Iteration", "iteration"}};
+    {"Weight", "weight"}, {"Named Attribute", "name"}, {"Count", "count"}, {"Iteration", "iteration"}};
 
 constexpr int kMacroMenuSlots = dx5::kNumMacros;
 constexpr int kMacroMenuSize = kMacroMenuSlots * std::size(dx5::kMacroKinds);
