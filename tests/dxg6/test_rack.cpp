@@ -372,3 +372,16 @@ TEST(map_apply_unchanged)
     CHECK(SetGroupBody(g, "g", body, &why));
     CHECK(MapApplyChanged(before, g).empty());
 }
+
+// G3b1 final review M3: whether a group call's Seed changes what is drawn (08 "この Seed はどこにも効きません"), by
+// evaluating with two Seeds: copy ids a random value reads after the call count too
+TEST(group_seed_changes_draw)
+{
+    const Graph after = Read("h = (seed: 0) => grid(count_x: 3, count_y: 1);\nh(seed: 3) |> @{ @opacity = random() };");
+    CHECK(GroupSeedChangesDraw(after, CallOf(after, "h"), TestCtx()));
+    const Graph none = Read("h = (seed: 0) => grid(count_x: 3, count_y: 1);\nh(seed: 3);");
+    CHECK(!GroupSeedChangesDraw(none, CallOf(none, "h"), TestCtx()));
+    const Graph inside = Read("g = (seed: 0) => grid() |> @{ @opacity = random(seed: 3) };\ng(seed: 5);");
+    CHECK(GroupSeedChangesDraw(inside, CallOf(inside, "g"), TestCtx()));
+    CHECK(!GroupSeedChangesDraw(inside, inside.OutputNode()->id, TestCtx()));  // not a call with a Seed
+}

@@ -863,7 +863,11 @@ bool SetFormula(Graph& g, uint32_t exprNode, const std::string& written, std::st
         break;
     }
     n->inputs = std::move(inputs);
-    n->text = text;
+    // kept as "name = formula" (also when written "name=formula"): the code and the other readers take the name up to
+    // the first space (G3b1 final review I1)
+    const size_t eq = text.find('=');
+    const size_t rhs = eq == std::string::npos ? std::string::npos : text.find_first_not_of(" \t\r\n", eq + 1);
+    n->text = rhs == std::string::npos ? text : s.name + " = " + text.substr(rhs);
     WireExprMacros(g, exprNode);
     auto remapOutput = [&](Link& link) {
         if (link.from != exprNode) return;

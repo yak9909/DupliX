@@ -566,3 +566,17 @@ TEST(expand_expression_reading_origin_in_container)
     CHECK(ExpandExpression(g, e));
     CHECK(SameDraw(before, Evaluate(g, TestCtx())));
 }
+
+// G3b1 final review I1: an unspaced statement is kept as `name = formula`, so the code it gives reads back
+TEST(expr_name_unspaced_code_reads_back)
+{
+    Graph g = Read("grid() |> move(position: vec(0, 0, 0));");
+    std::string why;
+    const uint32_t e = AddNodeAt(g, "expr", -600, 0);
+    CHECK(SetFormula(g, e, "tilt=20", &why));
+    CHECK(g.Find(e)->text == "tilt = 20");
+    CHECK(Connect(g, e, 0, TypeId(g, "move"), "position.x", &why));
+    Graph back;
+    std::vector<Diag> errors;
+    CHECK(CodeToGraph(GraphToCode(g), g, &back, &errors, nullptr));
+}

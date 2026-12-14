@@ -355,6 +355,34 @@ std::vector<uint32_t> GroupSeedReaders(const Graph& g, uint32_t groupNode)
     return out;
 }
 
+bool GroupSeedChangesDraw(const Graph& g, uint32_t groupNode, const EvalContext& ctx)
+{
+    const Node* call = g.Find(groupNode);
+    if (!call || !HasSeed(g, *call)) return false;
+    // two Seeds other than the default (0: D47), so the body's seeds are mixed both times
+    dxg::EvalResult r[2];
+    for (int k = 0; k < 2; k++) {
+        Graph h = g;
+        InputSlot* s = h.Find(groupNode)->In("seed");
+        if (!s) return false;
+        s->link = {};
+        s->expr.clear();
+        s->value = Value::I(1 + k);
+        r[k] = Evaluate(h, ctx);
+    }
+    if (r[0].elements.size() != r[1].elements.size() || r[0].copyScale != r[1].copyScale) return true;
+    for (size_t i = 0; i < r[0].elements.size(); i++) {
+        // the ids are not compared: what reads them shows in the rest
+        const dxg::Element& a = r[0].elements[i];
+        const dxg::Element& b = r[1].elements[i];
+        if (a.index != b.index || a.opacity != b.opacity || a.source != b.source || a.weight != b.weight ||
+            a.visible != b.visible || !std::equal(a.pos, a.pos + 3, b.pos) || !std::equal(a.basis, a.basis + 9, b.basis) ||
+            !std::equal(a.scale, a.scale + 3, b.scale))
+            return true;
+    }
+    return false;
+}
+
 namespace {
 
 // every unit of a Map's chain, in the drawn body and inside containers: node id -> eachCopy

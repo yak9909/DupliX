@@ -375,3 +375,19 @@ TEST(rack_remove_last_unit_in_map_says_map)
     CHECK(!RackRemoveUnit(l, TypeId(l, "merge"), 0, 0, &why));
     CHECK(why == "the last unit stays (remove the lane instead)");
 }
+
+// G3b1 final review I2: "group up to here" takes in the Macro nodes that feed only the grouped units (08: a group
+// without parameters), as with vec(m2 * 1, 0, 0)
+TEST(rack_group_up_to_takes_macro_nodes)
+{
+    Graph g = Read("grid(count_x: 3, count_y: 2) |> scale(scale: vec(50, 50, 50)) |> move(position: vec(m2, 0, 0));");
+    const int last = (int)RackModel(g).size() - 1;
+    uint32_t node = 0;
+    std::string why;
+    CHECK(RackGroupUpTo(g, 0, 0, last, "", &node, &why));
+    const UserGroup* u = node ? FindUserGroup(g, g.Find(node)->type) : nullptr;
+    CHECK(u != nullptr);
+    if (u)
+        for (const InputDef& p : u->params) CHECK(p.type == Type::Geometry);  // only what it receives
+    CHECK(GraphToCode(g).find("group1 = () =>") != std::string::npos);
+}

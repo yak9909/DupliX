@@ -437,6 +437,17 @@ bool RackGroupUpTo(Graph& g, uint32_t owner, int lane, int unit, const std::stri
         for (const Node& n : g.nodes)
             if (n.owner && inside.count(n.owner) && inside.insert(n.id).second) again = true;
     }
+    // the Macro nodes that feed only these units come in too: 08 makes a group without parameters, as a macro in a
+    // formula does (vec(m2, 0, 0) reads as a component wire: G3b1 final review I2)
+    for (const Node& m : g.nodes) {
+        if (!MacroKindOfNode(m.type) || inside.count(m.id)) continue;
+        bool used = false, onlyInside = true;
+        for (const Node& n : g.nodes)
+            for (const InputSlot& in : n.inputs)
+                for (const Link* l : {&in.link, &in.part[0], &in.part[1], &in.part[2]})
+                    if (l->from == m.id) used = true, onlyInside = onlyInside && inside.count(n.id);
+        if (used && onlyInside) nodes.push_back(m.id), inside.insert(m.id);
+    }
     for (const Node& n : g.nodes)
         if (n.type == "pick" && !inside.count(n.id))
             if (const Node* c = PickCandidates(g, n); c && inside.count(c->id))
