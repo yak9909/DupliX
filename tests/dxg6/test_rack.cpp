@@ -339,3 +339,36 @@ TEST(group_seed_readers_in_map)
     const Graph g = Read("g = (seed: 0) => grid() |> map(@{ @opacity = random() * 100 });\ng(seed: 5);");
     CHECK((ReaderTypes(g, CallOf(g, "g")) == std::vector<std::string>{"set_attr"}));
 }
+
+// ---- plan G3b1 Task 5: a group edit that changes how a map applies its units (08 "掛け方が変わったとき") ----
+TEST(map_apply_changed_by_group_edit)
+{
+    Graph g = Read("g = () => rotate(rotation: vec(0, 0, 30));\ncircle(count: 4) |> map(g());");
+    const uint32_t call = CallOf(g, "g");
+    const std::vector<RackUnit> top = RackModel(g);
+    CHECK(top.size() >= 2 && top.back().kind == RackUnit::Map && top.back().lanes.size() == 1 &&
+          !top.back().lanes[0].empty() && top.back().lanes[0].back().eachCopy);
+    // the body takes a unit that adds a level: the call now writes inside each copy
+    const Graph other = Read("g = () => points(2) |> rotate(rotation: vec(0, 0, 30));\ncircle(count: 4) |> map(g());");
+    Graph body;
+    bool readOnly = false;
+    CHECK(OpenGroup(other, CallOf(other, "g"), &body, &readOnly));
+    const Graph before = g;
+    std::string why;
+    CHECK(SetGroupBody(g, "g", body, &why));
+    CHECK((MapApplyChanged(before, g) == std::vector<uint32_t>{call}));
+    CHECK(MapApplyChanged(g, g).empty());
+}
+
+TEST(map_apply_unchanged)
+{
+    Graph g = Read("g = () => rotate(rotation: vec(0, 0, 30));\ncircle(count: 4) |> map(g());");
+    const Graph other = Read("g = () => rotate(rotation: vec(0, 0, 45));\ncircle(count: 4) |> map(g());");
+    Graph body;
+    bool readOnly = false;
+    CHECK(OpenGroup(other, CallOf(other, "g"), &body, &readOnly));
+    const Graph before = g;
+    std::string why;
+    CHECK(SetGroupBody(g, "g", body, &why));
+    CHECK(MapApplyChanged(before, g).empty());
+}

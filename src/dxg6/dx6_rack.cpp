@@ -355,6 +355,30 @@ std::vector<uint32_t> GroupSeedReaders(const Graph& g, uint32_t groupNode)
     return out;
 }
 
+namespace {
+
+// every unit of a Map's chain, in the drawn body and inside containers: node id -> eachCopy
+void MapUnits(const std::vector<RackUnit>& units, bool inMap, std::map<uint32_t, bool>* out)
+{
+    for (const RackUnit& u : units) {
+        if (inMap && u.node) (*out)[u.node] = u.eachCopy;
+        for (const std::vector<RackUnit>& lane : u.lanes) MapUnits(lane, u.kind == RackUnit::Map, out);
+    }
+}
+
+}  // namespace
+
+std::vector<uint32_t> MapApplyChanged(const Graph& before, const Graph& after)
+{
+    std::map<uint32_t, bool> a, b;
+    MapUnits(RackModel(before), false, &a);
+    MapUnits(RackModel(after), false, &b);
+    std::vector<uint32_t> out;
+    for (const auto& [id, each] : b)
+        if (auto it = a.find(id); it != a.end() && it->second != each) out.push_back(id);
+    return out;
+}
+
 std::string RackStepCode(const Graph& g, uint32_t node) { return UnitCode(g, node); }
 
 std::string RackLevelLabel(const Graph& g, uint32_t mapNode)

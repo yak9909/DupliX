@@ -50,6 +50,10 @@ std::string RackLevelLabel(const Graph& g, uint32_t mapNode);
 // a group with a Seed). A placement's copy ids also take the Seed but are not counted (08: it "works" when a random
 // value changes). Plan G3b1.
 std::vector<uint32_t> GroupSeedReaders(const Graph& g, uint32_t groupNode);
+// 08 "掛け方が変わったとき": the units of a Map's chain (node ids, the same in both graphs) whose way of applying
+// (RackUnit::eachCopy: 「各コピーに」 or 「各コピーの中に」) differs between `before` and `after` (a group edited in between:
+// SetGroupBody keeps the ids). Units in only one of them are not returned. Plan G3b1.
+std::vector<uint32_t> MapApplyChanged(const Graph& before, const Graph& after);
 
 // ---- Layers (08 "Layers"; plan F4b): the candidates at a chain's head ----
 struct LayersRow {
