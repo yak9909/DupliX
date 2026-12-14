@@ -54,10 +54,15 @@ std::vector<uint32_t> GroupSeedReaders(const Graph& g, uint32_t groupNode);
 // (evaluated with two Seeds; copy ids are not compared, what reads them is). False for a node that is not a call of a
 // group with a Seed. G3b1 final review M3.
 bool GroupSeedChangesDraw(const Graph& g, uint32_t groupNode, const EvalContext& ctx);
-// 08 "掛け方が変わったとき": the units of a Map's chain (node ids, the same in both graphs) whose way of applying
-// (RackUnit::eachCopy: 「各コピーに」 or 「各コピーの中に」) differs between `before` and `after` (a group edited in between:
-// SetGroupBody keeps the ids). Units in only one of them are not returned. Plan G3b1.
-std::vector<uint32_t> MapApplyChanged(const Graph& before, const Graph& after);
+// 08 "掛け方が変わったとき": the units of a Map's chain whose way of applying (RackUnit::eachCopy: 「各コピーに」 or
+// 「各コピーの中に」) differs between `before` and `after` (a group edited in between: SetGroupBody keeps the ids), in the
+// drawn body and in the user's groups' bodies found in both. Units in only one of them are not returned.
+struct MapApplyChange {
+    std::string group;      // the user's group whose body holds the map ("" the drawn body)
+    uint32_t node = 0;      // the unit (that body's id)
+    bool eachCopy = false;  // how it applies after
+};
+std::vector<MapApplyChange> MapApplyChanged(const Graph& before, const Graph& after);
 
 // ---- Layers (08 "Layers"; plan F4b): the candidates at a chain's head ----
 struct LayersRow {

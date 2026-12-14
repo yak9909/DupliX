@@ -1,0 +1,6 @@
+# tests/editor/map_apply_graph.txt (dxg6_test.exe script): a user's group applied by a Map (plan G3b2 Task 2)
+clear
+code
+g = () => rotate(rotation: vec(0, 0, 30));
+circle(count: 4) |> map(g());
+end

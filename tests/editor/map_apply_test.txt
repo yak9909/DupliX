@@ -1,0 +1,33 @@
+# Plan G3b2 Task 2: a group edit that changes how a Map applies it is said in the status line (08 "掛け方が変わったとき").
+# Run with -Graph tests/editor/map_apply_graph.txt: g = () => rotate(rotation: vec(0, 0, 30)); circle(count: 4) |> map(g());
+size 1100 980
+wait 300
+fit
+wait 200
+point map title
+click
+key tab
+wait 300
+point g title
+click
+key tab
+wait 300
+# g's body: Rotate out (keeping its wire), Points dropped on the wire: g now adds a level
+point rotate title
+click
+hold ctrl
+key x
+release ctrl
+wait 300
+point output in geometry
+move -90 0 1
+hold shift
+key a
+release shift
+type points
+menu-click Points
+click
+wait 300
+expect-status Map now applies g inside each copy
+expect-code-has points(
+end

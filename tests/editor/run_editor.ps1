@@ -10,7 +10,7 @@ if ($All) {
         "editor_test.txt" = ""; "keys_test.txt" = ""; "nodeops_test.txt" = "nodeops_graph.txt";
         "nodeops_reroute_test.txt" = "nodeops_reroute_graph.txt"; "link_search_test.txt" = "";
         "nodeops_each_test.txt" = "nodeops_each_graph.txt"; "vec_test.txt" = "vec_graph.txt"; "shot_test.txt" = "";
-        "old_format_test.txt" = "old_format_graph.txt"; "container_test.txt" = "container_graph.txt"; "rack_test.txt" = "rack_graph.txt"; "rack2_test.txt" = "rack2_graph.txt"; "rack3_test.txt" = "rack3_graph.txt"
+        "old_format_test.txt" = "old_format_graph.txt"; "container_test.txt" = "container_graph.txt"; "rack_test.txt" = "rack_graph.txt"; "rack2_test.txt" = "rack2_graph.txt"; "rack3_test.txt" = "rack3_graph.txt"; "map_apply_test.txt" = "map_apply_graph.txt"
     }
     $failed = @()
     foreach ($s in $runs.Keys) {

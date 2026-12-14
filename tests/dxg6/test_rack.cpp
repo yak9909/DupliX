@@ -356,7 +356,8 @@ TEST(map_apply_changed_by_group_edit)
     const Graph before = g;
     std::string why;
     CHECK(SetGroupBody(g, "g", body, &why));
-    CHECK((MapApplyChanged(before, g) == std::vector<uint32_t>{call}));
+    const auto changed = MapApplyChanged(before, g);
+    CHECK(changed.size() == 1 && changed[0].group.empty() && changed[0].node == call && !changed[0].eachCopy);
     CHECK(MapApplyChanged(g, g).empty());
 }
 
@@ -384,4 +385,25 @@ TEST(group_seed_changes_draw)
     const Graph inside = Read("g = (seed: 0) => grid() |> @{ @opacity = random(seed: 3) };\ng(seed: 5);");
     CHECK(GroupSeedChangesDraw(inside, CallOf(inside, "g"), TestCtx()));
     CHECK(!GroupSeedChangesDraw(inside, inside.OutputNode()->id, TestCtx()));  // not a call with a Seed
+}
+
+// G3b1 final review M2: a map in another group's body counts too (G3b2 Task 2)
+TEST(map_apply_changed_in_group_body)
+{
+    Graph g = Read("g = () => rotate(rotation: vec(0, 0, 30));\nk = () => circle(count: 4) |> map(g());\nk();");
+    const Graph other = Read("g = () => points(2) |> rotate(rotation: vec(0, 0, 30));\nk = () => circle(count: 4) |> map(g());\nk();");
+    bool readOnly = false;
+    // g's body from `other`: open k's body there and the g call in it
+    Graph kBody;
+    CHECK(OpenGroup(other, CallOf(other, "k"), &kBody, &readOnly));
+    Graph gBody;
+    CHECK(OpenGroup(kBody, CallOf(kBody, "g"), &gBody, &readOnly));
+    const Graph before = g;
+    std::string why;
+    CHECK(SetGroupBody(g, "g", gBody, &why));
+    const auto changed = MapApplyChanged(before, g);
+    Graph kNow;
+    CHECK(OpenGroup(g, CallOf(g, "k"), &kNow, &readOnly));
+    CHECK(changed.size() == 1 && changed[0].group == "k" && changed[0].node == CallOf(kNow, "g") &&
+          !changed[0].eachCopy);
 }

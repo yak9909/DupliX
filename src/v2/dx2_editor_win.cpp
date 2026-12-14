@@ -2214,6 +2214,7 @@ void Save(const char* what, uint64_t drag = 0, bool live = false)
         for (Frame& x : g_win.frames) x.graph = x.original;
         return Refused("A built-in group cannot be changed: right-click it, Copy for Myself");
     }
+    const dx5::Graph effectBefore = FrameGraph(-1);  // 08 "掛け方が変わったとき": compared after the write-back
     for (int i = (int)g_win.frames.size() - 1; i >= 0; i--) {
         Frame& f = g_win.frames[i];
         if (f.container) continue;  // its changes are in the graph below
@@ -2234,6 +2235,21 @@ void Save(const char* what, uint64_t drag = 0, bool live = false)
     }
     for (Frame& x : g_win.frames) x.original = x.graph;
     Commit(what, {}, drag, live);
+    // a group edit that changed how a Map applies one of its units: said in the status line (08)
+    const auto changed = dx5::MapApplyChanged(effectBefore, FrameGraph(-1));
+    if (!changed.empty()) {
+        const dx5::Graph* body = &FrameGraph(-1);
+        if (!changed[0].group.empty())
+            if (const dx5::UserGroup* u = dx5::FindUserGroup(FrameGraph(-1), changed[0].group); u && u->body) body = u->body.get();
+        const dx5::Node* n = body->Find(changed[0].node);
+        const dx5::NodeDef* d = n ? dx5::DefFor(*body, n->type) : nullptr;
+        std::string msg = std::string("Map now applies ") + (d ? d->label : n ? n->type : std::string("a unit")) +
+                          (changed[0].eachCopy ? " to each copy" : " inside each copy");
+        if (changed.size() > 1) msg += " (+" + std::to_string(changed.size() - 1) + " more)";
+        Log("editor: %s", msg.c_str());
+        g_win.status = msg;
+        Redraw();
+    }
 }
 
 POINT CursorInEditor();

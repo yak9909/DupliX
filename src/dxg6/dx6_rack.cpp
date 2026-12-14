@@ -396,14 +396,22 @@ void MapUnits(const std::vector<RackUnit>& units, bool inMap, std::map<uint32_t,
 
 }  // namespace
 
-std::vector<uint32_t> MapApplyChanged(const Graph& before, const Graph& after)
+std::vector<MapApplyChange> MapApplyChanged(const Graph& before, const Graph& after)
 {
-    std::map<uint32_t, bool> a, b;
-    MapUnits(RackModel(before), false, &a);
-    MapUnits(RackModel(after), false, &b);
-    std::vector<uint32_t> out;
-    for (const auto& [id, each] : b)
-        if (auto it = a.find(id); it != a.end() && it->second != each) out.push_back(id);
+    std::vector<MapApplyChange> out;
+    // a stored body has no Output: its chain ends at the group's result (as RackGroupBody reads it)
+    auto compare = [&](const Graph& a, uint32_t aEnd, const Graph& b, uint32_t bEnd, const std::string& group) {
+        std::map<uint32_t, bool> was, now;
+        MapUnits(Chain(a, aEnd, 0, 0, group.empty(), false), false, &was);
+        MapUnits(Chain(b, bEnd, 0, 0, group.empty(), false), false, &now);
+        for (const auto& [id, each] : now)
+            if (auto it = was.find(id); it != was.end() && it->second != each) out.push_back({group, id, each});
+    };
+    compare(before, BodyEnd(before), after, BodyEnd(after), "");
+    // the user's groups' bodies (a map there applies a group edited elsewhere too: G3b1 final review M2)
+    for (const UserGroup& u : after.groups)
+        if (const UserGroup* v = FindUserGroup(before, u.name); v && v->body && u.body)
+            compare(*v->body, v->result, *u.body, u.result, u.name);
     return out;
 }
 
