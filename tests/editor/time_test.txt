@@ -1,6 +1,6 @@
-# Plan G3b3 Task 1: the editor evaluates at the time the last render read (D49: a formula of time shows its value
-# now). Run with -Graph tests/editor/time_graph.txt: grid(count_x: 2, count_y: 1, spacing_x: time * 10);
-# report-time T: as if a render had reported time T.
+# Plan G3b3 Task 1: the editor evaluates at the layer's time at AE's current time indicator (D49: a formula of time
+# shows its value now). Run with -Graph tests/editor/time_graph.txt: grid(count_x: 2, count_y: 1, spacing_x: time * 10);
+# report-time T: as if the idle hook had read time T.
 size 1100 980
 wait 300
 point 120 13

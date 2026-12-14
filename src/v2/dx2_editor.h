@@ -47,6 +47,9 @@ void GraphReloaded(HWND wnd);
 // The time of the effect's layer at AE's current time indicator (seconds): the editor's values are made at it (D49:
 // a formula of time shows its value now; D50). From the idle hook; the editor on its own stays at 0.
 void SetEditorTime(double seconds);
+// The macros' values at that time (the streams read by the idle hook; G3b3 final review I1: a render's report could be
+// another frame's). Replaces what the editor shows on Macro nodes and in fields.
+void SetEditorMacros(const MacroSnapshot& macros);
 // Fits the node view of the open editor to the client area.
 void EditorFitAll();
 // Saves the editor's client area as a PNG. View 0 is Nodes, view 1 is Rack.

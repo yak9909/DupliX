@@ -216,6 +216,7 @@ struct Win {
     // the macros' values (a render's): shown where a macro is wired and on Macro nodes
     MacroSnapshot macros;
     double time = 0;  // the layer time at AE's current time indicator (SetEditorTime; 0 on its own)
+    bool macrosFromIdle = false;  // SetEditorMacros came: a render's report is no longer taken
     uint64_t dragSerial = 0;  // the drag going on (its writes are one undo step)
     int liveWrites = 0;       // written while that drag went on
     int saves = 0;            // changes written (tests)
@@ -1269,8 +1270,11 @@ void RackPainter::Header(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at,
 std::string SeedKey(const dx5::Graph& g, const dx5::EvalContext& ctx)
 {
     std::string key = dx5::Serialize(g);
+    // the time only when the graph reads it (G3b3 final review I2)
+    const bool readsTime = key.find("time") != std::string::npos;
     char b[96];
-    std::snprintf(b, sizeof b, "#%.17g#%.17g#%d#%u", ctx.time, ctx.frameTime, ctx.seed, ctx.layersSet);
+    std::snprintf(b, sizeof b, "#%.17g#%.17g#%d#%u", readsTime ? ctx.time : 0.0, readsTime ? ctx.frameTime : 0.0, ctx.seed,
+                  ctx.layersSet);
     key += b;
     for (int k = 0; k < 32; k++) {
         if (ctx.macro) key += "," + std::to_string(ctx.macro(k, ctx.time));
@@ -5478,9 +5482,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             std::vector<std::string> p;
             if (!Problems(s->target.origin, s->graph.revision, &p)) p = g_win.problems;
             if (p != g_win.problems) g_win.problems = p, Redraw();
-            // the macros' values the last render read (shown on Macro nodes and where a macro is wired)
+            // the macros' values: in AE from the idle hook at the current time (SetEditorMacros), not from a render
+            // (another frame's); the editor on its own takes what its stand-in reports
             MacroSnapshot macros;
-            if (MacroValues(s->target.origin, &macros) &&
+            if (!g_win.macrosFromIdle && MacroValues(s->target.origin, &macros) &&
                 (macros.known != g_win.macros.known || macros.values != g_win.macros.values)) {
                 g_win.macros = macros;
                 Redraw();
@@ -6332,6 +6337,24 @@ void SetEditorTime(double seconds)
     if (seconds == g_win.time) return;
     Log("editor: time %g", seconds);
     g_win.time = seconds;
+    // drawn again only when the graph reads the time (playback moves it 5 times a second: G3b3 final review I2)
+    if (g_win.wnd && g_win.s && dx5::Serialize(g_win.s->graph).find("time") != std::string::npos) Redraw();
+}
+
+void SetEditorMacros(const MacroSnapshot& macros)
+{
+    g_win.macrosFromIdle = true;
+    if (macros.known == g_win.macros.known && macros.values == g_win.macros.values) return;
+    std::string line;
+    for (dx5::MacroKind kind : dx5::kMacroKinds)
+        for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k)
+            if (macros.Knows(kind, k)) {
+                char b[96];
+                std::snprintf(b, sizeof b, " %s%d %g", dx5::MacroDefFor(kind).titlePrefix, k + 1, macros.At(kind, k)[0]);
+                line += b;
+            }
+    Log("editor: macros at %g:%s", g_win.time, line.c_str());
+    g_win.macros = macros;
     if (g_win.wnd) Redraw();
 }
 

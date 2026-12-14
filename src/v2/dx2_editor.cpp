@@ -377,7 +377,7 @@ void CloseSession(bool gone)
 
 // Reload after AE's undo, or close the editor when the effect leaves the current project.
 // The effect's layer time at the comp's current time indicator (not updated while AE renders), or false.
-bool LayerTimeNow(const ed::EffectTarget& target, double* seconds)
+bool LayerTimeNow(const ed::EffectTarget& target, double* seconds, A_Time* at = nullptr)
 {
     Suite<AEGP_ProjSuite6> ps(g_pica, kAEGPProjSuite, kAEGPProjSuiteVersion6);
     Suite<AEGP_ItemSuite9> is(g_pica, kAEGPItemSuite, kAEGPItemSuiteVersion9);
@@ -404,7 +404,38 @@ bool LayerTimeNow(const ed::EffectTarget& target, double* seconds)
         ls->AEGP_ConvertCompToLayerTime(layer, &compTime, &layerTime) || !layerTime.scale)
         return false;
     *seconds = (double)layerTime.value / (double)layerTime.scale;
+    if (at) *at = layerTime;
     return true;
+}
+
+// The values of the macros `g` reads, at layer time `t` (Effect Controls' streams: keyed ones too)
+MacroSnapshot MacrosAt(AEGP_EffectRefH eff, const dx5::Graph& g, const A_Time& t)
+{
+    MacroSnapshot m;
+    Suite<AEGP_StreamSuite6> ss(g_pica, kAEGPStreamSuite, kAEGPStreamSuiteVersion6);
+    if (!ss) return m;
+    for (dx5::MacroKind kind : dx5::kMacroKinds) {
+        const uint32_t used = dx5::UsedMacrosK(g, kind);
+        const int axes = dx5::IsMacro3(kind) ? 3 : 1;
+        for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k) {
+            if (!(used >> k & 1)) continue;
+            bool all = true;
+            for (int a = 0; a < axes; ++a) {
+                AEGP_StreamRefH st = Stream(eff, MacroValueParam(kind, k, a));
+                AEGP_StreamValue2 v{};
+                A_Time at = t;
+                if (st && !ss->AEGP_GetNewStreamValue(g_pluginId, st, AEGP_LTimeMode_LayerTime, &at, FALSE, &v)) {
+                    m.At(kind, k)[a] = v.val.one_d;
+                    ss->AEGP_DisposeStreamValue(&v);
+                } else {
+                    all = false;
+                }
+                if (st) ss->AEGP_DisposeStream(st);
+            }
+            if (all) m.known[static_cast<int>(kind)] |= 1u << k;
+        }
+    }
+    return m;
 }
 
 void TendSession()
@@ -431,7 +462,14 @@ void TendSession()
         CloseSession(true);
         return;
     }
-    if (double t = 0; LayerTimeNow(s->target, &t)) ed::SetEditorTime(t);
+    // the time at AE's current time indicator and the macros there (D49, D50; G3b3 final review I1)
+    if (double t = 0; true) {
+        A_Time at{0, 1};
+        if (LayerTimeNow(s->target, &t, &at)) {
+            ed::SetEditorTime(t);
+            ed::SetEditorMacros(MacrosAt(effect.get(), s->graph, at));
+        }
+    }
     if (QueuedFor(s->target.origin)) return;  // our own write comes first
     const auto q1 = PClock::now();
     std::string text;

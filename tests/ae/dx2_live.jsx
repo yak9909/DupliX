@@ -5,7 +5,8 @@
 //          the effect queues dx2_live_script.txt's script (Count X = 3: a 3 x 5 grid) for the idle hook
 //   edited: frame 0 again, no purge (the dump must show 15 elements)
 //   macro: Copy Scale (Macro 3) = 50, frame 0 again, no purge (15 elements, copy scale 0.5)
-//   time: the comp's time at 1 s and that frame rendered (run_dx2_live: the editor logs "time 1")
+//   time: Spacing keyed, the layer starting at 0.5 s, the comp's time at 1 s (run_dx2_live: the editor logs its
+//         layer time 0.5 and Spacing 125 at it)
 (function () {
     var outDir = $.getenv("DUPLIX_TEST_DIR");
     var logFile = new File(outDir + "/jsx.log");
@@ -56,8 +57,14 @@
             png(find("L"), "l_macro");
             log("macro ok");
         } else if (step == "time") {
-            // the comp's time at 1 s, a frame there rendered: the open editor takes that time (plan G3b3)
+            // Spacing (Macro 2) keyed 100 at 0 s and 200 at 2 s, then the layer moved to start at 0.5 s (its keys move
+            // with it), the comp's time at 1 s: the open editor takes the layer's time 0.5 s and Spacing 125 there
+            // (AE's current time indicator, not a render's frame: plan G3b3, final review I1 and I3)
             var lc = find("L");
+            var sp = lc.layer(1).property("ADBE Effect Parade").property(1).property(dx2(6));
+            sp.setValueAtTime(0, 100);
+            sp.setValueAtTime(2, 200);
+            lc.layer(1).startTime = 0.5;
             lc.time = 1;
             var f = new File(outDir + "/l_time.png");
             lc.saveFrameToPng(1, f);

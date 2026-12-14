@@ -53,6 +53,17 @@ try {
     Start-Sleep -Seconds 3
     Send-Step "open" $WaitSec
     Send-Step "scene" ($WaitSec + 4)  # the idle hook writes the new graph meanwhile
+    # every DupliX 2 took the new graph before anything is measured (G3b3 final review I4); this step is for a project
+    # whose DupliX 2 hold the old core's default graph (the user's Duplix2 test.aep): any other graph is replaced too
+    $plog = Join-Path $out "plugin.log"
+    $instances = @(Get-Content (Join-Path $out "jsx.log") | Where-Object { $_ -match "matchName DupliX2|DupliX2 enabled" }).Count
+    for ($w = 0; $w -lt 30; $w++) {
+        $written = @(Select-String -Path $plog -Pattern "dx2: write \(test script\)").Count
+        if ($written -ge [Math]::Max(1, $instances)) { break }
+        Start-Sleep -Seconds 1
+    }
+    Write-Host ("scene: {0} DupliX 2 instance(s), {1} new graph(s) written" -f $instances, $written)
+    if ($written -lt [Math]::Max(1, $instances)) { throw "the new core's graph was not written to every DupliX 2 (step scene)" }
     $n = @(Get-Content (Join-Path $out "jsx.log") | Where-Object { $_ -match "^comp \d+ " }).Count
     $list = if ($Comps.Count) { $Comps } else { 1..$n }
     foreach ($i in $list) {
