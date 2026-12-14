@@ -4,6 +4,7 @@
 // merge, and its `)` is under the merge. Arguments are named, in the table's order, and left out when they are the
 // default. Geometry used in two places is `shared_<n>`; units wired to nothing are `unused_<n>` (plan E, decision 3
 // for the merges).
+#include <memory>
 #include <algorithm>
 #include <functional>
 #include <map>
@@ -466,7 +467,8 @@ std::string GraphToCode(const Graph& g)
             if (s.link.from) wired.insert(s.link.from);
     std::vector<const Node*> ends;
     for (const Node& n : g.nodes) {
-        if (n.owner || n.type == "expr" || n.type == "output" || reached.count(n.id) || !GivesGeometry(g, n)) continue;
+        // one inside a container too (a lane's former result: G2a M5); read back, it sits in the drawn body
+        if (n.type == "expr" || n.type == "output" || reached.count(n.id) || !GivesGeometry(g, n)) continue;
         if (!wired.count(n.id)) ends.push_back(&n);
     }
     std::sort(ends.begin(), ends.end(), [](const Node* a, const Node* b) {
@@ -476,12 +478,25 @@ std::string GraphToCode(const Graph& g)
     });
     std::map<std::string, std::string> groups;
     int unusedCount = 0;
+    // an end inside a container: its chain is cut where it reaches a unit the body draws (that unit is written in its
+    // lane; the code has no way to name it from the drawn body), so nothing is written twice (G2a M5)
+    Graph cut;
+    std::unique_ptr<Writer> inside;
+    for (const Node* e : ends) {
+        if (!e->owner || inside) continue;
+        cut = g;
+        for (Node& n : cut.nodes)
+            if (!reached.count(n.id))
+                for (InputSlot& s : n.inputs)
+                    if (s.link.from && reached.count(s.link.from) && GivesGeometry(g, *g.Find(s.link.from))) s.link = {};
+        inside = std::make_unique<Writer>(cut, true, &taken);
+    }
     for (const Node* e : ends) {
         std::string name;
         do name = "unused_" + std::to_string(++unusedCount);
         while (taken.count(name));
         taken.insert(name);
-        groups[name] = name + " = () => " + w.Chain(e->id, true, name.size() + 9) + ";";
+        groups[name] = name + " = () => " + (e->owner ? inside->Chain(e->id, true, name.size() + 9) : w.Chain(e->id, true, name.size() + 9)) + ";";
     }
     for (const UserGroup& u : g.groups) groups[u.name] = GroupText(u, &taken);
     for (const auto& kv : w.extraGroups) groups[kv.first] = kv.second;

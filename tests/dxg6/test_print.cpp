@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "dxg6/edit.h"
 #include "dxg6/eval.h"
 #include "dxg6/graph.h"
 #include "dxg6/lang.h"
@@ -333,4 +334,28 @@ TEST(print_many_unused_units_fast)
     std::printf("  GraphToCode, 20000 unused units: %.3f s\n", sec);
     CHECK(code.find("unused_20000 = ") != std::string::npos);
     CHECK(sec < 1.0);
+}
+
+// G2a M5 (plan G3b2 Task 6): a lane's former result left without a wire stays through Code / Apply, as an unused
+// unit of the drawn body does
+TEST(print_keeps_unwired_node_in_lane)
+{
+    Graph g = Read("grid() |> map(rotate() |> scale());");
+    uint32_t map = 0, rotate = 0, scale = 0;
+    for (const Node& n : g.nodes) {
+        if (n.type == "map") map = n.id;
+        if (n.type == "rotate") rotate = n.id;
+        if (n.type == "scale") scale = n.id;
+    }
+    std::string why;
+    CHECK(map && rotate && scale && SetLaneResult(g, map, 0, rotate, &why));
+    Graph back;
+    std::vector<Diag> errors;
+    CHECK(CodeToGraph(GraphToCode(g), g, &back, &errors, nullptr));
+    // the code cannot name a lane for an unused unit: it comes back in the drawn body, not lost; nothing else doubles
+    // and the picture is the same
+    int scales = 0, rotates = 0;
+    for (const Node& n : back.nodes) scales += n.type == "scale", rotates += n.type == "rotate";
+    CHECK(scales == 1 && rotates == 1);
+    CHECK(FormatElements(Evaluate(g, TestCtx())) == FormatElements(Evaluate(back, TestCtx())));
 }

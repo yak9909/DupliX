@@ -1,0 +1,20 @@
+# Plan G3b2 Task 6 (G2b minor): small wheel steps (a touchpad sends less than 120) add up: three of 40 scroll the
+# rack as one of 120 does. Run with -Graph tests/editor/rack2_graph.txt (taller than this window).
+# wheel DELTA: a WM_MOUSEWHEEL at the cursor; expect-rack-scroll N: the rack's scroll in pixels.
+size 700 300
+wait 300
+point 120 13
+click
+wait 200
+point 300 200
+rack-scroll 0
+wheel -120
+wait 100
+expect-rack-scroll 66
+rack-scroll 0
+wheel -40
+wheel -40
+wheel -40
+wait 100
+expect-rack-scroll 66
+end

@@ -1,0 +1,15 @@
+# Plan G3b2 Task 6 (G2b minor): the X of the drawn body's only This Layer row changes nothing, so it saves no undo
+# step. The default graph (its Layers: This Layer).
+size 1100 980
+wait 300
+point 120 13
+click
+wait 200
+expect-rack layers grid set_attr
+mark
+point rack layers row 1 remove
+click
+wait 300
+expect-saves 0
+expect-rack layers grid set_attr
+end

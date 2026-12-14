@@ -2201,6 +2201,14 @@ void PaintPanel(HDC dc, const RECT& client)
 }
 
 void Redraw() { InvalidateRect(g_win.wnd, nullptr, FALSE); }
+// whole wheel notches from a delta, the rest kept for the next one (a touchpad sends less than 120 at a time: G2b minor)
+int WheelNotches(int delta, int* rest)
+{
+    *rest += delta;
+    const int notches = *rest / WHEEL_DELTA;
+    *rest -= notches * WHEEL_DELTA;
+    return notches;
+}
 void Refused(const std::string& why)
 {
     Log("editor: refused: %s", why.c_str());
@@ -3139,7 +3147,8 @@ LRESULT CALLBACK MenuProc(HWND h, UINT msg, WPARAM w, LPARAM l)
         MenuLevel& L = MenuAt(*m, p, &level, &k) ? m->levels[level] : m->levels.back();
         if (L.columns) return 0;
         const int maxTop = std::max(0, (int)L.shown.size() - kMenuRows);
-        L.top = std::clamp(L.top - GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 3, 0, maxTop);
+        static int rest = 0;
+        L.top = std::clamp(L.top - WheelNotches(GET_WHEEL_DELTA_WPARAM(w), &rest) * 3, 0, maxTop);
         LayoutLevel(L);
         MenuInvalidate(L);
         return 0;
@@ -3776,6 +3785,8 @@ MenuItem RackMenuItem(std::string label, int id, bool enabled = true)
 
 void RackCommit(dx5::Graph&& g, const char* label)
 {
+    // nothing changed (the X of the only This Layer row): no undo step (G2b minor)
+    if (dx5::Serialize(g) == dx5::Serialize(G())) return Redraw();
     G() = std::move(g);
     g_win.status.clear();
     Save(label);
@@ -5025,6 +5036,13 @@ void TestStep(const std::string& line)
         const auto it = w.size() > 2 ? g_win.rackRows.find(w[1] + "|" + w[2]) : g_win.rackRows.end();
         const std::string actual = it == g_win.rackRows.end() ? "(no such row)" : it->second;
         Check(actual == Rest(line, 3), line + " (it is " + actual + ")");
+    } else if (c == "wheel") {
+        POINT sp = g_test.cursor;
+        ClientToScreen(g_win.wnd, &sp);
+        SendMessageW(g_win.wnd, WM_MOUSEWHEEL, MAKEWPARAM(0, (short)num(1)), MAKELPARAM(sp.x, sp.y));
+        UpdateWindow(g_win.wnd);
+    } else if (c == "expect-rack-scroll") {
+        Check(g_win.rackScroll == (int)num(1), line + " (it is " + std::to_string(g_win.rackScroll) + ")");
     } else if (c == "expect-rack-note") {
         TestShowRack();
         const std::string want = Rest(line, 2) == "-" ? "" : Rest(line, 2);
@@ -5904,7 +5922,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             // the rack scrolls (it is taller than the window)
             const RECT c = CanvasRect();
             const int most = std::max(0, g_win.rackHeight - (int)(c.bottom - c.top) + 20);
-            g_win.rackScroll = std::clamp(g_win.rackScroll - GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 3 * kSInH, 0, most);
+            static int rest = 0;
+            g_win.rackScroll = std::clamp(g_win.rackScroll - WheelNotches(GET_WHEEL_DELTA_WPARAM(w), &rest) * 3 * kSInH, 0, most);
             Redraw();
             return 0;
         }
