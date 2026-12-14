@@ -28,9 +28,12 @@ $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX_PROFILE = "1"
 if (-not $Gpu) { $env:DUPLIX_FAST_CPU = "1" }
 $env:DUPLIX_CACHE_SALT = [guid]::NewGuid().ToString()
+# the old core's graph in the user's project: the step "scene" puts it in the new core's code (plan G3b3 Task 4)
+$env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_user_scene_script.txt"
+$env:DUPLIX2_TEST_SCRIPT_CLOSE = "1"
 if ($countList.Count) { $env:DUPLIX_USER_PURGE = "1" }
 $ae = Start-AeHidden -Exe $exe -Arguments ""
-Remove-Item env:DUPLIX_LOG, env:DUPLIX_PROFILE, env:DUPLIX_FAST_CPU, env:DUPLIX_CACHE_SALT, env:DUPLIX_USER_PURGE -ErrorAction SilentlyContinue
+Remove-Item env:DUPLIX_LOG, env:DUPLIX_PROFILE, env:DUPLIX_FAST_CPU, env:DUPLIX_CACHE_SALT, env:DUPLIX_USER_PURGE, env:DUPLIX2_TEST_SCRIPT, env:DUPLIX2_TEST_SCRIPT_CLOSE -ErrorAction SilentlyContinue
 function Send-Step([string]$step, [int]$wait) {
     Set-Content -Encoding utf8NoBOM (Join-Path $out "step.txt") $step
     # the plugin may be writing the log just then ("Stream was not readable"): tried again
@@ -49,6 +52,7 @@ try {
     if (-not $ready) { throw "AE did not finish starting" }
     Start-Sleep -Seconds 3
     Send-Step "open" $WaitSec
+    Send-Step "scene" ($WaitSec + 4)  # the idle hook writes the new graph meanwhile
     $n = @(Get-Content (Join-Path $out "jsx.log") | Where-Object { $_ -match "^comp \d+ " }).Count
     $list = if ($Comps.Count) { $Comps } else { 1..$n }
     foreach ($i in $list) {

@@ -1,0 +1,9 @@
+# tests/ae/run_dx2_user_perf.ps1: the user's Duplix2 test.aep holds DupliX 2's default graph in the old core's form
+# (grid of I1 x I1 at M2, each copy scaled by M3 %: dev-log 6, 12/08), which the new core does not draw (D18). The
+# step "scene" sets Random Seed 9001 on each DupliX 2: this script puts the same graph in the new core's code (its
+# macros keep the user's values). Plan G3b3 Task 4.
+== seed 9001 ==
+code
+grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)
+  |> @{ @scale = @scale * (m3 / 100) };
+end

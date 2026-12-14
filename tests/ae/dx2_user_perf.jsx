@@ -70,6 +70,17 @@
                     }
                 }
             }
+        } else if (step == "scene") {
+            // the old core's graph rewritten in the new core's code (dx2_user_scene_script.txt, seed 9001)
+            var cs = comps();
+            for (var i = 0; i < cs.length; i++)
+                for (var j = 1; j <= cs[i].numLayers; j++) {
+                    var p = cs[i].layer(j).property("ADBE Effect Parade");
+                    if (!p) continue;
+                    for (var k = 1; k <= p.numProperties; k++)
+                        if (p.property(k).matchName == "DupliX2") p.property(k).property("DupliX2-0003").setValue(9001);
+                }
+            log("scene set");
         } else if (step.indexOf("view_") == 0) {
             var c = comps()[parseInt(step.substring(5), 10) - 1];
             c.openInViewer();
