@@ -13,7 +13,7 @@ InputDef In(const char* n, Type t, Value d)
 {
     InputDef i;
     i.name = n, i.type = t, i.dflt = d;
-    if (t == Type::Rotation) i.dims = 0;
+    // a Rotation input shows X / Y / Z rows in degrees (01: rot(x, y, z)), as a vector does (plan G3b2 Task 4)
     return i;
 }
 InputDef Field(const char* n, Type t, Value d)

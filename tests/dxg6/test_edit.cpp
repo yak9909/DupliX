@@ -1197,3 +1197,21 @@ TEST(paste_nodes_into_container)
     // not a container: refused
     CHECK(PasteNodes(g, text, 0, 0, &why, FindType(g, "rotate"), 0).empty() && !why.empty());
 }
+
+// plan G3b2 Task 4: a Rotation field (Affine's) has X / Y / Z rows in degrees (01: rot(x, y, z), AE's order); a row
+// typed keeps the other two
+TEST(rotation_field_degree_rows)
+{
+    Graph g;
+    const uint32_t a = AddNodeAt(g, "affine", 0, 0);
+    const InputDef* d = InputDefOf(g, *g.Find(a), "rotation");
+    CHECK(d && d->dims == 3 && d->HasXYZComponents());
+    CHECK(SetConst(g, a, "rotation.x", 30));
+    CHECK(SetConst(g, a, "rotation.y", 45));
+    const Value& v = g.Find(a)->In("rotation")->value;
+    CHECK(v.type == Type::Rotation && SameRotation(v.q, QuatXYZ(30, 45, 0), 1e-12));
+    const Vec3 rows = XYZComponents(v);
+    CHECK(rows.x == 30 && rows.y == 45 && rows.z == 0);
+    CHECK(SetConst(g, a, "rotation.x", 30));  // again: y stays 45 (no 44.9999)
+    CHECK(XYZComponents(g.Find(a)->In("rotation")->value).y == 45);
+}

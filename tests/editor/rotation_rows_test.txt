@@ -1,0 +1,29 @@
+# Plan G3b2 Task 4: a Rotation field (Affine's) shows X / Y / Z rows in degrees; a row typed keeps the others.
+size 1100 980
+wait 300
+zoom 1
+point 600 700
+hold shift
+key a
+release shift
+wait 300
+type affine
+wait 150
+menu-click Affine
+click
+wait 300
+expect-title last Affine
+point last value rotation.x
+click
+wait 150
+edit 30
+wait 300
+point last value rotation.y
+click
+wait 150
+edit 45
+wait 300
+expect-value last rotation.x 30
+expect-value last rotation.y 45
+expect-value last rotation.z 0
+end
