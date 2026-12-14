@@ -1581,6 +1581,8 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
             if (!node(t[1], &a) || !SetMathOp(g, a, t[2], &why)) return fail("bad op: " + why);
         } else if (c == "formula" && t.size() >= 3) {
             if (!node(t[1], &a) || !SetFormula(g, a, tail(2), &why)) return fail("bad formula: " + why);
+        } else if (c == "copygroup" && t.size() >= 2) {  // "Copy for Myself" (a built-in group's call)
+            if (!node(t[1], &a) || !CopyGroupForSelf(g, a, nullptr)) return fail("bad copygroup");
         } else if (c == "connectexpr" && t.size() >= 3) {
             if (!node(t[1], &a) || !ConnectExpression(g, a, t[2])) return fail("bad connectexpr");
         } else if (c == "expr" && t.size() >= 4) {

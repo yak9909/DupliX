@@ -23,8 +23,7 @@ $null = Repair-AeCrashState
 $exe = "C:\Program Files\Adobe\Adobe After Effects 2025\Support Files\AfterFX.exe"
 $jsx = Join-Path $env:TEMP "duplix_dx2_rownames.jsx"
 Copy-Item (Join-Path $PSScriptRoot "dx2_rownames.jsx") $jsx -Force
-$script = Join-Path $out "preset_script.txt"
-Set-Content -Encoding utf8NoBOM $script "== seed 5 ==`nuipreset Circle`n== seed 6 ==`nuipreset Circle"
+$script = Join-Path $PSScriptRoot "dx2_rownames_script.txt"  # the editor scripts (checked by check_scripts.ps1)
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX2_TEXT_PROBE = "1"

@@ -23,20 +23,7 @@ $null = Repair-AeCrashState
 $exe = "C:\Program Files\Adobe\Adobe After Effects 2025\Support Files\AfterFX.exe"
 $jsx = Join-Path $env:TEMP "duplix_dx2_twirl.jsx"
 Copy-Item (Join-Path $PSScriptRoot "dx2_twirl.jsx") $jsx -Force
-$script = Join-Path $out "twirl_script.txt"
-Set-Content -Encoding utf8NoBOM $script @"
-== seed 5 ==
-uipreset Circle
-== seed 6 ==
-code
-g = grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)
-s = g |> set_scale(scale: m3 / 100)
-p = line(2, offset: vec(0, 0, 80))
-h = place(s, p)
-output(h)
-end
-expose p offset.z
-"@
+$script = Join-Path $PSScriptRoot "dx2_twirl_script.txt"  # the editor scripts (checked by check_scripts.ps1)
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
 $env:DUPLIX2_TEXT_PROBE = "2"

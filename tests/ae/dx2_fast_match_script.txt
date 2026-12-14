@@ -1,73 +1,45 @@
 # the editor scripts of tests/ae/dx2_fast_match.jsx: one element turned and moved as DupliX's World Transform of the
-# same case (seed 11 + the case's number)
+# same case (seed 11 + the case's number). The rotation and the position are set as the old set_rotation and
+# set_position set them (not rotate / move, which turn about the origin and add).
 == seed 11 ==
 code
-p = points(count: 1)
-r = p |> set_rotation(rot(25, -30, 10))
-q = r |> set_position(vec(0, -10, 0))
-output(q)
+points(1) |> @{ @rotation = rot(25, -30, 10); @position = vec(0, -10, 0) };
 end
 == seed 12 ==
 code
-p = points(count: 1)
-r = p |> set_rotation(rot(0, 60, 0))
-q = r |> set_position(vec(40, 20, -150))
-output(q)
+points(1) |> @{ @rotation = rot(0, 60, 0); @position = vec(40, 20, -150) };
 end
 == seed 13 ==
 code
-p = points(count: 1)
-r = p |> set_rotation(rot(-40, 0, 0))
-q = r |> set_position(vec(-60, 30, 300))
-output(q)
+points(1) |> @{ @rotation = rot(-40, 0, 0); @position = vec(-60, 30, 300) };
 end
 == seed 15 ==
 # case 4's reference: one element from Layer 1 (one Source: drawn from its own pixels). Picked from the Layers'
 # candidates (design 04): the layer must be checked out from the Layer node alone
 code
-c = merge(layer(1), layer())
-p = c |> points(count: 1)
-q = p |> pick(index_table("0"), from: c)
-r = q |> set_rotation(rot(20, -25, 5))
-output(r)
+merge(layer[0], layer) |> points(1) |> pick(index_table("0")) |> @{ @rotation = rot(20, -25, 5) };
 end
 == seed 16 ==
 # case 4: the same and one of this layer's far outside the picture (two Sources: side by side in one image)
 code
-p = points(count: 1)
-a = p |> set_source(0)
-r = a |> set_rotation(rot(20, -25, 5))
-o = points(count: 1)
-f = o |> set_position(vec(5000, 0, 0))
-m = merge(r, f)
-output(m)
+merge(points(1) |> @{ @rotation = rot(20, -25, 5) }, points(1) |> @{ @position = vec(5000, 0, 0) });
 end
 == seed 17 ==
 # case 5 (Canvas: Fit Copies): outside the comp-sized frame
 code
-p = points(count: 1)
-r = p |> set_rotation(rot(0, 0, 20))
-q = r |> set_position(vec(330, 40, 0))
-output(q)
+points(1) |> @{ @rotation = rot(0, 0, 20); @position = vec(330, 40, 0) };
 end
 == seed 18 ==
 # case 6 (motion blur): X from M1 (keyed by the test)
 code
-p = points(count: 1)
-r = p |> set_rotation(rot(0, 0, 15))
-q = r |> set_position(vec(m1, 0, 0))
-output(q)
+points(1) |> @{ @rotation = rot(0, 0, 15); @position = vec(m1, 0, 0) };
 end
 == seed 19 ==
 # case 7 (Hidden by 3D Layers): one copy where the layer is, a 3D plane through it
 code
-p = points(count: 1)
-output(p)
+points(1);
 end
 == seed 14 ==
 code
-p = points(count: 1)
-r = p |> set_rotation(rot(10, 20, 30))
-q = r |> set_position(vec(0, 0, 0))
-output(q)
+points(1) |> @{ @rotation = rot(10, 20, 30); @position = vec(0, 0, 0) };
 end

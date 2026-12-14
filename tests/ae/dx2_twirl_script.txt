@@ -1,0 +1,9 @@
+# the editor scripts of tests/ae/run_dx2_twirl.ps1
+== seed 5 ==
+uipreset Circle
+== seed 6 ==
+code
+line(2, offset: vec(0, 0, 80))
+  |> place(grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2) |> @{ @scale = @scale * (m3 / 100) });
+end
+expose line offset.z

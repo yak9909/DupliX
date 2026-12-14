@@ -1,0 +1,5 @@
+# the editor scripts of tests/ae/run_dx2_rownames.ps1
+== seed 5 ==
+uipreset Circle
+== seed 6 ==
+uipreset Circle

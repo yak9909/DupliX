@@ -22,25 +22,7 @@ $jsx = Join-Path $env:TEMP ("duplix_dx2_macro3_" + [guid]::NewGuid().ToString("N
 $reopen = Join-Path $out "reopen.aep"
 $oldCopy = [IO.Path]::ChangeExtension($jsx, ".previous.aep")
 Copy-Item (Join-Path $PSScriptRoot "dx2_macro3.jsx") $jsx
-$script = Join-Path $out "editor_script.txt"
-Set-Content -Encoding utf8NoBOM $script @'
-== seed 42 ==
-clear
-code
-g = grid(2, 3, f3m1.x, f3m1.y)
-output(g)
-end
-name f3m1 Probe Spacing
-value f3m2 12.5 -6.25 30
-name f3m2 Direct Spacing
-add set_position 0 300 as p
-set p position.x 11
-set p position.y 21
-set p position.z 31
-expose p position
-== seed 43 ==
-uipreset Circle
-'@
+$script = Join-Path $PSScriptRoot "dx2_macro3_script.txt"  # the editor scripts (checked by check_scripts.ps1)
 $ae = $null
 function Start-FixtureAe([string]$project = "") {
     if (Get-Process AfterFX, aerender -ErrorAction SilentlyContinue) { throw "AfterFX/aerender is already running." }

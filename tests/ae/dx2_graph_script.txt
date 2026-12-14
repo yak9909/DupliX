@@ -14,24 +14,20 @@ set m opacity -50
 == seed 2 ==
 # comp C: a planar grid at each of two centered Z positions. Exposing the Z component of Line Offset writes the hidden M1 row.
 code
-g = grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)
-s = g |> set_scale(scale: m3 / 100)
-p = line(2, offset: vec(0, 0, 80))
-h = place(s, p)
-output(h)
+line(2, offset: vec(0, 0, 80))
+  |> place(grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2) |> @{ @scale = @scale * (m3 / 100) });
 end
-expose p offset.z
+expose line offset.z
 # design v5 P1.5e: the grid copied for yourself (a group in the graph data), Spacing Y from an Expression node, a math
-# node with an operator (saved with op=); the render must still match dxg5_test's evaluation of this script
-copygroup g
-connectexpr g spacing_y
-formula g.spacing_y m2 / 2
+# node with an operator (saved with op=); the render must still match dxg6_test's evaluation of this script
+copygroup grid
+connectexpr grid_copy spacing_y
+formula expr spacing_y = m2 / 2
 add math 0 0 as m
 op m sin
 == seed 3 ==
-# comp D: a circle of 7 not wired. run_dx2_graph.ps1 then drives the editor's window with the mouse: drags from the
-# circle's output to the Output's input, clicks the circle's Count and types 9.
-# Leave room below the default Grid preset's M3 node.
+# comp D: a circle of 7 not wired. tests/ae/dx2_graph_editor.txt then drives the editor as a hand would: wires the
+# circle into the Output and types 9 into its Count.
 add circle 20 360 as c
 set c count 7
 == seed 4 ==
@@ -40,8 +36,7 @@ uipreset Circle
 == seed 5 ==
 # comp F (design v5 P1.5f, the tree): a circle of 6 in each point of a 2 x 1 grid, each copy turned on its own (level: leaves)
 code
-c = circle(count: 6, radius: 30)
-h = c |> grid(count_x: 2, count_y: 1, spacing_x: 160, spacing_y: 100)
-r = h |> set_rotation(rot(0, 0, 45), level: leaves)
-output(r)
+circle(count: 6, radius: 30)
+  |> grid(count_x: 2, count_y: 1, spacing_x: 160, spacing_y: 100)
+  |> map(level: leaves, @{ @rotation = rot(0, 0, 45) });
 end

@@ -1134,6 +1134,17 @@ TEST(set_lane_result_refuses_value_node)
     CHECK(Serialize(g) == before);
 }
 
+// plan G3a: the AE tests' scripts copy a built-in group for themselves ("copygroup <node>": CopyGroupForSelf)
+TEST(run_script_copygroup)
+{
+    Graph g = Read("grid(count_x: 3);");
+    std::string error;
+    CHECK(RunScript(g, "copygroup grid\nset grid_copy count_x 4\n", nullptr, &error));
+    CHECK(error.empty() && FindType(g, "grid_copy") && FindUserGroup(g, "grid_copy"));
+    CHECK(GraphToCode(g).find("grid_copy(count_x: 4)") != std::string::npos);
+    CHECK(!RunScript(g, "copygroup grid_copy\n", nullptr, &error));  // not a built-in group
+}
+
 // G2a review I1: a pasted Expression stays in the drawn body (its statement is the whole code's), as AddNodeAt does
 TEST(paste_nodes_keeps_expression_in_body)
 {

@@ -2,10 +2,10 @@
 # default 5 x 5 grid with Count X = 3 (dx2_live_script.txt). A value dragged is written while it is dragged (the
 # preview follows), and one Ctrl+Z undoes the whole drag.
 wait 2500
-# a wired macro shows the value the render read (PreRender -> ReportMacroValues -> the editor's timer)
-expect-link g spacing_x M2 Spacing | 100.0
-expect-link g count_y I1 Count | 5
-point g value count_x
+# a macro in a field (its formula, D45-25) shows the value the render read (PreRender -> ReportMacroValues -> the editor's timer)
+expect-field grid spacing_x 100 | Spacing
+expect-field grid count_y 5 | Count
+point grid value count_x
 down
 move 4 0 1
 wait 800
@@ -15,10 +15,10 @@ move 4 0 1
 wait 800
 up
 wait 1000
-expect-const g count_x 15
+expect-const grid count_x 15
 hold ctrl
 key z
 release ctrl
 wait 2000
-expect-const g count_x 3
+expect-const grid count_x 3
 end
