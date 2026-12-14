@@ -1,0 +1,10 @@
+# Plan G3b2 Task 5: a Flatten's levels shown in the rack (read only). Run with -Graph tests/editor/flatten_graph.txt:
+#   grid() |> circle(count: 2) |> flatten(levels: 1..2);
+# expect-rack-row REF LABEL TEXT: a plain row of the unit REF in the rack.
+size 1100 980
+wait 300
+point 120 13
+click
+wait 200
+expect-rack-row flatten Levels 1..2
+end

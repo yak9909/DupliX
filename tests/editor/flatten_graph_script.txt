@@ -1,0 +1,5 @@
+# tests/editor/flatten_graph.txt (dxg6_test.exe script): a Flatten with levels in the rack (plan G3b2 Task 5)
+clear
+code
+grid() |> circle(count: 2) |> flatten(levels: 1..2);
+end

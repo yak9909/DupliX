@@ -1,0 +1,17 @@
+DupliX graph 12
+revision 0
+nextid 5
+node 1 grid -660 840
+in 1 count_x const 5
+in 1 count_y const 5
+in 1 spacing_x const 100.0
+in 1 spacing_y const 100.0
+node 2 circle -440 0
+in 2 count const 2
+in 2 radius const 300.0
+in 2 sweep const 360.0
+in 2 geometry link 1 0
+node 3 flatten -220 0 level=1..2
+in 3 geometry link 2 0
+node 4 output 0 0
+in 4 geometry link 3 0

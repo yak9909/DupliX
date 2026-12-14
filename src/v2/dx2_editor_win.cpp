@@ -224,6 +224,7 @@ struct Win {
     std::vector<RECT> rackValueBoxes;
     std::string rackMessage;
     std::map<std::string, std::string> rackNotes;  // the last paint's Seed notes, by the unit's type (tests)
+    std::map<std::string, std::string> rackRows;   // the last paint's read-only rows, by "type|label" (tests)
     int rackScroll = 0, rackHeight = 0;
     std::set<uint32_t> rackOpened, rackSelections;  // groups opened with ▸; Selections unfolded
     RackAt rackSelected;
@@ -1200,6 +1201,12 @@ void RackPainter::Units(const dx5::Graph& g, const std::vector<dx5::RackUnit>& u
         else if (const dx5::Node* n = g.Find(u.node)) {
             AllocationRows(g, u, at, left, editable);
             FieldRows(g, *n, u, at, left, editable);
+            if (n->type == "flatten" && !u.text.empty()) {
+                // its levels, read only (typed in the code: "1..2")
+                Plain(left, "Levels", u.text);
+                g_win.rackRows[n->type + "|Levels"] = u.text;
+                y += kSInH;
+            }
             if ((u.kind == RackKind::Map || u.kind == RackKind::Iterate) && !u.lanes.empty()) {
                 const int top = y;
                 if (editable) {
@@ -1555,6 +1562,7 @@ void PaintRack(HDC dc)
     RackResolveSelection();
     g_win.rackHits.clear();
     g_win.rackNotes.clear();
+    g_win.rackRows.clear();
     g_win.rackShades.clear();
     g_win.rackValueBoxes.clear();
     const RECT c = CanvasRect();
@@ -5012,6 +5020,11 @@ void TestStep(const std::string& line)
         TestShowRack();
         const std::string tree = RackTreeText(G(), dx5::RackModel(G()));
         Check(tree == Rest(line, 1), line + " (it is " + tree + ")");
+    } else if (c == "expect-rack-row") {
+        TestShowRack();
+        const auto it = w.size() > 2 ? g_win.rackRows.find(w[1] + "|" + w[2]) : g_win.rackRows.end();
+        const std::string actual = it == g_win.rackRows.end() ? "(no such row)" : it->second;
+        Check(actual == Rest(line, 3), line + " (it is " + actual + ")");
     } else if (c == "expect-rack-note") {
         TestShowRack();
         const std::string want = Rest(line, 2) == "-" ? "" : Rest(line, 2);

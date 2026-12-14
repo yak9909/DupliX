@@ -85,8 +85,8 @@ struct WireLeg {
     std::vector<Pt> points;
     uint32_t openInput = 0;  // the reroute at the unconnected end of an input
     // a wire across views (plan F3c): inside, from a source outside (the editor's outPort puts it at the view's inlet);
-    // outside, into a node in a container of the view (the editor's inPort puts it at the container). Cut like any
-    // wire; no reroute, no dropping a node on it.
+    // outside, into a node in a container of the view (the editor's inPort puts it at the outermost container that is
+    // in the view, however deep the node is: F3c M1, plan G3b2). Cut like any wire; no reroute, no dropping a node on it.
     bool across = false;
 };
 
