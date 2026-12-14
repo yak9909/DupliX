@@ -139,7 +139,6 @@ struct Win {
     bool editSearch = false, enterPressed = false;
     POINT searchAt{};
     uint32_t selected = 0;
-    std::string clip;
     // a drag
     Drag drag = Drag::None;
     POINT start{}, now{};
@@ -191,6 +190,10 @@ struct Win {
     int liveWrites = 0;       // written while that drag went on
     int saves = 0;            // changes written (tests)
 } g_win;
+
+// the copied nodes (Ctrl+C): outside Win, which is new for each window, so Ctrl+V pastes them into another
+// instance's graph (AE keeps one editor window: opening B's closes A's)
+std::string g_clip;
 
 // Keys and mouse buttons held by a test script.
 std::set<int> g_testHeld;
@@ -2955,7 +2958,7 @@ void DeletePickedKeepingLinks(bool copy)
     ids.insert(ids.end(), g_win.parts.begin(), g_win.parts.end());
     if (copy) {
         std::string clip = dx5::CopyNodes(G(), ids);
-        if (!clip.empty()) g_win.clip = std::move(clip);
+        if (!clip.empty()) g_clip = std::move(clip);
     }
     const bool changed = dx5::DeleteKeepingLinks(G(), ids);
     g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
@@ -3101,11 +3104,12 @@ void NodeMenu(POINT client, uint32_t node)
     Redraw();
 }
 
-// a number that a drag can change (unwired, not a choice, a Float or Int)
+// a number that a drag can change (unwired, no formula, not a choice, a Float or Int).
+// A field holding a formula (a macro's name, vec(...)) is not dragged, its rows neither: a click opens it (08 "値のドラッグ").
 bool Scrubbable(const dx5::Node& n, int input, int axis)
 {
     const dx5::InputSlot& s = n.inputs[input];
-    if (s.link.from) return false;
+    if (s.link.from || !s.expr.empty()) return false;
     if (axis >= 0) return !s.part[axis].from;  // a vector's row (Rack design 6.6)
     const dx5::InputDef* d = InDef(n, s.name);
     if (d && !d->choices.empty()) return false;
@@ -4357,6 +4361,8 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (g_win.drag == Drag::Grab) return Proc(h, WM_LBUTTONDOWN, w, l);
         const POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
         const HitInfo hi = HitTest(p);
+        // outside the node view only the Macros panel's rename: HitTest reads the node view's layout
+        if (g_win.view != View::Nodes && (In(CanvasRect(), p) || hi.what != Hit::Macro)) return Proc(h, WM_LBUTTONDOWN, w, l);
         if (hi.what == Hit::FrameTitle) {
             const auto layout = FrameLay();
             ZoomFonts();
@@ -4427,9 +4433,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             if (!In(CanvasRect(), cp)) cp = {CanvasRect().left + 40, CanvasRect().top + 40};
             AddMenu(cp, true);
         } else if (w == 'C' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
-            g_win.clip = dx5::CopyNodes(G(), PickedItems());
+            g_clip = dx5::CopyNodes(G(), PickedItems());
         } else if (w == 'V' && Held(VK_CONTROL) && g_win.view == View::Nodes) {
-            if (g_win.drag == Drag::None) PastePicked(g_win.clip, "paste");
+            if (g_win.drag == Drag::None) PastePicked(g_clip, "paste");
         } else if (w == 'D' && Held(VK_SHIFT) && !Held(VK_CONTROL) && g_win.view == View::Nodes) {
             if (g_win.drag == Drag::None) PastePicked(dx5::CopyNodes(G(), PickedItems()), "duplicate");
         } else if (w == VK_HOME && g_win.view == View::Nodes) {

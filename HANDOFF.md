@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-14、F（F1〜F4）は全部済み。G1 の計画を書いた。次は G1 の実行）
+# 引き継ぎメモ（最新: 2026-12-14、G1 は全体レビューの直しまで済み。次は G2 の計画）
 
 ## 再開の手順
 
@@ -31,8 +31,8 @@
 - **G1 の Task 1・2 は済み（`dcc12ac`・`c78b1dc`、push 済み）。** AE のプラグインとエディターだけのアプリは新しい核でビルドできる（誤り・警告 0）。ラックの画面は仮の 1 行。
 - **G1 Task 3 は済み（`34fbfa0..d18b870`）:** エディターの台本 9 本が新しい核で通る（`pwsh tests/editor/run_editor.ps1 -All` → EDITOR ALL PASS）。エディターは開くときに全体を見せる（FitAll）、ノード表示で欄の式を見せる（`PaintFieldFormula`、試験の命令 `expect-field`・`view-default`）。座標に頼る台本は古い並びを新しい核で作った試験用グラフ（`tests/editor/*_graph_script.txt` → `*_graph.txt`）で開く。外した確かめ（Set Block・pick の From・Set Rotation の度数の行）と G3 に回した項目は台帳の Ruling。
 - **G1 Task 4 は済み（`71370e2`）:** AE（`run_dx2_graph.ps1 -Bpc 8`）で既定のグラフの項目（A の要素・画素、b_undo、エディターの開閉）と B は新しい核で通った。古い言語の台本の項目（C・D・F、Code の画面、マウスの点）は G3（台帳）。
-- **G1 の全体レビューは済み（別の Opus、Critical 0・Important 6・Minor 7）。指摘の直しの途中で利用枠（5 時間枠 94%）により中断（12/14 朝）。** 台帳の末尾に指摘と直し方。`tests/editor/editor_test.txt` の末尾に足した「review G1」の手順のうち、I1・I2（式の欄・vec の行のドラッグで式が消える）と Focus 4（エディターで式の名前を別の文と同じにできてしまう。核は断る）が RED のまま commit してある（`run_editor.ps1 -All` は editor_test で落ちる）。
-- **次の 1 手: 台帳の末尾の通りに I1・I2（`Scrubbable` は欄に式があれば false）、Focus 4 の原因（エディターの式の編集がどのノードに書くか）、I3（`Win::clip` を Win の外へ）、I6 を直し、`run_editor.ps1 -All` と `dxg6_test` を通す。I5 は G2 へ（Ruling）。その後 G2 の計画。台帳 `.superpowers/sdd/2026-12-14-switch-g1/progress.md`。** G1 の後は、AE のプラグインのラックは G2 まで空で、古い核で保存した aep のグラフは読めない（何も描かない。D18）。
+- **G1 の全体レビューの直しは済み（12/14、`dxg6_test` 5195 件 ALL PASS、`run_editor.ps1 -All` EDITOR ALL PASS、`-Target v2` のビルドも通る）。** I1・I2: 式のある欄（とその行）はドラッグしない（`Scrubbable`）。Focus 4: 原因は複数行の欄に前後の改行が入ること（`"\na = 3"` で名前が読めなかった）。核の `SetFormula` で前後の空白を除く。I6: ラックでのダブルクリックはノードの画面に届かない（`nodeops_reroute_test` に足した。直す前は RED を確かめた）。I3: コピーしたノードは `g_clip`（窓ごとの `Win` の外。読んで確かめただけ、Ruling）。I5（Map などを開けない）は G2 へ（Ruling）。Minor 7 件は台帳。
+- **次の 1 手: G2（エディターのラック、と I5 の Map・Iterate・Merge を Tab で開く）の計画を書いて実行する。** 分け方は計画 `docs/superpowers/plans/2026-12-14-switch-g1.md` の冒頭、台帳 `.superpowers/sdd/2026-12-14-switch-g1/progress.md`。G1 の後は、AE のプラグインのラックは G2 まで空で、古い核で保存した aep のグラフは読めない（何も描かない。D18）。
 - 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。

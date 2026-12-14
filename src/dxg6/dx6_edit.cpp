@@ -784,8 +784,11 @@ bool SetConstText(Graph& g, uint32_t id, const std::string& input, const std::st
 
 // ---- Expression nodes ----
 
-bool SetFormula(Graph& g, uint32_t exprNode, const std::string& text, std::string* why)
+bool SetFormula(Graph& g, uint32_t exprNode, const std::string& written, std::string* why)
 {
+    // blank lines and spaces around the statement are not kept: the statement's name is the text's first word (ExprName)
+    const size_t first = written.find_first_not_of(" \t\r\n");
+    const std::string text = first == std::string::npos ? std::string() : written.substr(first, written.find_last_not_of(" \t\r\n") - first + 1);
     Node* n = g.Find(exprNode);
     if (!n || n->type != "expr") {
         if (why) *why = "not an Expression node";

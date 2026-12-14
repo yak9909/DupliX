@@ -471,4 +471,17 @@ click
 expect-moved 3
 key delete
 expect-frame-order Parent Frame
+# review G1 I6: in the Rack view a double-click where a Frame's title sits in the node view renames nothing
+point 120 13
+click
+wait 150
+point frame-title Parent
+dbl
+up
+wait 150
+expect-no-edit-box
+expect-frame-order Parent Frame
+point 44 13
+click
+wait 150
 end

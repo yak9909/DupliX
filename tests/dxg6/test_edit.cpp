@@ -86,6 +86,18 @@ TEST(set_formula_refuses_another_statements_name)
     CHECK(GraphToCode(g) == before);
 }
 
+// the editor's box can hand over blank lines around the statement (G1 review, Focus 4): its name is still the name
+TEST(set_formula_trims_blank_lines)
+{
+    Graph g = Read("grid();");
+    const uint32_t a = AddNode(g, "expr", 0, 0), b = AddNode(g, "expr", 0, 100);
+    std::string why;
+    CHECK(SetFormula(g, a, "\na = 3", &why) && SetFormula(g, b, "\nb = 4\n", &why));
+    CHECK(g.Find(a)->text == "a = 3" && g.Find(b)->text == "b = 4");
+    CHECK(!SetFormula(g, b, "\n a = 7 \n", &why) && why.find("another statement") != std::string::npos);
+    CHECK(g.Find(b)->text == "b = 4");
+}
+
 TEST(expr_unknown_names_become_inputs)
 {
     uint32_t e = 0;

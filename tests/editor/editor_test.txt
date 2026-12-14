@@ -277,13 +277,19 @@ wait 150
 edit M2
 wait 200
 expect-code-has vec(m2, 0, 0)
+point last value position.y
+click
+wait 150
+edit M2 * 2
+wait 200
+expect-code-has vec(m2, m2 * 2, 0)
 point last value position.z
 down
 move 30 0 4
 up
 wait 150
 key esc
-expect-code-has vec(m2, 0, 0)
+expect-code-has vec(m2, m2 * 2, 0)
 
 # review G1 I4 (Review Focus 3): Tab opens a built-in group read only; a change inside is refused; Esc goes back
 point 1 title
