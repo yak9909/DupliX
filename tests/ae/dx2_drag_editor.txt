@@ -2,8 +2,9 @@
 # default 5 x 5 grid with Count X = 3 (dx2_live_script.txt). A value dragged is written while it is dragged (the
 # preview follows), and one Ctrl+Z undoes the whole drag.
 wait 2500
-# a macro in a field (its formula, D45-25) shows the value the render read (PreRender -> ReportMacroValues -> the editor's timer)
-expect-field grid spacing_x 100 | Spacing
+# a macro in a field (its formula, D45-25) shows the value the render read (PreRender -> ReportMacroValues -> the editor's timer):
+# dx2_live.jsx set Spacing to 140; before a render reports it the editor shows the default 100
+expect-field grid spacing_x 140 | Spacing
 expect-field grid count_y 5 | Count
 point grid value count_x
 down

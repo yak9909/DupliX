@@ -38,9 +38,8 @@ def graph_of(script: str, tmp: Path) -> Path:
     s.write_text(script, encoding="utf-8")
     g = tmp / f"graph_{abs(hash(script))}.txt"
     r = subprocess.run([str(DXG6_TEST), "script", str(s), str(g)], capture_output=True, text=True)
-    if r.returncode:  # a script in the old core's language (plan G3 rewrites them): its checks fail, the rest go on
-        print(f"dxg6_test script: {r.stderr.strip()}")
-        return None
+    if r.returncode:
+        raise RuntimeError(f"dxg6_test script: {r.stderr.strip()}")
     return g
 
 
@@ -56,8 +55,6 @@ def script_for(seed: int) -> str:
 
 
 def expected(graph, t: float, macros: dict) -> list:
-    if graph is None:
-        return ["(no graph)"]
     args = [str(DXG6_TEST), "eval", str(graph), f"{t}"] + [f"{k}={v}" for k, v in macros.items()]
     r = subprocess.run(args, capture_output=True, text=True)
     if r.returncode:
@@ -187,10 +184,10 @@ def main() -> int:
     check("the wheel zooms the node view (3 notches of x1.1)",
           len(zooms) >= 3 and all(abs(zooms[i + 1] / zooms[i] - 1.1) < 0.01 for i in range(len(zooms) - 3, len(zooms) - 1)),
           str(zooms[-3:]))
-    check("a wire let go on a socket connects", "dx2: write (wire)" in log)
+    check("a wire let go near a socket snaps and connects", "dx2: write (wire)" in log)
     check("a value's field refuses a formula with an unknown name", "dx2: editor: refused: 知らない名前: nope" in log)
     check("Tab opens a built-in group (read only)", re.search(r"dx2: editor: open circle \d+ \(read only\)", log) is not None)
-    check("Esc goes back", "dx2: editor: back to the graph" in log)
+    check("Tab with nothing to open goes back", "dx2: editor: back to the graph" in log)
     check("editor reloaded after the undo", "dx2: editor: the graph changed outside the editor" in log)
     check("editor closed with its instance", "dx2: editor: session closed" in log and ", gone)" in log)
     print("DX2 GRAPH PASS" if ok else "DX2 GRAPH FAIL")

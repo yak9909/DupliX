@@ -41,6 +41,9 @@
             var fx = s.property("ADBE Effect Parade").addProperty("DupliX2");
             c.openInViewer();  // as the user works: the comp shown (its viewer renders by itself)
             png(c, "l_before");
+            // Spacing (Macro 2) off its default 100: the editor shows 140 only once a render has reported it
+            // (run_dx2_drag's first check; the counts the tests read do not change)
+            fx.property(dx2(6)).setValue(140);
             fx.property(dx2(3)).setValue(5);  // Random Seed: the editor script for seed 5
             log("setup ok");
         } else if (step == "edited") {
