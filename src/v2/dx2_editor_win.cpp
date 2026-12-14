@@ -237,6 +237,7 @@ struct Win {
     RackEdit rackEdit = RackEdit::None;
     RackHit rackEditHit;
 } g_win;
+HHOOK g_escHook = nullptr;  // EscHook (while the editor's window is open)
 
 // the copied nodes (Ctrl+C): outside Win, which is new for each window, so Ctrl+V pastes them into another
 // instance's graph (AE keeps one editor window: opening B's closes A's)
@@ -6188,6 +6189,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         g_win.zFont = g_win.zBold = nullptr, g_win.fontZoom = 0;
         g_win.s = nullptr;
         g_win.wnd = nullptr;
+        if (g_escHook) UnhookWindowsHookEx(g_escHook), g_escHook = nullptr;
         WindowGone(gone);
         return 0;
     }
@@ -6196,6 +6198,34 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
 }
 
 }  // namespace
+
+// Esc in the editor never reaches AE's main loop: AE takes an Esc it sees there as the sign to halt the next script it
+// runs ("Execution halted": 4 of 11 runs with Esc posted to the editor, none when it was sent past the loop; dev-log 6,
+// 12/14 21:30 and 12/15). A message hook on AE's main thread hands an Esc meant for the editor's windows (its edit
+// boxes, its menus) to them at once and leaves AE an empty message (plan G3b3 Task 2).
+bool EditorOwns(HWND h)
+{
+    for (int steps = 0; h && steps < 8; ++steps) {
+        if (h == g_win.wnd) return true;
+        HWND up = GetParent(h);
+        if (!up) up = GetWindow(h, GW_OWNER);
+        h = up;
+    }
+    return false;
+}
+LRESULT CALLBACK EscHook(int code, WPARAM removal, LPARAM l)
+{
+    MSG* m = reinterpret_cast<MSG*>(l);
+    // not while a menu is open: its own loop reads Esc (AE's loop does not run then)
+    if (code == HC_ACTION && removal == PM_REMOVE && m && g_win.wnd && !g_menu &&
+        (m->message == WM_KEYDOWN || m->message == WM_KEYUP || m->message == WM_CHAR) && m->wParam == VK_ESCAPE &&
+        EditorOwns(m->hwnd)) {
+        const MSG esc = *m;
+        m->message = WM_NULL;
+        SendMessageW(esc.hwnd, esc.message, esc.wParam, esc.lParam);
+    }
+    return CallNextHookEx(g_escHook, code, removal, l);
+}
 
 HWND CreateEditorWindow(Session* s, HWND owner)
 {
@@ -6223,6 +6253,7 @@ HWND CreateEditorWindow(Session* s, HWND owner)
     HWND wnd = CreateWindowExW(0, L"DupliX2Editor", L"DupliX 2 Editor", WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                                960, 600, owner, nullptr, inst, nullptr);
     g_win.wnd = wnd;
+    if (wnd && !g_escHook) g_escHook = SetWindowsHookExW(WH_GETMESSAGE, EscHook, nullptr, GetCurrentThreadId());
     if (wnd) ShowWindow(wnd, SW_SHOWNORMAL);
     // the whole graph in view: the new core places nodes read from code by its own layout (left of 0 too)
     if (wnd) FitAll();

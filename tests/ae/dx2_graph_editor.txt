@@ -1,9 +1,9 @@
 # run_dx2_graph.ps1, comp D (seed 3: the default grid and a circle of 7 not wired, dx2_graph_script.txt): the editor in
 # AE driven as a hand would (dx2_editor_win.cpp's test script, DUPLIX2_EDITOR_TEST_SEED=3). Tab opens the circle (a
-# built-in group: read only), Tab again (nothing to open) goes back; the circle's output wired into the Output (let go
-# near its socket); its Count refuses a formula with an unknown name, then takes 9.
-# Not Esc: after an Esc posted to the editor, AE halted the next script it ran ("Execution halted", 4 of 11 runs; with Tab
-# 9 runs PASS and 4 more left no result, none halted: dev-log 6, 12/14). Esc going back is checked in the editor app (tests/editor/container_test.txt).
+# built-in group: read only), Esc goes back; the circle's output wired into the Output (let go near its socket); its
+# Count refuses a formula with an unknown name, then takes 9.
+# The Esc is posted through AE's main loop as a key would be: AE took it as the sign to halt its next script until the
+# editor's message hook kept it from AE (dev-log 6, 12/14 21:30 and 12/15; plan G3b3 Task 2).
 wait 2500
 fit
 wait 300
@@ -11,7 +11,7 @@ point circle title
 click
 key tab
 wait 300
-key tab
+key esc
 wait 300
 point circle out 0
 down
