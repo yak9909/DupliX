@@ -2,8 +2,8 @@
 # AE driven as a hand would (dx2_editor_win.cpp's test script, DUPLIX2_EDITOR_TEST_SEED=3). Tab opens the circle (a
 # built-in group: read only), Tab again (nothing to open) goes back; the circle's output wired into the Output (let go
 # near its socket); its Count refuses a formula with an unknown name, then takes 9.
-# Not Esc: after an Esc posted to the editor, AE halted the next script it ran ("Execution halted", 4 of 11 runs; none
-# in 13 with Tab: dev-log 6, 12/14). Esc going back is checked in the editor app (tests/editor/container_test.txt).
+# Not Esc: after an Esc posted to the editor, AE halted the next script it ran ("Execution halted", 4 of 11 runs; with Tab
+# 9 runs PASS and 4 more left no result, none halted: dev-log 6, 12/14). Esc going back is checked in the editor app (tests/editor/container_test.txt).
 wait 2500
 fit
 wait 300
