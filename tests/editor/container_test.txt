@@ -150,4 +150,47 @@ release ctrl
 wait 300
 expect-view body
 expect-no-node last
+
+# review G2a I3: an Iterate copied with its inside and pasted in the body: the Iterate itself is picked and drawn
+point iterate title
+mark
+point map title
+click
+key tab
+wait 300
+point iterate title
+click
+hold ctrl
+key c
+release ctrl
+key esc
+wait 200
+point 300 650
+hold ctrl
+key v
+release ctrl
+hold alt
+click
+release alt
+wait 200
+expect-title last Iterate
+expect-drawn last yes
+expect-at last
+
+# review G2a I4: an Expression added inside a Map is refused (an Expression is the whole code's statement)
+point map title
+click
+key tab
+wait 300
+mark
+point 600 600
+hold shift
+key a
+release shift
+type expression
+key enter
+wait 150
+expect-status an Expression goes in the drawn body: add it there
+expect-saves 0
+expect-view map
 end

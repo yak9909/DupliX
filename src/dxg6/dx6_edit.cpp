@@ -428,6 +428,18 @@ uint32_t AddNodeAt(Graph& g, const std::string& type, double x, double y, uint32
         id = AddNode(g, type, x, y);
     }
     if (Node* n = g.Find(id)) n->owner = owner, n->lane = lane;
+    // a container comes with its lanes (plan G2a review I2): Map and Iterate one, empty; Merge two of ident, as the
+    // rack starts one (merge(ident, ident))
+    if (Node* n = g.Find(id); n && (type == "map" || type == "iterate")) n->results.assign(1, 0);
+    if (Node* n = g.Find(id); n && type == "merge") {
+        std::vector<uint32_t> lanes;
+        for (int k = 0; k < 2; ++k) {
+            const uint32_t i = AddNode(g, "ident", x, y + 80.0 * (k + 1));
+            g.Find(i)->owner = id, g.Find(i)->lane = k;
+            lanes.push_back(i);
+        }
+        g.Find(id)->results = lanes;
+    }
     return id;
 }
 
@@ -1364,7 +1376,8 @@ std::vector<uint32_t> PasteNodes(Graph& g, const std::string& text, double cx, d
         n.id = remap(n.id);
         if (!n.owner) n.x += dx, n.y += dy;
         n.owner = remap(n.owner);
-        if (!n.owner) n.owner = owner, n.lane = lane;  // the pasted top nodes go where they are pasted
+        // the pasted top nodes go where they are pasted; an Expression stays in the drawn body (AddNodeAt: review I1)
+        if (!n.owner && n.type != "expr") n.owner = owner, n.lane = lane;
         for (uint32_t& r : n.results) r = remap(r);
         for (InputSlot& in : n.inputs)
             for (Link* l : {&in.link, &in.part[0], &in.part[1], &in.part[2]}) {

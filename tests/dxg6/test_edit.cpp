@@ -1134,6 +1134,40 @@ TEST(set_lane_result_refuses_value_node)
     CHECK(Serialize(g) == before);
 }
 
+// G2a review I1: a pasted Expression stays in the drawn body (its statement is the whole code's), as AddNodeAt does
+TEST(paste_nodes_keeps_expression_in_body)
+{
+    Graph g = Read("a = 2;\ngrid() |> map(rotate()) |> @{ @x = a };");
+    const uint32_t map = FindType(g, "map");
+    const std::string text = CopyNodes(g, {FindType(g, "expr")});
+    std::string why;
+    const auto ids = PasteNodes(g, text, 0, 0, &why, map, 0);
+    CHECK(ids.size() == 1);
+    const Node* pasted = ids.empty() ? nullptr : g.Find(ids[0]);
+    CHECK(pasted && pasted->type == "expr" && pasted->owner == 0 && pasted->lane == 0);
+}
+
+// G2a review I2: a Map / Iterate added from the menu has its one lane; a Merge two lanes of ident (the rack's start)
+TEST(add_node_at_container_has_lanes)
+{
+    Graph g = Read("grid();");
+    const uint32_t map = AddNodeAt(g, "map", 0, 0);
+    const uint32_t it = AddNodeAt(g, "iterate", 0, 0);
+    const uint32_t merge = AddNodeAt(g, "merge", 0, 0);
+    CHECK(g.Find(map)->results.size() == 1 && g.Find(it)->results.size() == 1);
+    const Node* m = g.Find(merge);
+    CHECK(m->results.size() == 2);
+    for (int k = 0; k < 2 && k < (int)m->results.size(); ++k) {
+        const Node* r = g.Find(m->results[(size_t)k]);
+        CHECK(r && r->type == "ident" && r->owner == merge && r->lane == k);
+    }
+    // the lanes take a node and a pasted node
+    const uint32_t p = AddNodeAt(g, "points", 0, 0, map, 0);
+    std::string why;
+    CHECK(SetLaneResult(g, map, 0, p, &why));
+    CHECK(!PasteNodes(g, CopyNodes(g, {FindType(g, "grid")}), 0, 0, &why, merge, 1).empty());
+}
+
 TEST(paste_nodes_into_container)
 {
     Graph g = Read("grid() |> map(rotate());");

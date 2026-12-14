@@ -2660,6 +2660,9 @@ MacroKind MacroMenuKind(int offset) { return static_cast<MacroKind>(offset / kMa
 
 std::string MenuLabel(const dx5::NodeDef& d) { return d.label; }
 
+// An Expression node is the whole code's statement: AddNodeAt keeps it in the drawn body (review G2a I4)
+constexpr const char* kExprInBody = "an Expression goes in the drawn body: add it there";
+
 // A Macro node placed (PlaceMacroNodeK puts it in the drawn body) goes into the opened container's lane at p.
 uint32_t IntoView(uint32_t id, dx5::Pt p)
 {
@@ -2692,6 +2695,7 @@ void AddAt(POINT client, size_t index)
     else if (index - defs.size() < G().groups.size()) type = G().groups[index - defs.size()].name;
     else return;
     const dx5::Pt p = ToGraph(client);
+    if (type == "expr" && ViewId()) return Refused(kExprInBody);
     const uint32_t nid = dx5::AddNodeAt(G(), type, p.x, p.y, ViewId(), LaneAt(p));
     if (nid) {
         GrabAddedNode(nid);
@@ -2808,6 +2812,7 @@ void LinkSearchMenu(POINT client)
     }
 
     dx5::Graph& g = G();
+    if (choice.type == "expr" && ViewId()) return Refused(kExprInBody);
     MacroKind kind;
     const uint32_t added = choice.macro >= 0 && dx5::MacroKindOfNode(choice.type, &kind) ?
         IntoView(dx5::PlaceMacroNodeK(g, kind, choice.macro, at.x, at.y), at) :
@@ -3127,11 +3132,12 @@ void PastePicked(const std::string& text, const char* label)
         return;
     }
 
-    // The core centres the node positions. Here the bounds include the drawn widths and heights.
+    // The core centres the node positions. Here the bounds include the drawn widths and heights, of the nodes of this
+    // view only (a pasted container's inside is in its own view, at its own positions: review G2a I3).
     std::vector<uint32_t> nodes;
     double top = y, bottom = y;
     for (uint32_t id : ids)
-        if (const dx5::Node* n = g.Find(id)) {
+        if (const dx5::Node* n = g.Find(id); n && InView(*n)) {
             if (nodes.empty()) top = bottom = n->y;
             top = std::min(top, n->y);
             bottom = std::max(bottom, n->y + WorldH(*n));
@@ -3141,15 +3147,16 @@ void PastePicked(const std::string& text, const char* label)
     const double dy = y - (top + bottom) / 2;
     for (uint32_t id : ids) {
         if (dx5::Node* n = g.Find(id)) {
+            if (!InView(*n)) continue;
             n->x += dx;
             n->y += dy;
-        } else if (const dx5::Reroute* r = g.FindReroute(id)) {
+        } else if (const dx5::Reroute* r = g.FindReroute(id); r && dx5::ViewOf(g, id) == ViewId()) {
             dx5::MoveReroute(g, id, r->x + dx, r->y + dy);
         }
     }
     g_win.parts.clear();
     for (uint32_t id : ids)
-        if (!g.Find(id)) g_win.parts.push_back(id);
+        if (!g.Find(id) && dx5::ViewOf(g, id) == ViewId()) g_win.parts.push_back(id);
     g_win.selected = nodes.empty() ? 0 : nodes.back();
     if (g.Find(g_win.selected)) g_win.lastAddedId = g_win.selected;
     g_win.multi = std::move(nodes);
