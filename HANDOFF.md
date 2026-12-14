@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-14、G2b の 3 Task は済み・全体レビュー中）
+# 引き継ぎメモ（最新: 2026-12-14、G2（a・b）はレビューの直しまで済み。次は G3 の計画）
 
 ## 再開の手順
 
@@ -36,7 +36,8 @@
 - **G2a の 3 Task は済み（`e742fe7..90e3443`、`dxg6_test` 5218 件 ALL PASS、`run_editor.ps1 -All` 10 本 EDITOR ALL PASS）。** 核に `SetLaneResult`・`PasteNodes(…, owner, lane)`。エディターの `Frame::container`（グラフを写さない画面）、`ViewId()` で描く・選ぶ・線の脚・Frame を絞る、出口とレーンの枠、`ShowInNodes` は入れ物を開いて届く。台本 `container_test.txt`。09 に「出口」「レーンの枠」（筆者の判断）を足した → 利用者に伝える。台帳 `.superpowers/sdd/2026-12-14-switch-g2a/progress.md`。
 - **G2a の全体レビュー（別の Opus）の Important 4 件は直した（`9a928ec`、`dxg6_test` 5228 件、EDITOR ALL PASS）。** 貼った Expression は本体に残る、メニューから足した Map・Iterate はレーン 1 本、Merge は ident の 2 レーンで始まる、入れ物ごと貼ったときの位置と選択、入れ物の中で Expression を足すと断る。Minor 5 件は台帳。
 - **G2b の 3 Task は済み（計画 `docs/superpowers/plans/2026-12-14-switch-g2b.md`、`7008814..db2aedf`、EDITOR ALL PASS 12 本、`dxg6_test` ALL PASS、`-Target v2` も通る）。** エディターのラックは 08 の 1 枚のラック（入れ子、値の欄、ユニットの操作、ドラッグ、レーン、Selection・Layers・Pick Layer・Set Layer）。台本 `rack_test.txt`・`rack2_test.txt`（試験の命令 `expect-rack`・`point rack …`・`rack-select`・`rack-drag`・`rack-scroll`）。決めたこと（台帳 `.superpowers/sdd/2026-12-14-switch-g2b/progress.md`）: ▸ で開いたグループの中はラックでは読むだけ（✎ Edit でノード表示へ）、画面の言葉は英語、08 のグループの Seed の添え書き・掛け方の知らせは G3。
-- **次の 1 手: G2b の全体レビュー（別の Opus）の結果を試験から直す → G3 の計画。** G2b で扱うこと（助言で決めた）: ユニットを (owner, lane, unit) で指す、左の一覧なし、`LayersRow::group`、Map の `#level` と `RackLevelLabel`、「各コピーに」の見出し、Iterate の回数、レーンの複製、ここまでをグループにする、Make Separate、「ほかに N か所で使用中」、▸ で開いた利用者のグループを直せるか（Ruling）、08 のグループの Seed の添え書きと掛け方が変わったときの知らせ（核にまだない: 核の関数と試験から）、`rack_test.txt`・`rack2_test.txt` の書き直しと `-All`。古いラックの描画は `git show f20c732:src/v2/dx2_editor_win.cpp` の 909〜1463 行・3305〜3848 行。Random の Seed は 0 から（D47、古いコードの `max(1, i)` は写さない）。
+- **G2b の全体レビュー（別の Opus）の Important 5 件は直した（`49e7a4b`、EDITOR ALL PASS 12 本）。** 選択はノードの id で追う、ドラッグ中の X は効かない、レーン・Map・Iterate の鎖の一番上の「+」、開いたグループの本体の当たりは `G()` に届かない、ドラッグ中もホイールで送れる。Minor 10 件は台帳（うち核の 2 件: Map の最後のユニットを断る文、Selection の Intersect ＋ Invert が Subtract と同じ式になる）。
+- **次の 1 手: G3 の計画を書いて実行。** G3 の範囲: AE の試験（`run_dx2_graph.ps1 -Bpc 8`・`run_dx2_fast_match.ps1`）を新しい言語の台本で通す、古い核（`src/dxg5`・`tests/dxg5`・ビルドの `dxg5`）を消す、G1 の台帳で G3 に回した項目（`.superpowers/sdd/2026-12-14-switch-g1/progress.md`: Add メニューの Read の置き場所、Affine の Rotation の度数の行、古い台本の C・D・F など）、F の台帳で G に回した核の項目（`ExprName` の `tilt=20`、09 の「vec(…) の各要素の線」の読み取り、式の `origin` と Origin ノードの食い違い、F3c の M1）、08 のグループの Seed の添え書き・「この Seed はどこにも効きません」・掛け方が変わったときの知らせ（G2b の Ruling）、G2a・G2b の Minor から選ぶもの。 G2b で扱うこと（助言で決めた）: ユニットを (owner, lane, unit) で指す、左の一覧なし、`LayersRow::group`、Map の `#level` と `RackLevelLabel`、「各コピーに」の見出し、Iterate の回数、レーンの複製、ここまでをグループにする、Make Separate、「ほかに N か所で使用中」、▸ で開いた利用者のグループを直せるか（Ruling）、08 のグループの Seed の添え書きと掛け方が変わったときの知らせ（核にまだない: 核の関数と試験から）、`rack_test.txt`・`rack2_test.txt` の書き直しと `-All`。古いラックの描画は `git show f20c732:src/v2/dx2_editor_win.cpp` の 909〜1463 行・3305〜3848 行。Random の Seed は 0 から（D47、古いコードの `max(1, i)` は写さない）。
 - G1 の後は、AE のプラグインのラックは G2b まで空で、古い核で保存した aep のグラフは読めない（何も描かない。D18）。
 - 計画のファイル名の日付 `2026-12-12-…`（F3a・F3b）は書き間違い（実際は 12/11）。名前はそのままにする。
 - F1 で残した気づき（台帳）: 新しい核の読み取りは `vec(i1, m2, 1)` を要素の線にしない（設計書 09 の決まりがまだない）。入れ物の中への貼り付けは F3。古い台本（`tests/editor/*.txt`）は key で書いてあり G で書き直す。 利用者の回答（12/11 夜）: 目安 10 ms に届かないまま F に進んでよい。数の報告は済み。
@@ -53,6 +54,7 @@
 
 ### 利用者に伝えること・試してもらうこと
 
+- **G2 の後（12/14 に伝えた）:** ラックが AE の中で使えるようになった（試してもらう）。ノード表示で Map・Iterate・Merge を Tab で開ける。09 に「出口」「レーンの枠」を筆者の判断として足した（承諾の回答待ち）。▸ で開いたグループの中はラックでは読むだけ（✎ Edit でノード表示へ）。
 - **G1 のビルドの後（12/14 に伝えた）:** `dev_plugins\DupliX2.aex` が新しい核になり、ラックは G2 まで空、古い核で保存した aep のグラフは読めない（開いてエディターで直すと既定のグラフで上書きされる）。下の試用（G・Shift+A など）は今の版か G2 の後に。
 
 - **グループの Seed（F3a、12/12）:** Seed の引数を持つグループ（`g = (seed: 0) => …`）は、Seed を中の乱数に混ぜる。そのため、既定でない Seed で呼んでいるグループは「グループを解く」ができない（解くと乱数の絵が変わるため断る）。同じ理由で、Seed を持つグループを開いた中で Ctrl+G や「自分用にコピー」をして書き戻すことも断る。Seed のないグループと、既定の Seed のままの呼び出しは、解いても Ctrl+G しても絵は変わらない（試験で確かめた）。
