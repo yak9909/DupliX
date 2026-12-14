@@ -104,8 +104,10 @@ struct MacroRowInfo {
 
 // An opened Expression node or group (Tab, design v5 8.3 and 12.1): its inside is edited here and written back to the
 // graph it is in on every change (one AE undo step). A built-in group is only shown.
+// A Map, Iterate or Merge opened (plan G2a) is a `container` frame: no graph of its own (its inside is the nodes of the
+// graph below whose owner is its node), nothing written back.
 struct Frame {
-    bool expr = false, readOnly = false;
+    bool expr = false, readOnly = false, container = false;
     uint32_t node = 0;
     std::string name, label;  // label: what the log calls it ("circle 3")
     dx5::Graph graph, original;
@@ -199,8 +201,18 @@ std::string g_clip;
 std::set<int> g_testHeld;
 bool Held(int vk);
 
+// The graph frame i edits: its own, or (an opened container) the graph below it.
+dx5::Graph& FrameGraph(int i)
+{
+    while (i >= 0 && g_win.frames[(size_t)i].container) --i;
+    return i < 0 ? g_win.s->graph : g_win.frames[(size_t)i].graph;
+}
 // The graph the node view shows: the effect's, or the inside of what is opened.
-dx5::Graph& G() { return g_win.frames.empty() ? g_win.s->graph : g_win.frames.back().graph; }
+dx5::Graph& G() { return FrameGraph((int)g_win.frames.size() - 1); }
+// The view the node view shows (viewparts.h): the opened container's id, 0 for a graph's drawn body.
+uint32_t ViewId() { return !g_win.frames.empty() && g_win.frames.back().container ? g_win.frames.back().node : 0; }
+bool InView(const dx5::Node& n) { return n.owner == ViewId(); }
+bool IsContainerNode(const dx5::Node& n) { return n.type == "map" || n.type == "iterate" || n.type == "merge"; }
 
 std::wstring W(const std::string& u8)
 {
@@ -390,21 +402,85 @@ POINT PartPort(const dx5::Node& n, int in, int axis)
 {
     return {ToScreen({n.x, n.y}).x - Z(kAdapterW / 2), RowMid(n, InputRow(n, in) + 1 + axis)};
 }
+// The inlet of an opened container: where wires from outside come in (09 "開いた画面ごと"), at the canvas's left edge.
+POINT InletPoint()
+{
+    const RECT c = CanvasRect();
+    return {c.left + 14, (c.top + c.bottom) / 2};
+}
 dx5::LegLayout Layout()
 {
-    return {
-        [](uint32_t node, int output) { return ToGraph(OutPort(*G().Find(node), output)); },
+    dx5::LegLayout at{
+        [](uint32_t node, int output) {
+            const dx5::Node& n = *G().Find(node);
+            return ToGraph(InView(n) ? OutPort(n, output) : InletPoint());  // a source outside: the inlet
+        },
         [](const dx5::WireRef& wire) {
-            const dx5::Node& n = *G().Find(wire.to);
-            const int k = (int)(n.In(wire.input) - n.inputs.data());
-            return ToGraph(wire.axis < 0 ? InPort(n, k) : PartPort(n, k, wire.axis));
+            const dx5::Node* n = G().Find(wire.to);
+            // into a node inside a container of this view: drawn to that container
+            while (n && n->owner && !InView(*n)) n = G().Find(n->owner);
+            if (!n) return dx5::Pt{};
+            if (n->id != wire.to) return ToGraph({NodeRect(*n).left, NodeRect(*n).top + Z(kTitleH) / 2});
+            const int k = (int)(n->In(wire.input) - n->inputs.data());
+            return ToGraph(wire.axis < 0 ? InPort(*n, k) : PartPort(*n, k, wire.axis));
         }
     };
+    at.view = ViewId();
+    return at;
 }
 
 dx5::FrameLayout FrameLay()
 {
-    return {[](const dx5::Node& n) { return dx5::Box{n.x, n.y, n.x + kNodeW, n.y + WorldH(n)}; }};
+    dx5::FrameLayout at{[](const dx5::Node& n) { return dx5::Box{n.x, n.y, n.x + kNodeW, n.y + WorldH(n)}; }};
+    at.view = ViewId();
+    return at;
+}
+
+// ---- an opened container's lanes and exits (plan G2a; 09 "Map・Iterate・Merge") ----
+struct LaneExit {
+    int lane = 0;
+    dx5::Box box;  // around the lane's nodes (a Merge draws it with its title)
+    dx5::Pt at;    // the exit's socket
+};
+constexpr double kLanePad = 16, kLaneTitle = 22, kExitDx = 70;
+std::vector<LaneExit> LaneExits()
+{
+    std::vector<LaneExit> out;
+    const uint32_t view = ViewId();
+    const dx5::Node* c = view ? G().Find(view) : nullptr;
+    if (!c) return out;
+    const bool merge = c->type == "merge";
+    const auto nodeBox = FrameLay().nodeBox;
+    double nextTop = 0;
+    for (int k = 0; k < (int)c->results.size(); ++k) {
+        dx5::Box b{1e18, 1e18, -1e18, -1e18};
+        bool any = false;
+        for (const dx5::Node& n : G().nodes) {
+            if (n.owner != view || (merge && n.lane != k)) continue;
+            const dx5::Box nb = nodeBox(n);
+            b = {std::min(b.l, nb.l), std::min(b.t, nb.t), std::max(b.r, nb.r), std::max(b.b, nb.b)};
+            any = true;
+        }
+        if (!any) b = {0, nextTop + kLanePad + kLaneTitle, (double)kNodeW, nextTop + kLanePad + kLaneTitle + 60};
+        b.l -= kLanePad, b.t -= kLanePad + (merge ? kLaneTitle : 0), b.r += kLanePad, b.b += kLanePad;
+        nextTop = b.b + 40;
+        out.push_back({k, b, {b.r + kExitDx, (b.t + b.b) / 2}});
+    }
+    return out;
+}
+// the lane a new node at p goes into: the Merge lane box under p, else the nearest one; 0 elsewhere
+int LaneAt(dx5::Pt p)
+{
+    const dx5::Node* c = ViewId() ? G().Find(ViewId()) : nullptr;
+    if (!c || c->type != "merge") return 0;
+    int best = 0;
+    double bestD = 1e300;
+    for (const LaneExit& e : LaneExits()) {
+        if (p.x >= e.box.l && p.x <= e.box.r && p.y >= e.box.t && p.y <= e.box.b) return e.lane;
+        const double dx = p.x - (e.box.l + e.box.r) / 2, dy = p.y - (e.box.t + e.box.b) / 2;
+        if (dx * dx + dy * dy < bestD) bestD = dx * dx + dy * dy, best = e.lane;
+    }
+    return best;
 }
 
 RECT FrameRect(uint32_t id, const dx5::FrameLayout& layout)
@@ -463,8 +539,8 @@ bool IsGroup(const dx5::Node& n)
     const dx5::NodeDef* d = dx5::DefFor(G(), n.type);
     return d && d->group;
 }
-// what Tab opens: a group (built-in or the user's) or an Expression node
-bool Openable(const dx5::Node& n) { return IsGroup(n) || n.type == "expr"; }
+// what Tab opens: a group (built-in or the user's), an Expression node, a Map, an Iterate or a Merge
+bool Openable(const dx5::Node& n) { return IsGroup(n) || n.type == "expr" || IsContainerNode(n); }
 int PortR() { return std::max(2, Z(kPort)); }
 
 void ZoomFonts()
@@ -488,6 +564,13 @@ RECT MacroRow(int row)
 
 bool In(const RECT& r, POINT p) { return p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom; }
 bool Near(POINT a, POINT b, int d) { return std::abs(a.x - b.x) <= d && std::abs(a.y - b.y) <= d; }
+// the lane whose exit is under p (-1: none)
+int ExitAt(POINT p)
+{
+    for (const LaneExit& e : LaneExits())
+        if (Near(ToScreen(e.at), p, PortR() + 6)) return e.lane;
+    return -1;
+}
 
 HitInfo HitTest(POINT p)
 {
@@ -510,6 +593,7 @@ HitInfo HitTest(POINT p)
     if (!g_win.frames.empty() && In(BackRect(), p)) return {Hit::Back, 0, 0};
     const dx5::Graph& g = G();
     for (auto it = g.reroutes.rbegin(); it != g.reroutes.rend(); ++it) {
+        if (dx5::ViewOf(g, it->id) != ViewId()) continue;
         const POINT center = ToScreen({it->x, it->y});
         const double dx = p.x - center.x, dy = p.y - center.y;
         const int radius = RerouteR();
@@ -517,6 +601,7 @@ HitInfo HitTest(POINT p)
     }
     for (auto it = g.nodes.rbegin(); it != g.nodes.rend(); ++it) {
         const dx5::Node& n = *it;
+        if (!InView(n)) continue;
         for (int k = 0; k < NumOutputs(n); k++)
             if (Near(OutPort(n, k), p, PortR() + 3)) return {Hit::OutPort, n.id, k};
         for (int k = 0; k < (int)n.inputs.size(); k++) {
@@ -559,7 +644,7 @@ HitInfo HitTest(POINT p)
         return {Hit::Title, n.id, 0};
     }
     const auto layout = FrameLay();
-    const auto frames = dx5::FramesInDrawOrder(g);
+    const auto frames = dx5::FramesInDrawOrder(g, ViewId());
     for (auto it = frames.rbegin(); it != frames.rend(); ++it) {
         const uint32_t id = (*it)->id;
         if (In(FrameTitleRect(FrameRect(id, layout), layout), p)) return {Hit::FrameTitle, id};
@@ -821,6 +906,7 @@ void UpdateWireSnap(POINT p)
             const std::string input = SlotName(*target, g_win.dragIndex, g_win.dragAxis);
             double best = kSnap * kSnap + 1;
             for (const dx5::Node& n : G().nodes) {
+                if (!InView(n)) continue;
                 for (int o = 0; o < NumOutputs(n); ++o) {
                     const double distance = DistanceSquared(p, OutPort(n, o));
                     if (distance > kSnap * kSnap || distance >= best ||
@@ -848,6 +934,7 @@ void UpdateWireSnap(POINT p)
     };
 
     for (const dx5::Node& n : G().nodes) {
+        if (!InView(n)) continue;
         for (int k = 0; k < (int)n.inputs.size(); k++) {
             if (!Shown(n, k)) continue;
             const bool parts = HasPartPorts(n, k);
@@ -1067,7 +1154,7 @@ void PaintFrames(HDC dc, const RECT& canvas)
     HGDIOBJ old = SelectObject(swatch, pixel);
     SelectObject(dc, g_win.zBold);
     const uint32_t highlight = HighlightedFrame();
-    for (const dx5::Frame* frame : dx5::FramesInDrawOrder(G())) {
+    for (const dx5::Frame* frame : dx5::FramesInDrawOrder(G(), ViewId())) {
         const dx5::Frame& f = *frame;
         const RECT r = FrameRect(f.id, layout);
         RECT visible;
@@ -1147,6 +1234,34 @@ void PaintNodes(HDC dc, const RECT& client)
     const dx5::Graph& g = G();
     PaintFrames(dc, c);
     const auto layout = Layout();
+    // an opened container: a Merge's lane boxes, the exits and the wires from the lanes' results into them
+    if (const dx5::Node* box = ViewId() ? g.Find(ViewId()) : nullptr) {
+        const bool merge = box->type == "merge";
+        HPEN lanePen = CreatePen(PS_DOT, 1, RGB(110, 110, 125));
+        for (const LaneExit& e : LaneExits()) {
+            const std::string name = merge ? "Lane " + std::to_string(e.lane + 1) : "Result";
+            if (merge) {
+                const POINT a = ToScreen({e.box.l, e.box.t}), b = ToScreen({e.box.r, e.box.b});
+                HGDIOBJ op = SelectObject(dc, lanePen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+                Rectangle(dc, a.x, a.y, b.x, b.y);
+                SelectObject(dc, op), SelectObject(dc, ob);
+                Text(dc, name, {a.x + Z(8), a.y, b.x, a.y + Z(kLaneTitle)}, kDim, DT_LEFT);
+            }
+            const POINT at = ToScreen(e.at);
+            const dx5::Node* result = e.lane < (int)box->results.size() ? g.Find(box->results[(size_t)e.lane]) : nullptr;
+            if (result && InView(*result)) {
+                const auto outs = dx5::OutputsOf(g, *result);
+                for (int k = 0; k < (int)outs.size(); ++k)
+                    if (OutType(g, result->id, k) == dx5::Type::Geometry) {
+                        Wire(dc, ToGraph(OutPort(*result, k)), e.at, layout.minDx, TypeColor(dx5::Type::Geometry), false);
+                        break;
+                    }
+            }
+            Port(dc, at, TypeColor(dx5::Type::Geometry), result != nullptr, PortR() + 2);
+            Text(dc, name, {at.x + Z(10), at.y - Z(kRowH) / 2, at.x + Z(120), at.y + Z(kRowH) / 2}, kText, DT_LEFT);
+        }
+        DeleteObject(lanePen);
+    }
     const auto legs = VisibleLegs(g, layout);
     dx5::WireRef insertWire;
     bool highlightInsert = false;
@@ -1210,6 +1325,7 @@ void PaintNodes(HDC dc, const RECT& client)
         }
     }
     for (const dx5::Node& n : g.nodes) {
+        if (!InView(n)) continue;
         const dx5::NodeDef* d = dx5::DefFor(g, n.type);
         const RECT r = NodeRect(n);
         if (r.right < c.left || r.left > c.right || r.bottom < c.top || r.top > c.bottom) continue;
@@ -1305,6 +1421,7 @@ void PaintNodes(HDC dc, const RECT& client)
         }
     }
     for (const dx5::Reroute& r : g.reroutes) {
+        if (dx5::ViewOf(g, r.id) != ViewId()) continue;
         uint32_t from;
         int output;
         dx5::RerouteRoot(g, r.id, &from, &output);
@@ -1337,7 +1454,8 @@ void PaintNodes(HDC dc, const RECT& client)
         FillRect(dc, bar, RGB(50, 50, 58));
         Text(dc, "\xE2\x80\xB9 Back", BackRect(), kText, DT_CENTER);  // ‹
         RECT nm = {BackRect().right + 8, c.top, c.right - 8, c.top + 24};
-        Text(dc, (f.expr ? "Expression " : "Group ") + f.name + (f.readOnly ? "  (read only: right-click it, Copy for Myself)" : ""), nm,
+        const std::string kind = f.expr ? "Expression " : f.container ? "" : "Group ";
+        Text(dc, kind + f.name + (f.readOnly ? "  (read only: right-click it, Copy for Myself)" : ""), nm,
              f.readOnly ? kWarn : kDim, DT_LEFT);
     } else if (!g.OutputNode()) {
         RECT m = {c.left + 10, c.bottom - 28, c.right - 10, c.bottom - 8};
@@ -1464,14 +1582,14 @@ void Save(const char* what, uint64_t drag = 0, bool live = false)
     dx5::TidyViewParts(G());
     g_win.saves++;
     if (g_win.frames.empty()) return Commit(what, {}, drag, live);
-    Frame& top = g_win.frames.back();
-    if (top.readOnly) {
-        top.graph = top.original;
+    if (g_win.frames.back().readOnly) {
+        for (Frame& x : g_win.frames) x.graph = x.original;
         return Refused("A built-in group cannot be changed: right-click it, Copy for Myself");
     }
     for (int i = (int)g_win.frames.size() - 1; i >= 0; i--) {
         Frame& f = g_win.frames[i];
-        dx5::Graph& parent = i ? g_win.frames[i - 1].graph : s->graph;
+        if (f.container) continue;  // its changes are in the graph below
+        dx5::Graph& parent = FrameGraph(i - 1);
         const dx5::Graph parentBefore = parent;
         std::string why;
         bool ok = false;
@@ -1659,7 +1777,11 @@ void OpenNode(uint32_t id)
     Frame f;
     f.node = id, f.label = n->type + " " + std::to_string(id);
     f.panX = g_win.panX, f.panY = g_win.panY, f.zoom = g_win.zoom;
-    if (n->type == "expr") {
+    if (IsContainerNode(*n)) {
+        // the same graph, its nodes owned by this one; read only inside a built-in group's body
+        f.container = true, f.name = NodeTitle(G(), *n);
+        f.readOnly = !g_win.frames.empty() && g_win.frames.back().readOnly;
+    } else if (n->type == "expr") {
         if (!dx5::OpenExpression(G(), id, &f.graph)) return Refused("this formula cannot be opened");
         f.expr = true, f.name = ExprOutputText(G(), *n, 0);
     } else {
@@ -1668,9 +1790,9 @@ void OpenNode(uint32_t id)
     }
     f.original = f.graph;
     if (g_win.edit) SetFocus(g_win.wnd);
-    g_win.frames.push_back(f);
+    g_win.frames.push_back(std::move(f));
     g_win.selected = 0, g_win.multi.clear(), g_win.parts.clear();
-    Log("editor: open %s%s", f.label.c_str(), f.readOnly ? " (read only)" : "");
+    Log("editor: open %s%s", g_win.frames.back().label.c_str(), g_win.frames.back().readOnly ? " (read only)" : "");
     FitAll();
     Redraw();
 }
@@ -2519,7 +2641,7 @@ void FinishRightDrag(Drag drag, POINT p)
         return;
     }
     const uint32_t from = g_win.dragNode;
-    const uint32_t to = dx5::LazyNodeAt(G(), ToGraph(p), FrameLay().nodeBox);
+    const uint32_t to = dx5::LazyNodeAt(G(), ToGraph(p), FrameLay().nodeBox, ViewId());
     if (!from || !to || from == to) return;
     if (drag == Drag::LazyPick) return LazyPick(p, from, to);
     std::string why;
@@ -2537,6 +2659,13 @@ int MacroMenuOffset(MacroKind kind, int k) { return kMacroMenuSlots * static_cas
 MacroKind MacroMenuKind(int offset) { return static_cast<MacroKind>(offset / kMacroMenuSlots); }
 
 std::string MenuLabel(const dx5::NodeDef& d) { return d.label; }
+
+// A Macro node placed (PlaceMacroNodeK puts it in the drawn body) goes into the opened container's lane at p.
+uint32_t IntoView(uint32_t id, dx5::Pt p)
+{
+    if (dx5::Node* n = G().Find(id); n && ViewId()) n->owner = ViewId(), n->lane = LaneAt(p);
+    return id;
+}
 
 // The new node is centred on the menu's opening point, then picked up for placement.
 void GrabAddedNode(uint32_t id)
@@ -2563,7 +2692,7 @@ void AddAt(POINT client, size_t index)
     else if (index - defs.size() < G().groups.size()) type = G().groups[index - defs.size()].name;
     else return;
     const dx5::Pt p = ToGraph(client);
-    const uint32_t nid = dx5::AddNodeAt(G(), type, p.x, p.y);
+    const uint32_t nid = dx5::AddNodeAt(G(), type, p.x, p.y, ViewId(), LaneAt(p));
     if (nid) {
         GrabAddedNode(nid);
     } else if (MacroKind kind; dx5::MacroKindOfNode(type, &kind)) {
@@ -2630,7 +2759,7 @@ void AddMenu(POINT client, bool fromShortcut = false)
         const int offset = id - M_ADDMACRO;
         const double x = (client.x - g_win.panX) / g_win.zoom, y = (client.y - kTabH - g_win.panY) / g_win.zoom;
         if (const uint32_t nid = dx5::PlaceMacroNodeK(G(), MacroMenuKind(offset), offset % kMacroMenuSlots, x, y)) {
-            GrabAddedNode(nid);
+            GrabAddedNode(IntoView(nid, {x, y}));
         }
     } else if (id >= M_ADD && id < M_ADD + (int)(defs.size() + G().groups.size())) {
         AddAt(client, (size_t)(id - M_ADD));
@@ -2681,7 +2810,8 @@ void LinkSearchMenu(POINT client)
     dx5::Graph& g = G();
     MacroKind kind;
     const uint32_t added = choice.macro >= 0 && dx5::MacroKindOfNode(choice.type, &kind) ?
-        dx5::PlaceMacroNodeK(g, kind, choice.macro, at.x, at.y) : dx5::AddNodeAt(g, choice.type, at.x, at.y);
+        IntoView(dx5::PlaceMacroNodeK(g, kind, choice.macro, at.x, at.y), at) :
+        dx5::AddNodeAt(g, choice.type, at.x, at.y, ViewId(), LaneAt(at));
     if (!added) return Refused("cannot add " + choice.type);
 
     const uint32_t to = fromOutput ? added : origin;
@@ -2711,9 +2841,10 @@ void LinkSearchMenu(POINT client)
 
 bool EmptyWireDrop(const HitInfo& hit, POINT p)
 {
-    if (hit.what != Hit::Canvas || Near(g_win.start, p, 3)) return false;
+    if (hit.what != Hit::Canvas || Near(g_win.start, p, 3) || ExitAt(p) >= 0) return false;
     // An expanded vector adapter extends beyond its node's rectangle.
     for (const dx5::Node& node : G().nodes) {
+        if (!InView(node)) continue;
         for (int k = 0; k < static_cast<int>(node.inputs.size()); ++k) {
             if (!Shown(node, k) || !HasPartPorts(node, k)) continue;
             const RECT block = AdapterBlock(node, k);
@@ -2753,6 +2884,12 @@ void ShowInNodes(uint32_t id)
     SetView(View::Nodes);
     const dx5::Node* n = G().Find(id);
     if (!n) return;
+    // a node inside containers: their views opened from the outermost (plan G2a)
+    while (!g_win.frames.empty() && g_win.frames.back().container) g_win.frames.pop_back();
+    std::vector<uint32_t> owners;
+    for (const dx5::Node* o = G().Find(n->owner); o; o = G().Find(o->owner)) owners.push_back(o->id);
+    for (auto it = owners.rbegin(); it != owners.rend(); ++it) OpenNode(*it);
+    n = G().Find(id);
     g_win.selected = id, g_win.multi.clear();
     const RECT c = CanvasRect();
     g_win.panX = (c.left + c.right) / 2 - (n->x + kNodeW / 2) * g_win.zoom;
@@ -2984,7 +3121,7 @@ void PastePicked(const std::string& text, const char* label)
             nodesOnly = dx5::Serialize(clip);
         }
     }
-    auto ids = dx5::PasteNodes(g, omittedParts ? nodesOnly : text, x, y, &why);
+    auto ids = dx5::PasteNodes(g, omittedParts ? nodesOnly : text, x, y, &why, ViewId(), LaneAt({x, y}));
     if (ids.empty()) {
         if (!why.empty()) Refused(why);
         return;
@@ -3134,12 +3271,18 @@ void ZoomAt(POINT about, double z)
 void FitAll()
 {
     Session* s = g_win.s;
-    if (!s || G().nodes.empty()) return;
+    if (!s) return;
     double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
     for (const dx5::Node& n : G().nodes) {
+        if (!InView(n)) continue;
         x0 = std::min(x0, n.x), y0 = std::min(y0, n.y);
         x1 = std::max(x1, n.x + kNodeW), y1 = std::max(y1, n.y + WorldH(n));
     }
+    for (const LaneExit& e : LaneExits()) {  // an opened container: its lane boxes and exits too
+        x0 = std::min(x0, e.box.l), y0 = std::min(y0, e.box.t);
+        x1 = std::max(x1, e.at.x + 80), y1 = std::max(y1, e.box.b);
+    }
+    if (x0 > x1) return;
     const RECT c = CanvasRect();
     const double cw = std::max(1L, c.right - c.left - 60), ch = std::max(1L, c.bottom - c.top - 60);
     const double z = std::clamp(std::min({cw / std::max(1.0, x1 - x0), ch / std::max(1.0, y1 - y0), 1.0}), kZoomMin, kZoomMax);
@@ -3176,6 +3319,8 @@ void FitAll()
 //   expect-alt-up-handled | expect-alt-up-passed: release Alt and check how the editor handles WM_SYSKEYUP.
 //   expect-alt-suppressed yes|no: check whether an Alt release is pending suppression.
 //   expect-frame-same-move FRAME KEY: check that the frame's bounds moved by the node's delta (since mark).
+//   point exit K | point lane K: an opened container's exit of lane K (from 1) / the middle of its lane box (plan G2a)
+//   expect-view body|KEY | expect-drawn KEY yes|no | expect-lane-result CONTAINER K KEY
 //   "last" is the key of the last node added from the menu or dropped from the Macros panel.
 constexpr UINT_PTR kTestTimer = 3;
 constexpr UINT kTestDragDone = WM_APP + 1;
@@ -3487,6 +3632,34 @@ void TestStep(const std::string& line)
         if (!r) return Check(false, "no such point: " + line);
         g_test.cursor = ToScreen({r->x, r->y});
         PostMouse(WM_MOUSEMOVE, g_test.cursor);
+    } else if (c == "point" && w.size() == 3 && (w[1] == "exit" || w[1] == "lane")) {
+        // point exit K | point lane K: an opened container's exit of lane K (from 1), or the middle of its lane box
+        const int lane = (int)num(2) - 1;
+        const auto exits = LaneExits();
+        if (lane < 0 || lane >= (int)exits.size()) return Check(false, "no such point: " + line);
+        const LaneExit& e = exits[(size_t)lane];
+        g_test.cursor = ToScreen(w[1] == "exit" ? e.at : dx5::Pt{(e.box.l + e.box.r) / 2, (e.box.t + e.box.b) / 2});
+        PostMouse(WM_MOUSEMOVE, g_test.cursor);
+    } else if (c == "expect-view") {
+        // expect-view body|REF: the node view shows the drawn body, or that container's inside
+        const uint32_t view = ViewId();
+        bool ok = false;
+        if (w.size() == 2 && w[1] == "body") ok = view == 0;
+        else if (w.size() == 2 && view) {
+            const dx5::Node* n = NodeByRef(w[1]);  // an opened container shares the graph its view is in
+            ok = n && n->id == view;
+        }
+        Check(g_win.view == View::Nodes && ok, line + " (it is " + (view ? std::to_string(view) : "body") + ")");
+    } else if (c == "expect-drawn") {
+        // expect-drawn REF yes|no: the node is in the view shown (drawn, picked by a click)
+        const dx5::Node* n = w.size() == 3 ? NodeByRef(w[1]) : nullptr;
+        Check(n && (w[2] == "yes") == InView(*n), line);
+    } else if (c == "expect-lane-result") {
+        // expect-lane-result CONTAINER K REF: lane K's (from 1) result is that node
+        const dx5::Node* box = w.size() == 4 ? NodeByRef(w[1]) : nullptr;
+        const dx5::Node* n = w.size() == 4 ? NodeByRef(w[3]) : nullptr;
+        const int lane = (int)num(2) - 1;
+        Check(box && n && lane >= 0 && lane < (int)box->results.size() && box->results[(size_t)lane] == n->id, line);
     } else if (c == "point") {
         POINT p{};
         // "point X Y" (both numbers; "point 3 title" names node 3)
@@ -4120,6 +4293,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 const RECT box = {std::min(g_win.start.x, p.x), std::min(g_win.start.y, p.y), std::max(g_win.start.x, p.x),
                                   std::max(g_win.start.y, p.y)};
                 for (const dx5::Node& n : G().nodes) {
+                    if (!InView(n)) continue;
                     const RECT r = NodeRect(n);
                     RECT x;
                     if (IntersectRect(&x, &r, &box) && std::find(g_win.multi.begin(), g_win.multi.end(), n.id) == g_win.multi.end())
@@ -4130,12 +4304,14 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 g_win.selected = g_win.multi.empty() ? 0 : g_win.multi.back();
                 const auto layout = FrameLay();
                 for (const dx5::Frame& frame : G().frames) {
+                    if (dx5::ViewOf(G(), frame.id) != ViewId()) continue;
                     const RECT r = FrameRect(frame.id, layout);
                     if (r.left >= box.left && r.top >= box.top && r.right <= box.right && r.bottom <= box.bottom &&
                         !PartPicked(frame.id))
                         g_win.parts.push_back(frame.id);
                 }
                 for (const dx5::Reroute& reroute : G().reroutes) {
+                    if (dx5::ViewOf(G(), reroute.id) != ViewId()) continue;
                     const POINT at = ToScreen({reroute.x, reroute.y});
                     if (at.x >= box.left && at.y >= box.top && at.x <= box.right && at.y <= box.bottom &&
                         !PartPicked(reroute.id))
@@ -4160,6 +4336,19 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             const dx5::Node* to = toNode ? G().Find(toNode) : nullptr;
             std::string why;
             bool wired = false;
+            // let go on an opened container's exit: the lane's result (plan G2a)
+            if (const int lane = toNode ? -1 : ExitAt(p); lane >= 0 && !g_win.wireReroute && !g_win.lifted) {
+                if (OutType(G(), g_win.dragNode, g_win.dragIndex) != dx5::Type::Geometry)
+                    Refused("the result of a lane is geometry");
+                else if (dx5::SetLaneResult(G(), ViewId(), lane, g_win.dragNode, &why)) {
+                    g_win.status.clear();
+                    Save("lane result");
+                } else {
+                    Refused(why);
+                }
+                Redraw();
+                return 0;
+            }
             if (to && toInput >= 0 && toInput < (int)to->inputs.size() && (g_win.moved || !g_win.wireReroute || g_win.lifted)) {
                 const std::string name = SlotName(*to, toInput, toAxis);
                 wired = g_win.wireReroute ? dx5::ConnectVia(G(), g_win.wireReroute, toNode, name, &why)
@@ -4217,7 +4406,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             } else if (g_win.moved && g_win.view == View::Nodes && hi.what == Hit::Canvas) {
                 // let go on empty space: a Macro node there (Rack design 6)
                 const auto [x, y] = ToGraph(p);
-                if (const uint32_t id = dx5::PlaceMacroNodeK(G(), g_win.macroDragKind, g_win.macroDragK, x, y)) {
+                if (const uint32_t id = IntoView(dx5::PlaceMacroNodeK(G(), g_win.macroDragKind, g_win.macroDragK, x, y), {x, y})) {
                     g_win.lastAddedId = id;
                     g_win.selected = id, g_win.multi.clear(), g_win.parts.clear();
                     Save("add macro node");
@@ -4315,7 +4504,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (IsPathDrag(g_win.drag))
             g_win.rightPath = {ToGraph(p)};
         else
-            g_win.dragNode = dx5::LazyNodeAt(G(), ToGraph(p), FrameLay().nodeBox);
+            g_win.dragNode = dx5::LazyNodeAt(G(), ToGraph(p), FrameLay().nodeBox, ViewId());
         SetCapture(h);
         return 0;
     }
@@ -4586,15 +4775,22 @@ void GraphReloaded(HWND wnd)
         g_win.rightPath.clear();
         if (GetCapture() == wnd) ReleaseCapture();
     }
-    // the graph changed outside (AE's undo): what was opened may be gone, so the view goes back to the graph
-    if (!g_win.frames.empty()) {
-        const Frame outer = g_win.frames.front();
-        g_win.frames.clear();
-        g_win.panX = outer.panX, g_win.panY = outer.panY, g_win.zoom = outer.zoom;
+    // the graph changed outside (AE's undo): an opened Expression or group (a copy) closes, and so does an opened
+    // container that is gone, with what is opened above them; the opened containers still there stay (plan G2a)
+    size_t keep = 0;
+    while (keep < g_win.frames.size() && g_win.frames[keep].container) {
+        const dx5::Node* c = FrameGraph((int)keep - 1).Find(g_win.frames[keep].node);
+        if (!c || !IsContainerNode(*c)) break;
+        ++keep;
+    }
+    if (keep < g_win.frames.size()) {
+        const Frame first = g_win.frames[keep];
+        g_win.frames.resize(keep);
+        g_win.panX = first.panX, g_win.panY = first.panY, g_win.zoom = first.zoom;
     }
     g_win.multi.clear();
     g_win.parts.clear();
-    if (g_win.selected && g_win.s && !g_win.s->graph.Find(g_win.selected)) g_win.selected = 0;
+    if (g_win.selected && g_win.s && (!G().Find(g_win.selected) || !InView(*G().Find(g_win.selected)))) g_win.selected = 0;
     if (g_win.view == View::Code && g_win.code) {
         // the code as the user left it stays; untouched code follows the graph
         if (SendMessageW(g_win.code, EM_GETMODIFY, 0, 0)) CodeMessage("The graph changed in After Effects: Ctrl+R takes it (your edit is lost), Apply replaces it.", true);
