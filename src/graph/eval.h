@@ -29,7 +29,7 @@ struct EvalResult {
     bool hasOutput = false;
 };
 
-// The elements as text (one line each), the same in the effect's dump (DUPLIX2_DUMP) and in dxg5_test's eval,
+// The elements as text (one line each), the same in the effect's dump (DUPLIX2_DUMP) and in dxg6_test's eval,
 // so a test compares the two line by line.
 std::string FormatElements(const EvalResult& r);
 

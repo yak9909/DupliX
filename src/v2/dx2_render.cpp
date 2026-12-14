@@ -405,7 +405,7 @@ void Dump(double t, int w, int h, const dxg::EvalResult& r)
     fclose(fp);
 }
 
-// The last evaluations, by everything a result depends on (dxg5/eval.h: the graph, the time, the seed, the macros, the
+// The last evaluations, by everything a result depends on (dxg6/eval.h: the graph, the time, the seed, the macros, the
 // layers set). AE asks for PreRender many times a frame (the user's Duplix2 test.aep, an Advanced 3D comp: about 100
 // times a frame, each evaluating 289..4900 copies again: 12/08). A graph that read a macro at another time than the
 // frame's is not kept (that value is not in the key).

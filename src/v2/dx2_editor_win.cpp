@@ -1,5 +1,5 @@
 // DupliX 2 (design v5, 15): the graph editor's window (Win32, GDI, drawn by itself). Every change goes through
-// dxg5/edit.h and ends in ed::Commit (one AE undo step). A value being dragged is written while it is dragged, so
+// dxg6/edit.h and ends in ed::Commit (one AE undo step). A value being dragged is written while it is dragged, so
 // the preview follows it (the user, 11/30; design v4 7 wrote only at the release): the drag is still one undo step.
 // The same window runs in After Effects and on its own (src/editor_app), and a test script drives it (at the end).
 //
