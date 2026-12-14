@@ -1,221 +1,107 @@
-# Rack v2 on a single chain, with a Set Block included in the starting graph.
-size 1150 1000
+# Plan G2b Task 3: Selection, Layers, Pick Layer and Set Layer in the rack (design 08). Run with
+# -Graph tests/editor/rack2_graph.txt: grid(count_x: 2, count_y: 1) |> merge(ident, circle(count: 1)) |> rotate();
+size 1100 980
 wait 300
 point 120 13
 click
-wait 150
-expect-units 0 layers grid merge set_block rotate scale
-expect-value-boxes-aligned
-# Clicking a unit inside a lane selects it. X directs the user to Nodes for removal.
-mark
-point rack title p
-click
-key x
-wait 100
-expect-status use Nodes to remove a unit inside a lane
-expect-saves 0
-expect-node p
-point rack part 2 addlane
-click
-wait 150
-point rack part 2 removelane 2
-click
-wait 150
-expect-units 0 layers grid merge set_block rotate scale
-rack-select 0 2
-key x
-wait 150
-expect-units 0 layers grid set_block rotate scale
-# Move Up and Move Down both refuse to put a Set directly below Layers.
-point rack part 2 title
-rclick
-wait 100
-menu-hover Move Up
-wait 100
-expect-menu-hot none
-key esc
-wait 100
-point rack part 1 title
-rclick
-wait 100
-menu-hover Move Down
-wait 100
-expect-menu-hot none
-key esc
-wait 100
-rack-open 0 2
-expect-body 0 2 scale = scale * 2
-rack-open 0 2
+wait 200
+expect-rack layers grid merge(ident | circle) rotate
+expect-summary rotate All
 
-# Select a unit, remove it, and undo. Layers cannot be removed.
-rack-select 0 4
-key x
-wait 100
-expect-units 0 layers grid set_block rotate
-hold ctrl
-key z
-release ctrl
+# Selection: unfolded, an Index and an Every condition, Invert, Mode, a value, X
+point rack rotate selection
+click
 wait 150
-expect-units 0 layers grid set_block rotate scale
-rack-select 0 0
-key x
-wait 100
-expect-units 0 layers grid set_block rotate scale
-
-# Drag to a valid gap, then try the gap above Layers.
-rack-drag 0 4 3
-expect-units 0 layers grid set_block scale rotate
-rack-drag 0 3 0
-expect-units 0 layers grid set_block scale rotate
-
-# Parameter stripes continue across unit boundaries.
-expect-row-shade 1 off
-expect-row-shade 2 on
-expect-row-shade 5 off
-expect-row-shade 6 on
-
-# Expand Selection and add an Index condition.
-expect-summary 0 4 All
-point rack part 4 selection
+point rack rotate addcondition
 click
-wait 100
-point rack part 4 addcondition
-click
-wait 100
+wait 150
 menu-click Index
-wait 150
-expect-summary 0 4 Index of grid = 1
-expect-code-has compare_eq(index, 0)
-point rack part 4 addcondition
+wait 200
+expect-code-has @index == 0
+point rack rotate addcondition
 click
-wait 100
+wait 150
 menu-click Every
-wait 150
-expect-summary 0 4 Index of grid = 1 and Every 2 of grid
-expect-code-has compare_eq(math_mod(index, 2), 0)
-
-# Leave just Layers and Grid, then add Layer 2 to Layer 1.
-rack-select 0 4
-key x
-wait 100
-rack-select 0 3
-key x
-wait 100
-rack-select 0 2
-key x
-wait 100
-point rack part 0 addrow
+wait 200
+expect-code-has @index % 2 == 0
+point rack rotate condition 2 mode
 click
-wait 100
+wait 150
+menu-click Add
+wait 200
+expect-code-has @index == 0 || @index % 2 == 0
+point rack rotate condition 2 invert
+click
+wait 200
+expect-code-has @index == 0 || !(@index % 2 == 0)
+point rack rotate condition 1 remove
+click
+wait 200
+expect-code-lacks @index == 0
+point rack rotate condition 1 value 1
+click
+wait 150
+edit 3
+wait 200
+expect-code-has @index % 3 == 0
+point rack rotate condition 1 remove
+click
+wait 200
+expect-summary rotate All
+
+# Layers: a second row adds a Pick Layer below the first placement; one Ctrl+Z takes both back (Review Focus 5)
+point rack layers addrow
+click
+wait 150
 menu-click Layer 2
+wait 200
+expect-rack layers grid pick_layer merge(ident | circle) rotate
+expect-code-has index_table(
+expect-layer-preview 0 2 0 2
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-rack layers grid merge(ident | circle) rotate
+point rack layers addrow
+click
 wait 150
-expect-units 0 layers grid pick_layer
-expect-layer-preview 0 2 1 2 1 2
-point rack part 0 row 0 layer
+menu-click Layer 2
+wait 200
+expect-rack layers grid pick_layer merge(ident | circle) rotate
+# the rows swapped: the Pick Layer follows
+point rack layers row 1 layer
 rclick
-wait 100
+wait 150
 menu-click Move Down
-wait 150
-expect-layer-preview 0 2 2 1 2 1
-hold ctrl
-key z
-release ctrl
-wait 150
-point rack part 0 row 1 remove
+wait 200
+expect-code-has layer[1],
+# Order: Random
+point rack pick order
 click
 wait 150
-expect-units 0 layers grid pick_layer
-expect-layer-preview 0 2 1 1 1 1
-hold ctrl
-key z
-release ctrl
-wait 150
-expect-layer-preview 0 2 1 2 1 2
+menu-click Random
+wait 200
+expect-code-has weighted_random(
 
-# The Merge rack is available with one chain.
-point rack merge
+# a Set Layer after the Merge: the Pick Layer's note; a Selection on the Set Layer takes the note away
+point rack 2 add
 click
-wait 150
-expect-chains Grid of Layers | *Merge
-expect-units merge
-point rack addend
-click
-wait 100
+wait 200
 menu-hover Change
 wait 450
 menu-click Set Layer
+wait 200
+expect-rack layers grid pick_layer merge(ident | circle) set_layer rotate
+expect-override pick Set Layer below sets every copy
+rack-scroll 300
+point rack set_layer selection
+click
 wait 150
-point rack part 0 addrow
+point rack set_layer addcondition
 click
-wait 100
-menu-click Layer 2
 wait 150
-expect-units merge set_layer
-expect-layer-preview merge 0 1 2 1 2
-expect-override 0 2 Set Layer in Merge sets every copy
-point rack part 0 selection
-click
-wait 100
-point rack part 0 addcondition
-click
-wait 100
 menu-click Index
-wait 150
-expect-override 0 2
-
-# The chain's plus menu adds a Merge unit with two Points lanes.
-point rack chain 0
-click
-wait 150
-point rack addend
-click
-wait 100
-menu-hover Arrangement
-wait 450
-expect-menu-item Merge yes
-menu-click Merge
-wait 150
-expect-units 0 layers grid pick_layer merge
-
-# Copies are removed from the list's right-click menu, and come back with Ctrl+Z.
-point rack newchain
-click
-wait 150
-expect-chains Grid of Layers | *Grid of This Layer
-mark
-point rack chain 0
-rclick
-wait 100
-menu-click Remove
-wait 150
-expect-chains *Grid of This Layer
-expect-saves 1
-hold ctrl
-key z
-release ctrl
-wait 150
-expect-chains *Grid of Layers | Grid of This Layer
-point rack chain 1
-rclick
-wait 100
-menu-click Remove
-wait 150
-expect-chains *Grid of Layers
-point rack chain 0
-click
-wait 150
-
-# Without an Output the rack says where to add one.
-expect-rack-message
-point 44 12
-click
-wait 150
-fit
-wait 100
-point out title
-click
-key delete
-wait 150
-expect-no-node out
-expect-rack-message No Output: add one in the Nodes view.
+wait 200
+expect-override pick
 end

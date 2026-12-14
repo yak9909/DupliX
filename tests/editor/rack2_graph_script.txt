@@ -1,0 +1,5 @@
+# tests/editor/rack2_graph.txt (dxg6_test.exe script): Selection, Layers, Pick Layer and Set Layer in the rack (plan G2b)
+clear
+code
+grid(count_x: 2, count_y: 1) |> merge(ident, circle(count: 1)) |> rotate();
+end
