@@ -518,3 +518,50 @@ TEST(final_close_tuple_keeps_name)
     CHECK(CloseExpression(g, p, inside, &why));
     CHECK(g.Find(p)->text == "p = (x: @index)");
 }
+
+// ---- plan G3b1 Task 1 ----
+// a statement written without spaces (`tilt=20`) is named `tilt` (F4e's ledger: ExprName read up to the first space)
+TEST(expr_name_unspaced)
+{
+    Graph g = Read("grid() |> move(position: vec(0, 0, 0));");
+    std::string why;
+    const uint32_t e1 = AddNodeAt(g, "expr", -600, 0);
+    CHECK(SetFormula(g, e1, "tilt=20", &why));
+    const uint32_t e2 = AddNodeAt(g, "expr", -600, 100);
+    CHECK(SetFormula(g, e2, "b = tilt * 2", &why));
+    CHECK(g.Find(e2)->inputs.empty());  // `tilt` is the statement's value, not an input of its own
+    const uint32_t e3 = AddNodeAt(g, "expr", -600, 200);
+    CHECK(!SetFormula(g, e3, "tilt = 3", &why));  // the name is taken
+}
+
+// an Origin node inside a Map's unit gives each copy's position, as `origin` in a formula does (04: Origin)
+TEST(origin_node_per_copy_in_map)
+{
+    const std::string code = "grid(count_x: 3, count_y: 1, spacing_x: 100) |> map(move(position: vec(0, 0, 0)));";
+    Graph g = Read(code);
+    const uint32_t o = AddNodeAt(g, "origin", -600, 0);
+    std::string why;
+    CHECK(Connect(g, o, 0, TypeId(g, "move"), "position", &why));
+    const auto byNode = Evaluate(g, TestCtx());
+    const auto byFormula = Evaluate(Read("grid(count_x: 3, count_y: 1, spacing_x: 100) |> map(move(position: origin));"), TestCtx());
+    CHECK(SameDraw(byNode, byFormula));
+    CHECK(!SameDraw(byNode, Evaluate(Read(code), TestCtx())));  // the copies moved (by their own positions)
+    // outside a map: (0, 0, 0)
+    Graph h = Read("grid(count_x: 3, count_y: 1, spacing_x: 100) |> move(position: vec(0, 0, 0));");
+    const uint32_t o2 = AddNodeAt(h, "origin", -600, 0);
+    CHECK(Connect(h, o2, 0, TypeId(h, "move"), "position", &why));
+    CHECK(SameDraw(Evaluate(h, TestCtx()), Evaluate(Read("grid(count_x: 3, count_y: 1, spacing_x: 100);"), TestCtx())));
+}
+
+// an Expression reading `origin` inside a container expands (it was refused while the Origin node gave one value)
+TEST(expand_expression_reading_origin_in_container)
+{
+    Graph g = Read("grid(count_x: 3, count_y: 1) |> map(move(position: vec(0, 0, 0)));");
+    const uint32_t e = AddNodeAt(g, "expr", -300, 0);
+    std::string why;
+    CHECK(SetFormula(g, e, "a = origin.x + 5", &why));
+    CHECK(Connect(g, e, 0, TypeId(g, "move"), "position.x", &why));
+    const auto before = Evaluate(g, TestCtx());
+    CHECK(ExpandExpression(g, e));
+    CHECK(SameDraw(before, Evaluate(g, TestCtx())));
+}

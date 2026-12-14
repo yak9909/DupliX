@@ -17,8 +17,16 @@ namespace dx5 {
 
 namespace {
 
-// an Expression node's statement name ("a" of "a = x * 2")
-std::string ExprName(const Node& n) { return n.type == "expr" ? n.text.substr(0, n.text.find(' ')) : std::string(); }
+// an Expression node's statement name ("a" of "a = x * 2" and of "a=2": the name's characters only, plan G3b1)
+std::string ExprName(const Node& n)
+{
+    if (n.type != "expr") return std::string();
+    size_t i = 0;
+    while (i < n.text.size() && std::isspace((unsigned char)n.text[i])) i++;
+    size_t e = i;
+    while (e < n.text.size() && (std::isalnum((unsigned char)n.text[e]) || n.text[e] == '_')) e++;
+    return n.text.substr(i, e - i);
+}
 
 // what an Expression's formula reads and gives: its inputs (unknown names and macros, in the written order) and its
 // outputs' names

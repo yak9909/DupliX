@@ -955,7 +955,15 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
     if (t == "attr") return Attribute(n.text, n, ctx, scope);
     if (t == "time") return One(Value::F(ctx_->time));
     if (t == "random_seed") return One(Value::I(ctx_->seed));
-    if (t == "origin") return One(Value::V(scope.origin));
+    if (t == "origin") {
+        // inside a map's unit on each copy: each copy's own position, as `origin` in a formula (04: Origin)
+        if (scope.origins && scope.origins->size() == cnt) {
+            Column c = MakeColumn(Type::Vector, cnt, Value::V({}));
+            c.v = *scope.origins;
+            return c;
+        }
+        return One(Value::V(scope.origin));
+    }
     MacroKind kind;
     if (MacroKindOfNode(t, &kind)) return One(ReadMacro(*ctx_, kind, n.setting > 0 ? n.setting - 1 : -1));
     if (t == "random") {

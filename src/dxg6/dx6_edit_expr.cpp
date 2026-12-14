@@ -190,9 +190,6 @@ private:
             out->link = {m, 0};
             return m != 0;
         }
-        // origin in a formula is each copy's (scope.origins); the Origin node gives one: not inside a container
-        // (final review I3)
-        if (n == "origin" && view_) return false;
         if (n == "time" || n == "random_seed" || n == "origin") {
             out->link = {Add(n, depth), 0};
             return out->link.from != 0;
