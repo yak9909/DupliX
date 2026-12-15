@@ -2633,6 +2633,17 @@ void SetView(View v)
 void EndEdit(bool commit);
 void RackEditDone(RackEdit edit, const std::string& text);
 
+bool EditorOwnsWindow(HWND h)
+{
+    for (int steps = 0; h && steps < 8; ++steps) {
+        if (h == g_win.wnd) return true;
+        HWND up = GetParent(h);
+        if (!up) up = GetWindow(h, GW_OWNER);
+        h = up;
+    }
+    return false;
+}
+
 LRESULT CALLBACK EditProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     // a formula's box takes several lines: Enter is a new line, Ctrl+Enter applies (design v5 8.3)
@@ -2644,6 +2655,12 @@ LRESULT CALLBACK EditProc(HWND h, UINT m, WPARAM w, LPARAM l)
     }
     if (m == WM_CHAR && (w == VK_ESCAPE || w == '\n' || (w == VK_RETURN && !lineBreak))) return 0;  // no beep
     if (m == WM_KILLFOCUS) {
+        // where the focus went (a box that closed at once: dev-log 6, 12/14 21:35 and 12/15)
+        wchar_t cls[64] = L"";
+        if (w) GetClassNameW((HWND)w, cls, 64);
+        DWORD pid = 0;
+        const DWORD tid = w ? GetWindowThreadProcessId((HWND)w, &pid) : 0;
+        Log("editor: edit box lost the focus to %p (%ls, thread %lu, ours %d)", (void*)w, cls, tid, w && EditorOwnsWindow((HWND)w) ? 1 : 0);
         LRESULT r = CallWindowProcW(g_win.editProc, h, m, w, l);
         EndEdit(true);
         return r;
@@ -5154,6 +5171,7 @@ void TestStep(const std::string& line)
         g_test.cursor = p;
         PostMouse(WM_MOUSEMOVE, p);
     } else if (c == "down") {
+        if (GetActiveWindow() != g_win.wnd) SetActiveWindow(g_win.wnd);  // as a real press activates it
         g_test.down = true;
         g_testHeld.insert(VK_LBUTTON);
         PostMouse(WM_LBUTTONDOWN, g_test.cursor);
@@ -5162,6 +5180,7 @@ void TestStep(const std::string& line)
         g_testHeld.erase(VK_LBUTTON);
         PostMouse(WM_LBUTTONUP, g_test.cursor);
     } else if (c == "click") {
+        if (GetActiveWindow() != g_win.wnd) SetActiveWindow(g_win.wnd);  // as a real press activates it
         // the release is the next step: it goes to whatever the press opened (a menu holds the mouse then)
         g_test.down = true;
         g_testHeld.insert(VK_LBUTTON);

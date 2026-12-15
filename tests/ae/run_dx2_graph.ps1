@@ -19,6 +19,7 @@ Copy-Item (Join-Path $PSScriptRoot "dx2_graph.jsx") $jsx -Force
 
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
+$env:DUPLIX2_VERIFY_REVISION = "1"  # PreRender checks a graph found by its revision against the graph data
 $env:DUPLIX2_DUMP = Join-Path $out "dump.txt"
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_graph_script.txt"
 $env:DUPLIX2_EDITOR_TEST = Join-Path $PSScriptRoot "dx2_graph_editor.txt"
@@ -102,5 +103,6 @@ try {
 }
 Get-Content (Join-Path $out "jsx.log") | Where-Object { $_ -notmatch '^ #' }
 Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: (write|test script|preset|GlobalSetup|graph:|arb:|editor)" | ForEach-Object { $_.Line }
+if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; exit 1 }
 & (Join-Path $root "spike\.venv\Scripts\python.exe") -I (Join-Path $PSScriptRoot "check_dx2_graph.py") $out
 exit $LASTEXITCODE

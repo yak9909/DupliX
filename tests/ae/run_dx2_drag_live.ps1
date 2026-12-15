@@ -19,6 +19,7 @@ $jsx = Join-Path $env:TEMP "duplix_dx2_drag_live.jsx"
 Copy-Item (Join-Path $PSScriptRoot "dx2_live.jsx") $jsx -Force
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
+$env:DUPLIX2_VERIFY_REVISION = "1"  # PreRender checks a graph found by its revision against the graph data
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_live_script.txt"
 $env:DUPLIX2_EDITOR_TEST = Join-Path $PSScriptRoot "dx2_drag_live_editor.txt"
 $env:DUPLIX2_IDLE_LOG = "1"
@@ -71,5 +72,6 @@ $rel = $log | Where-Object { $_ -match "dx2: write \(drag value\):" } | Select-O
 Write-Host ("live writes {0}; release: {1}" -f $all, ($rel -replace '^.*dx2: ', ''))
 if ($rel -notmatch "the drag's $all write\(s\) undone first") { Write-Host "WRONG: the release did not undo the drag's $all live writes first"; $ok = $false }
 if ($log | Select-String -Pattern "no current context|set 3 " -Quiet) { Write-Host "WRONG: an AEGP call outside AE's context"; $ok = $false }
+if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 DRAG LIVE PASS" } else { "DX2 DRAG LIVE FAIL" })
 exit $(if ($ok) { 0 } else { 1 })

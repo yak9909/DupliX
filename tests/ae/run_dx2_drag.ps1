@@ -18,6 +18,7 @@ $jsx = Join-Path $env:TEMP "duplix_dx2_drag.jsx"
 Copy-Item (Join-Path $PSScriptRoot "dx2_live.jsx") $jsx -Force
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
+$env:DUPLIX2_VERIFY_REVISION = "1"  # PreRender checks a graph found by its revision against the graph data
 $env:DUPLIX2_DUMP = Join-Path $out "dump.txt"
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_live_script.txt"
 $env:DUPLIX2_EDITOR_TEST = Join-Path $PSScriptRoot "dx2_drag_editor.txt"
@@ -61,5 +62,6 @@ if ($liveWrites -lt 2) { Write-Host "WRONG: $liveWrites write(s) while the value
 foreach ($n in 35, 55, 75) { if (-not ($counts -contains $n)) { Write-Host "WRONG: no render with $n elements"; $ok = $false } }
 if (-not ($log | Select-String -Pattern "undone first" -Quiet)) { Write-Host "WRONG: the drag's writes were not made one undo step"; $ok = $false }
 if (-not ($log | Select-String -Pattern "EDITOR TEST PASS" -Quiet)) { Write-Host "WRONG: the editor's checks (one Ctrl+Z puts Count X back to 3)"; $ok = $false }
+if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 DRAG PASS" } else { "DX2 DRAG FAIL" })
 exit $(if ($ok) { 0 } else { 1 })

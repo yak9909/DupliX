@@ -79,9 +79,10 @@ struct Builder {
     {
         PF_ParamDef d = Def("Graph Revision", PF_Param_SLIDER, PF_ParamFlag_CANNOT_TIME_VARY);
         d.ui_flags = PF_PUI_INVISIBLE;
+        // the graph's number (GraphRevision): the default graph's by default, so a new or reset effect matches
         d.u.sd.valid_min = d.u.sd.slider_min = 0;
-        d.u.sd.valid_max = d.u.sd.slider_max = 1000000;
-        d.u.sd.value = d.u.sd.dephault = 0;
+        d.u.sd.valid_max = d.u.sd.slider_max = 0x7FFFFFFF;
+        d.u.sd.value = d.u.sd.dephault = GraphRevision(DefaultGraphText());
         Add(d, at);
     }
     void Float(int at, const char* name, double vmin, double vmax, double smin, double smax, double dflt,

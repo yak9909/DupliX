@@ -72,6 +72,11 @@ std::shared_ptr<const dx5::Graph> GraphOfText(const std::string& text);
 bool SetGraphHandle(PF_Handle* h, const std::string& text);
 PF_Err HandleArb(PF_InData* in_data, PF_OutData* out_data, PF_ArbParamsExtra* x);
 std::string DefaultGraphText();
+// The graph's number written in the hidden Graph Revision with it (plan 2026-12-15-speed-prerender): FNV-1a 64 of the
+// stored text, its low 31 bits (0 taken as 1). The same text, the same number: PreRender finds a graph it read before
+// by this number without checking the graph data out. Two different graphs of one session share a number with odds
+// of about N^2 / 2^32 for N graphs.
+A_long GraphRevision(const std::string& text);
 
 // ---- AEGP (dx2_aegp.cpp): UI commands and the idle hook only, never render ----
 // Sequence data: an id per instance (what it remembers in the UI is keyed by it). SEQUENCE_SETUP and RESETUP.

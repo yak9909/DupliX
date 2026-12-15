@@ -34,6 +34,14 @@ std::string DefaultGraphText()
     return text;
 }
 
+A_long GraphRevision(const std::string& text)
+{
+    uint64_t h = 1469598103934665603ULL;
+    for (unsigned char c : text) h = (h ^ c) * 1099511628211ULL;
+    const A_long r = (A_long)(h & 0x7FFFFFFFULL);
+    return r ? r : 1;
+}
+
 PF_Handle NewGraphHandle(const std::string& text)
 {
     auto hs = Handles();

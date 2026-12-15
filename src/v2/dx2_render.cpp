@@ -486,23 +486,52 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     const double dsx = Ratio(in_data->downsample_x), dsy = Ratio(in_data->downsample_y);
     const double tSec = in_data->time_scale ? (double)in_data->current_time / in_data->time_scale : 0;
 
-    // the graph and the seed (checked out at the frame's time)
+    // the graph and the seed (checked out at the frame's time). The hidden revision first: it is the graph's number
+    // (GraphRevision, written with the graph), so a graph read before is found by it and the graph data is not checked
+    // out (AE copies the data on every checkout; PreRender comes about 115 times a frame in the user's Advanced 3D comp:
+    // plan 2026-12-15-speed-prerender). Reading the revision also makes it one of this frame's inputs: AE draws the
+    // frame again when it changes (it does not for the graph data: 11/29). A revision that does not match its graph
+    // (an older save) is never kept: that graph is checked out every time.
     std::shared_ptr<const dx5::Graph> g;
     int seed = 0;
     PF_ParamDef d;
+    A_long revision = -1;
     AEFX_CLR_STRUCT(d);
-    if (!PF_CHECKOUT_PARAM(in_data, P_GRAPH, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
-        mark("graphco");
-        g = GraphOf(d.u.arb_d.value);
+    if (!PF_CHECKOUT_PARAM(in_data, P_REVISION, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
+        revision = d.u.sd.value;
         PF_CHECKIN_PARAM(in_data, &d);
     }
+    static std::mutex revMu;
+    static std::vector<std::pair<A_long, std::shared_ptr<const dx5::Graph>>> byRevision;  // the last 64
+    static const bool verify = GetEnvironmentVariableA("DUPLIX2_VERIFY_REVISION", nullptr, 0) > 0;
+    {
+        std::lock_guard<std::mutex> lk(revMu);
+        for (const auto& e : byRevision)
+            if (e.first == revision) g = e.second;
+    }
+    const bool hit = g != nullptr;
+    if (!hit || verify) {
+        AEFX_CLR_STRUCT(d);
+        if (!PF_CHECKOUT_PARAM(in_data, P_GRAPH, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
+            mark("graphco");
+            const std::string text = GraphText(d.u.arb_d.value);
+            const A_long own = GraphRevision(text);
+            if (hit && own != revision)
+                Log("revision stale: revision %ld kept a graph, the graph data is %ld (t %.3f)", (long)revision, (long)own, tSec);
+            if (!hit) {
+                g = GraphOf(d.u.arb_d.value);
+                if (g && own == revision) {
+                    std::lock_guard<std::mutex> lk(revMu);
+                    if (byRevision.size() >= 64) byRevision.erase(byRevision.begin());
+                    byRevision.emplace_back(revision, g);
+                }
+            }
+            PF_CHECKIN_PARAM(in_data, &d);
+        }
+    }
     if (!g) g = std::make_shared<dx5::Graph>();
+    if (prof) profLine += hit ? " revhit 1" : " revhit 0";
     mark("graph");
-    // the hidden revision, read so that it is one of this frame's inputs: AE draws the frame again when it changes
-    // (it does not for the graph data written by the editor: 11/29, tests/ae/run_dx2_live.ps1)
-    AEFX_CLR_STRUCT(d);
-    if (!PF_CHECKOUT_PARAM(in_data, P_REVISION, in_data->current_time, in_data->time_step, in_data->time_scale, &d))
-        PF_CHECKIN_PARAM(in_data, &d);
     AEFX_CLR_STRUCT(d);
     if (!PF_CHECKOUT_PARAM(in_data, P_SEED, in_data->current_time, in_data->time_step, in_data->time_scale, &d)) {
         seed = d.u.sd.value;

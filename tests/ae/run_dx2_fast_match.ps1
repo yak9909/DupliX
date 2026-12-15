@@ -19,6 +19,7 @@ $jsx = Join-Path $env:TEMP "duplix_dx2_fast_match.jsx"
 Copy-Item (Join-Path $PSScriptRoot "dx2_fast_match.jsx") $jsx -Force
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
+$env:DUPLIX2_VERIFY_REVISION = "1"  # PreRender checks a graph found by its revision against the graph data
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_fast_match_script.txt"
 # DupliX on the CPU, as DupliX 2 draws for now (DupliX's GPU differs from its CPU by a rounding: +-1 in 8 bpc)
 if (-not $Gpu) { $env:DUPLIX_FAST_CPU = "1" }
@@ -54,5 +55,6 @@ Get-Content (Join-Path $out "jsx.log")
 Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: (write|test script|prerender|render:)" | Select-Object -First 30 | ForEach-Object { $_.Line }
 $gpuLines = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: render \(gpu\)").Count
 Write-Host "DupliX 2 renders on the GPU: $gpuLines"
+if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; exit 1 }
 & (Join-Path $root "spike\.venv\Scripts\python.exe") -I (Join-Path $PSScriptRoot "check_dx2_fast_match.py") $out $(if ($Gpu) { "gpu" })
 exit $LASTEXITCODE

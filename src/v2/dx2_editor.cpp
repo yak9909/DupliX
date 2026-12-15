@@ -253,19 +253,16 @@ bool DoWrite(const Write& w)
         ss->AEGP_DisposeStreamValue(&v);
     }
     if (st) ss->AEGP_DisposeStream(st);
-    // the hidden revision: its change makes AE draw the frame again (the graph data's does not)
+    // the hidden revision, always with the graph: the graph's number (GraphRevision). Its change makes AE draw the frame
+    // again (the graph data's does not: 11/29), and PreRender finds the graph by it without checking the data out. The
+    // same number means the same graph (an undo back to a graph gives its number back, and its picture is that one).
     int revSet = 0;
     if (!eGraph) {
         AEGP_StreamRefH rs = Stream(effect.get(), P_REVISION);
         AEGP_StreamValue2 rv{};
         if (rs && !ss->AEGP_GetNewStreamValue(g_pluginId, rs, AEGP_LTimeMode_LayerTime, &t, FALSE, &rv)) {
-            // a number it never had in this session: after a drag's write was undone the value is back where it was,
-            // and the same number again would not make AE draw (11/30)
-            static long long last = 0;
-            last = std::max(last, (long long)rv.val.one_d) + 1;
-            if (last >= 1000000) last = 1;
             AEGP_StreamValue2 nv = rv;
-            nv.val.one_d = (double)last;
+            nv.val.one_d = (double)GraphRevision(w.text);
             if (!ss->AEGP_SetStreamValue(g_pluginId, rs, &nv)) revSet = 1;
             ss->AEGP_DisposeStreamValue(&rv);
         }

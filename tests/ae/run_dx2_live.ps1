@@ -17,6 +17,7 @@ $jsx = Join-Path $env:TEMP "duplix_dx2_live.jsx"
 Copy-Item (Join-Path $PSScriptRoot "dx2_live.jsx") $jsx -Force
 $env:DUPLIX_TEST_DIR = $out -replace '\\', '/'
 $env:DUPLIX_LOG = Join-Path $out "plugin.log"
+$env:DUPLIX2_VERIFY_REVISION = "1"  # PreRender checks a graph found by its revision against the graph data
 $env:DUPLIX2_DUMP = Join-Path $out "dump.txt"
 $env:DUPLIX2_TEST_SCRIPT = Join-Path $PSScriptRoot "dx2_live_script.txt"
 $env:DUPLIX2_IDLE_LOG = "1"
@@ -83,5 +84,6 @@ if (-not ($counts["macro"] -contains 15)) { Write-Host "macro: WRONG (the macro'
 $plog = Join-Path $out "plugin.log"
 if (-not (Select-String -Path $plog -Pattern "dx2: editor: time 0.5$" -Quiet)) { Write-Host "time: WRONG (the editor did not take the layer time 0.5 s)"; $ok = $false }
 if (-not (Select-String -Path $plog -Pattern "dx2: editor: macros at 0.5: .*M2 125" -Quiet)) { Write-Host "time: WRONG (the editor did not read Spacing 125 at 0.5 s)"; $ok = $false }
+if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 LIVE PASS" } else { "DX2 LIVE FAIL" })
 exit $(if ($ok) { 0 } else { 1 })
