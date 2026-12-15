@@ -30,6 +30,14 @@
 
 **Files:** Modify `src/v2/dx2_arb.cpp`（`GraphRevision(const std::string& text) -> A_long`: FNV-1a 64 の下位 30 ビット、0 は 1 に）、`src/v2/dx2_editor.cpp:~259`（書き込むとき Revision に `GraphRevision(w.text)`）、`src/v2/dx2.cpp:78`（Revision の欄の範囲 0〜2^30−1、既定は `GraphRevision(DefaultGraphText())`）、`src/v2/dx2_render.cpp:~490`（先に Revision を読み、覚えた `revision → graph` に当たれば Arbitrary Data を取り出さない。外れたら取り出し、文字の番号が Revision と同じときだけ覚える）。
 
+- **先に決めたこと（助言、12/15）:**
+  - **グラフを書く道は 1 つに:** 書く道はエディターの書き込みの関数（`dx2_editor.cpp` の 241〜270 行。プリセット `QueuePreset`・試験の口・`WriteLiveNow` も同じ書き込みの列を通る）と、AE が呼ぶ Arbitrary Data の処理（`dx2_arb.cpp` の NEW・COPY・UNFLATTEN・INTERP: 中身を写すだけ、Revision も AE が一緒に写す）だけ（12/15 に Grep で確かめた）。グラフと Revision を一緒に書く 1 つの関数にし、片方だけ書く道を作らない。
+  - **取り違えを試験で見つける:** `DUPLIX2_VERIFY_REVISION=1` のときは、覚えたグラフに当たっても Arbitrary Data を取り出して番号を計算し直し、合わなければ `revision stale` を記録する。Step 3 の AE の試験はこれを立てて回し、1 行でもあれば FAIL。
+  - **欄の範囲:** Revision の欄の `valid_max`・`slider_max` を 2^31−1 に広げる（1,000,000 のままだと大きい番号が最大値に潰れる）。番号は FNV-1a 64 の下位 31 ビット（0 は 1）。前の「1 つずつ増やす」処理と 11/30 のコメントは消す。
+  - 書く側の文字（`NewGraphHandle` に渡すもの）と取り出した文字（`GraphText`）は同じ（終わりに NUL を足さない: 12/15 に確かめた）。同じ関数で番号を作る。
+  - GUID にはグラフのポインタは混ぜていない（`dx2_render.cpp` 729〜745 行: カメラ・コンポ・アンカー・ビルドの印・3D レイヤー）。取り出しを省いても同じ。
+  - 番号からグラフを引く表は mutex で守る（MFR）。起動時に「既定の Revision と既定のグラフの番号が合うか」を 1 行記録する。
+  - 古い保存（数え上げの番号）は番号が合わないので、毎回取り出す今の道で描く（利用者のほかの aep は一度直すまで速くならない: 報告に書く）。
 - [ ] **Step 1:** 計測の印を足す: PreRender の記録に `revhit 0/1`。`run_dx2_user_perf.ps1 -Counts 2025` の集計に足す。今の版で測る（hit は全部 0、graphco が出る）。
 - [ ] **Step 2:** 実装する。覚える数は 64 まで（超えたら古いものから捨てる）。番号の幅（2^30）とぶつかる見込み（1 つのセッションのグラフが N 個なら約 N²/2^31）をコメントに書く。
 - [ ] **Step 3:** `run_dx2_live.ps1`・`run_dx2_drag.ps1`・`run_dx2_drag_live.ps1`・`run_dx2_graph.ps1 -Bpc 8`・`run_dx2_fast_match.ps1` → PASS。
