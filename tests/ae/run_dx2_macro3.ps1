@@ -58,6 +58,14 @@ function Start-FixtureAe([string]$project = "") {
 function Stop-FixtureAe {
     if ($ae) {
         foreach ($d in Get-AeHiddenDialogs) { Write-Host ("dialog: [{0}] {1}" -f $d.Title, $d.Text) }
+        # AE's own check failing ({no current context}, dev-log 6): its main thread's stack while the alert is up, taken
+        # only now (a watcher running alongside changed the timing and the alert did not come: 12/14)
+        $snap = Join-Path $root "build/test/stack_snapshot.exe"
+        if (-not $ae.HasExited -and (Test-Path $snap) -and
+            (Get-AeModalWindows -ProcessId $ae.Id | Where-Object { -not $_.Title -and $_.Text -match "no current context" })) {
+            & $snap $ae.Id > (Join-Path $out "alert-stack.txt")
+            Write-Host ("alert stack: " + (Join-Path $out "alert-stack.txt"))
+        }
         if (-not $ae.HasExited) { $null = Stop-AeHidden -Process $ae -TimeoutSec 20 }
         $script:ae = $null
     }

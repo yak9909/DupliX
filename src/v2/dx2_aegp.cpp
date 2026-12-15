@@ -381,12 +381,7 @@ bool UpdateParamsUI(PF_InData* in_data, PF_ParamDef* params[])
         if (any) want[P_MACRO_TOPIC] = want[P_MACRO_TOPIC_END] = 0;
     }
     group(P_COLOR_TOPIC, P_COLOR_TOPIC_END, P_COLOR, kColorMacros, [&](int k) { return st.Animated(P_COLOR + k); });
-    // Point Macros stay hidden (their streams not read either) until the core reads them: a 3D point's row in a 2D
-    // layer's Effect Controls made AE's idle fail its own check ("内部確認に失敗しました。{no current context}" from
-    // UpdateMenus): run_dx2_macro3 halted 5 of 5 with them shown, 1 of 7 hidden, none with the layer 3D (dev-log 6, 12/15;
-    // plan G3b3 Task 3). 07 lists them for a later version.
-    for (int k = 0; k < kPointMacros; k++) want[P_POINT + k] = 1;
-    want[P_POINT_TOPIC] = want[P_POINT_TOPIC_END] = 1;
+    group(P_POINT_TOPIC, P_POINT_TOPIC_END, P_POINT, kPointMacros, [&](int k) { return st.Animated(P_POINT + k); });
     uint32_t layersSet = 0;
     for (int k = 0; k < kLayers; k++)
         if (st.LayerId(in_data, P_LAYER + k) != 0) layersSet |= 1u << k;
