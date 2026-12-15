@@ -27,6 +27,9 @@ struct FieldScope {
     // number as map gives it
     const Geometry* outerRow = nullptr;
     const std::vector<int64_t>* outerIndex = nullptr;
+    // inside a map's copy (its units inside each copy): that copy's path; @id and the random numbers compose it with
+    // the entries' own, so they are the path from the outermost (design 02 "経路の ID", 121 and 247)
+    const IdFn* outerId = nullptr;
 };
 
 // What a geometry output gives: a tree, or a Layer value (design 02 "G の形": `layer`, `layer[k]`). A Layer value
@@ -109,11 +112,21 @@ public:
     // `outer` (Task 9).
     void BindGroup(Evaluator* outer, const Node* node);
 
+    // The ids @id and the random numbers read: the entries' own, composed with the copy's path inside a map's copy
+    // (FieldScope::outerId; the content is then made per copy, as for outerRow).
+    std::vector<uint64_t> PathIds(const Geometry& ctx, const FieldScope& scope);
+    // ctx with those ids (itself when not inside a map's copy): for what reads the ids from a Geometry
+    Geometry IdsCtx(const Geometry& ctx, const FieldScope& scope);
     // A field read an attribute of the copy map is working on (FieldScope::outerRow): map makes that content per copy.
     void MarkRowRead()
     {
         rowRead_ = true;
         if (outer_) outer_->MarkRowRead();
+    }
+    void MarkPathRead()
+    {
+        pathRead_ = true;
+        if (outer_) outer_->MarkPathRead();
     }
 
     // A formula over ctx (the expression's names: design 05 "名前の解き方").
@@ -188,6 +201,7 @@ private:
         const Geometry* ctx = nullptr;  // and the rows it is evaluated over
     } single_;
     bool rowRead_ = false;        // MarkRowRead since map last cleared it
+    bool pathRead_ = false;  // ids composed with a map copy's path were read (PathIds): see MapNode
     bool mixSeed_ = false;        // a group's body called with another Seed: units' seeds are mixed with callSeed_
     uint64_t callSeed_ = 0;
 };

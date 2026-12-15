@@ -205,6 +205,8 @@ GeoIn Evaluator::MapNode(const Node& n)
         const size_t cap = ctx_->maxElements;
         size_t total = 0;
         const bool readBefore = rowRead_;
+        const bool pathBefore = pathRead_;
+        pathRead_ = false;
         for (size_t r = 0; r < cur->count; r++) {
             if (total > cap) {
                 PutContent(*out, r, GeoIn{empty}, made);
@@ -218,7 +220,11 @@ GeoIn Evaluator::MapNode(const Node& n)
             } else {
                 const Geometry row = OneRow(*cur, r);  // the copy as one row: what the structural inputs read
                 const std::vector<int64_t> rowIndex = {chosenIndex[r]};
+                // the copy's path, from the outermost (inside another map's copy: composed with that one's)
+                const IdFn own = EntryIdFn(*cur, r);
+                const IdFn path = scope_.outerId ? Compose(*scope_.outerId, own) : own;
                 FieldScope s = base;
+                s.outerId = &path;
                 s.self = cur.get();
                 s.outerRow = &row;
                 s.outerIndex = &rowIndex;
@@ -229,7 +235,11 @@ GeoIn Evaluator::MapNode(const Node& n)
             total += content.layerValue ? 1 : LeafCount(*AsTree(content), cap + 1);
             PutContent(*out, r, content, made);
         }
-        rowRead_ = readBefore;
+        // ids read inside these copies were composed with the copy's path, and that with the outer map's copy (when this
+        // map is inside one): that outer content differs per copy too, so it is not shared there either
+        const bool readPath = pathRead_;
+        pathRead_ = pathBefore || readPath;
+        rowRead_ = readBefore || (readPath && scope_.outerId != nullptr);
         if (total > cap) Warn("cut to " + std::to_string(cap) + " elements");
         cur = out;
     }

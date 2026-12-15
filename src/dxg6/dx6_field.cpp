@@ -741,6 +741,25 @@ Column Evaluator::EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx
     }
 }
 
+std::vector<uint64_t> Evaluator::PathIds(const Geometry& ctx, const FieldScope& scope)
+{
+    std::vector<uint64_t> ids(ctx.count, 0);
+    for (size_t k = 0; k < ctx.count; k++) ids[k] = k < ctx.id.size() ? ctx.id[k] : 0;
+    if (!scope.outerId) return ids;
+    MarkRowRead();  // they differ per copy: map does not share this content between copies
+    MarkPathRead();
+    for (size_t k = 0; k < ctx.count; k++) ids[k] = PathId(Compose(*scope.outerId, EntryIdFn(ctx, k)));
+    return ids;
+}
+
+Geometry Evaluator::IdsCtx(const Geometry& ctx, const FieldScope& scope)
+{
+    if (!scope.outerId) return ctx;
+    Geometry g = ctx;  // the columns are shared, not copied
+    g.id = PathIds(ctx, scope);
+    return g;
+}
+
 Column Evaluator::Attribute(const std::string& name, const Node& owner, const Geometry& ctx, const FieldScope& scope)
 {
     (void)owner;
@@ -773,7 +792,12 @@ Column Evaluator::Attribute(const std::string& name, const Node& owner, const Ge
         if (name.size() > head.size() && name.compare(0, head.size(), head) == 0)
             return numbered(what, NumberScope::Level, std::atoi(name.c_str() + head.size()));
     }
-    if (name == "id") return Ids(ctx);
+    if (name == "id") {
+        const std::vector<uint64_t> ids = PathIds(ctx, scope);
+        Column c = MakeColumn(Type::Int, cnt, Value::I(0));
+        for (size_t k = 0; k < cnt; k++) c.i[k] = (int64_t)ids[k];
+        return c;
+    }
     if (name == "iteration") return One(Value::I(scope.iteration));
     if (name == "x" || name == "y" || name == "z") {
         std::vector<Column> p;
@@ -824,7 +848,7 @@ Column Evaluator::Call(const Expr& e, const Node& owner, const Geometry& ctx, co
     }
     if (f == "weighted_random") {
         const Expr* s = NamedArg(e, "seed");
-        return WeightedRandomColumn(text(arg(0, "weights")), text(NamedArg(e, "rows")), text(NamedArg(e, "keys")), ctx,
+        return WeightedRandomColumn(text(arg(0, "weights")), text(NamedArg(e, "rows")), text(NamedArg(e, "keys")), IdsCtx(ctx, scope),
                                     ctx_->layersSet, Seed(s ? AsInt(SingleExpr(*s, owner, scope)) : 0));
     }
     if (f == "random") {
@@ -832,7 +856,8 @@ Column Evaluator::Call(const Expr& e, const Node& owner, const Geometry& ctx, co
         const int64_t seed = Seed(s ? AsInt(SingleExpr(*s, owner, scope)) : 0);
         const uint32_t salt = uint32_t(KeyHash("random", seed));
         Column c = MakeColumn(Type::Float, cnt, Value::F(0));
-        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_->seed, salt);
+        const std::vector<uint64_t> ids = PathIds(ctx, scope);
+        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(ids[k], ctx_->seed, salt);
         return c;
     }
     if (f == "affine") {
@@ -970,7 +995,8 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
         const int64_t seed = Seed(AsInt(Single(n, "seed", scope)));
         const uint32_t salt = uint32_t(KeyHash("random", seed));
         Column c = MakeColumn(Type::Float, cnt, Value::F(0));
-        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(k < ctx.id.size() ? ctx.id[k] : 0, ctx_->seed, salt);
+        const std::vector<uint64_t> ids = PathIds(ctx, scope);
+        for (size_t k = 0; k < cnt; k++) c.f[k] = dxg::Rand01(ids[k], ctx_->seed, salt);
         return c;
     }
     if (t == "param") {
@@ -1071,7 +1097,7 @@ Column Evaluator::FieldUncached(const Node& n, int output, const Geometry& ctx, 
         return IndexTableColumn(TextPart(n.text, ""), own ? nullptr : &idx, cnt, AsInt(Single(n, "offset", scope)));
     }
     if (t == "weighted_random")
-        return WeightedRandomColumn(TextPart(n.text, ""), TextPart(n.text, "rows"), TextPart(n.text, "keys"), ctx,
+        return WeightedRandomColumn(TextPart(n.text, ""), TextPart(n.text, "rows"), TextPart(n.text, "keys"), IdsCtx(ctx, scope),
                                     ctx_->layersSet, Seed(AsInt(Single(n, "seed", scope))));
     if (t == "layer_set") {
         const int64_t k = AsInt(Single(n, "k", scope));

@@ -201,3 +201,52 @@ TEST(iterate_cap)
     CHECK(cuts == 1);
     CHECK(Has(w, "cut to"));
 }
+
+// map's units inside each copy read @id as the path from the outermost (02 "経路の ID", 121 and 247): the copies of a
+// grid get different random numbers inside, and @id read inside is the drawn element's id
+TEST(map_id_inside_is_the_path)
+{
+    const auto e = Run("grid(count_x: 2, count_y: 1, spacing_x: 100) |> map(points(3) |> @{ @x = random() * 10 });");
+    CHECK(e.size() == 6);
+    if (e.size() == 6) {
+        // the three points of each copy: their x without the grid's offset
+        double a[3], b[3];
+        for (int k = 0; k < 3; k++) a[k] = e[k].pos[0] + 50, b[k] = e[3 + k].pos[0] - 50;
+        CHECK(!(a[0] == b[0] && a[1] == b[1] && a[2] == b[2]));
+    }
+    const auto f = Run("grid(count_x: 2, count_y: 1) |> map(points(3) |> @{ @opacity = ((@id % 1000) + 1000) % 1000 / 1000 });");
+    for (const auto& x : f) {
+        const int64_t id = static_cast<int64_t>(x.id);
+        const double want = static_cast<double>(((id % 1000) + 1000) % 1000) / 1000;
+        CHECK(std::abs(x.opacity - want) < 1e-12);
+    }
+}
+
+// the same through a group called inside the copy, and through a map inside a map's copy
+namespace {
+void CheckIdsRead(const char* code)
+{
+    const auto f = Run(code);
+    CHECK(!f.empty());
+    int wrong = 0;
+    for (const auto& x : f) {
+        const int64_t id = static_cast<int64_t>(x.id);
+        const double want = static_cast<double>(((id % 1000) + 1000) % 1000) / 1000;
+        wrong += std::abs(x.opacity - want) >= 1e-12;
+    }
+    if (wrong) std::printf("  %d of %zu wrong: %s\n", wrong, f.size(), code);
+    CHECK(wrong == 0);
+}
+}  // namespace
+
+TEST(map_id_inside_group)
+{
+    CheckIdsRead("g = () => points(3) |> @{ @opacity = ((@id % 1000) + 1000) % 1000 / 1000 };\n"
+                 "grid(count_x: 2, count_y: 1) |> map(g());");
+}
+
+TEST(map_id_inside_nested_map)
+{
+    CheckIdsRead("grid(count_x: 2, count_y: 1) |> map(grid(count_x: 2, count_y: 1) |> map(points(2) |> "
+                 "@{ @opacity = ((@id % 1000) + 1000) % 1000 / 1000 }));");
+}
