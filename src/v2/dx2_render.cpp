@@ -24,6 +24,7 @@
 #include <ppl.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -550,8 +551,26 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         }
         return values;
     };
+    // which macros the graph reads: counted once per graph (PreRender comes about 115 times a frame: plan
+    // 2026-12-15-speed-prerender Task 2)
+    std::array<uint32_t, std::size(dx5::kMacroKinds)> usedOf{};
+    uint32_t usedLayersOf = 0;
+    {
+        static std::mutex usedMu;
+        static std::vector<std::tuple<std::shared_ptr<const dx5::Graph>, std::array<uint32_t, std::size(dx5::kMacroKinds)>, uint32_t>> usedCache;
+        std::lock_guard<std::mutex> lk(usedMu);
+        bool found = false;
+        for (const auto& e : usedCache)
+            if (std::get<0>(e) == g) usedOf = std::get<1>(e), usedLayersOf = std::get<2>(e), found = true;
+        if (!found) {
+            for (dx5::MacroKind kind : dx5::kMacroKinds) usedOf[static_cast<int>(kind)] = dx5::UsedMacrosK(*g, kind);
+            usedLayersOf = dx5::UsedLayers(*g);
+            if (usedCache.size() >= 16) usedCache.erase(usedCache.begin());
+            usedCache.emplace_back(g, usedOf, usedLayersOf);
+        }
+    }
     for (dx5::MacroKind kind : dx5::kMacroKinds) {
-        const uint32_t used = dx5::UsedMacrosK(*g, kind);
+        const uint32_t used = usedOf[static_cast<int>(kind)];
         now.known[static_cast<int>(kind)] = used;
         for (int k = 0; k < dx5::MacroDefFor(kind).count; ++k) {
             auto& values = now.At(kind, k);
@@ -595,7 +614,7 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
     }
     take(in_result, src[kOwn]);
     const double cx = in_result.ref_width * 0.5, cy = in_result.ref_height * 0.5;  // our layer's centre (full resolution)
-    const uint32_t usedL = dx5::UsedLayers(*g);
+    const uint32_t usedL = usedLayersOf;
     uint32_t layersSet = 0;
     for (int k = 0; k < kLayers; k++) {
         if (!(usedL >> k & 1)) continue;
@@ -648,7 +667,40 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
             pre->has[si] = true;
         }
     };
-    if (ok) build(res, &pre->copies);
+    // the copies made from the same evaluation (CachedEvaluate keeps it) and the same sources are the same: kept (Task 2)
+    if (ok) {
+        struct Built {
+            std::shared_ptr<const dxg::EvalResult> res;
+            double geo[2 + 3 * (kLayers + 1)];
+            std::vector<FastCopy> copies;
+            bool has[kLayers + 1];
+        };
+        static std::mutex builtMu;
+        static std::vector<std::shared_ptr<const Built>> builtCache;  // the last 8
+        double geo[2 + 3 * (kLayers + 1)] = {cx, cy};
+        for (int k = 0; k <= kLayers; k++) geo[2 + 3 * k] = src[k].has, geo[3 + 3 * k] = src[k].cx, geo[4 + 3 * k] = src[k].cy;
+        std::shared_ptr<const Built> hitB;
+        {
+            std::lock_guard<std::mutex> lk(builtMu);
+            for (const auto& b : builtCache)
+                if (b->res == resP && std::equal(std::begin(geo), std::end(geo), std::begin(b->geo))) hitB = b;
+        }
+        if (hitB) {
+            pre->copies = hitB->copies;
+            for (int k = 0; k <= kLayers; k++) pre->has[k] = hitB->has[k];
+        } else {
+            pre->copies.reserve(res.elements.size());
+            build(res, &pre->copies);
+            auto b = std::make_shared<Built>();
+            b->res = resP;
+            std::copy(std::begin(geo), std::end(geo), b->geo);
+            b->copies = pre->copies;
+            for (int k = 0; k <= kLayers; k++) b->has[k] = pre->has[k];  // pre is new: only the build set them
+            std::lock_guard<std::mutex> lk(builtMu);
+            if (builtCache.size() >= 8) builtCache.erase(builtCache.begin());
+            builtCache.push_back(std::move(b));
+        }
+    }
     mark("build");
 
     // Motion blur (DupliX's BuildMotionBlur): this layer's shutter (0 when its Motion Blur, the comp's or the render
