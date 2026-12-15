@@ -72,6 +72,7 @@ $rel = $log | Where-Object { $_ -match "dx2: write \(drag value\):" } | Select-O
 Write-Host ("live writes {0}; release: {1}" -f $all, ($rel -replace '^.*dx2: ', ''))
 if ($rel -notmatch "the drag's $all write\(s\) undone first") { Write-Host "WRONG: the release did not undo the drag's $all live writes first"; $ok = $false }
 if ($log | Select-String -Pattern "no current context|set 3 " -Quiet) { Write-Host "WRONG: an AEGP call outside AE's context"; $ok = $false }
+Write-Host ("revision mismatches (a graph written without its revision, or an older save): {0}" -f @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision mismatch").Count)
 if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 DRAG LIVE PASS" } else { "DX2 DRAG LIVE FAIL" })
 exit $(if ($ok) { 0 } else { 1 })

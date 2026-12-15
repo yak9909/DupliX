@@ -430,6 +430,10 @@ struct EvalCache {
 EvalCache g_evalCache;
 constexpr size_t kEvalCacheMax = 16;  // a few frames of a few instances (MFR renders several frames at once)
 
+// the graphs PreRender found by their revision (the graph's number: plan 2026-12-15-speed-prerender), the last 64
+std::mutex revMu;
+std::vector<std::pair<A_long, std::shared_ptr<const dx5::Graph>>> byRevision;
+
 // Can the graph read the time? A Time node or `time` in code is its only way (the macros are read at the frame's time
 // and are in the key). Without it the frame's time is left out of the key: AE asks an Advanced 3D comp's PreRender
 // for every frame of the comp, one after another (12/08). Any "time" in the graph's text counts (a name too).
@@ -465,6 +469,12 @@ std::shared_ptr<const dxg::EvalResult> CachedEvaluate(const EvalKey& key, const 
 }
 
 }  // namespace
+
+void ForgetGraphRevisions()
+{
+    std::lock_guard<std::mutex> lk(revMu);
+    byRevision.clear();
+}
 
 PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* extra)
 {
@@ -502,8 +512,6 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
         revision = d.u.sd.value;
         PF_CHECKIN_PARAM(in_data, &d);
     }
-    static std::mutex revMu;
-    static std::vector<std::pair<A_long, std::shared_ptr<const dx5::Graph>>> byRevision;  // the last 64
     static const bool verify = GetEnvironmentVariableA("DUPLIX2_VERIFY_REVISION", nullptr, 0) > 0;
     {
         std::lock_guard<std::mutex> lk(revMu);
@@ -519,6 +527,9 @@ PF_Err PreRender(PF_InData* in_data, PF_OutData* out_data, PF_PreRenderExtra* ex
             const A_long own = GraphRevision(text);
             if (hit && own != revision)
                 Log("revision stale: revision %ld kept a graph, the graph data is %ld (t %.3f)", (long)revision, (long)own, tSec);
+            // verify: the data not matching its revision at all (a write that left the revision behind; an older save)
+            if (!hit && verify && own != revision)
+                Log("revision mismatch: revision %ld, the graph data is %ld (t %.3f)", (long)revision, (long)own, tSec);
             if (!hit) {
                 g = GraphOf(d.u.arb_d.value);
                 if (g && own == revision) {

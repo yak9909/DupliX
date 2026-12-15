@@ -5171,7 +5171,7 @@ void TestStep(const std::string& line)
         g_test.cursor = p;
         PostMouse(WM_MOUSEMOVE, p);
     } else if (c == "down") {
-        if (GetActiveWindow() != g_win.wnd) SetActiveWindow(g_win.wnd);  // as a real press activates it
+        if (GetActiveWindow() != g_win.wnd) Log("editor test: the window activated (it was not active)"), SetActiveWindow(g_win.wnd);  // as a real press does
         g_test.down = true;
         g_testHeld.insert(VK_LBUTTON);
         PostMouse(WM_LBUTTONDOWN, g_test.cursor);
@@ -5180,7 +5180,7 @@ void TestStep(const std::string& line)
         g_testHeld.erase(VK_LBUTTON);
         PostMouse(WM_LBUTTONUP, g_test.cursor);
     } else if (c == "click") {
-        if (GetActiveWindow() != g_win.wnd) SetActiveWindow(g_win.wnd);  // as a real press activates it
+        if (GetActiveWindow() != g_win.wnd) Log("editor test: the window activated (it was not active)"), SetActiveWindow(g_win.wnd);  // as a real press does
         // the release is the next step: it goes to whatever the press opened (a menu holds the mouse then)
         g_test.down = true;
         g_testHeld.insert(VK_LBUTTON);

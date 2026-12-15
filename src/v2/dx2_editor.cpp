@@ -267,6 +267,12 @@ bool DoWrite(const Write& w)
             ss->AEGP_DisposeStreamValue(&rv);
         }
         if (rs) ss->AEGP_DisposeStream(rs);
+        // the graph went in without its number: a graph PreRender found by the old number would be drawn for the new
+        // one until AE restarts. Forgotten: PreRender checks the data out again (G3b speed review I1)
+        if (!revSet) {
+            Log("write (%s): the revision was not set: the graphs found by revision are forgotten", w.why.c_str());
+            ForgetGraphRevisions();
+        }
     }
     int macrosSet = 0, macroStreams = 0;
     for (const dx5::MacroWrite& m : w.macros) {

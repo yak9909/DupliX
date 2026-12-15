@@ -62,6 +62,7 @@ if ($liveWrites -lt 2) { Write-Host "WRONG: $liveWrites write(s) while the value
 foreach ($n in 35, 55, 75) { if (-not ($counts -contains $n)) { Write-Host "WRONG: no render with $n elements"; $ok = $false } }
 if (-not ($log | Select-String -Pattern "undone first" -Quiet)) { Write-Host "WRONG: the drag's writes were not made one undo step"; $ok = $false }
 if (-not ($log | Select-String -Pattern "EDITOR TEST PASS" -Quiet)) { Write-Host "WRONG: the editor's checks (one Ctrl+Z puts Count X back to 3)"; $ok = $false }
+Write-Host ("revision mismatches (a graph written without its revision, or an older save): {0}" -f @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision mismatch").Count)
 if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 DRAG PASS" } else { "DX2 DRAG FAIL" })
 exit $(if ($ok) { 0 } else { 1 })

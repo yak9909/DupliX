@@ -84,6 +84,7 @@ if (-not ($counts["macro"] -contains 15)) { Write-Host "macro: WRONG (the macro'
 $plog = Join-Path $out "plugin.log"
 if (-not (Select-String -Path $plog -Pattern "dx2: editor: time 0.5$" -Quiet)) { Write-Host "time: WRONG (the editor did not take the layer time 0.5 s)"; $ok = $false }
 if (-not (Select-String -Path $plog -Pattern "dx2: editor: macros at 0.5: .*M2 125" -Quiet)) { Write-Host "time: WRONG (the editor did not read Spacing 125 at 0.5 s)"; $ok = $false }
+Write-Host ("revision mismatches (a graph written without its revision, or an older save): {0}" -f @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision mismatch").Count)
 if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; $ok = $false }
 Write-Host $(if ($ok) { "DX2 LIVE PASS" } else { "DX2 LIVE FAIL" })
 exit $(if ($ok) { 0 } else { 1 })

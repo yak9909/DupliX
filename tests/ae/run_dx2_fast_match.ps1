@@ -55,6 +55,7 @@ Get-Content (Join-Path $out "jsx.log")
 Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: (write|test script|prerender|render:)" | Select-Object -First 30 | ForEach-Object { $_.Line }
 $gpuLines = @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "dx2: render \(gpu\)").Count
 Write-Host "DupliX 2 renders on the GPU: $gpuLines"
+Write-Host ("revision mismatches (a graph written without its revision, or an older save): {0}" -f @(Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision mismatch").Count)
 if (Select-String -Path (Join-Path $out "plugin.log") -Pattern "revision stale" -Quiet) { Write-Host "revision: WRONG (a graph found by its revision was not the graph data: plugin.log)"; exit 1 }
 & (Join-Path $root "spike\.venv\Scripts\python.exe") -I (Join-Path $PSScriptRoot "check_dx2_fast_match.py") $out $(if ($Gpu) { "gpu" })
 exit $LASTEXITCODE

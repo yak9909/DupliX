@@ -77,6 +77,8 @@ std::string DefaultGraphText();
 // by this number without checking the graph data out. Two different graphs of one session share a number with odds
 // of about N^2 / 2^32 for N graphs.
 A_long GraphRevision(const std::string& text);
+// PreRender forgets the graphs it found by revision (a graph written without its revision: they may be stale).
+void ForgetGraphRevisions();
 
 // ---- AEGP (dx2_aegp.cpp): UI commands and the idle hook only, never render ----
 // Sequence data: an id per instance (what it remembers in the UI is keyed by it). SEQUENCE_SETUP and RESETUP.
