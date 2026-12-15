@@ -53,7 +53,7 @@ grid = (count_x: 5, count_y: 5, spacing_x: 100, spacing_y: 100) =>
 
 ### 値を出すグループ
 
-LFO・ENV・Stagger・Cascade（下の「時間で動かす値」）。要素ごとのずれは `@index`・`@id` で書く。
+Stagger・Cascade（下の「時間で動かす値」）。要素ごとのずれは `@index`・`@id` で書く。
 
 ## Orbit
 
@@ -208,7 +208,7 @@ Morph 以外でも使う部品。
 
 - **Pair:** 入力は元の形と候補の形（候補は `visible` で絞る）、決め方（Spread / One-to-one / Nearest / Random / Point）。出力は、行き先の位置・向き・色を属性として持たせた元の形。
   - Nearest は Pair Time（構造の入力、時間で変えない）の時点で対応を決める（動くと相手がフレームごとに入れ替わって飛ぶため）。
-- **Move To Target:** Amount（マクロ・ENV・Stagger から入れる）。着いたときに縮める・薄くする・消す（`visible` を偽）を選べる。
+- **Move To Target:** Amount（マクロ・Stagger から入れる）。着いたときに縮める・薄くする・消す（`visible` を偽）を選べる。
 
 ### Absorb（吸い込み）
 
@@ -222,8 +222,6 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 
 | グループ | 出力 |
 |---|---|
-| LFO | 周期の波（Sine / Triangle / Square / Saw / Random Hold）。Rate、Phase、要素ごとの Phase のずれ |
-| ENV | 時間の変化。Start からの Attack / Hold / Release とカーブ。要素ごとに開始を `t_i` にできる |
 | Stagger | 要素ごとの進み具合 r（Drive Time / Progress、Duration / Interval、Transition、Easing、Jitter）。順番は `@index`（上の「番号の付け方」）。出力は r か 1 − r（Remaining）。要素の `t_i`（開始時刻）もここで決まる |
 | Cascade | 段数 k |
 | Field | Point のマクロからの距離で 1 → 0 |
@@ -240,7 +238,7 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 | どこから出るか | 配置（全部を最初から並べる） | 円の上、点 1 つ、レイヤーのアルファ |
 | いつ出るか | Stagger（Interval で 1 つごとに何秒。毎秒 R 個 ＝ Interval 1/R。全部 0 秒なら爆発） | 毎秒 30 個 |
 | 出た後どう動くか | Motion: 経過 age ＝ t − t_i（t_i より前は描かない） | 初速・重力・乱れ |
-| いつ消えるか | Life（age が Life を超えたら描かない）、ENV で消え方 | 2 秒で薄くなって消える |
+| いつ消えるか | Life（age が Life を超えたら描かない） | 2 秒で消える |
 | 出し続けるか | Loop（同じ要素が周期ごとに生まれ直す。Period（秒）で指定し、t_i は周期の中に収める）。Pre-roll（秒）で、0 秒の時点ですでに湧き続けている状態から始める | 少ない数で湧き続ける |
 
 - Life ≦ Period（1 つの要素を同時に 2 か所に描けないため。エディターが Life を Period に収める）。周期は秒で決まるので、要素の数を変えても周期は変わらない。
@@ -263,7 +261,6 @@ AE のキーフレームを打てるのはマクロだけ（07）。中の値を
 
 - Spread で集まったとき、半透明の要素が重なった所だけ濃く見えるか（確かめる）。
 - 色（Color 型・Appearance・Gradient・Color Blend・Tint）は、まだ作らない。作るときに、色と透明度の順番（グラフの上流から下流へ）と Gradient の補間を決める。
-- Modulator の深さ（「基準 ＋ 深さ × LFO などの出力」を欄で決める仕組み）を持つか。今は欄の式で書く。作るときに利用者に訊く。
 
 ## 後の候補
 

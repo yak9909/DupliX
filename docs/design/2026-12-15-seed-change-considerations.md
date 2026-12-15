@@ -77,7 +77,7 @@
 
 ### 9. 将来の機能（04）
 
-- Scatter、Jitter、LFO の Random Hold、Emitter の Speed Random、Pair の Random、`random(id:)` は「seed を書く」前提で書いてある。
+- Scatter、Jitter、Emitter の Speed Random、Pair の Random、`random(id:)` は「seed を書く」前提で書いてある。
 
 ### 10. 作り直しになるもの
 

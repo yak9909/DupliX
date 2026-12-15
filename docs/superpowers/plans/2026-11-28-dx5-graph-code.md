@@ -299,4 +299,4 @@
 
 ## 後の段階に回すもの（この計画に入れない。v5 17 節）
 
-Repeat ゾーン・Merge・Instance（P2）、グループを開いて編集・自分用にコピー・Ctrl+G（P1.5c の残り。定義はコードで見られる）、Motion・Map・Noise・LFO などの値のグループ（P3〜P5）、Set Order と Order の付け替え（P3）、積み重ね表示の並べ替えのドラッグ。
+Repeat ゾーン・Merge・Instance（P2）、グループを開いて編集・自分用にコピー・Ctrl+G（P1.5c の残り。定義はコードで見られる）、Motion・Map・Noise などの値のグループ（P3〜P5）、Set Order と Order の付け替え（P3）、積み重ね表示の並べ替えのドラッグ。
