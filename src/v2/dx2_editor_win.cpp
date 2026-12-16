@@ -233,6 +233,7 @@ struct Win {
     uint32_t rackSelectedNode = 0;  // the selected unit's node: rackSelected follows it (review G2b I1)
     bool rackSelectedLayers = false;
     RackAt rackDragFrom;
+    int rackDragScroll = 0;  // rackScroll when the unit was pressed: its ghost keeps the grab point under the cursor
     int rackDropLine = -1;  // the drop gap's index in rackHits while a unit is dragged
     RECT rackScrubRect{};   // the field a value drag started on (a click there opens its edit box)
     RackEdit rackEdit = RackEdit::None;
@@ -1581,6 +1582,29 @@ void RackResolveSelection()
         RackSelect({}, 0, false);
 }
 
+// the macro being dragged (to a value, in either view), a half transparent chip under the cursor
+void PaintMacroGhost(HDC dc)
+{
+    if (g_win.drag != Drag::MacroLink || !g_win.moved || g_win.macroDragK < 0) return;
+    const std::string chip = MacroTag(g_win.macroDragKind, g_win.macroDragK) + "  " +
+                             dx5::MacroLabel(G(), g_win.macroDragKind, g_win.macroDragK);
+    SelectObject(dc, g_win.font);
+    const int w = std::max(60, TextW(dc, chip) + 14), h = 20;
+    HDC chipDc = CreateCompatibleDC(dc);
+    HBITMAP bmp = CreateCompatibleBitmap(dc, w, h);
+    HGDIOBJ oldBmp = SelectObject(chipDc, bmp);
+    HGDIOBJ oldFont = SelectObject(chipDc, g_win.font);
+    SetBkMode(chipDc, TRANSPARENT);
+    FillRect(chipDc, {0, 0, w, h}, RGB(60, 80, 100));
+    FillRect(chipDc, {0, 0, 3, h}, kLinkC);
+    Text(chipDc, chip, {8, 0, w, h}, kText, DT_LEFT);
+    GdiAlphaBlend(dc, g_win.now.x + 12, g_win.now.y - h / 2, w, h, chipDc, 0, 0, w, h, {AC_SRC_OVER, 0, 190, 0});
+    SelectObject(chipDc, oldFont);
+    SelectObject(chipDc, oldBmp);
+    DeleteObject(bmp);
+    DeleteDC(chipDc);
+}
+
 void PaintRack(HDC dc)
 {
     RackResolveSelection();
@@ -1608,7 +1632,8 @@ void PaintRack(HDC dc)
     paint.y += 26;
     g_win.rackDropLine = -1;
     if (g_win.drag == Drag::RackUnit && g_win.moved) {
-        // the dragged unit, from its header down to the next unit of its chain (or its chain's end), tinted
+        // the dragged unit, from its header down to the next unit of its chain (or its chain's end), tinted;
+        // a half transparent copy of it (its ghost) follows the cursor
         const RackAt& from = g_win.rackDragFrom;
         const RackHit* top = nullptr;
         const RackHit* next = nullptr;
@@ -1617,10 +1642,25 @@ void PaintRack(HDC dc)
                 if (h.at.unit == from.unit) top = &h;
                 if (h.at.unit == from.unit + 1) next = &h;
             }
+        RECT ghost{};  // the dragged unit as painted, copied before it is tinted
+        HDC ghostDc = nullptr;
+        HBITMAP ghostBmp = nullptr;
+        HGDIOBJ ghostOld = nullptr;
+        POINT ghostAt{};
         if (top) {
             const RECT tint = {top->r.left, top->r.top, top->r.right, next ? next->r.top - 6 : paint.y};
             RECT visible;
             if (IntersectRect(&visible, &tint, &c)) {
+                ghost = visible;
+                ghost.bottom = std::min(ghost.bottom, ghost.top + 240);  // a long Map: its top part
+                // where the unit was when it was pressed (the rack may have scrolled since), moved with the cursor
+                ghostAt = {ghost.left + g_win.now.x - g_win.start.x,
+                           ghost.top + g_win.rackScroll - g_win.rackDragScroll + g_win.now.y - g_win.start.y};
+                const int gw = ghost.right - ghost.left, gh = ghost.bottom - ghost.top;
+                ghostDc = CreateCompatibleDC(dc);
+                ghostBmp = CreateCompatibleBitmap(dc, gw, gh);
+                ghostOld = SelectObject(ghostDc, ghostBmp);
+                BitBlt(ghostDc, 0, 0, gw, gh, dc, ghost.left, ghost.top, SRCCOPY);
                 HDC swatch = CreateCompatibleDC(dc);
                 HBITMAP pixel = CreateCompatibleBitmap(dc, 1, 1);
                 HGDIOBJ old = SelectObject(swatch, pixel);
@@ -1632,6 +1672,19 @@ void PaintRack(HDC dc)
                 DeleteDC(swatch);
             }
         }
+        if (ghostDc) {
+            const int gw = ghost.right - ghost.left, gh = ghost.bottom - ghost.top;
+            GdiAlphaBlend(dc, ghostAt.x, ghostAt.y, gw, gh, ghostDc, 0, 0, gw, gh, {AC_SRC_OVER, 0, 185, 0});
+            HPEN pen = CreatePen(PS_SOLID, 1, kLinkC);
+            HGDIOBJ op = SelectObject(dc, pen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
+            Rectangle(dc, ghostAt.x, ghostAt.y, ghostAt.x + gw, ghostAt.y + gh);
+            SelectObject(dc, op), SelectObject(dc, ob);
+            DeleteObject(pen);
+            SelectObject(ghostDc, ghostOld);
+            DeleteObject(ghostBmp);
+            DeleteDC(ghostDc);
+        }
+        // the drop line over the ghost
         const int gap = g_win.rackDropLine = RackDropAt(g_win.now);
         if (gap >= 0) {
             const RECT& r = g_win.rackHits[(size_t)gap].r;
@@ -1652,6 +1705,7 @@ void Paint(HDC dc, const RECT& client)
     else if (g_win.view == View::Rack && g_win.s) PaintRack(dc);
     PaintPanel(dc, client);
     PaintTabs(dc, client);
+    PaintMacroGhost(dc);  // over the panel too: it leaves the panel's list
 }
 
 int TextW(HDC dc, const std::string& s)
@@ -2097,16 +2151,6 @@ void PaintNodes(HDC dc, const RECT& client)
                   std::max(g_win.start.y, g_win.now.y));
         SelectObject(dc, op), SelectObject(dc, ob);
         DeleteObject(bp);
-    }
-    if (g_win.drag == Drag::MacroLink && g_win.moved && g_win.macroDragK >= 0) {
-        // the macro being dragged, under the cursor
-        const std::string chip = MacroTag(g_win.macroDragKind, g_win.macroDragK) + "  " +
-                                 dx5::MacroLabel(g, g_win.macroDragKind, g_win.macroDragK);
-        RECT cr = {g_win.now.x + 12, g_win.now.y - 10, g_win.now.x + 172, g_win.now.y + 10};
-        FillRect(dc, cr, RGB(60, 80, 100));
-        SelectObject(dc, g_win.font);
-        cr.left += 6;
-        Text(dc, chip, cr, kText, DT_LEFT);
     }
     SelectObject(dc, g_win.font);
     if (!g_win.frames.empty()) {
@@ -5561,6 +5605,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 // a unit's header: selected, and dragged to move it (08 "ドラッグで並べ替え")
                 RackSelect(hit->at, hit->layers ? 0 : hit->node, hit->layers);
                 g_win.rackDragFrom = hit->at;
+                g_win.rackDragScroll = g_win.rackScroll;
                 g_win.drag = Drag::RackUnit;
                 SetCapture(h);
                 Redraw();
