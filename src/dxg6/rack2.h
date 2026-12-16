@@ -22,7 +22,7 @@ struct RackField {
 
 struct RackUnit {
     enum Kind { Layers, Placement, Call, Group, Merge, Map, Iterate, Text } kind = Call;
-    uint32_t node = 0;  // the call's node; Layers: the candidate merge, the layer / layer_range node, or 0 (This Layer)
+    uint32_t node = 0;  // the call's node; Layers: the candidate merge or the layer / layer_range node
     std::string name;   // the title: NodeDef::label ("Grid", "Set Attributes"), a user's group's name; Layers "Layers"
     int depth = 0;      // +1, 0, -1 (02 "3 つの種類": the sign of the change); 0 for Layers, Merge, Map, Iterate, Text
     std::string text;   // Text: UnitCode; Set Attributes: its lines (Node::text); Flatten: Node::level
@@ -32,8 +32,8 @@ struct RackUnit {
     std::vector<std::vector<RackUnit>> lanes;  // Merge: per lane; Map, Iterate: the one chain inside
 };
 
-// The drawn body: its Layers first (node 0 when nothing is at its head), down to the unit feeding the Output. A step
-// read in two places (drawn in the node view) is a text unit, and the walk up stops there.
+// The drawn body: its Layers first (only when one is at its head: else the current layer, implicitly, D51), down to the
+// unit feeding the Output. A step read in two places (drawn in the node view) is a text unit, and the walk up stops there.
 std::vector<RackUnit> RackModel(const Graph& g);
 // The chain in container `owner`'s `lane` (owner 0: the drawn body, as RackModel).
 std::vector<RackUnit> RackChainUnits(const Graph& g, uint32_t owner, int lane);
@@ -73,13 +73,12 @@ struct LayersRow {
 struct LayersSpec {
     std::vector<LayersRow> rows;
 };
-// The Layers at the head of the chain in owner's lane. The drawn body with nothing at its head: one This Layer row.
-// False: the chain shows no Layers unit.
+// The Layers at the head of the chain in owner's lane. False: the chain shows no Layers unit (nothing at its head).
 bool ReadLayers(const Graph& g, uint32_t owner, int lane, LayersSpec* out);
-// The rows written at the chain's head: none (or one This Layer row in the drawn body) leaves nothing there; one row is
-// its node (a lane's This Layer is `layer`); more rows are a candidate merge, one node per lane (the merge keeps its
-// id). A chain with no Layers takes the rows on top of its head. False (graph untouched) for a row out of range, a group
-// that is not a source, or a drawn body whose Layers is not shown.
+// The rows written at the chain's head: none leaves nothing there (the Layers goes); one row is its node (This Layer is
+// `layer`); more rows are a candidate merge, one node per lane (the merge keeps its id). A chain with no Layers takes
+// the rows on top of its head. False (graph untouched) for a row out of range, a group that is not a source, or a chain
+// whose head is a text unit.
 bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec);
 
 // ---- Pick Layer (08 "Pick Layer"; D46): pick(<value>) over the nearest Layers upstream ----
@@ -138,19 +137,19 @@ bool WriteSetLayer(Graph& g, uint32_t node, const SetLayerSpec& spec);
 // ---- edits (08 "操作"; plan F4d): a chain is (owner, lane), a unit its place in RackChainUnits ----
 // The kinds "+" offers before unit `at` of the chain: placements (Generate), "set_attr", "orbit", "align_outward",
 // "rotate", "scale", "move", "fade", "flatten", "merge", "map", "iterate", "pick_layer" (a Layers upstream),
-// "set_layer" (a Merge unit above in the chain), "layers" (the top of a lane or group body with no Layers), and the
-// user's groups. Empty where nothing can go (above the drawn body's Layers).
+// "set_layer" (a Merge unit above in the chain), "layers" (the top of a chain with no Layers), and the user's groups.
+// Empty where nothing can go (above a Layers).
 std::vector<std::string> RackAddKinds(const Graph& g, uint32_t owner, int lane, int at);
 // A new unit before unit `at` (units.size(): the bottom) in its starting shape: arguments at their defaults; Merge
 // merge(ident, ident); Map map(rotate()); Iterate iterate(count: 2, move()); Pick Layer In sequence x 1; Set Layer
 // Layer 1 x 1; Layers This Layer. 0: refused (graph untouched, why).
 uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& kind, std::string* why);
 // The unit goes, and the value nodes only it was wired from (not a named value); what read it reads what it read. A
-// lane's Layers goes (the lane takes what comes from above). Refused (graph untouched, why): the drawn body's Layers, a
+// Layers goes (the drawn body takes the current layer, a lane what comes from above). Refused (graph untouched, why): a
 // text unit, the last unit of a Map, an Iterate or a Merge lane.
 bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* why);
 // Can unit `from` of chain (owner, lane) go to the gap before unit `to` of chain (toOwner, toLane) (units.size(): the
-// bottom)? Not the Layers or a text unit, not where it is, not above a drawn body's Layers, not into its own inside, not
+// bottom)? Not the Layers or a text unit, not where it is, not above a Layers, not into its own inside, not
 // the last unit of a container's chain, not where a wire would cross containers (LinkAllowed), not a Set Layer where no
 // Merge unit is above.
 bool RackCanDrop(const Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to);

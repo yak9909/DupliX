@@ -41,7 +41,6 @@ bool GapAt(const Graph& g, uint32_t owner, int lane, const std::vector<RackUnit>
 {
     if (at < 0 || at > (int)units.size()) return Refuse(why, "no such place");
     if (at == 0 && !units.empty() && units[0].kind == RackUnit::Layers) return Refuse(why, "nothing goes above the Layers");
-    if (at == 0 && !owner) return Refuse(why, "nothing goes above the Layers");
     gap->above = at > 0 ? OutOf(units[(size_t)at - 1]) : 0;
     if (at < (int)units.size()) {
         const Node* below = g.Find(units[(size_t)at].node);
@@ -55,7 +54,7 @@ bool GapAt(const Graph& g, uint32_t owner, int lane, const std::vector<RackUnit>
         gap->takers = TakersOf(g, gap->above);
         return true;
     }
-    // the bottom of a chain with nothing in it but This Layer
+    // the bottom of a chain with nothing in it (the drawn body: the current layer)
     if (!owner) {
         if (const Node* out = g.OutputNode()) gap->takers.inputs.push_back({out->id, "geometry"});
         return true;
@@ -173,7 +172,7 @@ uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::stri
     const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
     if (owner && units.empty()) return Refuse(why, "no such chain"), 0;
     if (kind == "layers") {
-        if (!owner || at != 0 || units[0].kind == RackUnit::Layers) return Refuse(why, "Layers go at the top of a lane"), 0;
+        if (at != 0 || (!units.empty() && units[0].kind == RackUnit::Layers)) return Refuse(why, "Layers go at the top of a chain"), 0;
         LayersSpec s;
         s.rows = {LayersRow{}};
         if (!WriteLayers(g, owner, lane, s)) return Refuse(why, "Layers cannot go there"), 0;
@@ -224,8 +223,8 @@ bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* w
     if (unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
     const RackUnit& u = units[(size_t)unit];
     if (u.kind == RackUnit::Layers) {
-        if (!owner) return Refuse(why, "the Layers stay");
-        if (!WriteLayers(g, owner, lane, LayersSpec{})) return Refuse(why, "the Layers cannot go");
+        // as its rows all removed: the Pick Layers over it go too
+        if (!RackSetLayers(g, owner, lane, LayersSpec{}, {}, why)) return Refuse(why, "the Layers cannot go");
         return true;
     }
     if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");

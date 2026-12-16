@@ -177,7 +177,7 @@ RackUnit TextUnit(const Graph& g, const Node& n)
     return u;
 }
 
-std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int lane, bool bodyLayers, bool inMap);
+std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int lane, bool inMap);
 
 RackUnit UnitOf(const Graph& g, const Node& n)
 {
@@ -209,12 +209,12 @@ RackUnit UnitOf(const Graph& g, const Node& n)
     if (n.type == "merge") {
         u.kind = RackUnit::Merge;
         for (size_t k = 0; k < n.results.size(); k++)
-            u.lanes.push_back(Chain(g, n.results[k], n.id, (int)k, false, false));
+            u.lanes.push_back(Chain(g, n.results[k], n.id, (int)k, false));
         return u;
     }
     if (n.type == "map" || n.type == "iterate") {
         u.kind = n.type == "map" ? RackUnit::Map : RackUnit::Iterate;
-        u.lanes.push_back(Chain(g, n.results.empty() ? 0 : n.results[0], n.id, 0, false, n.type == "map"));
+        u.lanes.push_back(Chain(g, n.results.empty() ? 0 : n.results[0], n.id, 0, n.type == "map"));
         return u;
     }
     u.depth = Sign(DepthOfNode(g, n));
@@ -227,7 +227,8 @@ RackUnit UnitOf(const Graph& g, const Node& n)
 }
 
 // the units of the chain that ends at `end` in container owner's lane (top first)
-std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int lane, bool bodyLayers, bool inMap)
+// No Layers unit when nothing is at the head: the current layer is used implicitly, in the drawn body too (D51)
+std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int lane, bool inMap)
 {
     std::vector<const Node*> nodes;  // bottom first
     bool stopped = false;
@@ -265,10 +266,6 @@ std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int la
         l.kind = RackUnit::Layers, l.node = nodes.back()->id, l.name = "Layers";
         units.push_back(l);
         first--;
-    } else if (bodyLayers) {
-        RackUnit l;
-        l.kind = RackUnit::Layers, l.name = "Layers";
-        units.push_back(l);
     }
     for (size_t i = first; i-- > 0;) units.push_back(UnitOf(g, *nodes[i]));
     for (RackUnit& u : units)
@@ -291,10 +288,10 @@ std::vector<RackUnit> RackModel(const Graph& g) { return RackChainUnits(g, 0, 0)
 
 std::vector<RackUnit> RackChainUnits(const Graph& g, uint32_t owner, int lane)
 {
-    if (!owner) return Chain(g, BodyEnd(g), 0, 0, true, false);
+    if (!owner) return Chain(g, BodyEnd(g), 0, 0, false);
     const Node* c = g.Find(owner);
     if (!c || lane < 0 || lane >= (int)c->results.size()) return {};
-    return Chain(g, c->results[(size_t)lane], owner, lane, false, c->type == "map");
+    return Chain(g, c->results[(size_t)lane], owner, lane, c->type == "map");
 }
 
 std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode, Graph* body, bool* readOnly)
@@ -302,7 +299,7 @@ std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode, Graph* b
     Graph inside;
     bool ro = false;
     if (!OpenGroup(g, groupNode, &inside, &ro)) return {};
-    std::vector<RackUnit> units = Chain(inside, BodyEnd(inside), 0, 0, false, false);
+    std::vector<RackUnit> units = Chain(inside, BodyEnd(inside), 0, 0, false);
     if (body) *body = std::move(inside);
     if (readOnly) *readOnly = ro;
     return units;
@@ -402,8 +399,8 @@ std::vector<MapApplyChange> MapApplyChanged(const Graph& before, const Graph& af
     // a stored body has no Output: its chain ends at the group's result (as RackGroupBody reads it)
     auto compare = [&](const Graph& a, uint32_t aEnd, const Graph& b, uint32_t bEnd, const std::string& group) {
         std::map<uint32_t, bool> was, now;
-        MapUnits(Chain(a, aEnd, 0, 0, group.empty(), false), false, &was);
-        MapUnits(Chain(b, bEnd, 0, 0, group.empty(), false), false, &now);
+        MapUnits(Chain(a, aEnd, 0, 0, false), false, &was);
+        MapUnits(Chain(b, bEnd, 0, 0, false), false, &now);
         for (const auto& [id, each] : now)
             if (auto it = was.find(id); it != was.end() && it->second != each) out.push_back({group, id, each});
     };

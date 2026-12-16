@@ -2,7 +2,16 @@
 
 ## 再開の手順
 
-### 12/17（ここから読む）
+### 12/17 午後: Layers を「置かなければ暗黙」に（途中。ここから読む）
+
+- **利用者の決定（D51）:** 描く本体も、先頭に何も置かなければ Layers を出さない（助言者の原文 71〜74 行）。設計書 08 の「Layers」と decisions の D51 は書き直し済み。
+- **核は直した（WIP commit。`dxg6_test` はまだ失敗する）:** `dx6_rack.cpp` の `Chain` から本体の暗黙の Layers（node 0）を外した。`dx6_rack_edit.cpp`: 本体の一番上にもユニットを置ける、「layers」は本体の一番上にも足せる、本体の Layers も消せる（`RackSetLayers` に空の行で、Pick Layer も一緒に消す）。`dx6_rack_layers.cpp` の `WriteLayers`: 本体の This Layer 1 行も `layer` のノードとして残す（行が空のときだけ消える）。`rack2.h` のコメントも直した。
+- **次の 1 手:** 試験を直す。失敗は 29 件（`dxg6_test` の `rack_*`・`layers_*`・`set_layers_*`）。原因はどれも「本体の units[0] がいつも Layers」の前提で、本体の添字を 1 つ詰める。`test_rack.cpp` は `rack_this_layer_implicit`〜`rack_map_each_copy_counts_the_head` まで直した（未ビルド）。残りは `test_rack_edit.cpp`（add・remove・move・group_up_to・set_layer_keeps_its_merge。`rack_add_refuses` の「本体の一番上に置けない」と `rack_remove_units` の「本体の Layers は消せない」は決まりが変わったので、逆の確かめに書き直す）と `test_rack_layers.cpp`（`layers_read_rows`・`layers_write_round_trip`・`set_layers_*`。This Layer 1 行は `layer` のノードになる）。
+- **その後:** エディター（`src/v2/dx2_editor_win.cpp`）で本体に Layers がないときの描画・選択（1574 行付近の `units[0].kind != RackKind::Layers`、`LayersUnit` の node 0）を確かめ、エディターの台本の `expect-rack layers …` を直す（`run_editor.ps1 -All`）。`build.ps1 -Target all`。AE の試験（`run_dx2_graph.ps1 -Bpc 8`）。
+- **12/17 のほかの決定:** マクロ 1 つだけの欄は Macro ノードを出さない（05 の筆者の判断、利用者が承諾、D45-25）。回転を軸ごとに書く書き方は作らない（今のまま、足す形で書く）。Rotate の質問は仕様どおりと答えた（Map の外は並び全体を回す）。
+- 利用枠: 12/17 の 5 時間枠 94% で止めた（リセット 10:10）。
+
+### 12/17 午前
 
 - **済んだこと:** ラックのユニットとマクロのドラッグに半透明のゴーストを出す（利用者の依頼）。`src/v2/dx2_editor_win.cpp` の `PaintRack`（描いたユニットを写してカーソルに付ける。高さは 240 px まで、落とす線はゴーストの上）と `PaintMacroGhost`（両方の画面、パネルの上にも）。`build.ps1 -Target all` 誤りなし、EDITOR ALL PASS 20 本。ドラッグ途中の `shot` で見た目を確かめた（台本は試験に入れていない）。
 - **利用者に試してもらう:** AE の中でラックのユニット・マクロをドラッグして、ゴーストの濃さ（ユニット 185/255、マクロ 190/255）でよいか。

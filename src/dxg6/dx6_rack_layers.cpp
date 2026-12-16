@@ -481,7 +481,7 @@ bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec)
         if (!RowFits(g, r)) return false;
     const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
     const bool hasLayers = !units.empty() && units[0].kind == RackUnit::Layers;
-    if (!owner && !hasLayers) return false;  // the body's walk stopped at a step read twice (plan F4a, Ruling 1)
+    if (!units.empty() && units[0].kind == RackUnit::Text) return false;  // the walk stopped at a step read twice (F4a)
     if (owner && units.empty()) return false;
     const uint32_t layers = hasLayers ? units[0].node : 0;
     const size_t top = hasLayers ? 1 : 0;  // the first unit below the Layers
@@ -501,14 +501,13 @@ bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec)
         takers.inputs.push_back({out->id, "geometry"});
     }
 
-    const bool thisLayerOnly = spec.rows.empty() || (spec.rows.size() == 1 && spec.rows[0].group.empty() && spec.rows[0].layer == -1);
     const Node* old = g.Find(layers);
     // one group row is a merge of one lane too: a group call alone at the head is a unit, not Layers (final review of
     // plan F4b, I2)
     const bool asMerge = spec.rows.size() >= 2 || (spec.rows.size() == 1 && !spec.rows[0].group.empty());
     const bool keepMerge = old && old->type == "merge" && asMerge;
     RemoveLayersNodes(g, layers, keepMerge);
-    if (spec.rows.empty() || (!owner && thisLayerOnly)) {
+    if (spec.rows.empty()) {
         Give(g, takers, 0);
         return true;
     }
