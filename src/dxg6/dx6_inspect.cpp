@@ -191,6 +191,79 @@ std::string DescribeTree(const GeoIn& in, size_t cap)
     return out;
 }
 
+const std::vector<UnitSignature>& Signatures()
+{
+    // the adviser's original (.superpowers/design-merge/jogensha-genbun-2026-12-07.md) where it writes the type;
+    // design 02's tables for the effect; "author" where neither has one
+    static const std::vector<UnitSignature> s = {
+        {"layer", "layer : Layer   (Layer -> G -> (Unit -> G) where a tree is needed)", "source",
+         "a Layer value: becomes one leaf where a tree is needed; a placement puts it into each copy as it is",
+         "original 71-78, 89-99, 196"},
+        {"layer_range", "layer_range(k: int, count: int) : (Unit -> G)", "source",
+         "one leaf per layer from k (count of them)", "design 04"},
+        {"points", "point(count: int) -> (G -> G)", "+1",
+         "count copies around what it receives: each copy's content is the whole received G", "original 53, 63"},
+        {"ident", "ident = point(1) : (G -> G)", "+1",
+         "wraps what it receives into one copy (the whole G becomes one element)", "original 127-139"},
+        {"repeat", "repeat(count: int, offset: float3) -> (G -> G)", "+1",
+         "count copies, copy i transformed by step^(i + offset)", "original 54"},
+        {"place", "place(t: G) : (G -> G)", "+depth of t", "t's leaves replaced by what it receives", "design 02"},
+        {"merge", "merge<T>(fs...: (T -> G)) -> (T -> G)", "lanes'",
+         "each lane gets what merge receives (a lane from a source ignores it); the lanes' outermost arrays are "
+         "concatenated: lane 1's copies, then lane 2's (no boundary is kept)",
+         "original 103-112"},
+        {"flatten", "flatten(levels: k1..k2) : (G -> G)", "-1",
+         "the levels in the range joined into one (transforms multiplied, the drawn picture unchanged)", "design 02"},
+        {"map", "map(level: k, order: Field, f: (Entry -> Entry) | (G -> G)) : (G -> G)", "chain's",
+         "the chain applied to each copy of level k: each-copy units to the copy, the others inside its content",
+         "original 344-365, written out by the author"},
+        {"iterate", "iterate = (g) => (n, f) => (range(n) |> reduce(f, g))", "count x chain's",
+         "the chain applied n times in a row to what it receives", "original 175"},
+        {"set_attr", "set_attr = (f: Attr -> Attr) => map(e => (e.attr |> f))", "0",
+         "writes the outermost copies' attributes; every line reads the values from before the block",
+         "original 347"},
+        {"delete", "delete(selection: Field<bool>) : (G -> G)", "0", "removes the outermost copies selected", "design 02"},
+        {"pick", "pick(value: Field<int>) : (G -> G)", "0",
+         "on each copy that holds the nearest upstream candidate merge's result, writes which of its candidates "
+         "(the copy's content, entry floormod(value, n)) is drawn; the candidates are kept for a later pick",
+         "design 02"},
+        {"set_layer", "set_layer(value: Field<int>) : (G -> G)", "0",
+         "writes the Layer value of the leaves under each outermost copy (Layer k+1, -1 This Layer)", "author"},
+        {"grid", "grid(count_x: int, count_y: int, spacing_x: float, spacing_y: float) -> (G -> G)", "+1",
+         "points(count_x * count_y) |> @{ ix, iy, u, v, position }", "original 55 (the names as they are now)"},
+        {"circle", "circle(count: int, radius: float, sweep: float) -> (G -> G)", "+1",
+         "points(count) |> @{ t, angle, normal, position }", "original 56"},
+        {"polar", "polar(rings: int, count: int, radius: float, step: float) -> (G -> G)", "+1",
+         "points(rings * count) |> @{ ring, ix, angle, position }", "original 57"},
+        {"sphere", "sphere(rows: int, cols: int, radius: float) -> (G -> G)", "+1",
+         "points(rows * cols + 2) |> @{ row, ix, lat, lon, position }", "original 58"},
+        {"fibonacci", "fibonacci(count: int, radius: float, shape: enum{Disc,Sphere}) -> (G -> G)", "+1",
+         "points(count) |> @{ angle, t, h, position }", "original 59"},
+        {"point", "point(count: int) -> (G -> G)", "+1", "points(count)", "original 53"},
+        {"line", "line(count: int, offset: float3) -> (G -> G)", "+1", "points(count) |> @{ t, position }", "design 04"},
+        {"modify", "modify(position, rotation, scale, opacity) : (G -> G)", "0",
+         "@{ } on the outermost copies, by their weight", "design 04"},
+        {"orbit", "orbit(rotation: float3) : (G -> G)", "0", "@{ position turned about the origin }", "design 04"},
+        {"rotate", "rotate(rotation: float3, local: bool) : (G -> G)", "0",
+         "@{ position and rotation turned }: outside a map about the origin (positions move), inside a map in place",
+         "design 04"},
+        {"scale", "scale(scale: float3, local: bool) : (G -> G)", "0",
+         "@{ scale (and position from the origin) }: outside a map from the origin, inside a map in place", "design 04"},
+        {"move", "move(position: float3) : (G -> G)", "0", "@{ world.position + position }", "design 04"},
+        {"fade", "fade(opacity: float) : (G -> G)", "0", "@{ opacity * opacity / 100 }", "design 04"},
+        {"align_outward", "align_outward() : (G -> G)", "0", "@{ rotation: the copy's -Y axis away from the origin }",
+         "design 04"},
+    };
+    return s;
+}
+
+const UnitSignature* SignatureOf(const std::string& type)
+{
+    for (const UnitSignature& u : Signatures())
+        if (u.type == type) return &u;
+    return nullptr;
+}
+
 std::vector<std::string> DescribeColumns(const Geometry& level)
 {
     std::vector<std::string> out;

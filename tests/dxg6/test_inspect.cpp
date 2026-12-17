@@ -1,5 +1,6 @@
 // The debug window's core (docs/superpowers/plans/2026-12-17-debug-window.md): Inspect, the tree's text, the signatures.
 #include <algorithm>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -229,6 +230,30 @@ TEST(describe_columns)
     CHECK(has("position : float3") && has("rotation : rotation") && has("ix : int"));
     for (const std::string& s : c)
         if (s[0] == '#') CHECK(Ends(s, " (internal)"));
+}
+
+TEST(signatures_cover_units)
+{
+    for (const NodeDef& d : AllDefs()) {
+        if (d.category == "Hidden" || d.outputs.empty() || d.outputs[0].type != Type::Geometry) continue;
+        const UnitSignature* s = SignatureOf(d.name);
+        if (!s) std::printf("   no signature: %s\n", d.name.c_str());
+        CHECK(s != nullptr);
+    }
+    for (const char* g : {"grid", "circle", "polar", "fibonacci", "sphere", "point", "line", "modify", "orbit", "rotate",
+                          "scale", "move", "fade", "align_outward"}) {
+        CHECK(GroupSource(g) != nullptr);
+        CHECK(SignatureOf(g) != nullptr);
+    }
+    for (const UnitSignature& s : Signatures()) CHECK(!s.signature.empty() && !s.depth.empty() && !s.effect.empty() && !s.source.empty());
+}
+
+TEST(signatures_merge_pick)
+{
+    const UnitSignature* m = SignatureOf("merge");
+    CHECK(m && m->signature == "merge<T>(fs...: (T -> G)) -> (T -> G)" && m->source == "original 103-112");
+    const UnitSignature* p = SignatureOf("pick");
+    CHECK(p && p->effect.find("candidates") != std::string::npos);
 }
 
 TEST(inspect_copy_out_of_range)

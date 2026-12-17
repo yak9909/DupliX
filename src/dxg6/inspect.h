@@ -48,4 +48,16 @@ std::vector<std::string> DescribeColumns(const Geometry& level);
 // "This Layer", "Layer 1".."Layer 8" (-1, 0..7)
 std::string LayerLabel(int layer);
 
+// A unit's type, in the adviser's notation where the original has one. T is what the unit receives: G, or Unit when
+// nothing is given (the chain's head takes `layer`).
+struct UnitSignature {
+    std::string type;       // node type ("merge", "grid", "pick", "set_attr", ...)
+    std::string signature;  // "merge<T>(fs...: (T -> G)) -> (T -> G)"
+    std::string depth;      // "+1", "0", "-1", "lanes'", "chain's", "count x chain's", "source"
+    std::string effect;     // what it does to the tree (design 02's tables, one line)
+    std::string source;     // where the signature comes from: "original N-M", "design 02", "author"
+};
+const std::vector<UnitSignature>& Signatures();
+const UnitSignature* SignatureOf(const std::string& type);
+
 }  // namespace dx5
