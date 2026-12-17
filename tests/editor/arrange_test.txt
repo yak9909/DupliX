@@ -41,6 +41,22 @@ wait 200
 expect-rack grid move rotate
 expect-no-overlap
 
+# "Group up to here": the new group's node is measured with its definition (review M2)
+point rack rotate title
+rclick
+wait 200
+menu-click Group up to here
+wait 200
+expect-code-has group1
+expect-no-overlap
+hold ctrl
+key z
+release ctrl
+wait 300
+point 120 13
+click
+wait 200
+
 # the code: two units put between; Grid stays, Move moves right
 mark
 code-apply grid(count_x: 3, count_y: 1) |> rotate() |> scale() |> move();

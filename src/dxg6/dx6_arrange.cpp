@@ -107,18 +107,37 @@ private:
         n.x = ub.r + at_.margin + (n.x - nb0.l);
         n.y = u.y + at_.outputY(u, in.output) - at_.inputY(n, in.input);
         pending_.erase(n.id);
-        moved_.insert(n.id);
+        moved_.insert(n.id), fixed_.insert(n.id), inserted_.insert(n.id);
+        // at a lane's or a chain's bottom there is no wire out (the lane's result): nothing to move
         const Wire* out = MainOut(n);
         const Node* d = out ? g_.Find(out->to) : nullptr;
         if (!d || !Placed(d->id) || d->owner != n.owner) return;
         const double shift = BoxOf(n).r + at_.margin - BoxOf(*d).l;
         // the downstream of the next node, not what feeds this one (a loop), not what is still to be placed
         const std::set<uint32_t> keep = Reach(up_, n.id, n.owner);
-        const uint32_t frame = FrameOfNode(g_, u.id);
-        if (frame && frame == FrameOfNode(g_, d->id)) AttachToFrame(g_, {n.id}, frame);
         if (shift <= 0) return;
         for (uint32_t id : Reach(down_, d->id, n.owner))
-            if (!keep.count(id) && Placed(id)) Shift(*g_.Find(id), shift, 0);
+            if (!keep.count(id) && Placed(id)) Shift(*g_.Find(id), shift, 0), fixed_.insert(id);
+    }
+
+    // a run of nodes put between: the first placed node above and below; they join the frame those two share
+    void JoinFrames()
+    {
+        for (uint32_t id : inserted_) {
+            const Node* up = g_.Find(id);
+            for (size_t s = 0; up && inserted_.count(up->id) && s <= inserted_.size(); ++s) {
+                const Wire* w = MainIn(*up);
+                up = w ? g_.Find(w->from) : nullptr;
+            }
+            const Node* down = g_.Find(id);
+            for (size_t s = 0; down && inserted_.count(down->id) && s <= inserted_.size(); ++s) {
+                const Wire* w = MainOut(*down);
+                down = w ? g_.Find(w->to) : nullptr;
+            }
+            if (!up || !down) continue;
+            const uint32_t frame = FrameOfNode(g_, up->id);
+            if (frame && frame == FrameOfNode(g_, down->id)) AttachToFrame(g_, {id}, frame);
+        }
     }
 
     // left of what it feeds; where that is taken, under or over the nearest node there
@@ -163,7 +182,7 @@ private:
         }
         n.x = best.l + ox, n.y = best.t + oy;
         pending_.erase(n.id);
-        moved_.insert(n.id);
+        moved_.insert(n.id), fixed_.insert(n.id);
     }
 
     std::vector<Box> Others(const Node& n) const
@@ -187,7 +206,7 @@ private:
         if (left > 1e299) left = 0, low = -at_.margin;
         n.x = left + (n.x - nb.l), n.y = low + at_.margin + (n.y - nb.t);
         pending_.erase(n.id);
-        moved_.insert(n.id);
+        moved_.insert(n.id), fixed_.insert(n.id);
     }
 
     void View(uint32_t view)
@@ -202,7 +221,9 @@ private:
                 Node* n = g_.Find(id);
                 if (!pending_.count(id)) continue;
                 const Wire* in = MainIn(*n);
-                if (!in || !Placed(in->from) || g_.Find(in->from)->owner != view || !MainOut(*n)) continue;
+                // a unit of a chain (its main input is the geometry): a value node goes beside what it feeds
+                const InputDef* d = in ? InputDefOf(g_, *n, in->input) : nullptr;
+                if (!in || !d || d->type != Type::Geometry || !Placed(in->from) || g_.Find(in->from)->owner != view) continue;
                 Insert(*n, *in);
                 again = true;
             }
@@ -242,21 +263,23 @@ private:
             Below(*g_.Find(seed));
             guard = 0;
         }
+        JoinFrames();
         Resolve(view);
     }
 
-    // the nodes a moved one overlaps move the shortest way off it, until none does
+    // the nodes a moved one overlaps move the shortest way off it, until none does. What was placed and the shifted
+    // downstream stay; a node pushed off one may be pushed again off another (final review M1)
     void Resolve(uint32_t view)
     {
         const size_t limit = g_.nodes.size() * 4 + 4;
         for (size_t round = 0; round < limit; ++round) {
             bool any = false;
             for (Node& x : g_.nodes) {
-                if (x.owner != view || moved_.count(x.id)) continue;
+                if (x.owner != view || fixed_.count(x.id)) continue;
                 const Box xb = BoxOf(x);
                 for (uint32_t mid : moved_) {
                     const Node* m = g_.Find(mid);
-                    if (!m || m->owner != view) continue;
+                    if (!m || m->owner != view || mid == x.id) continue;
                     const Box mb = BoxOf(*m);
                     if (!Hits(xb, mb, at_.margin)) continue;
                     const double down = mb.b + at_.margin - xb.t, up = xb.b - (mb.t - at_.margin);
@@ -277,6 +300,8 @@ private:
     Graph& g_;
     const ArrangeLayout& at_;
     std::set<uint32_t> pending_, moved_;
+    std::set<uint32_t> fixed_;     // placed or shifted with the downstream: never pushed
+    std::set<uint32_t> inserted_;  // put between (JoinFrames)
     std::vector<Wire> wires_;
     std::map<uint32_t, std::vector<uint32_t>> down_, up_;
 };

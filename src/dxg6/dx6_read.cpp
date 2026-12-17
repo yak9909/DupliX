@@ -897,6 +897,37 @@ uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t prevResult
         std::map<std::string, uint32_t> oldPlaces;
         std::vector<uint32_t> oldOrder;
         Places(prev, Roots(prev, prevResult), &oldPlaces, &oldOrder);
+        // who reads a node: the first node with a wire from it, else the container whose lane it ends
+        auto readers = [](const Graph& gr) {
+            std::map<uint32_t, uint32_t> r;
+            for (const Node& n : gr.nodes) {
+                for (const InputSlot& s : n.inputs) {
+                    if (s.link.from) r.emplace(s.link.from, n.id);
+                    for (const Link& p : s.part)
+                        if (p.from) r.emplace(p.from, n.id);
+                }
+                for (uint32_t res : n.results)
+                    if (res) r.emplace(res, n.id);
+            }
+            return r;
+        };
+        const std::map<uint32_t, uint32_t> newReader = readers(g), oldReader = readers(prev);
+        // the first node downstream already matched, as prev's id (0: none). Two of the same type are the same node
+        // only with the same such node: not a unit of another chain (final review I3)
+        auto anchor = [](const std::map<uint32_t, uint32_t>& reader, uint32_t id, const std::function<uint32_t(uint32_t)>& known) {
+            for (size_t steps = 0; steps < 100000; ++steps) {
+                auto it = reader.find(id);
+                if (it == reader.end()) return 0u;
+                id = it->second;
+                if (const uint32_t k = known(id)) return k;
+            }
+            return 0u;
+        };
+        auto newKnown = [&](uint32_t id) -> uint32_t {
+            auto it = remap.find(id);
+            return it == remap.end() ? 0u : it->second;
+        };
+        auto oldKnown = [&](uint32_t id) -> uint32_t { return taken.count(id) ? id : 0u; };
         for (uint32_t id : order) {
             Node* n = g.Find(id);
             if (!n || matched.count(id)) continue;
@@ -910,6 +941,7 @@ uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t prevResult
                 const Node* old = prev.Find(oid);
                 if (!old || taken.count(oid) || old->type != n->type || old->owner != owner || old->lane != n->lane) continue;
                 if (n->type == "expr" && old->text.substr(0, old->text.find(' ')) != n->text.substr(0, n->text.find(' '))) continue;
+                if (anchor(newReader, id, newKnown) != anchor(oldReader, oid, oldKnown)) continue;
                 remap[id] = oid;
                 matched.insert(id);
                 taken.insert(oid);

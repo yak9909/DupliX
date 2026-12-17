@@ -3926,8 +3926,9 @@ void RackCommit(dx5::Graph&& g, const char* label, uint32_t moved = 0)
     // the nodes the edit added (and the unit it moved) placed in the node view (design 09 "自動の並べ方")
     std::set<uint32_t> place = dx5::NewNodes(G(), g);
     if (moved) place.insert(moved);
-    dx5::ArrangeAdded(g, place, ArrangeLayoutNow());
     G() = std::move(g);
+    // measured against the new graph: a group the edit made ("group up to here") has its definition there (review M2)
+    dx5::ArrangeAdded(G(), place, ArrangeLayoutNow());
     g_win.status.clear();
     Save(label);
     Redraw();

@@ -264,6 +264,74 @@ TEST(arrange_frame_joins)
     CHECK(FrameOfNode(h, s) == 0);
 }
 
+// final review I1: "+" at the bottom of a lane (no wire out: the lane's result) goes right of the one above
+TEST(arrange_lane_bottom)
+{
+    Graph g = Read("merge(grid() |> move(), circle());");
+    const uint32_t m = Id(g, "merge"), move = Id(g, "move");
+    Put(g, Id(g, "grid"), 0, 0);
+    Put(g, move, 240, 0);
+    Put(g, Id(g, "circle"), 0, 200);
+    const Graph before = g;
+    std::string why;
+    const uint32_t r = RackAddUnit(g, m, 0, 2, "rotate", &why);
+    CHECK(r != 0);
+    ArrangeAdded(g, NewNodes(before, g), Layout());
+    CHECK(At(g, r, 480, 0));
+}
+
+// final review I2: two units put between by the code join the frame the nodes above and below share
+TEST(arrange_two_in_a_row_frame)
+{
+    Graph g = Chain();
+    const uint32_t f = JoinInFrame(g, {Id(g, "grid"), Id(g, "move")}, {});
+    const Graph before = g;
+    std::vector<Diag> errs, notes;
+    CHECK(ApplyCode(g, "grid() |> rotate() |> scale() |> move();", &errs, &notes));
+    ArrangeAdded(g, NewNodes(before, g), Layout());
+    CHECK(FrameOfNode(g, Id(g, "rotate")) == f && FrameOfNode(g, Id(g, "scale")) == f);
+}
+
+// final review I3: a unit removed from one chain and one of its type added to another are not the same node
+TEST(arrange_adopt_not_across_chains)
+{
+    // the template's chain and the main chain: the same owner and lane
+    Graph g = Read("grid() |> rotate() |> place(circle() |> scale());");
+    const uint32_t rot = Id(g, "rotate");
+    CHECK(rot != 0);
+    Put(g, rot, 777, 33);
+    std::vector<Diag> errs, notes;
+    CHECK(ApplyCode(g, "grid() |> place(circle() |> rotate() |> scale());", &errs, &notes));
+    CHECK(Id(g, "rotate") != 0 && Id(g, "rotate") != rot);
+}
+
+// final review M1 (graded up): a node pushed off a placed one does not stay on another moved one
+TEST(arrange_pushed_not_on_moved)
+{
+    Graph g = Chain();
+    // a tall-free user node right under where rotate goes and just left of where move will be shifted to
+    const uint32_t a = IndexInto(g, 300, 30);
+    InsertRotate(g);
+    CHECK(NoOverlap(g));
+    (void)a;
+}
+
+// a value node feeding a field goes left of what it feeds, also when its input comes from a placed node
+TEST(arrange_value_chain_beside)
+{
+    Graph g = Chain();
+    Put(g, Id(g, "grid"), -600, 0);
+    const uint32_t idx = AddNodeAt(g, "attr", -300, 300);
+    g.Find(idx)->text = "index";
+    const Graph before = g;
+    const uint32_t mul = AddNodeAt(g, "math", 0, 0);
+    std::string why;
+    CHECK(Connect(g, idx, 0, mul, MainInput(g, *g.Find(mul)) >= 0 ? g.Find(mul)->inputs[(size_t)MainInput(g, *g.Find(mul))].name : "a", &why));
+    CHECK(Connect(g, mul, 0, Id(g, "move"), "position", &why));
+    ArrangeAdded(g, NewNodes(before, g), Layout());
+    CHECK(g.Find(mul)->x < 240 - 40 - 199);  // left of move, not right of the Index
+}
+
 TEST(arrange_moved_unit_placed)
 {
     Graph g = Read("grid() |> rotate() |> move();");
