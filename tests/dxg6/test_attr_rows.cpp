@@ -238,6 +238,52 @@ TEST(attr_row_connect_and_expand)
         CHECK(before.elements[k].pos[0] == after.elements[k].pos[0]);
 }
 
+// a formula row renamed to an attribute of another type: the code still reads
+TEST(attr_row_rename_formula_other_type)
+{
+    struct Case { const char *code, *from, *to; };
+    for (const Case& c : {Case{"grid() |> @{ @position = vec(@index * 10, 0, 0) };", "@position", "opacity"},
+                          Case{"grid() |> @{ @opacity = @index * 0.1 };", "@opacity", "position"}}) {
+        Graph g = Read(c.code);
+        std::string why;
+        const bool ok = SetAttrRowName(g, Id(g, "set_attr"), c.from, c.to, &why);
+        if (!ok) std::printf("   refused: %s\n", why.c_str());
+        CHECK(ok);
+        CHECK(CodeReads(g));
+    }
+}
+
+// I1, I2 for every attribute a row can choose: Ctrl+G with the row wired, Connect Expression on the row
+TEST(attr_row_group_and_connect_every_attribute)
+{
+    const Graph base = Read("grid() |> @{ @x = 1 };");
+    for (const std::string& a : AttrRowChoices(base, Id(base, "set_attr"))) {
+        for (const char* value : {"k", "kv"}) {
+            const std::string code = std::string("k = m2;\nkv = vec(m2, 0, 0);\ngrid() |> @{ @") + a + " = " + value + " };";
+            if (!ReadError(code).empty()) continue;  // a float wire into a vector row, and so on
+            Graph g = Read(code);
+            uint32_t group = 0;
+            CHECK(GroupSelection(g, {Id(g, "set_attr")}, "group1", &group));
+            const bool reads = CodeReads(g);
+            if (!reads) std::printf("   (Ctrl+G, @%s = %s)\n", a.c_str(), value);
+            CHECK(reads);
+        }
+        // a constant the attribute takes
+        std::string code;
+        for (const char* v : {"1.5", "vec(1, 1, 1)", "true", "1"})
+            if (ReadError("grid() |> @{ @" + a + " = " + v + " };").empty()) {
+                code = "grid() |> @{ @" + a + " = " + v + " };";
+                break;
+            }
+        if (code.empty()) continue;  // conv: no plain constant (its wired case is above)
+        Graph h = Read(code);
+        if (!ConnectExpression(h, Id(h, "set_attr"), "@" + a)) continue;
+        const bool reads = CodeReads(h);
+        if (!reads) std::printf("   (Connect Expression, @%s)\n", a.c_str());
+        CHECK(reads);
+    }
+}
+
 // M2: an off row cannot name an attribute that cannot be written (its check box would turn it on)
 TEST(attr_row_off_unwritable)
 {
