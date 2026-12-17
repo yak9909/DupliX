@@ -28,7 +28,9 @@ op m sin
 == seed 3 ==
 # comp D: a circle of 7 not wired. tests/ae/dx2_graph_editor.txt then drives the editor as a hand would: wires the
 # circle into the Output and types 9 into its Count.
-add circle 20 360 as c
+# under the grid, in the middle of the graph: at its right end it went under the Macros panel once the default graph
+# grew its named values (12/18)
+add circle -440 200 as c
 set c count 7
 == seed 4 ==
 # comp E: what the Overview's Circle button does (the same function), not an editor script

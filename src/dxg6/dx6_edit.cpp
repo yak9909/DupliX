@@ -899,7 +899,7 @@ bool WireExprMacros(Graph& g, uint32_t exprNode)
         if (!MacroName(name, &kind, &k) || n->In(name)) continue;
         uint32_t m = FindOrphanMacroNode(g, *n, kind, k);
         if (!m) {
-            const double x = n->x - 200, y = n->y + 50.0 * row;
+            const double x = n->x - kNodeColumnStep, y = n->y + 50.0 * row;  // a column left: no overlap
             const uint32_t owner = n->owner;
             const int lane = n->lane;
             m = PlaceMacroNodeK(g, kind, k, x, y);
@@ -1449,7 +1449,10 @@ Preset DefaultPreset()
 {
     // each copy's size by Macro 3 in percent: a Set Attributes, not the Scale unit (it widens the positions too, and a
     // preset is not nested in a map: design 08)
-    Preset p = FromCode("grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)\n  |> @{ @scale = @scale * (m3 / 100) };\n");
+    // the macros as named values: nodes the node view shows, kept when the code is applied again (the user, 12/18)
+    Preset p = FromCode("count = i1;\nspacing = m2;\ncopy_scale = m3;\n\n"
+                        "grid(count_x: count, count_y: count, spacing_x: spacing, spacing_y: spacing)\n"
+                        "  |> @{ @scale = @scale * (copy_scale / 100) };\n");
     p.graph.intMacros[0] = {"Count", 1, 50};
     p.graph.macros[1] = {"Spacing", 0, 400};
     p.graph.macros[2] = {"Scale", 0, 200};
@@ -1460,7 +1463,8 @@ Preset DefaultPreset()
 
 Preset CirclePreset()
 {
-    Preset p = FromCode("circle(count: i1, radius: m2)\n  |> @{ @scale = @scale * (m3 / 100) };\n");
+    Preset p = FromCode("count = i1;\nradius = m2;\ncopy_scale = m3;\n\n"
+                        "circle(count: count, radius: radius)\n  |> @{ @scale = @scale * (copy_scale / 100) };\n");
     p.graph.intMacros[0] = {"Count", 1, 100};
     p.graph.macros[1] = {"Radius", 0, 1000};
     p.graph.macros[2] = {"Scale", 0, 200};

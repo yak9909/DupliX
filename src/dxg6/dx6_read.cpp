@@ -4,6 +4,7 @@
 // (plan E, decision 1).
 #include "dxg6/lang.h"
 
+#include "dxg6/edit.h"  // kNodeColumnStep
 #include "dxg6/geometry.h"
 #include "dxg6/viewparts.h"
 
@@ -386,6 +387,14 @@ private:
             return true;
         }
         if (type == Type::Vector && !def->structural && VecParts(s, id, input, a)) return true;
+        // a value statement's name alone: a wire from its Expression node (an assignment is a node wired in: the user,
+        // 12/18), as VecParts does for a vector's components. A group's parameter of that name reads the parameter.
+        if (a.kind == Expr::Name && !s.group && values_.count(a.text) && values_.at(a.text)->value->kind != Expr::Tuple)
+            for (const Node& x : s.g->nodes)
+                if (x.type == "expr" && !x.owner && x.text.substr(0, x.text.find(' ')) == a.text) {
+                    Wire(s, id, input, x.id);
+                    return true;
+                }
         to->expr = PrintExpr(a);
         return true;
     }
@@ -952,12 +961,17 @@ uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t prevResult
     }
     // positions of the new nodes: left of the node they feed (the walk visits a node after the one it feeds)
     std::set<uint32_t> placed = matched;
-    int rootRow = 0;
+    // new named values stacked above the body in the code's order, top first: the code is written by position, so
+    // reading it again keeps the statements' order (12/18: it flipped on every read)
+    int rootRows = 0, rootRow = 0;
+    for (uint32_t id : order)
+        if (!placed.count(id) && g.Find(id)->type == "expr") rootRows++;
+    std::set<uint32_t> valueTrees;  // new named values and what was placed left of them
     for (uint32_t id : order) {
         Node* n = g.Find(id);
         if (!placed.count(id)) {
             n->x = 0, n->y = 0;
-            if (n->type == "expr") n->x = -600, n->y = -120.0 * ++rootRow;
+            if (n->type == "expr") n->x = -600, n->y = -120.0 * (rootRows - rootRow++), valueTrees.insert(id);
             placed.insert(id);
         }
         int row = 0;
@@ -965,8 +979,9 @@ uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t prevResult
             row++;
             if (!from || placed.count(from)) return;
             if (Node* f = g.Find(from)) {
-                f->x = n->x - 220, f->y = n->y + 70.0 * (row - 1);
+                f->x = n->x - kNodeColumnStep, f->y = n->y + 70.0 * (row - 1);
                 placed.insert(from);
+                if (valueTrees.count(n->id)) valueTrees.insert(from);
             }
         };
         for (const InputSlot& s : n->inputs) {
@@ -975,6 +990,16 @@ uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t prevResult
         }
         for (uint32_t r : n->results) put(r);
     }
+    // the new named values a column left of the body's leftmost node (they feed it: 12/18, they sat over a long chain)
+    double left = 1e300;
+    for (const Node& n : g.nodes)
+        if (!n.owner && !valueTrees.count(n.id) && n.type != "expr") left = std::min(left, n.x);
+    double right = -1e300;
+    for (uint32_t id : valueTrees)
+        if (const Node* n = g.Find(id); n && !n->owner) right = std::max(right, n->x);
+    if (left < 1e299 && right > -1e299 && right > left - kNodeColumnStep)
+        for (uint32_t id : valueTrees)
+            if (Node* n = g.Find(id)) n->x -= right - (left - kNodeColumnStep);
     uint32_t next = std::max<uint32_t>(prev.nextId, 1);
     for (const Node& n : prev.nodes) next = std::max(next, n.id + 1);
     for (const Node& n : g.nodes)

@@ -1,6 +1,14 @@
-# 引き継ぎメモ（最新: 2026-12-18 未明、自動の並べ方（D53）・欄の式の展開（D54）・Map の中の Expose を作った）
+# 引き継ぎメモ（最新: 2026-12-18 未明、テンプレートを代入で書く（D55）。AE の試験の揺れは dev-log）
 
 ## 再開の手順
+
+### 12/18 未明: テンプレートを代入で書く（D55、ここから読む）
+
+- **利用者の決定（D55）:** 「変数代入＝ノードを繋ぐ」。欄に代入の名前だけを書くと（`count_x: count`）その Expression ノードからの線になる（読み込み `dx6_read.cpp` の `Arg`。前は欄の式のままだった）。テンプレート（Grid・Circle）は `count = i1; spacing = m2; copy_scale = m3;`（Circle は `radius`）の代入で書く。「Expand into Nodes」のマクロ 1 つは代入（`circle_count = i2`）にする（グループの中だけは Macro ノード）。どれもコードを適用し直しても残る（試験 `presets_macros_are_named_nodes`・`expand_field_macro_survives_the_code`）。
+- **一緒に直した不具合:** 代入の並びがコードを読み直すたびに逆になっていた（`named_values_keep_their_order`）、新しい代入が鎖の上に重なって置かれていた・Macro ノードが Expression に重なっていた（1 列＝`kNodeColumnStep` ずつ左へ）。
+- **台本の手直し:** `editor_test`・`keys_test` は前の既定の形のグラフ `tests/editor/fields_preset_graph.txt`（作り方 `fields_preset_graph_script.txt`）で回す。`old_format_test` は新しい既定に合わせた。AE の comp D の Circle を Grid の下へ（`tests/ae/dx2_graph_script.txt` の seed 3）。
+- 試験: `dxg6_test` ALL PASS、EDITOR ALL PASS 23 本、`build.ps1 -Target all` 誤りなし。**AE の `run_dx2_graph -Bpc 8` は揺れる**（5 回中 4 回 FAIL、落ちる所が回ごとに違う。前の形のテンプレートでも 2 回中 1 回落ちたので今日の変更が原因ではない。AE がエディターの窓から前面を取り戻す。dev-log 6 節 12/18）。
+- **次の 1 手:** 利用者の回答待ち（D54・D55 の承認、下の各項目）。AE の揺れを追うなら dev-log の「次に追うなら」。
 
 ### 12/18 未明: 欄の式の展開と Map の中の Expose（ここから読む）
 

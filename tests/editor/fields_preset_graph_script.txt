@@ -1,0 +1,13 @@
+# tests/editor/fields_preset_graph.txt (dxg6_test.exe script): the default graph as it was before 12/18, the macros
+# typed into the fields (no Macro nodes), for the scripts written against it (editor_test, keys_test)
+clear
+code
+grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2)
+  |> @{ @scale = @scale * (m3 / 100) };
+end
+name i1 Count
+range i1 1 50
+name m2 Spacing
+range m2 0 400
+name m3 Scale
+range m3 0 200

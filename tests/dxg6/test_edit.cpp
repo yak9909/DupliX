@@ -869,6 +869,42 @@ TEST(default_preset_draws_25_copies_at_100_percent)
     CHECK(Presets().size() == 2);
 }
 
+// the user (12/18): a template's macros are named values (nodes in the node view), not macros typed into the fields;
+// applying its code again keeps them
+TEST(presets_macros_are_named_nodes)
+{
+    for (const PresetInfo& pi : Presets()) {
+        const Preset p = pi.make();
+        int named = 0;
+        for (const Node& n : p.graph.nodes) {
+            if (n.type == "expr") named++;
+            for (const InputSlot& s : n.inputs) {
+                MacroKind kind;
+                const bool macroTyped = !s.expr.empty() && MacroName(s.expr, &kind);
+                if (macroTyped) std::printf("   %s: %s.%s holds %s\n", pi.name, n.type.c_str(), s.name.c_str(), s.expr.c_str());
+                CHECK(!macroTyped);
+            }
+        }
+        CHECK(named == 3);
+        // the named values a column left of the chain, their Macro nodes a column further: no card over another
+        double chainLeft = 1e300;
+        for (const Node& n : p.graph.nodes)
+            if (n.type != "expr" && n.type != "macro" && n.type != "int_macro") chainLeft = std::min(chainLeft, n.x);
+        for (const Node& n : p.graph.nodes) {
+            if (n.type == "expr") CHECK(n.x + kNodeColumnStep <= chainLeft);
+            if (n.type == "macro" || n.type == "int_macro") CHECK(n.x + 2 * kNodeColumnStep <= chainLeft);
+        }
+        const auto drawn = Evaluate(p.graph, CtxWith(p.macros));
+        Graph again = p.graph;
+        std::vector<Diag> errors, notes;
+        CHECK(ApplyCode(again, GraphToCode(p.graph), &errors, &notes));
+        int namedAgain = 0;
+        for (const Node& n : again.nodes) namedAgain += n.type == "expr";
+        CHECK(namedAgain == 3);
+        CHECK(Evaluate(again, CtxWith(p.macros)).elements.size() == drawn.elements.size());
+    }
+}
+
 TEST(apply_code_failure_leaves_graph)
 {
     Graph g = DefaultPreset().graph;
@@ -970,7 +1006,9 @@ TEST(script_new_commands)
                     &w, &err));
     if (!err.empty()) std::printf("  %s\n", err.c_str());
     const Node* m = g.Find(FindType(g, "math"));
-    const Node* e = g.Find(FindType(g, "expr"));
+    const Node* e = nullptr;  // the preset has named values too: the one the script added
+    for (const Node& n : g.nodes)
+        if (n.type == "expr" && n.text.rfind("v =", 0) == 0) e = &n;
     CHECK(m && m->text == "sin");
     CHECK(e && OutputsOf(g, *e).size() == 2);
     CHECK(w.size() == 3);  // the preset's macro values

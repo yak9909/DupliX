@@ -54,9 +54,22 @@ TEST(expand_field_macro_alone)
     const uint32_t c = Id(g, "circle");
     std::string why;
     CHECK(ExpandFieldFormula(g, c, "count", &why));
+    // a named value reading the macro (the user, 12/18: an assignment is a node)
     const Node* from = g.Find(g.Find(c)->In("count")->link.from);
-    CHECK(from && from->type == "int_macro" && from->setting == 2);
+    CHECK(from && from->type == "expr" && from->text == "circle_count = i2");
     CHECK(g.Find(c)->In("count")->expr.empty());
+}
+
+// the code's named values keep their order when the code is read again (they flipped on every read)
+TEST(named_values_keep_their_order)
+{
+    const Graph g = Read("c = i1;\ns = m2;\nr = m3;\ncircle(count: c, radius: s * r);");
+    const std::string once = GraphToCode(g);
+    CHECK(once.find("c = i1;") < once.find("s = m2;") && once.find("s = m2;") < once.find("r = m3;"));
+    Graph again = g;
+    std::vector<Diag> errs, notes;
+    CHECK(ApplyCode(again, once, &errs, &notes));
+    CHECK(GraphToCode(again) == once);
 }
 
 TEST(expand_field_keeps_expression_when_it_cannot)
@@ -153,6 +166,21 @@ TEST(expand_field_in_group_body_refuses_expression)
     std::string why;
     CHECK(!ExpandFieldFormula(body, Id(body, "fade"), "opacity", &why, true));
     CHECK(!why.empty() && body.nodes.size() == was.nodes.size());
+}
+
+// a macro alone expanded: after the code is applied again it is still a Macro node
+TEST(expand_field_macro_survives_the_code)
+{
+    Graph g = Read("circle(count: i2);");
+    std::string why;
+    CHECK(ExpandFieldFormula(g, Id(g, "circle"), "count", &why));
+    const std::string code = GraphToCode(g);
+    std::printf("   code: %s\n", code.c_str());
+    std::vector<Diag> errs, notes;
+    Graph again = g;
+    CHECK(ApplyCode(again, code, &errs, &notes));
+    const Node* c = again.Find(Id(again, "circle"));
+    CHECK(c && c->In("count")->expr.empty() && c->In("count")->link.from);
 }
 
 TEST(expand_field_refuses_without_formula)

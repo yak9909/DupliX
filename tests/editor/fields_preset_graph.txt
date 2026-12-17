@@ -1,0 +1,17 @@
+DupliX graph 12
+revision 0
+nextid 4
+macro 2 0 400 Spacing
+macro 3 0 200 Scale
+imacro 1 1 50 Count
+node 1 grid -440 0
+in 1 count_x expr "i1"
+in 1 count_y expr "i1"
+in 1 spacing_x expr "m2"
+in 1 spacing_y expr "m2"
+node 2 set_attr -220 0
+in 2 geometry link 1 0
+in 2 selection const true
+text 2 "@scale = @scale * (m3 / 100)"
+node 3 output 0 0
+in 3 geometry link 2 0

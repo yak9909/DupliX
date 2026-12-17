@@ -2,6 +2,8 @@
 # read it (no migration, D18): the editor opens the default graph, as AE's editor does for a graph it cannot read.
 size 960 600
 wait 300
-expect-count 3
-expect-code-has grid(count_x: i1
+# the default graph: three named values (each with its Macro node), the grid, its Set Attributes, the output
+expect-count 9
+expect-code-has count = i1;
+expect-code-has grid(count_x: count
 end

@@ -203,7 +203,8 @@ struct Preset {
     std::vector<MacroWrite> macros;  // the macro values that go with it
 };
 // The graph a new instance starts with (design 07): a 5 x 5 grid; Count (Int Macro 1), Spacing (Macro 2), Scale
-// (Macro 3, a percent of each copy's size). Its macro values are the effect's defaults, so it draws as it is.
+// (Macro 3, a percent of each copy's size), each read by a named value wired into the fields (D55: nodes the node view
+// shows). Its macro values are the effect's defaults, so it draws as it is.
 Preset DefaultPreset();
 Preset CirclePreset();
 struct PresetInfo {

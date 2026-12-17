@@ -1,4 +1,5 @@
-# Node view keyboard grabs and placement (the default preset of the new core: grid, set_attr, output).
+# Node view keyboard grabs and placement. Run with -Graph tests/editor/fields_preset_graph.txt (the default graph
+# before 12/18: grid, set_attr, output).
 size 960 600
 wait 300
 

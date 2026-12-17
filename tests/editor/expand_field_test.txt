@@ -8,13 +8,14 @@ wait 200
 fit
 wait 300
 
-# a macro alone: its Macro node
+# a macro alone: a named value reading it (its Macro node wired in), kept when the code is applied again
 point circle value count
 rclick
 wait 200
 menu-click Expand into Nodes
 wait 200
-expect-link circle count from int_macro
+expect-link circle count from expr
+expect-code-has circle_count = i2;
 expect-no-overlap
 
 # a formula inside the Map: operation nodes there, nothing overlapping

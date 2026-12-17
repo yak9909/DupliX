@@ -320,8 +320,9 @@ TEST(group_selection_statement_name)
     const auto before = Evaluate(g, TestCtx());
     const uint32_t gn = Grouped(g, {TypeId(g, "grid"), TypeId(g, "scale")});
     const UserGroup* u = FindUserGroup(g, "group1");
-    CHECK(u && u->def.Input("a") >= 0);
-    CHECK(g.Find(gn)->In("a") && g.Find(gn)->In("a")->link.from == TypeId(g, "expr"));
+    // `count_x: a` is a wire from the statement's node (12/18): the parameter is named after the input, as any wire
+    CHECK(u && u->def.Input("count_x") >= 0);
+    CHECK(g.Find(gn)->In("count_x") && g.Find(gn)->In("count_x")->link.from == TypeId(g, "expr"));
     CHECK(SameDraw(before, Evaluate(g, TestCtx())));
     CHECK(RoundTrips(g));
 }

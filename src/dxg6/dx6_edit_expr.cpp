@@ -776,16 +776,19 @@ bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::
     text.erase(0, text.find_first_not_of(" \t\n"));
     text.erase(text.find_last_not_of(" \t\n") + 1);
     Graph trial = g;
-    // a macro alone: its Macro node
+    // a macro alone: a named value reading it (`circle_count = i2`), its Macro node wired in. A Macro node wired straight
+    // into the field is written `count: i2` and reads back into the field (the user, 12/18: a value statement is a node)
     MacroKind kind;
     int k = 0;
-    if (MacroName(text, &kind, &k)) {
+    const bool macroAlone = MacroName(text, &kind, &k);
+    if (macroAlone && groupBody) {
+        // a group's body holds no named value: the Macro node itself (the code writes it back into the field)
         trial.Find(node)->In(input)->expr.clear();
         if (!LinkMacroK(trial, node, input, kind, k)) return refuse("that macro cannot go into this field");
         g = std::move(trial);
         return true;
     }
-    // else an Expression with the formula, then its operation nodes where they can say it
+    // an Expression with the formula, then its operation nodes where they can say it
     if (!ConnectExpression(trial, node, input)) return refuse("this field cannot take nodes");
     const uint32_t ex = trial.Find(node)->In(input)->link.from;
     const std::string& was = trial.Find(ex)->text;
@@ -801,6 +804,10 @@ bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::
                     break;
                 }
         }
+    if (macroAlone) {
+        g = std::move(trial);
+        return true;
+    }
     Graph expanded = trial;
     if (ExpandExpression(expanded, ex)) trial = std::move(expanded);
     else if (groupBody) return refuse("this formula has a function nodes cannot say, and a group's body holds no Expression");

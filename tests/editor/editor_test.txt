@@ -1,6 +1,6 @@
 # DupliX 2 Editor on its own (tests/editor/run_editor.ps1): the user's points of 11/30, as a user's hand does them.
-# The default preset (new core, plan G1): grid(count_x: i1, count_y: i1, spacing_x: m2, spacing_y: m2) |> @{ @scale =
-# @scale * (m3 / 100) }. The macros are the fields' formulas (D45-25): no Macro nodes.
+# Run with -Graph tests/editor/fields_preset_graph.txt (the default graph before 12/18): grid(count_x: i1, count_y: i1,
+# spacing_x: m2, spacing_y: m2) |> @{ @scale = @scale * (m3 / 100) }. The macros are the fields' formulas (D45-25).
 size 960 600
 wait 300
 
