@@ -1,8 +1,14 @@
-# 引き継ぎメモ（最新: 2026-12-17 夜、デバッグ窓のレビューの指摘を直した。Layer ユニットは利用者の回答待ち）
+# 引き継ぎメモ（最新: 2026-12-17 深夜、自動の並べ方（D53）を作った。全体レビューの結果待ち）
 
 ## 再開の手順
 
-### 12/17 夕: Layer ユニットとデバッグ窓（ここから読む）
+### 12/17 深夜: 自動の並べ方（ここから読む）
+
+- **利用者の決定（D53、設計書 09 の「自動の並べ方」、承認済み）:** ラック・コードで足したノードを並べる。間に挟むときは下流だけを同じ距離ずらす、ほかは「つながる先の左の空いた所」、重なったノードだけを一番短い距離で動かす、消した隙間は詰めない。
+- **済んだこと（計画 `docs/superpowers/plans/2026-12-17-arrange.md` の 2 Task、`2085765`・`0a24592`、push 済み）:** 核 `src/dxg6/dx6_arrange.cpp`（`ArrangeAdded`・`NewNodes`、宣言は `viewparts.h`）、`Adopt` の 2 回目の対応付け（鎖の間に足しても下のノードの id・位置・Frame が残る。Ruling）、エディターは `RackCommit` と `ApplyCodeNow` の後に呼ぶ（取り消し 1 回）、台本の命令 `expect-no-overlap`・`expect-pos`・`code-apply`、台本 `arrange_test.txt`。`dxg6_test` 5739 件 ALL PASS、EDITOR ALL PASS 21 本、`build.ps1 -Target all` 誤りなし、撮影で見た（Grid と Scale の間に Rotate、下流がそろってずれる）。台帳 `.superpowers/sdd/2026-12-17-arrange/progress.md`（Ruling 5 件）。
+- **次の 1 手:** 全体レビュー（別の Opus）を走らせた。結果を見て Critical・Important を直す（台帳に書く）。
+
+### 12/17 夕: Layer ユニットとデバッグ窓
 
 - **利用者の決定（12/17 夕）:** Layers のユニットをなくし、レイヤーは 1 つずつ「Layer」ユニットで鎖の先頭に置く（複数は Merge のレーンに 1 つずつ）。ラックの Pick の行は、すぐ上の Merge のレーンごとに 1 行（**筆者の判断の印を付ける**、30-a）。前提にした助言者の 3 点: merge はつなげるだけ（原文 107〜112 行）、鎖を丸ごと 1 候補にするのは `points(1)`（127〜137 行、まとめ 191 行）、pick は受け取ったコピーの中身から選ぶ。核で確かめた: `merge(A |> points(1), B |> points(1)) |> points(1) |> pick(index_table("1"))` は格子 B だけを描く。
 - **回答待ち（HTML `.superpowers/design-merge/jogensha-decisions-2026-12-09.html` の 31・32、おまかせ 30-b）:** 31 鎖のレーンの `points(1)` を誰が書くか（おすすめ A 利用者が書く＋知らせとボタン）、32 Set Layer を残すか（おすすめ B なくす。pick で同じ絵を作れることは核で確かめた）、30-b Pick を自動で足さない。Layer ユニットの実装は、この回答の後（31・32 に関わらない部分から始めてよい）。設計書 08 はまだ Layers のまま。
