@@ -7,7 +7,9 @@
 //     --out    where each change is written (the stored text; FILE.code.txt gets its code). Default: --graph's file
 //     --log    the log (as the effect's; the test script's results go there)
 //     --test   runs that editor test script (dx2_editor_win.cpp) and closes; the exit code is the failures
+//     --debug-shot FILE [--debug-node ID] [--debug-copy 1/0]   the debug window's content (F12) as a PNG, then out
 #include "v2/dx2_editor.h"
+#include "editor_app/debug_win.h"
 #include "editor_app/preview_win.h"
 
 #include <chrono>
@@ -71,6 +73,7 @@ void Evaluate()
     g_problems = r.warnings;
     g_problemRevision = g_session.graph.revision;
     preview::PreviewShow(r);
+    debugwin::DebugUpdate(g_session.graph, ctx);
 }
 
 void Written(const char* why, bool live)
@@ -164,6 +167,9 @@ void WindowGone(Session*)
 // on its own the writes are made at once (Commit): no idle hook to ask for
 void WriteLiveNow() {}
 
+void FocusChanged(uint32_t node, bool inGroup) { debugwin::DebugFocus(node, inGroup); }
+void ShowDebugWindow() { debugwin::DebugShow(); }
+
 }  // namespace ed
 }  // namespace dx2
 
@@ -176,6 +182,9 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     std::wstring shotPath, editorShotPath;
     int editorShotView = -1;
     std::vector<std::wstring> looks;  // --look N=WHAT (the preview: 0 This Layer, 1..8)
+    std::wstring debugShotPath;
+    std::string debugNodeText;  // an id, or a node type (its first node)
+    std::vector<int> debugCopy;
     auto u8 = [](const wchar_t* w) {
         const int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, nullptr, 0, nullptr, nullptr);
         std::string s((size_t)std::max(n - 1, 0), '\0');
@@ -197,6 +206,15 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         else if (k == "--test") testPath = v;
         else if (k == "--shot") shotPath = argv[i + 1];
         else if (k == "--look") looks.push_back(argv[i + 1]);
+        else if (k == "--debug-shot") debugShotPath = argv[i + 1];
+        else if (k == "--debug-node") debugNodeText = v;
+        else if (k == "--debug-copy")
+            for (size_t a = 0; a < v.size();) {
+                const size_t b = v.find('/', a);
+                debugCopy.push_back(std::atoi(v.substr(a, b == std::string::npos ? std::string::npos : b - a).c_str()));
+                if (b == std::string::npos) break;
+                a = b + 1;
+            }
     }
     for (const std::wstring& lk : looks) {
         const size_t eq = lk.find(L'=');
@@ -222,6 +240,26 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     g_history = {dx5::Serialize(g_session.graph)};
     g_at = 0;
     Evaluate();
+    if (!debugShotPath.empty()) {
+        // the debug window's content for that node and copy, as a PNG, then out (no editor window)
+        uint32_t debugNode = 0;
+        if (!debugNodeText.empty() && std::isdigit((unsigned char)debugNodeText[0])) {
+            debugNode = (uint32_t)std::strtoul(debugNodeText.c_str(), nullptr, 10);
+        } else {
+            // TYPE or TYPE:N (its Nth node of that type, from 0)
+            const size_t colon = debugNodeText.find(':');
+            const std::string type = debugNodeText.substr(0, colon);
+            int nth = colon == std::string::npos ? 0 : std::atoi(debugNodeText.c_str() + colon + 1);
+            for (const dx5::Node& n : g_session.graph.nodes)
+                if (n.type == type && nth-- == 0) {
+                    debugNode = n.id;
+                    break;
+                }
+        }
+        debugwin::DebugFocus(debugNode, false);
+        debugwin::DebugSetCopy(debugCopy);
+        return debugwin::DebugShot(debugShotPath) ? 0 : 4;
+    }
     g_open = true;
     g_session.wnd = ed::CreateEditorWindow(&g_session, nullptr);
     Log("editor app: opened (%s)", graphPath.empty() ? "the default preset" : graphPath.c_str());

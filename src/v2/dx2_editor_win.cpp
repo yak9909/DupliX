@@ -1702,6 +1702,22 @@ void PaintRack(HDC dc)
     DeleteObject(clip);
 }
 
+// The node the editor looks at, told to the host when it changes (the debug window of the editor on its own): the
+// rack's selected unit, else the node view's selected node; inside an opened group's or Expression's body its ids are
+// that body's
+void ReportFocus()
+{
+    uint32_t node = 0;
+    if (g_win.view == View::Rack) node = g_win.rackSelectedLayers ? 0 : g_win.rackSelectedNode;
+    else if (g_win.view == View::Nodes) node = g_win.selected;
+    const bool inGroup = g_win.view == View::Nodes && !g_win.frames.empty() && !g_win.frames.back().container;
+    static uint32_t lastNode = UINT32_MAX;
+    static bool lastGroup = false;
+    if (node == lastNode && inGroup == lastGroup) return;
+    lastNode = node, lastGroup = inGroup;
+    FocusChanged(node, inGroup);
+}
+
 void Paint(HDC dc, const RECT& client)
 {
     FillRect(dc, client, kBg);
@@ -5543,6 +5559,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         HBITMAP bmp = CreateCompatibleBitmap(dc, std::max(1L, r.right), std::max(1L, r.bottom));
         HGDIOBJ old = SelectObject(mem, bmp);
         Paint(mem, r);
+        ReportFocus();
         BitBlt(dc, 0, 0, r.right, r.bottom, mem, 0, 0, SRCCOPY);
         SelectObject(mem, old);
         DeleteObject(bmp);
@@ -6219,6 +6236,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             return 0;
         }
         if (IsRightDrag(g_win.drag)) return 0;
+        if (w == VK_F12) {
+            ShowDebugWindow();  // the editor on its own only (the host decides)
+            return 0;
+        }
         if ((w == VK_DELETE || w == 'X') && g_win.view == View::Rack && !Held(VK_CONTROL)) {
             // 08 "X で消す"; not while a header is held (the drag names the unit by its place: review G2b I2)
             if (g_win.drag == Drag::None) {

@@ -65,6 +65,7 @@
   <ItemGroup>
     <ClCompile Include="editor_app.cpp" />
     <ClCompile Include="preview_win.cpp" />
+    <ClCompile Include="debug_win.cpp" />
     <ClCompile Include="..\v2\dx2_editor_win.cpp" />
     <ClCompile Include="..\v2\dx2_png.cpp" />
     <ClCompile Include="..\graph\eval.cpp" />

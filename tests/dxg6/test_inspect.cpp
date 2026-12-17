@@ -256,6 +256,12 @@ TEST(signatures_merge_pick)
     CHECK(p && p->effect.find("candidates") != std::string::npos);
 }
 
+TEST(inspect_output)
+{
+    const Inspection r = At("grid(count_x: 2, count_y: 2) |> points(3);", "output");
+    CHECK(r.found && Count(r.in) == 3 && Count(r.out) == 3);
+}
+
 TEST(inspect_copy_out_of_range)
 {
     const Inspection r = At("points(3) |> map(points(@index + 1));", "points", {5}, 1);

@@ -614,6 +614,10 @@ void WriteDue(bool trace)
 }  // namespace
 
 namespace ed {
+// the debug window is the editor on its own's only (docs/superpowers/specs/2026-12-17-debug-window-design.md)
+void FocusChanged(uint32_t, bool) {}
+void ShowDebugWindow() {}
+
 // A drag's write while the mouse moves: AE calls no idle hook while the mouse goes on moving (the writes waited for
 // it to stop, 12/01, run_dx2_drag_live.ps1). Written straight from the editor's window, AEGP refused (err 3) and AE
 // showed "{no current context}": the write stays in the idle hook, and AE is asked to call it now (the SDK: safe

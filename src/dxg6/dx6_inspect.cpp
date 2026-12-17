@@ -84,6 +84,21 @@ void Evaluator::ProbeValue(const Node& n, const Column& c)
 bool Inspect(const Graph& g, const EvalContext& ctx, const InspectAt& at, Inspection* out, dxg::EvalResult* drawn)
 {
     *out = Inspection{};
+    // the Output: what its input made (the evaluation reads that directly), drawn flattened
+    if (const Node* o = g.Find(at.node); o && o->type == "output") {
+        const InputSlot* s = o->In("geometry");
+        if (!s || !s->link.from) {
+            if (drawn) *drawn = Evaluate(g, ctx);
+            out->why = "nothing wired into the Output";
+            return false;
+        }
+        InspectAt up = at;
+        up.node = s->link.from;
+        const bool found = Inspect(g, ctx, up, out, drawn);
+        out->in = out->out;
+        out->lanes.clear();
+        return found;
+    }
     Evaluator::Probe probe;
     probe.at = &at;
     probe.out = out;
@@ -136,28 +151,32 @@ void Levels(const Geometry& g, size_t depth, std::vector<std::pair<size_t, size_
     }
 }
 
-void TreeLines(const Geometry& g, size_t indent, size_t cap, std::string* out, size_t* lines)
+constexpr size_t kMaxRows = 5000;
+
+void Rows(const Geometry& g, int depth, size_t cap, std::vector<TreeRow>* out)
 {
     const auto pickCol = g.attrs.find("pick");
     for (size_t k = 0; k < g.count; k++) {
-        if (*lines >= 5000) return;
+        if (out->size() >= kMaxRows) return;
         if (k == cap) {
-            *out += std::string(indent, ' ') + "\xE2\x80\xA6 and " + std::to_string(g.count - cap) + " more\n";
-            ++*lines;
+            TreeRow r;
+            r.depth = depth, r.text = "\xE2\x80\xA6 and " + std::to_string(g.count - cap) + " more";
+            out->push_back(r);
             return;
         }
         char id[32];
         std::snprintf(id, sizeof id, "%llx", (unsigned long long)(k < g.id.size() ? g.id[k] : 0));
-        std::string line = std::string(indent, ' ') + "[" + std::to_string(k) + "] id=" + id;
-        const Geometry* c = ChildOf(g, k);
-        line += c ? " -> " + Copies(c->count) : " leaf: " + LayerLabel(LayerOf(g, k));
+        TreeRow r;
+        r.depth = depth, r.level = &g, r.entry = k, r.child = ChildOf(g, k);
+        r.text = "[" + std::to_string(k) + "] id=" + id;
+        r.text += r.child ? " -> " + Copies(r.child->count) : " leaf: " + LayerLabel(LayerOf(g, k));
         if (pickCol != g.attrs.end() && k < pickCol->second.i.size() && pickCol->second.i[k] != kNoPick) {
             const size_t n = k < g.cand.size() && g.cand[k] >= 0 && (size_t)g.cand[k] < g.subs.size() ? g.subs[(size_t)g.cand[k]]->count : 0;
-            line += " pick=" + std::to_string(pickCol->second.i[k]) + " of " + std::to_string(n) + " candidates";
+            r.text += " pick=" + std::to_string(pickCol->second.i[k]) + " of " + std::to_string(n) + " candidates";
         }
-        *out += line + "\n";
-        ++*lines;
-        if (c) TreeLines(*c, indent + 2, cap, out, lines);
+        const Geometry* c = r.child;
+        out->push_back(std::move(r));
+        if (c) Rows(*c, depth + 1, cap, out);
     }
 }
 
@@ -179,15 +198,28 @@ std::string DescribeSummary(const GeoIn& in)
     return s;
 }
 
+std::vector<TreeRow> TreeRows(const GeoIn& in, size_t cap)
+{
+    std::vector<TreeRow> rows;
+    if (in.layerValue || !in.geo || in.geo->count == 0) {
+        TreeRow r;
+        r.text = DescribeSummary(in);
+        rows.push_back(r);
+        return rows;
+    }
+    Rows(*in.geo, 0, cap, &rows);
+    if (rows.size() >= kMaxRows) {
+        TreeRow r;
+        r.text = "\xE2\x80\xA6 (cut)";
+        rows.push_back(r);
+    }
+    return rows;
+}
+
 std::string DescribeTree(const GeoIn& in, size_t cap)
 {
-    if (in.layerValue) return "layer value: " + LayerLabel(in.layer);
-    if (!in.geo || in.geo->count == 0) return "empty";
     std::string out;
-    size_t lines = 0;
-    TreeLines(*in.geo, 0, cap, &out, &lines);
-    if (lines >= 5000) out += "\xE2\x80\xA6 (cut)\n";
-    if (!out.empty() && out.back() == '\n') out.pop_back();
+    for (const TreeRow& r : TreeRows(in, cap)) out += (out.empty() ? "" : "\n") + std::string((size_t)r.depth * 2, ' ') + r.text;
     return out;
 }
 

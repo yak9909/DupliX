@@ -43,6 +43,16 @@ std::string DescribeSummary(const GeoIn& g);
 //   "[k] id=<hex> -> <n> copies" | "[k] id=<hex> leaf: This Layer|Layer N", then " pick=<p> of <n> candidates" when
 //   a pick was written there. A Layer value alone: "layer value: Layer N".
 std::string DescribeTree(const GeoIn& g, size_t cap = 200);
+// The same lines as rows (DescribeTree joins their texts): the level and entry each one is, and its content when it
+// holds copies (null: a leaf, or a "… and N more" / "… (cut)" row with level null).
+struct TreeRow {
+    int depth = 0;
+    std::string text;  // without the indent
+    const Geometry* level = nullptr;
+    size_t entry = 0;
+    const Geometry* child = nullptr;
+};
+std::vector<TreeRow> TreeRows(const GeoIn& g, size_t cap = 200);
 // A level's columns in name order: "<name> : <type word>" (TypeWord), " (internal)" after a name that starts with '#'.
 std::vector<std::string> DescribeColumns(const Geometry& level);
 // "This Layer", "Layer 1".."Layer 8" (-1, 0..7)

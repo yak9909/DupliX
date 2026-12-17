@@ -38,6 +38,12 @@ void WriteLiveNow();
 void RequestUndo(bool redo);
 // The window of `s` was destroyed (WM_DESTROY).
 void WindowGone(Session* s);
+// The node the editor looks at changed: the rack's selected unit, else the node view's selected node (0: none);
+// `inGroup`: inside an opened group's or Expression's body (its ids are the body's). The editor on its own passes it
+// to its debug window; AE does nothing.
+void FocusChanged(uint32_t node, bool inGroup);
+// F12: the editor on its own opens its debug window; AE does nothing.
+void ShowDebugWindow();
 
 // ---- the window (dx2_editor_win.cpp) ----
 // `owner`: the window it stays above (AE's main window), or nullptr.
