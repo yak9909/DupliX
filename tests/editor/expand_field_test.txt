@@ -1,0 +1,33 @@
+# D54 (the user, 12/17): a field's formula or macro expanded into nodes from its right-click, also inside a Map.
+size 1200 800
+code-apply circle(count: i2) |> map(fade(opacity: @index * 10 + m2));
+wait 200
+point 40 13
+click
+wait 200
+fit
+wait 300
+
+# a macro alone: its Macro node
+point circle value count
+rclick
+wait 200
+menu-click Expand into Nodes
+wait 200
+expect-link circle count from int_macro
+expect-no-overlap
+
+# a formula inside the Map: operation nodes there, nothing overlapping
+point map title
+click
+key tab
+wait 300
+expect-view map
+point fade value opacity
+rclick
+wait 200
+menu-click Expand into Nodes
+wait 200
+expect-code-lacks opacity: @index
+expect-no-overlap
+end

@@ -1,0 +1,89 @@
+// D54 (the user, 12/17): a field's formula expanded into nodes (05 "Expand into Nodes").
+#include <string>
+
+#include "dxg6/edit.h"
+#include "helpers.h"
+#include "test.h"
+
+using namespace dx5;
+
+namespace {
+
+uint32_t Id(const Graph& g, const std::string& type, int nth = 0)
+{
+    for (const Node& n : g.nodes)
+        if (n.type == type && nth-- == 0) return n.id;
+    return 0;
+}
+
+bool Same(const dxg::EvalResult& a, const dxg::EvalResult& b)
+{
+    if (a.elements.size() != b.elements.size()) return false;
+    for (size_t i = 0; i < a.elements.size(); i++) {
+        const auto &x = a.elements[i], &y = b.elements[i];
+        if (x.id != y.id || x.source != y.source || x.opacity != y.opacity) return false;
+        for (int k = 0; k < 3; k++)
+            if (x.pos[k] != y.pos[k] || x.scale[k] != y.scale[k]) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+TEST(expand_field_formula_into_math_nodes)
+{
+    Graph g = Read("grid(count_x: 3, count_y: 1) |> fade(opacity: @index * 10 + m2);");
+    const dxg::EvalResult before = Evaluate(g, TestCtx());
+    const uint32_t fade = Id(g, "fade");
+    std::string why;
+    CHECK(ExpandFieldFormula(g, fade, "opacity", &why));
+    const InputSlot* s = g.Find(fade)->In("opacity");
+    CHECK(s->expr.empty() && s->link.from);
+    const Node* from = g.Find(s->link.from);
+    CHECK(from && from->type != "expr");
+    CHECK(Id(g, "expr") == 0);
+    CHECK(Same(Evaluate(g, TestCtx()), before));
+}
+
+TEST(expand_field_macro_alone)
+{
+    Graph g = Read("circle(count: i2);");
+    const uint32_t c = Id(g, "circle");
+    std::string why;
+    CHECK(ExpandFieldFormula(g, c, "count", &why));
+    const Node* from = g.Find(g.Find(c)->In("count")->link.from);
+    CHECK(from && from->type == "int_macro" && from->setting == 2);
+    CHECK(g.Find(c)->In("count")->expr.empty());
+}
+
+TEST(expand_field_keeps_expression_when_it_cannot)
+{
+    Graph g = Read("grid(count_x: 4, count_y: 1) |> fade(opacity: index_table(\"0 1\") * 50);");
+    const dxg::EvalResult before = Evaluate(g, TestCtx());
+    const uint32_t fade = Id(g, "fade");
+    std::string why;
+    CHECK(ExpandFieldFormula(g, fade, "opacity", &why));
+    const Node* from = g.Find(g.Find(fade)->In("opacity")->link.from);
+    CHECK(from && from->type == "expr");
+    CHECK(Same(Evaluate(g, TestCtx()), before));
+}
+
+TEST(expand_field_inside_map)
+{
+    Graph g = Read("points(3) |> map(circle(count: 4) |> fade(opacity: @index * 20));");
+    const dxg::EvalResult before = Evaluate(g, TestCtx());
+    const uint32_t fade = Id(g, "fade");
+    std::string why;
+    CHECK(ExpandFieldFormula(g, fade, "opacity", &why));
+    const Node* from = g.Find(g.Find(fade)->In("opacity")->link.from);
+    CHECK(from && from->type != "expr" && from->owner == g.Find(fade)->owner);
+    CHECK(Same(Evaluate(g, TestCtx()), before));
+}
+
+TEST(expand_field_refuses_without_formula)
+{
+    Graph g = Read("circle(count: 4);");
+    std::string why;
+    CHECK(!ExpandFieldFormula(g, Id(g, "circle"), "count", &why));
+    CHECK(!why.empty());
+}

@@ -3473,7 +3473,7 @@ void FinishRightDrag(Drag drag, POINT p)
 }
 
 enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES,
-              M_EXPOSE3, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDREAD = 900 };
+              M_EXPOSE3, M_EXPANDFIELD, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDREAD = 900 };
 // Add ▸ Geometry ▸ Read (09's table): an Attribute node reading each name (Named Attribute: "name", typed over later)
 constexpr std::pair<const char*, const char*> kReadItems[] = {
     {"Position", "position"}, {"Index", "index"}, {"ID", "id"}, {"Rotation", "rotation"}, {"Scale", "scale"},
@@ -3821,6 +3821,8 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         if (fromExpr && at) add("Edit Expression", M_EDITEXPR);
         if (slot.link.from) add("Unlink", M_UNLINK);
         if (fromExpr) add("Expand Formula into Nodes", M_EXPAND);
+        // the field's own formula or macro as nodes (D54)
+        if (!whole.expr.empty() && !whole.link.from) add("Expand into Nodes", M_EXPANDFIELD);
         add("Reset", M_RESET);
         if (at) add("Show in Nodes", M_SHOWNODES);
     }
@@ -3869,6 +3871,16 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         if (dx5::ConnectExpression(G(), node, slot.name)) Save("connect expression");
     } else if (id == M_UNLINK) {
         if (dx5::Disconnect(G(), node, slot.name)) Save("unlink");
+    } else if (id == M_EXPANDFIELD) {
+        std::string why;
+        const dx5::Graph before = G();
+        if (dx5::ExpandFieldFormula(G(), node, whole.name, &why)) {
+            // placed as the rack's and the code's new nodes are (design 09 "自動の並べ方")
+            dx5::ArrangeAdded(G(), dx5::NewNodes(before, G()), ArrangeLayoutNow());
+            Save("expand into nodes");
+        } else {
+            Refused(why);
+        }
     } else if (id == M_EXPAND) {
         if (dx5::ExpandExpression(G(), slot.link.from)) Save("expand formula");
     } else if (id >= M_CHOICE && id < M_CHOICE + 64) {

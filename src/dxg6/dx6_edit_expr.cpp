@@ -763,4 +763,37 @@ bool CloseExpression(Graph& g, uint32_t exprNode, const Graph& inside, std::stri
     return true;
 }
 
+bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::string* why)
+{
+    auto refuse = [&](const char* reason) {
+        if (why) *why = reason;
+        return false;
+    };
+    const Node* n = g.Find(node);
+    const InputSlot* s = n ? n->In(input) : nullptr;
+    if (!s || s->expr.empty()) return refuse("this field has no formula");
+    std::string text = s->expr;
+    text.erase(0, text.find_first_not_of(" \t\n"));
+    text.erase(text.find_last_not_of(" \t\n") + 1);
+    Graph trial = g;
+    // a macro alone: its Macro node
+    MacroKind kind;
+    int k = 0;
+    if (MacroName(text, &kind, &k)) {
+        trial.Find(node)->In(input)->expr.clear();
+        if (!LinkMacroK(trial, node, input, kind, k)) return refuse("that macro cannot go into this field");
+        g = std::move(trial);
+        return true;
+    }
+    // else an Expression with the formula, then its operation nodes where they can say it
+    if (!ConnectExpression(trial, node, input)) return refuse("this field cannot take nodes");
+    const uint32_t ex = trial.Find(node)->In(input)->link.from;
+    const std::string& was = trial.Find(ex)->text;
+    if (!SetFormula(trial, ex, was.substr(0, was.find(' ')) + " = " + text, why)) return false;
+    Graph expanded = trial;
+    if (ExpandExpression(expanded, ex)) trial = std::move(expanded);
+    g = std::move(trial);
+    return true;
+}
+
 }  // namespace dx5

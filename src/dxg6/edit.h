@@ -149,6 +149,10 @@ Vec3 Float3MacroDefault(int k);
 // False (graph untouched) for a formula with a function nodes cannot say, a name read inside another formula, or uses
 // in two views.
 bool ExpandExpression(Graph& g, uint32_t exprNode);
+// D54 "Expand into Nodes" on a field: its formula as nodes wired into it — a macro alone as its Macro node, else the
+// operation nodes (ExpandExpression), else (a function nodes cannot say) one Expression node. False (why) without a
+// formula there; the graph is then untouched.
+bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::string* why);
 // "Collapse to Expression": the nodes (math, Combine / Separate XYZ, Attribute, Random, Time, Macro, Expression) become
 // one Expression node in the drawn body, one output per output used outside them (`position = …`, or
 // `e = (position: …, scale: …)`, named after the inputs they feed). A source outside them is read by its name, else by
