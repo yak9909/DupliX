@@ -121,9 +121,11 @@ GeoIn Evaluator::ApplyUnit(const Node& u, const GeoIn& input, const FieldScope& 
     inputFor_[u.id] = input;
     const bool whole = eachCopyPhase_;  // what u evaluates inside is not applied to the whole level
     eachCopyPhase_ = false;
+    if (probe_) applying_.emplace_back(u.id, stack_.size());
     const GeoIn out = GeoUncached(u, 0);
+    if (probe_) applying_.pop_back();
     eachCopyPhase_ = whole;
-    if (probe_ && ProbeOn(u)) ProbeTake(u, input, out, whole);
+    if (probe_ && ProbeOn(u, 0)) ProbeTake(u, input, out, whole);
     inputFor_.erase(u.id);
     scoped_ = outer;
     scope_ = saved;
@@ -229,6 +231,9 @@ GeoIn Evaluator::MapNode(const Node& n)
             if (probeHere) probe_->path.push_back(static_cast<int>(chosen[r]));
             const bool probeRow = probeHere && ProbePath();
             auto hit = shared.find(same);
+            // the probe's copy where it could share: worked out for the probe only, then given the shared result and
+            // the execution numbers as they were (what Evaluate makes stays the same: #ord:*, final review M6)
+            const uint64_t execBefore = exec_;
             if (hit != shared.end() && !probeRow) {
                 content = hit->second;
             } else {
@@ -244,7 +249,12 @@ GeoIn Evaluator::MapNode(const Node& n)
                 s.outerIndex = &rowIndex;
                 rowRead_ = false;
                 for (size_t j = i; j < chain.size(); ++j) content = ApplyUnit(*chain[j], content, s);
-                if (!rowRead_) shared.emplace(same, content);
+                if (hit != shared.end()) {
+                    content = hit->second;
+                    exec_ = execBefore;
+                } else if (!rowRead_) {
+                    shared.emplace(same, content);
+                }
             }
             if (probeHere) probe_->path.pop_back();
             total += content.layerValue ? 1 : LeafCount(*AsTree(content), cap + 1);

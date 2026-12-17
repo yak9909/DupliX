@@ -146,12 +146,14 @@ public:
 
 private:
     bool ProbePath() const;                         // the containers applied now are at the wanted copy, not yet copied
-    bool ProbeOn(const Node& n) const;              // n is the probe's node there
+    bool ProbeOn(const Node& n, int output) const;  // n's output is the probe's there
     bool ProbeInside(const Node& container) const;  // the probe's node is in container's chain (at any depth)
     void ProbeCount(size_t depth, size_t count);    // copyCount of the container at that depth
     void ProbeTake(const Node& n, const GeoIn& in, const GeoIn& out, bool whole);
     void ProbeValue(const Node& n, const Column& c);
     Probe* probe_ = nullptr;
+    // the units ApplyUnit is applying (not on stack_), with stack_'s size then: ProbeValue's reader inside map / iterate
+    std::vector<std::pair<uint32_t, size_t>> applying_;
     bool eachCopyPhase_ = false;  // MapNode applies the units on each copy (the whole level at once)
     struct ValueStmt {
         const Node* node = nullptr;

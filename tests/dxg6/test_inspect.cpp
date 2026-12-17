@@ -149,6 +149,30 @@ TEST(inspect_value_node)
         for (size_t k = 0; k < 3; k++) CHECK(AsFloat(r.values.Get(k)) == (double)k);
 }
 
+// final review I1: a value read inside a map's copy is read by the unit map applies there, not by the map
+TEST(inspect_value_node_inside_map)
+{
+    Graph g = Read("points(3) |> map(points(2) |> move());");
+    const uint32_t attr = AddNodeAt(g, "attr", -300, 0);
+    g.Find(attr)->text = "index";
+    std::string why;
+    CHECK(Connect(g, attr, 0, TypeId(g, "move"), "position.x", &why));
+    Inspection r;
+    InspectAt at;
+    at.node = attr;
+    at.copy = {1};
+    Inspect(g, TestCtx(), at, &r);
+    CHECK(r.found && r.value && r.readBy == TypeId(g, "move"));
+    CHECK(r.values.size() == 2);
+}
+
+// final review M14: an iterate of 0 rounds
+TEST(inspect_iterate_no_rounds)
+{
+    const Inspection r = At("points(1) |> iterate(count: 0, points(2));", "points", {0}, 1);
+    CHECK(!r.found && r.why == "no copies here (0)");
+}
+
 TEST(inspect_unreached)
 {
     const Inspection r = At("points(3) |> map(selection: false, points(2));", "points", {0}, 1);
@@ -206,11 +230,26 @@ TEST(describe_tree_lines)
 TEST(describe_pick)
 {
     const auto l = Lines(DescribeTree(OutOf("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(index_table(\"0 1\"));", "pick")));
-    CHECK(l.size() == 4);
-    if (l.size() == 4) {
+    // final review I3: under each picked copy its candidates (the content as placed) and the row before the pick
+    //   [0] id=.. leaf: Layer 1 pick=0 of 2 candidates
+    //     candidates: 2 copies
+    //       [0] id=.. leaf: Layer 1
+    //       [1] id=.. leaf: Layer 2
+    //     before the pick: 1 copy
+    //       [0] id=.. leaf: This Layer
+    CHECK(l.size() == 4 * 6);
+    if (l.size() == 4 * 6) {
         CHECK(Ends(l[0], " leaf: Layer 1 pick=0 of 2 candidates"));
-        CHECK(Ends(l[1], " leaf: Layer 2 pick=1 of 2 candidates"));
+        CHECK(l[1] == "  candidates: 2 copies");
+        CHECK(Starts(l[2], "    [0] id=") && Ends(l[2], " leaf: Layer 1"));
+        CHECK(Starts(l[3], "    [1] id=") && Ends(l[3], " leaf: Layer 2"));
+        CHECK(l[4] == "  before the pick: 1 copy");
+        CHECK(Starts(l[5], "    [0] id=") && Ends(l[5], " leaf: This Layer pick=0 (no candidates here)"));
+        CHECK(Ends(l[6], " leaf: Layer 2 pick=1 of 2 candidates"));
     }
+    // the rows say what is nested under them
+    const auto rows = TreeRows(OutOf("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(index_table(\"0 1\"));", "pick"));
+    CHECK(rows.size() == 24 && rows[0].nested && rows[1].nested && rows[1].tag == "candidates" && !rows[2].nested);
 }
 
 TEST(describe_caps_at_200)

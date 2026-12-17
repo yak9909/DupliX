@@ -13,6 +13,7 @@ namespace dx5 {
 
 struct InspectAt {
     uint32_t node = 0;
+    int output = 0;         // which of its outputs (an Expression with several)
     std::vector<int> copy;  // inside map / iterate, outermost first (a map's row, an iterate's round); missing ones are 0
 };
 struct InspectLane {
@@ -22,7 +23,7 @@ struct InspectLane {
 };
 struct Inspection {
     bool found = false;
-    std::string why;               // when not found: "not evaluated", "no copy 5 (0..2)"
+    std::string why;               // when not found: "not evaluated", "no copy 5 (0..2)", "no copies here (0)"
     bool wholeLevel = false;       // an each-copy unit inside a map: applied to every copy at once
     std::vector<int> copyCount;    // per container on the way (outermost first): how many copies / rounds
     GeoIn in, out;                 // a geometry unit
@@ -42,6 +43,8 @@ std::string DescribeSummary(const GeoIn& g);
 // lines in all ("… (cut)"):
 //   "[k] id=<hex> -> <n> copies" | "[k] id=<hex> leaf: This Layer|Layer N", then " pick=<p> of <n> candidates" when
 //   a pick was written there. A Layer value alone: "layer value: Layer N".
+//   Under a picked copy, after its content: "candidates: <n> copies" (its content as placed, the candidates' rows
+//   below it) and, when a leaf candidate was layered onto it, "before the pick: 1 copy" (the copy as it was).
 std::string DescribeTree(const GeoIn& g, size_t cap = 200);
 // The same lines as rows (DescribeTree joins their texts): the level and entry each one is, and its content when it
 // holds copies (null: a leaf, or a "… and N more" / "… (cut)" row with level null).
@@ -51,6 +54,8 @@ struct TreeRow {
     const Geometry* level = nullptr;
     size_t entry = 0;
     const Geometry* child = nullptr;
+    std::string tag;      // "candidates" / "before the pick" (level: that geometry, entry 0); "" a copy
+    bool nested = false;  // rows of depth + 1 follow it (its content, its candidates)
 };
 std::vector<TreeRow> TreeRows(const GeoIn& g, size_t cap = 200);
 // A level's columns in name order: "<name> : <type word>" (TypeWord), " (internal)" after a name that starts with '#'.

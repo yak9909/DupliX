@@ -1703,14 +1703,21 @@ void PaintRack(HDC dc)
 }
 
 // The node the editor looks at, told to the host when it changes (the debug window of the editor on its own): the
-// rack's selected unit, else the node view's selected node; inside an opened group's or Expression's body its ids are
-// that body's
+// rack's selected unit, else the node view's selected node. Inside an opened group's or Expression's body (at any
+// depth, a Map opened in it too: final review I2) its ids are that body's: the call in the drawn graph is told
+// instead (the first frame that is not a container: its node is the drawn graph's)
 void ReportFocus()
 {
     uint32_t node = 0;
     if (g_win.view == View::Rack) node = g_win.rackSelectedLayers ? 0 : g_win.rackSelectedNode;
     else if (g_win.view == View::Nodes) node = g_win.selected;
-    const bool inGroup = g_win.view == View::Nodes && !g_win.frames.empty() && !g_win.frames.back().container;
+    bool inGroup = false;
+    if (g_win.view == View::Nodes)
+        for (const Frame& f : g_win.frames)
+            if (!f.container) {
+                inGroup = true, node = f.node;
+                break;
+            }
     static uint32_t lastNode = UINT32_MAX;
     static bool lastGroup = false;
     if (node == lastNode && inGroup == lastGroup) return;

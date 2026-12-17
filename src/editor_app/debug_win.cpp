@@ -57,6 +57,15 @@ uint32_t g_node = 0;
 bool g_inGroup = false;
 std::vector<int> g_copy;
 bool g_locked = false;
+bool g_stale = true;  // the graph or the focus changed since Evaluate (evaluated when the window is open or shot)
+// the newest the editor told while Locked: taken when the lock is let go (final review M9)
+dx5::Graph g_latestGraph;
+dx5::EvalContext g_latestCtx;
+bool g_haveLatest = false;
+uint32_t g_latestNode = 0;
+bool g_latestInGroup = false;
+int g_wheel = 0, g_hwheel = 0;  // wheel deltas below a notch, kept (touchpads: final review M13)
+int g_maxScrollX = 0;
 int g_tab = 0;  // 0 Inspect, 1 Reference
 int g_scroll = 0, g_scrollX = 0;
 dx5::Inspection g_insp;
@@ -79,9 +88,26 @@ std::string ValueText(const dx5::Value& v)
     case Type::Bool: return v.i ? "true" : "false";
     case Type::Vector: return "(" + Num(v.v.x) + ", " + Num(v.v.y) + ", " + Num(v.v.z) + ")";
     case Type::Rotation: return "q(" + Num(v.q.w) + ", " + Num(v.q.x) + ", " + Num(v.q.y) + ", " + Num(v.q.z) + ")";
-    case Type::Xform: return "xform";
+    case Type::Xform: {
+        std::string s = "[";
+        for (int i = 0; i < 16; i++) s += (i ? (i % 4 ? " " : "; ") : "") + Num(v.x[i]);
+        return s + "]";
+    }
     default: return Num(v.f);
     }
+}
+
+// a cell as the column holds it: a Rotation's matrix (with #basis / #L: not turned into a quaternion), an Xform's 16
+// numbers (final review I4)
+std::string CellText(const dx5::Column& c, size_t k)
+{
+    if (c.type == dx5::Type::Rotation && k < c.r.size()) {
+        const double* m = c.r[k].m;
+        std::string s = "m[";
+        for (int i = 0; i < 9; i++) s += (i ? (i % 3 ? " " : "; ") : "") + Num(m[i]);
+        return s + "]";
+    }
+    return ValueText(c.Get(k));
 }
 
 std::string Title(const dx5::Graph& g, const dx5::Node& n)
@@ -93,7 +119,8 @@ std::string Title(const dx5::Graph& g, const dx5::Node& n)
 void Evaluate()
 {
     g_insp = dx5::Inspection{};
-    if (!g_haveGraph || !g_node || g_inGroup) return;
+    g_stale = false;
+    if (!g_haveGraph || !g_node) return;
     dx5::InspectAt at;
     at.node = g_node;
     at.copy = g_copy;
@@ -152,30 +179,44 @@ void InputLines(std::vector<Line>& out, const dx5::Node& n)
     }
 }
 
+// the tree's rows, each with its path ("0/3/candidates/1"): what opens it and selects it (empty: not clickable)
+struct KeyedRow {
+    dx5::TreeRow row;
+    std::string key;
+};
+std::vector<KeyedRow> RowsWithKeys(const dx5::GeoIn& g)
+{
+    std::vector<KeyedRow> out;
+    std::vector<std::string> path;
+    for (dx5::TreeRow& r : dx5::TreeRows(g, kCap)) {
+        KeyedRow k;
+        if (r.level) {
+            path.resize((size_t)r.depth + 1);
+            path[(size_t)r.depth] = r.tag.empty() ? std::to_string(r.entry) : r.tag;
+            for (size_t i = 0; i < path.size(); i++) k.key += (i ? "/" : "") + path[i];
+        }
+        k.row = std::move(r);
+        out.push_back(std::move(k));
+    }
+    return out;
+}
+
 void TreeLines(std::vector<Line>& out, const dx5::GeoIn& g)
 {
     Add(out, "Tree (out)  click a row: open it, its level's columns below", kHead, true);
-    const std::vector<dx5::TreeRow> rows = dx5::TreeRows(g, kCap);
-    std::vector<size_t> path;
     int hideDeeper = INT_MAX;
-    for (const dx5::TreeRow& r : rows) {
-        if (r.level) {
-            path.resize((size_t)r.depth + 1);
-            path[(size_t)r.depth] = r.entry;
-        }
-        if (r.depth > hideDeeper) continue;
+    for (const KeyedRow& r : RowsWithKeys(g)) {
+        if (r.row.depth > hideDeeper) continue;
         hideDeeper = INT_MAX;
-        std::string key;
-        for (size_t i = 0; r.level && i < path.size(); i++) key += (i ? "/" : "") + std::to_string(path[i]);
-        const bool open = r.child && g_expanded.count(key);
+        const bool open = r.row.nested && g_expanded.count(r.key);
         Line l;
         l.wrap = false;
-        l.text = (r.child ? (open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") : "  ") + r.text;  // ▾ ▸
-        l.indent = 2 + r.depth * 2;
-        l.key = key;
-        l.selected = !key.empty() && key == g_selectedRow;
+        l.text = (r.row.nested ? (open ? "\xE2\x96\xBE " : "\xE2\x96\xB8 ") : "  ") + r.row.text;  // ▾ ▸
+        l.indent = 2 + r.row.depth * 2;
+        l.key = r.key;
+        l.selected = !r.key.empty() && r.key == g_selectedRow;
         out.push_back(l);
-        if (r.child && !open) hideDeeper = r.depth;
+        if (r.row.nested && !open) hideDeeper = r.row.depth;
     }
 }
 
@@ -185,17 +226,11 @@ void ColumnLines(std::vector<Line>& out, const dx5::GeoIn& g)
     const dx5::Geometry* level = g.layerValue ? nullptr : g.geo.get();
     size_t mark = SIZE_MAX;
     if (!g_selectedRow.empty()) {
-        std::vector<size_t> path;
-        for (const dx5::TreeRow& r : dx5::TreeRows(g, kCap)) {
-            if (!r.level) continue;
-            path.resize((size_t)r.depth + 1);
-            path[(size_t)r.depth] = r.entry;
-            std::string key;
-            for (size_t i = 0; i < path.size(); i++) key += (i ? "/" : "") + std::to_string(path[i]);
-            if (key == g_selectedRow) {
-                level = r.level, mark = r.entry;
-                break;
-            }
+        for (const KeyedRow& r : RowsWithKeys(g)) {
+            if (r.key != g_selectedRow) continue;
+            // a "candidates" / "before the pick" row: that geometry's columns, no copy marked
+            level = r.row.level, mark = r.row.tag.empty() ? r.row.entry : SIZE_MAX;
+            break;
         }
     }
     if (!level) return;
@@ -204,16 +239,31 @@ void ColumnLines(std::vector<Line>& out, const dx5::GeoIn& g)
         kHead, true);
     const std::vector<std::string> cols = dx5::DescribeColumns(*level);
     for (const std::string& c : cols) Add(out, c, kDim, false, 2);
-    // the table: a row per copy (the first 200), a cell per column
+    // the table: a row per copy (the first 200), a cell per column, each column as wide as its widest shown cell. A
+    // column whose length is not the level's (a single value, or one left from before) says so (final review M10)
+    const size_t shown = std::min(level->count, (size_t)kCap);
+    std::vector<std::vector<std::string>> cells;
+    std::vector<size_t> width;
+    for (const auto& [name, col] : level->attrs) {
+        std::vector<std::string> c;
+        const bool odd = col.size() != level->count;
+        for (size_t k = 0; k < shown; k++)
+            c.push_back(odd ? (k ? "" : "(" + std::to_string(col.size()) + (col.size() == 1 ? " value)" : " values)")) : CellText(col, k));
+        size_t w = std::max<size_t>(name.size() + 2, kCell);
+        for (const std::string& s : c) w = std::max(w, s.size() + 2);
+        cells.push_back(std::move(c));
+        width.push_back(w);
+    }
     std::string head = Pad("copy", 8) + Pad("id", kCell) + Pad("layer", 12);
-    for (const auto& [name, col] : level->attrs) head += Pad(name, kCell);
+    size_t a = 0;
+    for (const auto& [name, col] : level->attrs) head += Pad(name, width[a++]);
     Add(out, head, kHead, false, 2);
     out.back().wrap = false;
-    for (size_t k = 0; k < level->count && k < (size_t)kCap; k++) {
+    for (size_t k = 0; k < shown; k++) {
         char id[32];
         std::snprintf(id, sizeof id, "%llx", (unsigned long long)(k < level->id.size() ? level->id[k] : 0));
         std::string row = Pad((k == mark ? "> " : "") + std::to_string(k), 8) + Pad(id, kCell) + Pad(dx5::LayerLabel(dx5::LayerOf(*level, k)), 12);
-        for (const auto& [name, col] : level->attrs) row += Pad(col.size() ? ValueText(col.Get(k)) : "", kCell);
+        for (size_t c = 0; c < cells.size(); c++) row += Pad(cells[c][k], width[c]);
         Add(out, row, k == mark ? kHead : kText, false, 2);
         out.back().wrap = false;
     }
@@ -224,10 +274,8 @@ std::vector<Line> InspectLines()
 {
     std::vector<Line> out;
     if (!g_haveGraph) return Add(out, "No graph yet.", kDim), out;
-    if (g_inGroup) {
-        Add(out, "Inside a group: select its call (the window looks at the drawn graph).", kWarn);
-        return out;
-    }
+    // inside an opened group's (or Expression's) body the editor tells its call: the window looks at the drawn graph
+    if (g_inGroup) Add(out, "Inside a group: select its call unit (shown below: the window looks at the drawn graph).", kWarn);
     const dx5::Node* n = g_node ? g_graph.Find(g_node) : nullptr;
     if (!n) {
         Add(out, "Select a unit in the rack or a node in the node view.", kDim);
@@ -254,7 +302,7 @@ std::vector<Line> InspectLines()
                      (r ? Title(g_graph, *r) + " #" + std::to_string(r->id) : std::string("?")) + ")",
             kHead, true);
         for (size_t k = 0; k < g_insp.values.size() && k < (size_t)kCap; k++)
-            Add(out, Pad(std::to_string(k), 8) + ValueText(g_insp.values.Get(k)), kText, false, 2);
+            Add(out, Pad(std::to_string(k), 8) + CellText(g_insp.values, k), kText, false, 2);
     } else {
         Add(out, "In / Out", kHead, true);
         Add(out, "in:  " + dx5::DescribeSummary(g_insp.in), kText, false, 2);
@@ -263,6 +311,8 @@ std::vector<Line> InspectLines()
         if (!g_insp.lanes.empty()) {
             Add(out, "", kText);
             Add(out, "Merge lanes (joined in order: lane 1's copies, then lane 2's ...)", kHead, true);
+            // design 02 (the ids of merge's lanes): what keeps two lanes' copies apart (final review M11)
+            Add(out, "ids: lane 1's copies keep theirs; from lane 2 the lane number is composed onto the outermost copies' ids (design 02)", kDim, false, 2);
             for (size_t k = 0; k < g_insp.lanes.size(); k++) {
                 const dx5::InspectLane& l = g_insp.lanes[k];
                 Add(out, "lane " + std::to_string(k + 1) + ": " +
@@ -336,6 +386,8 @@ RECT Button(HDC dc, const std::string& label, int x, int w, bool on, HitKind kin
 
 void Draw(HDC dc, int w, int h)
 {
+    // evaluated only when drawn: the editor's edits cost nothing while the window is closed (final review I5)
+    if (g_stale) Evaluate();
     g_hits.clear();
     Fill(dc, {0, 0, w, h}, kBg);
     SetBkMode(dc, TRANSPARENT);
@@ -369,7 +421,11 @@ void Draw(HDC dc, int w, int h)
         bool first = true;
         while (!rest.empty()) {
             size_t cut = rest.size() <= room ? rest.size() : rest.rfind(' ', room);
-            if (cut == std::string::npos || cut == 0) cut = std::min(room, rest.size());
+            if (cut == std::string::npos || cut == 0) {
+                cut = std::min(room, rest.size());
+                // not inside a UTF-8 character (final review M12)
+                while (cut > 1 && cut < rest.size() && (static_cast<unsigned char>(rest[cut]) & 0xC0) == 0x80) --cut;
+            }
             Line part = l;
             part.text = rest.substr(0, cut);
             if (!first) part.indent += 2;
@@ -380,6 +436,15 @@ void Draw(HDC dc, int w, int h)
     }
     const int maxScroll = std::max(0, (int)lines.size() * kRowH - (h - kBarH - 8));
     g_scroll = std::clamp(g_scroll, 0, maxScroll);
+    // sideways: as far as the widest line (characters, not UTF-8 bytes: the font is fixed pitch)
+    int widest = 0;
+    for (const Line& l : lines) {
+        int chars = 0;
+        for (unsigned char c : l.text) chars += (c & 0xC0) != 0x80;
+        widest = std::max(widest, 8 + (l.indent + chars) * (int)ch.cx);
+    }
+    g_maxScrollX = std::max(0, widest + 16 - w);
+    g_scrollX = std::clamp(g_scrollX, 0, g_maxScrollX);
     HRGN clip = CreateRectRgn(0, kBarH, w, h);
     SelectClipRgn(dc, clip);
     int y = kBarH + 4 - g_scroll;
@@ -404,6 +469,16 @@ void Fonts()
     g_bold = CreateFontW(-13, 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, FIXED_PITCH, L"Consolas");
 }
 
+// what the editor told last (while Locked too) becomes what the window looks at
+void TakeLatest()
+{
+    if (g_haveLatest) g_graph = g_latestGraph, g_ctx = g_latestCtx, g_haveGraph = true;
+    if (g_latestNode != g_node || g_latestInGroup != g_inGroup)
+        g_copy.clear(), g_expanded.clear(), g_selectedRow.clear(), g_scroll = 0;
+    g_node = g_latestNode, g_inGroup = g_latestInGroup;
+    g_stale = true;
+}
+
 void Click(POINT p)
 {
     for (const Hit& h : g_hits) {
@@ -411,7 +486,10 @@ void Click(POINT p)
         switch (h.kind) {
         case HitKind::TabInspect: g_tab = 0, g_scroll = 0; break;
         case HitKind::TabReference: g_tab = 1, g_scroll = 0; break;
-        case HitKind::Lock: g_locked = !g_locked; break;
+        case HitKind::Lock:
+            g_locked = !g_locked;
+            if (!g_locked) TakeLatest();
+            break;
         case HitKind::Refresh: Evaluate(); break;
         case HitKind::CopyDown:
         case HitKind::CopyUp: {
@@ -457,14 +535,24 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
     case WM_SIZE: Redraw(); return 0;
     case WM_LBUTTONDOWN: Click({GET_X_LPARAM(l), GET_Y_LPARAM(l)}); return 0;
     case WM_MOUSEWHEEL: {
-        const int notches = GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA;
-        if (GET_KEYSTATE_WPARAM(w) & MK_SHIFT) g_scrollX = std::max(0, g_scrollX - notches * 120);
-        else g_scroll = std::max(0, g_scroll - notches * kRowH * 3);
+        // in proportion to the delta: a touchpad's small turns add up instead of being dropped (final review M13)
+        const int d = GET_WHEEL_DELTA_WPARAM(w);
+        if (GET_KEYSTATE_WPARAM(w) & MK_SHIFT) {
+            g_hwheel += d * 120;
+            g_scrollX = std::clamp(g_scrollX - g_hwheel / WHEEL_DELTA, 0, g_maxScrollX);
+            g_hwheel %= WHEEL_DELTA;
+        } else {
+            g_wheel += d * kRowH * 3;
+            g_scroll = std::max(0, g_scroll - g_wheel / WHEEL_DELTA);
+            g_wheel %= WHEEL_DELTA;
+        }
         Redraw();
         return 0;
     }
     case WM_MOUSEHWHEEL:
-        g_scrollX = std::max(0, g_scrollX + GET_WHEEL_DELTA_WPARAM(w) / WHEEL_DELTA * 120);
+        g_hwheel -= GET_WHEEL_DELTA_WPARAM(w) * 120;
+        g_scrollX = std::clamp(g_scrollX - g_hwheel / WHEEL_DELTA, 0, g_maxScrollX);
+        g_hwheel %= WHEEL_DELTA;
         Redraw();
         return 0;
     case WM_DESTROY: g_wnd = nullptr; return 0;
@@ -476,18 +564,18 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
 
 void DebugUpdate(const dx5::Graph& g, const dx5::EvalContext& ctx)
 {
+    g_latestGraph = g, g_latestCtx = ctx, g_haveLatest = true;
     if (g_locked && g_haveGraph) return;
     g_graph = g, g_ctx = ctx, g_haveGraph = true;
-    Evaluate();
+    g_stale = true;
     Redraw();
 }
 
 void DebugFocus(uint32_t node, bool inGroup)
 {
+    g_latestNode = node, g_latestInGroup = inGroup;
     if (g_locked) return;
-    if (node != g_node || inGroup != g_inGroup) g_copy.clear(), g_expanded.clear(), g_selectedRow.clear(), g_scroll = 0;
-    g_node = node, g_inGroup = inGroup;
-    Evaluate();
+    TakeLatest();
     Redraw();
 }
 
@@ -515,7 +603,7 @@ void DebugShow()
 void DebugSetCopy(const std::vector<int>& copy)
 {
     g_copy = copy;
-    Evaluate();
+    g_stale = true;
 }
 
 bool DebugShot(const std::wstring& png)

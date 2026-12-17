@@ -21,7 +21,10 @@ bool Evaluator::ProbePath() const
     return true;
 }
 
-bool Evaluator::ProbeOn(const Node& n) const { return probe_ && probe_->at && n.id == probe_->at->node && ProbePath(); }
+bool Evaluator::ProbeOn(const Node& n, int output) const
+{
+    return probe_ && probe_->at && n.id == probe_->at->node && output == probe_->at->output && ProbePath();
+}
 
 bool Evaluator::ProbeInside(const Node& container) const
 {
@@ -70,15 +73,18 @@ void Evaluator::ProbeValue(const Node& n, const Column& c)
     r.found = true;
     r.value = true;
     r.values = c;
-    // the unit whose input is being evaluated: the innermost geometry node on the stack
-    for (size_t i = stack_.size(); i-- > 0;) {
+    // the unit whose input is being evaluated: the innermost geometry node on the stack, else (inside map / iterate,
+    // above every node evaluated since) the unit ApplyUnit is applying
+    const size_t floor = applying_.empty() ? 0 : applying_.back().second;
+    for (size_t i = stack_.size(); i-- > floor;) {
         const Node* u = g_.Find(stack_[i]);
         const NodeDef* d = u ? Def(u->type) : nullptr;
         if (d && !d->outputs.empty() && d->outputs[0].type == Type::Geometry) {
             r.readBy = u->id;
-            break;
+            return;
         }
     }
+    if (!applying_.empty()) r.readBy = applying_.back().first;
 }
 
 bool Inspect(const Graph& g, const EvalContext& ctx, const InspectAt& at, Inspection* out, dxg::EvalResult* drawn)
@@ -115,8 +121,12 @@ bool Inspect(const Graph& g, const EvalContext& ctx, const InspectAt& at, Inspec
     }
     for (size_t i = 0; i < out->copyCount.size(); i++) {
         const int want = i < at.copy.size() ? at.copy[i] : 0;
+        if (out->copyCount[i] <= 0) {
+            out->why = "no copies here (0)";
+            return false;
+        }
         if (want < 0 || want >= out->copyCount[i]) {
-            out->why = "no copy " + std::to_string(want) + " (0.." + std::to_string(out->copyCount[i] - 1) + ")";
+            out->why ="no copy " + std::to_string(want) + " (0.." + std::to_string(out->copyCount[i] - 1) + ")";
             return false;
         }
     }
@@ -136,6 +146,13 @@ const Geometry* ChildOf(const Geometry& g, size_t k)
 }
 
 std::string Copies(size_t n) { return std::to_string(n) + (n == 1 ? " copy" : " copies"); }
+
+// subs[index[k]] (null: none there)
+const Geometry* SubAt(const Geometry& g, const std::vector<int32_t>& index, size_t k)
+{
+    if (k >= index.size() || index[k] < 0 || (size_t)index[k] >= g.subs.size()) return nullptr;
+    return g.subs[(size_t)index[k]].get();
+}
 
 // per level below the outermost: the fewest and the most copies an entry of the level above holds
 void Levels(const Geometry& g, size_t depth, std::vector<std::pair<size_t, size_t>>* lv, std::set<const Geometry*>* seen)
@@ -170,13 +187,24 @@ void Rows(const Geometry& g, int depth, size_t cap, std::vector<TreeRow>* out)
         r.depth = depth, r.level = &g, r.entry = k, r.child = ChildOf(g, k);
         r.text = "[" + std::to_string(k) + "] id=" + id;
         r.text += r.child ? " -> " + Copies(r.child->count) : " leaf: " + LayerLabel(LayerOf(g, k));
-        if (pickCol != g.attrs.end() && k < pickCol->second.i.size() && pickCol->second.i[k] != kNoPick) {
-            const size_t n = k < g.cand.size() && g.cand[k] >= 0 && (size_t)g.cand[k] < g.subs.size() ? g.subs[(size_t)g.cand[k]]->count : 0;
-            r.text += " pick=" + std::to_string(pickCol->second.i[k]) + " of " + std::to_string(n) + " candidates";
-        }
+        const Geometry* cands = SubAt(g, g.cand, k);
+        const Geometry* before = SubAt(g, g.candRow, k);
+        if (pickCol != g.attrs.end() && k < pickCol->second.i.size() && pickCol->second.i[k] != kNoPick)
+            r.text += " pick=" + std::to_string(pickCol->second.i[k]) +
+                      (cands ? " of " + std::to_string(cands->count) + " candidates" : std::string(" (no candidates here)"));
+        r.nested = r.child || cands || before;
         const Geometry* c = r.child;
         out->push_back(std::move(r));
         if (c) Rows(*c, depth + 1, cap, out);
+        // the candidates as placed and the row before the pick (design: the debug window's tree list)
+        for (const auto& [tag, sub] : {std::pair<const char*, const Geometry*>{"candidates", cands}, {"before the pick", before}}) {
+            if (!sub || out->size() >= kMaxRows) continue;
+            TreeRow t;
+            t.depth = depth + 1, t.level = sub, t.child = sub, t.tag = tag, t.nested = sub->count > 0;
+            t.text = std::string(tag) + ": " + Copies(sub->count);
+            out->push_back(std::move(t));
+            Rows(*sub, depth + 2, cap, out);
+        }
     }
 }
 

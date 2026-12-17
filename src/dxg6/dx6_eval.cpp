@@ -111,7 +111,7 @@ GeoIn Evaluator::GeoOf(uint32_t node, int output)
         stack_.push_back(node);
         out = GeoUncached(*n, output);
         stack_.pop_back();
-        if (probe_ && ProbeOn(*n)) ProbeTake(*n, InputGeo(*n), out, false);
+        if (probe_ && ProbeOn(*n, output)) ProbeTake(*n, InputGeo(*n), out, false);
     }
     if (rec.geo) (scoped ? scoped_->keep : keep_).push_back(rec.geo);
     cache[key] = out;

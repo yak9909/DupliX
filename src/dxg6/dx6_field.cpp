@@ -948,7 +948,7 @@ Column Evaluator::Field(uint32_t node, int output, const Geometry& ctx, const Fi
     stack_.push_back(node);
     Column c = FieldUncached(*n, output, ctx, scope);
     stack_.pop_back();
-    if (probe_ && ProbeOn(*n)) ProbeValue(*n, c);
+    if (probe_ && ProbeOn(*n, output)) ProbeValue(*n, c);
     return c;
 }
 
