@@ -126,7 +126,8 @@ enum class SHit {
     Value, Title, Add, AddEnd, DropGap, OpenBody, EditGroup, Code, Level,
     Selection, SelectionNodes, ConditionAdd, ConditionKind, ConditionMode, ConditionInvert, ConditionRemove,
     ConditionAxis, ConditionValue, LayerAddRow, LayerRowLayer, LayerRemoveRow, LayerRowN, LayerStart, Order, Override,
-    AddLane, RemoveLane, LaneTitle
+    AddLane, RemoveLane, LaneTitle,
+    AttrCheck, AttrName, AttrRemove, AttrAdd  // Set Attributes' rows (D56)
 };
 struct RackHit {
     RECT r{};
@@ -139,7 +140,7 @@ struct RackHit {
     uint32_t target = 0;   // Override: the unit the note points to
     std::string text;
 };
-enum class RackEdit { None, Level, LayerStart, LayerRowN, Condition };
+enum class RackEdit { None, Level, LayerStart, LayerRowN, Condition, AttrName };
 
 struct Win {
     Session* s = nullptr;
@@ -1158,7 +1159,8 @@ struct RackPainter {
         return r;
     }
     // a parameter row: [value] label  ● macro
-    RECT Field(int left, const std::string& label, const dx5::RackValue& v)
+    // `dim`: a Set Attributes row turned off (D56)
+    RECT Field(int left, const std::string& label, const dx5::RackValue& v, bool dim = false)
     {
         Shade(left);
         const RECT vr = {valueX, y + 2, std::min(right - 6, valueX + kRackValueW), y + kSInH - 2};
@@ -1169,7 +1171,7 @@ struct RackPainter {
             FillRect(dc, {tx, vr.top + 4, tx + 6, vr.bottom - 4}, MacroColor(v.macro));
             tx += 11;
         }
-        Text(dc, v.text, {tx, vr.top, vr.right - 4, vr.bottom}, v.macro ? MacroColor(v.macro) : v.field ? kDim : kText, DT_LEFT);
+        Text(dc, v.text, {tx, vr.top, vr.right - 4, vr.bottom}, dim ? kDim : v.macro ? MacroColor(v.macro) : v.field ? kDim : kText, DT_LEFT);
         Text(dc, label, {NameX(), y, MoreX() - 6, y + kSInH}, kDim, DT_LEFT);
         if (!v.name.empty()) {
             Text(dc, "\xE2\x97\x8F", {MoreX(), y, MoreX() + 14, y + kSInH}, v.macro ? MacroColor(v.macro) : kDim, DT_LEFT);  // ●
@@ -1198,6 +1200,7 @@ struct RackPainter {
     void LayersUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void AllocationRows(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void FieldRows(const dx5::Graph& g, const dx5::Node& n, const dx5::RackUnit& u, RackAt at, int left, bool editable);
+    void AttrRows(const dx5::Graph& g, const dx5::Node& n, RackAt at, int left, bool editable);
     void Selection(const dx5::Graph& g, uint32_t id, RackAt at, int left, bool editable);
     void OpenedBody(const dx5::Graph& g, const dx5::Node& n, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     // 08 "Seed": inside a group opened with ▸, the units its call's Seed reaches and that Seed ("" when the default)
@@ -1225,6 +1228,7 @@ void RackPainter::Units(const dx5::Graph& g, const std::vector<dx5::RackUnit>& u
         else if (const dx5::Node* n = g.Find(u.node)) {
             AllocationRows(g, u, at, left, editable);
             FieldRows(g, *n, u, at, left, editable);
+            if (n->type == "set_attr") AttrRows(g, *n, at, left, editable);
             if (n->type == "flatten" && !u.text.empty()) {
                 // its levels, read only (typed in the code: "1..2")
                 Plain(left, "Levels", u.text);
@@ -1476,6 +1480,52 @@ void RackPainter::FieldRows(const dx5::Graph& g, const dx5::Node& n, const dx5::
         if (f.input == "seed")
             if (const std::string note = SeedNote(g, u, editable); !note.empty())
                 Text(dc, note, {MoreX(), y, right, y + kSInH}, kDim, DT_LEFT);
+        y += kSInH;
+    }
+}
+
+int TextWidth(const std::string& s, HFONT f);
+
+// 08 "Set Attributes の行" (D56): each row's value in the value column, then [on] its attribute ▾ and ×; a vector's
+// X / Y / Z rows as any vector field's; + under them. A row turned off is drawn dim.
+void RackPainter::AttrRows(const dx5::Graph& g, const dx5::Node& n, RackAt at, int left, bool editable)
+{
+    int row = 0;
+    for (int k = 0; k < (int)n.inputs.size(); ++k) {
+        const dx5::InputSlot& s = n.inputs[(size_t)k];
+        if (!dx5::IsAttrRow(s.name)) continue;
+        const dx5::InputDef* def = dx5::InputDefOf(g, n, s.name);
+        const std::string label = def && !def->label.empty() ? def->label : dx5::AttrOfRow(s.name);
+        const bool rows3 = def && dx5::IsXYZ(def->type) && !s.link.from && s.expr.empty();
+        const COLORREF ink = s.off ? kDim : kText;
+        for (int axis = rows3 ? 0 : -1; axis < (rows3 ? 3 : 0); ++axis) {
+            auto v = dx5::RackValueOf(g, n.id, s.name, axis, ctx);
+            if (v.formula && !v.field && v.text.rfind("\xC6\x92", 0) != 0) v.text += "  \xC6\x92";  // ƒ
+            RackHit& h = Hit(Field(left, "", v, s.off), SHit::Value, n.id, at, editable);
+            h.input = k, h.axis = axis, h.row = row;
+            const int nx = NameX();
+            if (axis <= 0) {
+                const RECT check = {nx, y, nx + 18, y + kSInH}, name = {nx + 20, y, MoreX() + 40, y + kSInH};
+                Text(dc, s.off ? "\xE2\x98\x90" : "\xE2\x98\x91", check, ink, DT_LEFT);  // ☐ ☑
+                Text(dc, label + " \xE2\x96\xBE" + (rows3 ? "   X" : ""), name, ink, DT_LEFT);  // ▾
+                RackHit& c = Hit(check, SHit::AttrCheck, n.id, at, editable);
+                c.input = k, c.row = row;
+                RackHit& m = Hit(name, SHit::AttrName, n.id, at, editable);
+                m.input = k, m.row = row;
+                if (editable) {
+                    RackHit& x = Hit(Button("\xC3\x97", right - 22, 18), SHit::AttrRemove, n.id, at, true);  // ×
+                    x.input = k, x.row = row;
+                }
+            } else {
+                Text(dc, std::string(1, "XYZ"[axis]), {nx + 20 + TextWidth(label + " \xE2\x96\xBE   ", g_win.font), y, MoreX() + 40, y + kSInH}, ink, DT_LEFT);
+            }
+            y += kSInH;
+        }
+        ++row;
+    }
+    if (editable) {
+        Text(dc, "Rows", {NameX(), y, right - 34, y + kSInH}, kDim, DT_LEFT);
+        Hit(Button("+", right - 26, 24), SHit::AttrAdd, n.id, at, true);
         y += kSInH;
     }
 }
@@ -4256,6 +4306,56 @@ void RackJumpTo(uint32_t node)
     ShowInNodes(node);
 }
 
+// D56: a Set Attributes row's check, attribute or ×, or the + under the rows (each one undo step)
+void RackAttrClick(POINT below, const RackHit& hit)
+{
+    if (!hit.editable) return;
+    const dx5::Node* n = G().Find(hit.node);
+    if (!n) return;
+    const std::string input = hit.input >= 0 && hit.input < (int)n->inputs.size() ? n->inputs[(size_t)hit.input].name : "";
+    dx5::Graph g = G();
+    std::string why;
+    switch (hit.what) {
+    case SHit::AttrAdd:
+        if (!dx5::AddAttrRow(g, hit.node, &why)) return Refused(why);
+        return RackCommit(std::move(g), "add row");
+    case SHit::AttrCheck: {
+        const dx5::InputSlot* s = n->In(input);
+        if (!s || !dx5::SetAttrRowOn(g, hit.node, input, s->off, &why)) return Refused(why);
+        return RackCommit(std::move(g), "row on / off");
+    }
+    case SHit::AttrRemove:
+        if (!dx5::RemoveAttrRow(g, hit.node, input)) return;
+        return RackCommit(std::move(g), "remove row");
+    case SHit::AttrName: {
+        // the built-ins no other row writes, then Named… (typed)
+        constexpr int kNamed = 999;
+        const std::vector<std::string> choices = dx5::AttrRowChoices(G(), hit.node);
+        std::vector<MenuItem> items;
+        for (size_t k = 0; k < choices.size(); ++k) {
+            const std::string row = "@" + choices[k];
+            if (row != input && n->In(row)) continue;
+            const dx5::InputDef* d = dx5::InputDefOf(G(), *n, row);
+            MenuItem it = RackMenuItem(d && !d->label.empty() ? d->label : choices[k], (int)k + 1);
+            it.checked = row == input;
+            items.push_back(it);
+        }
+        items.push_back(RackMenuItem("Named\xE2\x80\xA6", kNamed));  // Named…
+        const int id = PickMenu(below, items, false);
+        if (!id) return Redraw();
+        if (id == kNamed) {
+            // a named attribute's row shows its name to edit; a built-in's starts empty
+            const std::string now = dx5::AttrOfRow(input);
+            const bool builtin = std::find(choices.begin(), choices.end(), now) != choices.end();
+            return RackBeginEdit(hit, RackEdit::AttrName, builtin ? std::string() : now);
+        }
+        if (!dx5::SetAttrRowName(g, hit.node, input, choices[(size_t)id - 1], &why)) return Refused(why);
+        return RackCommit(std::move(g), "row attribute");
+    }
+    default: return;
+    }
+}
+
 // a click on the rack (not a value field: RackPress)
 void RackClick(POINT p)
 {
@@ -4340,6 +4440,10 @@ void RackClick(POINT p)
         const dx5::Node* n = G().Find(hit.node);
         return RackBeginEdit(hit, RackEdit::Level, n && !n->level.empty() ? n->level : "1");
     }
+    case SHit::AttrAdd:
+    case SHit::AttrCheck:
+    case SHit::AttrRemove:
+    case SHit::AttrName: return RackAttrClick(below, hit);
     default: break;
     }
     (void)below;
@@ -4373,6 +4477,15 @@ void RackEditDone(RackEdit edit, const std::string& text)
     const RackHit hit = g_win.rackEditHit;
     dx5::Graph g = G();
     std::string why;
+    if (edit == RackEdit::AttrName) {
+        // D56: a named attribute typed for a Set Attributes row
+        const dx5::Node* n = g.Find(hit.node);
+        if (!n || hit.input < 0 || hit.input >= (int)n->inputs.size()) return;
+        std::string name = text;
+        if (!name.empty() && name[0] == '@') name.erase(0, 1);
+        if (!dx5::SetAttrRowName(g, hit.node, n->inputs[(size_t)hit.input].name, name, &why)) return Refused(why);
+        return RackCommit(std::move(g), "row attribute");
+    }
     if (edit == RackEdit::Level) {
         if (!dx5::RackSetValueText(g, hit.node, "#level", text, &why)) return Refused(why.empty() ? "a level goes here" : why);
         G() = std::move(g);
@@ -4926,7 +5039,7 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
         {"title", SHit::Title}, {"add", SHit::Add}, {"open", SHit::OpenBody}, {"edit", SHit::EditGroup},
         {"addcondition", SHit::ConditionAdd}, {"order", SHit::Order}, {"start", SHit::LayerStart},
         {"addrow", SHit::LayerAddRow}, {"level", SHit::Level}, {"addlane", SHit::AddLane}, {"code", SHit::Code},
-        {"override", SHit::Override}};
+        {"override", SHit::Override}, {"addattr", SHit::AttrAdd}};
     std::vector<SHit> kinds;
     int row = -1, input = -1, axis = -1;
     std::string inputName;
@@ -4941,6 +5054,10 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
     } else if (what == "row" && i + 2 < w.size()) {
         row = number(i + 1) - 1;
         kinds = {w[i + 2] == "layer" ? SHit::LayerRowLayer : w[i + 2] == "remove" ? SHit::LayerRemoveRow : SHit::LayerRowN};
+    } else if (what == "attr" && i + 2 < w.size()) {
+        // a Set Attributes row (D56): "attr 2 check|name|remove"
+        row = number(i + 1) - 1;
+        kinds = {w[i + 2] == "check" ? SHit::AttrCheck : w[i + 2] == "remove" ? SHit::AttrRemove : SHit::AttrName};
     } else if ((what == "removelane" || what == "lane" || what == "laneadd") && i + 1 < w.size()) {
         row = number(i + 1) - 1;
         kinds = {what == "lane" ? SHit::LaneTitle : what == "laneadd" ? SHit::Add : SHit::RemoveLane};

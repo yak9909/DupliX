@@ -162,7 +162,7 @@ std::vector<std::string> AttrRowChoices(const Graph& g, uint32_t node);
 bool AddAttrRow(Graph& g, uint32_t node, std::string* why);
 bool RemoveAttrRow(Graph& g, uint32_t node, const std::string& input);
 bool SetAttrRowOn(Graph& g, uint32_t node, const std::string& input, bool on, std::string* why);
-// The row writes `attr` instead, in its place: a constant of another type becomes the new default, a formula stays, a
+// The row writes `attr` instead, in its place: a constant becomes the new attribute's default, a formula stays, a
 // wire stays when it still fits. Refused (why) for an empty or unreadable name, one another row has, one that cannot
 // be written (index, id, count, pick, iteration, parent.*, world.* but world.position).
 bool SetAttrRowName(Graph& g, uint32_t node, const std::string& input, const std::string& attr, std::string* why);

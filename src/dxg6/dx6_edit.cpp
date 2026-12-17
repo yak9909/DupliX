@@ -1721,8 +1721,9 @@ bool SetAttrRowName(Graph& g, uint32_t node, const std::string& input, const std
     InputSlot& r = *trial.Find(node)->In(input);
     r.name = name;
     const bool sameType = was && now && was->type == now->type;
+    // a constant meant the old attribute: the new one's default (a formula and a wire stay)
+    if (now && !r.link.from && r.expr.empty() && !HasAdapter(r)) r.value = now->dflt;
     if (!sameType && now) {
-        if (!r.link.from && r.expr.empty()) r.value = now->dflt;  // a constant: the new attribute's default
         if (!IsXYZ(now->type))
             for (Link& p : r.part) p = {};
         if (r.link.from) {

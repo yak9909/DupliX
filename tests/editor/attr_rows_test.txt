@@ -1,0 +1,51 @@
+# D56 (the user, 12/18): Set Attributes' rows in the rack, [on] [attribute v] = [value] x, + to add (08 "Set
+# Attributes の行"). Each edit is one undo step.
+size 1100 900
+code-apply grid(count_x: 3, count_y: 1) |> @{ @x = @index * 10 };
+wait 200
+point 120 13
+click
+wait 200
+expect-rack grid set_attr
+
+# + adds the first attribute no row has: y, its default
+mark
+point rack set_attr addattr
+click
+wait 200
+expect-code-has @{ @x = @index * 10; @y = 0 }
+expect-saves 1
+
+# the attribute's menu: y becomes opacity (a constant: the new attribute's default)
+point rack set_attr attr 2 name
+click
+wait 200
+menu-click Opacity
+wait 200
+expect-code-has @opacity = 1
+
+# the value field: 0.5 typed
+point rack set_attr value @opacity
+click
+wait 200
+edit 0.5
+wait 200
+expect-code-has @opacity = 0.5
+
+# the check: x turned off (a comment line in the code)
+point rack set_attr attr 1 check
+click
+wait 200
+expect-code-has // @x = @index * 10
+
+# x: the opacity row removed, then undone
+point rack set_attr attr 2 remove
+click
+wait 200
+expect-code-lacks @opacity
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-code-has @opacity = 0.5
+end
