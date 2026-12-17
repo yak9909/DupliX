@@ -7,7 +7,7 @@
 - **利用者の決定（D51）:** 描く本体も、先頭に何も置かなければ Layers を出さない（助言者の原文 71〜74 行）。設計書 08 の「Layers」と decisions の D51。
 - **済んだこと:** 核（`dx6_rack.cpp` の `Chain` から本体の暗黙の Layers を外した。本体の一番上にもユニット・Layers を置ける、本体の Layers も消せる（Pick Layer も一緒に消える）、This Layer 1 行でも `layer` のノードとして残る）。エディター: 本体に Layers がないときは一番上に「Steps ＋」の行（Map の中と同じ）、試験の命令 `point rack top`。試験: `dxg6_test` 5452 件 ALL PASS（新しい試験 `rack_body_layers_added_and_kept`）、EDITOR ALL PASS 20 本（`layers_x_test.txt` は D51 の確かめに書き直し、`rack2_test.txt` は「＋」から Layers を置いてから行を足す）、`run_dx2_graph.ps1 -Bpc 8` PASS。
 - **トラブル（dev-log 6 節 12/17）:** `-All` の 1 回で `editor_test.txt` だけ FAIL（単独では通る。12/15 と同じ形）。12/15 に決めたとおり `run_editor.ps1` の `-All` が落ちた台本の FAIL の行を出し、log を `build/test/editor_failed/` に残すようにした。
-- **利用者に伝えること・試してもらうこと:** ラックの一番上の「Steps ＋」→ Change ▸ Layers で Layers を置く。行を全部消すか Remove で消える。ゴーストの濃さ（下の 12/17 午前）。
+- **利用者に伝えた（12/17）:** ラックの一番上の「Steps ＋」→ Change ▸ Layers で Layers を置く。行を全部消すか Remove で消える。置いても消しても絵は変わらない（`rack_body_layers_keep_the_picture`）。筆者の判断 2 つ（1 行でも残る、「Steps」の行。08・D51）の承諾は回答待ち。ゴーストの濃さ（下の 12/17 午前）も回答待ち。
 - **次の 1 手:** 利用者の回答待ち（Emitter・Path の詰め。下の 12/16）。
 - **12/17 のほかの決定:** マクロ 1 つだけの欄は Macro ノードを出さない（05 の筆者の判断、利用者が承諾、D45-25）。回転を軸ごとに書く書き方は作らない（今のまま、足す形で書く）。Rotate の質問は仕様どおりと答えた（Map の外は並び全体を回す）。
 
