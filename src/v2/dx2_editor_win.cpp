@@ -56,7 +56,8 @@ constexpr int kPort = 5, kPanelW = 230, kTabH = 26, kStatusH = 20;
 constexpr COLORREF kBg = RGB(30, 30, 32), kGridC = RGB(40, 40, 43), kNodeC = RGB(52, 52, 56), kNodeSel = RGB(70, 70, 78),
                    kTitleGen = RGB(48, 110, 90), kTitleSet = RGB(64, 92, 140), kTitleVal = RGB(90, 78, 120),
                    kTitleOut = RGB(120, 84, 50), kText = RGB(222, 222, 222), kDim = RGB(150, 150, 150),
-                   kLinkC = RGB(110, 190, 240), kPanelC = RGB(38, 38, 41), kWarn = RGB(240, 160, 80), kTabC = RGB(44, 44, 48);
+                   kLinkC = RGB(110, 190, 240), kPanelC = RGB(38, 38, 41), kWarn = RGB(240, 160, 80), kTabC = RGB(44, 44, 48),
+                   kOffC = RGB(95, 95, 100);  // a Set Attributes row turned off (D56)
 
 COLORREF TypeColor(dx5::Type t)
 {
@@ -70,7 +71,8 @@ COLORREF TypeColor(dx5::Type t)
     }
 }
 
-enum class Hit { None, Canvas, Title, GroupOpen, OutPort, InPort, Value, ExprText, OpRow, Macro, UnusedToggle, Back, Panel, FrameTitle, Reroute };
+enum class Hit { None, Canvas, Title, GroupOpen, OutPort, InPort, Value, ExprText, OpRow, Macro, UnusedToggle, Back, Panel, FrameTitle, Reroute,
+                 AttrLabel, AttrAdd };  // a Set Attributes row's check (axis 0) or attribute (axis 1); + Add Row (D56)
 struct HitInfo {
     Hit what = Hit::None;
     uint32_t node = 0;
@@ -315,8 +317,15 @@ const dx5::InputDef* InDef(const dx5::Node& n, const std::string& name)
 std::string ShownName(const dx5::Node& n, int k)
 {
     const dx5::InputDef* d = InDef(n, n.inputs[k].name);
+    if (n.type == "set_attr" && dx5::IsAttrRow(n.inputs[k].name)) {
+        // D56: "☑ Scale ▾" (a named attribute: its name)
+        const std::string label = d && !d->label.empty() ? d->label : dx5::AttrOfRow(n.inputs[k].name);
+        return std::string(n.inputs[k].off ? "\xE2\x98\x90 " : "\xE2\x98\x91 ") + label + " \xE2\x96\xBE";
+    }
     return d ? dx5::InputLabel(*d) : n.inputs[k].name;
 }
+// a Set Attributes row turned off: its label and value drawn dim (D56)
+bool RowOff(const dx5::Node& n, int k) { return n.type == "set_attr" && n.inputs[(size_t)k].off; }
 int NumOutputs(const dx5::Node& n) { return (int)dx5::OutputsOf(G(), n).size(); }
 bool IsMacroNode(const dx5::Node& n, MacroKind* kind = nullptr) { return dx5::MacroKindOfNode(n.type, kind); }
 // Formula and dropdown rows sit between the outputs and the inputs.
@@ -391,6 +400,7 @@ SocketRows RowsFor(const dx5::Node& n, const std::vector<dx5::OutputDef>& outs)
             if (VecRows(n, i)) rows.count += VecDims(n, i);
         }
     }
+    if (n.type == "set_attr") rows.count++;  // "+ Add Row" under the rows (D56)
     return rows;
 }
 
@@ -449,6 +459,19 @@ int RowTop(const dx5::Node& n, int row) { return ToScreen({n.x, n.y}).y + Z(kTit
 int RowMid(const dx5::Node& n, int row) { return ToScreen({n.x, n.y}).y + Z(kTitleH + row * kRowH + kRowH / 2); }
 POINT OutPort(const dx5::Node& n, int out) { return {ToScreen({n.x, n.y}).x + Z(kNodeW), RowMid(n, out)}; }
 POINT InPort(const dx5::Node& n, int in) { return {ToScreen({n.x, n.y}).x, RowMid(n, InputRow(n, in))}; }
+// D56: a Set Attributes row's label ("☑ Scale ▾"; its first Z(16) px are the check) and the "+ Add Row" row
+RECT AttrLabelRect(const dx5::Node& n, int k)
+{
+    const RECT r = NodeRect(n);
+    const int top = RowTop(n, InputRow(n, k));
+    return {r.left + Z(10), top, r.left + Z(kNodeW / 2 - 4), top + Z(kRowH)};
+}
+RECT AttrAddRect(const dx5::Node& n)
+{
+    const RECT r = NodeRect(n);
+    const int top = RowTop(n, RowsFor(n).count - 1);
+    return {r.left + Z(10), top, r.right - Z(10), top + Z(kRowH)};
+}
 // a vector input's component boxes: the whole width but a margin at the left for the adapter's brace (Rack design 7.2)
 constexpr int kVecBoxL = 22, kVecBoxR = 6;
 // the adapter: a block out at the node's left edge, its sockets in the middle of it
@@ -695,6 +718,18 @@ HitInfo HitTest(POINT p)
         if (Z(kRowH) < 12) return {Hit::Title, n.id, 0};
         if (TextRows(n) && In(TextRect(n), p)) {
             return {dx5::IsMathFamily(n.type) ? Hit::OpRow : Hit::ExprText, n.id, 0};
+        }
+        if (n.type == "set_attr") {
+            // D56: + Add Row; a row's check and attribute
+            if (In(AttrAddRect(n), p)) return {Hit::AttrAdd, n.id, 0};
+            for (int i = 0; i < (int)n.inputs.size(); i++) {
+                if (!dx5::IsAttrRow(n.inputs[(size_t)i].name) || !Shown(n, i)) continue;
+                const RECT lr = AttrLabelRect(n, i);
+                if (!In(lr, p)) continue;
+                HitInfo a{Hit::AttrLabel, n.id, i};
+                a.axis = p.x < lr.left + Z(16) ? 0 : 1;
+                return a;
+            }
         }
         for (int i = 0; i < (int)n.inputs.size(); i++) {
             if (!Shown(n, i) || IsGeometryInput(n, i)) continue;
@@ -2094,7 +2129,7 @@ void PaintNodes(HDC dc, const RECT& client)
         }
         uint32_t from;
         int output;
-        bool active = true;
+        bool active = true, off = false;
         if (leg.endReroute) {
             dx5::RerouteRoot(g, leg.endReroute, &from, &output);
         } else {
@@ -2105,11 +2140,12 @@ void PaintNodes(HDC dc, const RECT& client)
             const dx5::Link& link = leg.wire.axis < 0 ? in.link : in.part[leg.wire.axis];
             from = link.from, output = link.output;
             active = leg.wire.axis >= 0 || dx5::LinkActive(g, n, (int)(&in - n.inputs.data()));
+            off = n.type == "set_attr" && in.off;  // into a Set Attributes row turned off: dim (D56)
         }
         const dx5::Type type = OutType(g, from, output);
         const bool highlight = highlightInsert && !leg.endReroute && leg.wire.to == insertWire.to &&
                                leg.wire.input == insertWire.input && leg.wire.axis == insertWire.axis;
-        const COLORREF color = highlight ? RGB(245, 245, 245) : active ? TypeColor(type) : RGB(200, 60, 60);
+        const COLORREF color = highlight ? RGB(245, 245, 245) : off ? kOffC : active ? TypeColor(type) : RGB(200, 60, 60);
         Wire(dc, leg.points.front(), leg.points.back(), layout.minDx, color,
              type != dx5::Type::Geometry && dx5::IsField(g, from, output));
     }
@@ -2209,13 +2245,14 @@ void PaintNodes(HDC dc, const RECT& client)
                 PaintVecRows(dc, g, n, i, shown);
                 continue;
             }
-            Text(dc, mt == dx5::Type::Any ? shown : shown + "  " + dx5::TypeName(mt), lr, kDim, DT_LEFT);
+            const bool off = RowOff(n, i);  // D56: a Set Attributes row turned off
+            Text(dc, mt == dx5::Type::Any ? shown : shown + "  " + dx5::TypeName(mt), lr, off ? kOffC : kDim, DT_LEFT);
             if (!id || id->type != dx5::Type::Geometry) {
                 RECT vr = ValueRect(n, i);
                 if (!in.link.from) {
                     FillRect(dc, vr, RGB(40, 40, 44));
                     vr.left += Z(5), vr.right -= Z(5);
-                    if (!PaintFieldFormula(dc, g, n, i, -1, vr)) Text(dc, ConstText(n, in), vr, kText, DT_RIGHT);
+                    if (!PaintFieldFormula(dc, g, n, i, -1, vr)) Text(dc, ConstText(n, in), vr, off ? kOffC : kText, DT_RIGHT);
                 } else {
                     // a wired input has no value field; a formula shows its text, a macro its number, name and value
                     const LinkShow ls = LinkShown(g, in);
@@ -2233,6 +2270,7 @@ void PaintNodes(HDC dc, const RECT& client)
             }
             Port(dc, InPort(n, i), TypeColor(mt != dx5::Type::Any ? mt : id ? id->type : dx5::Type::Float), in.link.from != 0);
         }
+        if (n.type == "set_attr") Text(dc, "+ Add Row", AttrAddRect(n), kLinkC, DT_CENTER);  // D56
     }
     for (const dx5::Reroute& r : g.reroutes) {
         if (dx5::ViewOf(g, r.id) != ViewId()) continue;
@@ -3523,7 +3561,7 @@ void FinishRightDrag(Drag drag, POINT p)
 }
 
 enum MenuId { M_ADD = 1000, M_EXPOSE = 200, M_RESET, M_UNLINK, M_EXPAND, M_CONNECTEXPR, M_LINKMENU, M_DISCMACRO, M_EDITEXPR, M_SHOWNODES,
-              M_EXPOSE3, M_EXPANDFIELD, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDREAD = 900 };
+              M_EXPOSE3, M_EXPANDFIELD, M_REMOVEROW, M_LINK = 300, M_CHOICE = 500, M_UNWIRE = 600, M_ADDMACRO = 700, M_ADDREAD = 900 };
 // Add ▸ Geometry ▸ Read (09's table): an Attribute node reading each name (Named Attribute: "name", typed over later)
 constexpr std::pair<const char*, const char*> kReadItems[] = {
     {"Position", "position"}, {"Index", "index"}, {"ID", "id"}, {"Rotation", "rotation"}, {"Scale", "scale"},
@@ -3874,6 +3912,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         // the field's own formula or macro as nodes (D54)
         if (!whole.expr.empty() && !whole.link.from) add("Expand into Nodes", M_EXPANDFIELD);
         add("Reset", M_RESET);
+        if (n->type == "set_attr" && dx5::IsAttrRow(whole.name)) add("Remove Row", M_REMOVEROW);  // D56
         if (at) add("Show in Nodes", M_SHOWNODES);
     }
     const int id = PickMenu(client, items, false);
@@ -3921,6 +3960,8 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         if (dx5::ConnectExpression(G(), node, slot.name)) Save("connect expression");
     } else if (id == M_UNLINK) {
         if (dx5::Disconnect(G(), node, slot.name)) Save("unlink");
+    } else if (id == M_REMOVEROW) {
+        if (dx5::RemoveAttrRow(G(), node, whole.name)) Save("remove row");
     } else if (id == M_EXPANDFIELD) {
         std::string why;
         const dx5::Graph before = G();
@@ -4977,6 +5018,13 @@ bool NodePoint(const std::vector<std::string>& w, POINT* p)
         const int k = input(w[3]);
         if (axis >= 0 || !XyzAdapter(*n, k) || (!IsPopout(*n, k) && !HasPartPorts(*n, k))) return false;
         *p = AdapterTop(*n, k);
+    } else if ((what == "attrcheck" || what == "attrname") && w.size() > 3 && input(w[3]) >= 0 && n->type == "set_attr") {
+        // D56: a Set Attributes row's check (its first 16 px) or attribute
+        const RECT l = AttrLabelRect(*n, input(w[3]));
+        *p = {what == "attrcheck" ? l.left + Z(8) : l.left + Z(40), (l.top + l.bottom) / 2};
+    } else if (what == "addrow" && n->type == "set_attr") {
+        const RECT a = AttrAddRect(*n);
+        *p = {(a.left + a.right) / 2, (a.top + a.bottom) / 2};
     } else if (what == "in" && w.size() > 3 && input(w[3]) >= 0) *p = axis >= 0 ? PartPort(*n, input(w[3]), axis) : InPort(*n, input(w[3]));
     else if (what == "out" && w.size() > 3) *p = OutPort(*n, std::atoi(w[3].c_str()));
     else return false;
@@ -5906,6 +5954,18 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             g_win.unusedOpen = !g_win.unusedOpen;
             Redraw();
             return 0;
+        } else if (hi.what == Hit::AttrAdd || hi.what == Hit::AttrLabel) {
+            // D56: a Set Attributes row's check or attribute, or + Add Row: as the rack's (one undo step each)
+            g_win.selected = hi.node;
+            const dx5::Node* n = G().Find(hi.node);
+            if (!n) return 0;
+            RackHit rh;
+            rh.node = hi.node, rh.input = hi.index;
+            rh.editable = g_win.frames.empty() || !g_win.frames.back().readOnly;
+            rh.what = hi.what == Hit::AttrAdd ? SHit::AttrAdd : hi.axis == 0 ? SHit::AttrCheck : SHit::AttrName;
+            rh.r = hi.what == Hit::AttrAdd ? AttrAddRect(*n) : AttrLabelRect(*n, hi.index);
+            RackAttrClick({rh.r.left, rh.r.bottom + 1}, rh);
+            return 0;
         } else if (hi.what == Hit::OpRow) {
             // a math node's operator: the operators of its family (design v5 6.2)
             g_win.selected = hi.node;
@@ -6346,6 +6406,14 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
         const HitInfo hi = HitTest(p);
         if (hi.what == Hit::Canvas) AddMenu(p);
         else if (hi.what == Hit::Value) ValueMenu(p, hi.node, hi.index, hi.axis);
+        else if (hi.what == Hit::AttrLabel) {
+            // D56: a Set Attributes row's label: Remove Row
+            const dx5::Node* n = G().Find(hi.node);
+            if (n && PickMenu(p, {RackMenuItem("Remove Row", 1)}, false) == 1) {
+                if (dx5::RemoveAttrRow(G(), hi.node, n->inputs[(size_t)hi.index].name)) Save("remove row");
+            }
+            Redraw();
+        }
         else if (hi.what == Hit::Title || hi.what == Hit::GroupOpen || hi.what == Hit::OpRow || hi.what == Hit::ExprText) {
             NodeMenu(p, hi.node);
         }

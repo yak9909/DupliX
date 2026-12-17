@@ -48,4 +48,45 @@ key z
 release ctrl
 wait 300
 expect-code-has @opacity = 0.5
+
+# ---- the node view (09 "Set Attributes のノード"): the same rows, each with a socket ----
+code-apply k = m2; grid() |> @{ @x = @index * 10 };
+wait 200
+point 40 13
+click
+wait 200
+fit
+wait 300
+# + Add Row
+point set_attr addrow
+click
+wait 200
+expect-code-has @{ @x = @index * 10; @y = 0 }
+# the check turns y off
+point set_attr attrcheck @y
+click
+wait 200
+expect-code-has // @y = 0
+# the attribute's menu: x becomes z (its formula stays)
+point set_attr attrname @x
+click
+wait 200
+menu-click Z
+wait 200
+expect-code-has @z = @index * 10
+# a wire from the named value into y's socket
+point expr out 0
+down
+point set_attr in @y
+move 6 4 1
+up
+wait 300
+expect-link set_attr @y from expr
+# the label's right-click: Remove Row
+point set_attr attrname @z
+rclick
+wait 200
+menu-click Remove Row
+wait 200
+expect-code-lacks @z
 end
