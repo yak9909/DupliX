@@ -6,7 +6,7 @@
 
 - **利用者の決定（12/17 夕）:** Layers のユニットをなくし、レイヤーは 1 つずつ「Layer」ユニットで鎖の先頭に置く（複数は Merge のレーンに 1 つずつ）。ラックの Pick の行は、すぐ上の Merge のレーンごとに 1 行（**筆者の判断の印を付ける**、30-a）。前提にした助言者の 3 点: merge はつなげるだけ（原文 107〜112 行）、鎖を丸ごと 1 候補にするのは `points(1)`（127〜137 行、まとめ 191 行）、pick は受け取ったコピーの中身から選ぶ。核で確かめた: `merge(A |> points(1), B |> points(1)) |> points(1) |> pick(index_table("1"))` は格子 B だけを描く。
 - **回答待ち（HTML `.superpowers/design-merge/jogensha-decisions-2026-12-09.html` の 31・32、おまかせ 30-b）:** 31 鎖のレーンの `points(1)` を誰が書くか（おすすめ A 利用者が書く＋知らせとボタン）、32 Set Layer を残すか（おすすめ B なくす。pick で同じ絵を作れることは核で確かめた）、30-b Pick を自動で足さない。Layer ユニットの実装は、この回答の後（31・32 に関わらない部分から始めてよい）。設計書 08 はまだ Layers のまま。
-- **デバッグ窓（利用者の依頼）:** 理由は「merge と pick のシグネチャが分からない。隠れている状態を全部出すため」。exe 版だけの別窓（利用者）。設計書 `docs/superpowers/specs/2026-12-17-debug-window-design.md`（利用者の承認は未。利用者が「ここからは反応できない、できることを全部やって最後に報告」と言ったので進める）。
+- **デバッグ窓（利用者の依頼）:** 理由は「merge と pick のシグネチャが分からない。隠れている状態を全部出すため」。exe 版だけの別窓（利用者）。設計書 `docs/superpowers/specs/2026-12-17-debug-window-design.md`（利用者の承認は未。利用者が「ここからは反応できない、できることを全部やって最後に報告」と言ったので進めた）。計画 `docs/superpowers/plans/2026-12-17-debug-window.md` の 4 Task は済み（`152f586..4455134`、push 済み）: 核の `Inspect`（評価そのものに probe、map の行・iterate の回で指す）・`DescribeSummary`/`TreeRows`/`DescribeColumns`・`Signatures`（出どころ付き）、窓 `src/editor_app/debug_win.cpp`（F12、Inspect と Reference のタブ、Lock / Refresh、コピーの番号）、試験の口 `--debug-shot FILE --debug-node TYPE[:N] --debug-copy 1/0`。`build.ps1 -Target all` 誤りなし（AE のプラグインにも窓なし）、`dxg6_test` 5657 件 ALL PASS、EDITOR ALL PASS 20 本、撮影で見た（merge・pick・map のコピー 2）。全体レビュー（別の Opus）は走らせた（結果は下に追記）。
 
 ### 12/17 午後: Layers を「置かなければ暗黙」に（済み）
 
