@@ -210,7 +210,7 @@
 - **偶数行の色:** パラメータの行を 1 行おきにわずかに明るくする（ユニットの区切りでは数え直さない）。
 - **値のドラッグ:** 左右のドラッグで値を変える。ドラッグの間は AE にすぐ反映する。マクロにつながった欄はドラッグしない（マクロの値は変えない。07）。式の欄はクリックで式を開く。
 - **Macros からドラッグ:** 欄に落とすと、そのマクロをつなぐ。
-- **値の右クリック:** Reset（既定の値）、Connect Macro ▸（M1〜M32 / I1〜I32、名前つき）、Disconnect Macro（今の値を定数として残す）、Expose as Macro（07）、Edit Expression、Show in Nodes。**筆者の判断**
+- **値の右クリック:** Reset（既定の値）、Connect Macro ▸（M1〜M32 / I1〜I32、名前つき）、Disconnect Macro（今の値を定数として残す）、Expose as Macro（07）、Edit Expression、Expand into Nodes（欄の式があるとき。05、D54）、Show in Nodes。**筆者の判断**
 - **ユニットの右クリック:** Move Up / Move Down、Remove、ここまでをグループにする、Show in Nodes、Make Local Copy（利用者のグループ）。
 - **「＋」:** ユニットの一覧（組み込みと「自分のグループ」）を出す。
 

@@ -1,7 +1,10 @@
 // D54 (the user, 12/17): a field's formula expanded into nodes (05 "Expand into Nodes").
+#include <cstdio>
 #include <string>
+#include <vector>
 
 #include "dxg6/edit.h"
+#include "dxg6/lang.h"
 #include "helpers.h"
 #include "test.h"
 
@@ -78,6 +81,45 @@ TEST(expand_field_inside_map)
     const Node* from = g.Find(g.Find(fade)->In("opacity")->link.from);
     CHECK(from && from->type != "expr" && from->owner == g.Find(fade)->owner);
     CHECK(Same(Evaluate(g, TestCtx()), before));
+}
+
+// the code after expanding, applied again: the nodes stay nodes (they do not fold back into the field)
+TEST(expand_field_survives_the_code)
+{
+    Graph g = Read("grid(count_x: 3, count_y: 1) |> fade(opacity: @index * 10 + m2);");
+    const uint32_t fade = Id(g, "fade");
+    std::string why;
+    CHECK(ExpandFieldFormula(g, fade, "opacity", &why));
+    const std::string code = GraphToCode(g);
+    std::printf("   code after expanding:\n%s\n", code.c_str());
+    std::vector<Diag> errs, notes;
+    Graph again = g;
+    CHECK(ApplyCode(again, code, &errs, &notes));
+    const Node* f = again.Find(Id(again, "fade"));
+    CHECK(f && f->In("opacity")->expr.empty() && f->In("opacity")->link.from);
+}
+
+// the picture stays for random numbers and time too
+TEST(expand_field_random_and_time)
+{
+    EvalContext ctx = TestCtx();
+    ctx.time = 1.5;
+    for (const char* code : {"grid(count_x: 4, count_y: 1) |> fade(opacity: random() * 100);",
+                             "grid(count_x: 4, count_y: 1) |> fade(opacity: random(seed: 3) * 100);",
+                             "grid(count_x: 4, count_y: 1) |> fade(opacity: time * 20 + @index);",
+                             "grid(count_x: 4, count_y: 1) |> move(position: vec(random(seed: 5) * 50, @index, 0));"}) {
+        Graph g = Read(code);
+        const dxg::EvalResult before = Evaluate(g, ctx);
+        const uint32_t n = Id(g, "fade") ? Id(g, "fade") : Id(g, "move");
+        const std::string input = Id(g, "fade") ? "opacity" : "position";
+        std::string why;
+        const bool ok = ExpandFieldFormula(g, n, input, &why);
+        if (!ok) std::printf("   refused (%s): %s\n", why.c_str(), code);
+        CHECK(ok);
+        const bool same = Same(Evaluate(g, ctx), before);
+        if (!same) std::printf("   the picture changed: %s\n", code);
+        CHECK(same);
+    }
 }
 
 TEST(expand_field_refuses_without_formula)
