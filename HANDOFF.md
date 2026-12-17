@@ -1,12 +1,21 @@
-# 引き継ぎメモ（最新: 2026-12-17 深夜、自動の並べ方（D53）を作った。全体レビューの結果待ち）
+# 引き継ぎメモ（最新: 2026-12-18 未明、自動の並べ方（D53）・欄の式の展開（D54）・Map の中の Expose を作った）
 
 ## 再開の手順
 
-### 12/17 深夜: 自動の並べ方（ここから読む）
+### 12/18 未明: 欄の式の展開と Map の中の Expose（ここから読む）
+
+- **Expose（不具合、`ff886d1`）:** Map・Iterate・Merge を開いた中で Expose to Macro が押せなかった（メニューが「開いた画面が 1 つもない」ときだけ押せた）。入れ物の画面だけなら同じグラフなので押せるようにした（`InEffectGraph`）。台本 `expose_map_test.txt`（直す前に落ちることを確かめた）、核の試験 `expose_inside_map`。
+- **D54（利用者の決定、`6f5007e`・`62da203`）:** 欄の右クリック「Expand into Nodes」。マクロ 1 つ → Macro ノード、式 → 演算のノード（利用者が選んだ）、ノードにできない関数を含む式 → Expression ノード 1 つ。核 `ExpandFieldFormula`（`dx6_edit_expr.cpp`）、試験 `test_expand_field.cpp` 5 件（絵が変わらないこと、Map の中）、台本 `expand_field_test.txt`。筆者の判断: 展開したノードも自動の並べ方で置く。
+- 試験: `dxg6_test` 5783 件 ALL PASS、EDITOR ALL PASS 23 本、`build.ps1 -Target all` 誤りなし。
+- **次の 1 手:** 利用者の回答待ち（下の 12/17 夕の 31・32・30-b、デバッグ窓の設計書の承認、Emitter・Path、ゴーストの濃さ）。
+
+### 12/17 深夜: 自動の並べ方
+
+- **全体レビュー（別の Opus）の直しは済み（`8991fd1`）:** Important 3 と、重要に上げた Minor 2 を直した（レーンの一番下に足すと画面の下へ飛ぶ、コードで 2 つ挟むと Frame に入らない、`Adopt` が別の鎖と組む、押しのけたノードが別の動いたノードに重なる、新しいグループの大きさを古いグラフで測る）。後回しの Minor 4 件は台帳の末尾（グループの本体の中のコードの適用は並べない、動かしたユニットの古い Frame、計算の量、適用の前のグラフの写し）。
 
 - **利用者の決定（D53、設計書 09 の「自動の並べ方」、承認済み）:** ラック・コードで足したノードを並べる。間に挟むときは下流だけを同じ距離ずらす、ほかは「つながる先の左の空いた所」、重なったノードだけを一番短い距離で動かす、消した隙間は詰めない。
 - **済んだこと（計画 `docs/superpowers/plans/2026-12-17-arrange.md` の 2 Task、`2085765`・`0a24592`、push 済み）:** 核 `src/dxg6/dx6_arrange.cpp`（`ArrangeAdded`・`NewNodes`、宣言は `viewparts.h`）、`Adopt` の 2 回目の対応付け（鎖の間に足しても下のノードの id・位置・Frame が残る。Ruling）、エディターは `RackCommit` と `ApplyCodeNow` の後に呼ぶ（取り消し 1 回）、台本の命令 `expect-no-overlap`・`expect-pos`・`code-apply`、台本 `arrange_test.txt`。`dxg6_test` 5739 件 ALL PASS、EDITOR ALL PASS 21 本、`build.ps1 -Target all` 誤りなし、撮影で見た（Grid と Scale の間に Rotate、下流がそろってずれる）。台帳 `.superpowers/sdd/2026-12-17-arrange/progress.md`（Ruling 5 件）。
-- **次の 1 手:** 全体レビュー（別の Opus）を走らせた。結果を見て Critical・Important を直す（台帳に書く）。
+- （全体レビューは済み。上の行）
 
 ### 12/17 夕: Layer ユニットとデバッグ窓
 
