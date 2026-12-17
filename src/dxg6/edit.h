@@ -154,6 +154,18 @@ bool ExpandExpression(Graph& g, uint32_t exprNode);
 // (`groupBody`) the group's parameters it reads come wired from their Group Input nodes, and the Expression is refused
 // (a body holds none). False (why) without a formula there; the graph is then untouched.
 bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::string* why, bool groupBody = false);
+
+// ---- Set Attributes' rows (D56: the node's inputs "@<attribute>", one per attribute, each on or off) ----
+// The built-in attributes a row can write, for the ▼: x, y, z, then 01's (position ... t_i), world.position, conv.
+std::vector<std::string> AttrRowChoices(const Graph& g, uint32_t node);
+// A row at the end: the first choice no row has, its default value. Refused when every choice has a row.
+bool AddAttrRow(Graph& g, uint32_t node, std::string* why);
+bool RemoveAttrRow(Graph& g, uint32_t node, const std::string& input);
+bool SetAttrRowOn(Graph& g, uint32_t node, const std::string& input, bool on, std::string* why);
+// The row writes `attr` instead, in its place: a constant of another type becomes the new default, a formula stays, a
+// wire stays when it still fits. Refused (why) for an empty or unreadable name, one another row has, one that cannot
+// be written (index, id, count, pick, iteration, parent.*, world.* but world.position).
+bool SetAttrRowName(Graph& g, uint32_t node, const std::string& input, const std::string& attr, std::string* why);
 // "Collapse to Expression": the nodes (math, Combine / Separate XYZ, Attribute, Random, Time, Macro, Expression) become
 // one Expression node in the drawn body, one output per output used outside them (`position = …`, or
 // `e = (position: …, scale: …)`, named after the inputs they feed). A source outside them is read by its name, else by

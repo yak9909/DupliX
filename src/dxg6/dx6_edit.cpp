@@ -1,6 +1,7 @@
 // DupliX 2 (plan F1): the editor's operations on the new core (from src/dxg5/dx5_edit.cpp, without keys, salts and
 // Set Block bodies: nodes are ids in containers, inputs may hold formulas).
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdlib>
 #include <functional>
@@ -1636,6 +1637,103 @@ bool RunScript(Graph& g, const std::string& script, std::vector<MacroWrite>* wri
         if (error) *error = "code without end";
         return false;
     }
+    return true;
+}
+
+// ---- Set Attributes' rows (D56) ----
+
+namespace {
+
+Node* SetAttrNode(Graph& g, uint32_t node) { Node* n = g.Find(node); return n && n->type == "set_attr" ? n : nullptr; }
+
+// a name a row can write (03): not the numbers, pick, the parent's or world values but world.position
+bool WritableAttr(const std::string& a)
+{
+    if (a.empty() || !(std::isalpha((unsigned char)a[0]) || a[0] == '_')) return false;
+    for (char c : a)
+        if (!(std::isalnum((unsigned char)c) || c == '_' || c == '.')) return false;
+    if (a == "index" || a == "id" || a == "count" || a == "pick" || a == "iteration" || a == "L") return false;
+    if (a.rfind("index.", 0) == 0 || a.rfind("count.", 0) == 0 || a.rfind("parent.", 0) == 0) return false;
+    if (a.rfind("world.", 0) == 0 && a != "world.position") return false;
+    return true;
+}
+
+}  // namespace
+
+std::vector<std::string> AttrRowChoices(const Graph&, uint32_t)
+{
+    std::vector<std::string> out = {"x", "y", "z"};
+    for (const BuiltinAttr& b : BuiltinAttrs()) out.push_back(b.name);
+    out.push_back("world.position");
+    out.push_back("conv");
+    return out;
+}
+
+bool AddAttrRow(Graph& g, uint32_t node, std::string* why)
+{
+    Node* n = SetAttrNode(g, node);
+    if (!n) return Refuse(why, "not a Set Attributes");
+    for (const std::string& a : AttrRowChoices(g, node)) {
+        if (n->In("@" + a)) continue;
+        InputSlot row;
+        row.name = "@" + a;
+        if (const InputDef* d = InputDefOf(g, *n, row.name)) row.value = d->dflt;
+        n->inputs.push_back(std::move(row));
+        return true;
+    }
+    return Refuse(why, "every attribute has a row");
+}
+
+bool RemoveAttrRow(Graph& g, uint32_t node, const std::string& input)
+{
+    Node* n = SetAttrNode(g, node);
+    if (!n || !IsAttrRow(input)) return false;
+    for (auto it = n->inputs.begin(); it != n->inputs.end(); ++it)
+        if (it->name == input) {
+            n->inputs.erase(it);
+            TidyViewParts(g);
+            return true;
+        }
+    return false;
+}
+
+bool SetAttrRowOn(Graph& g, uint32_t node, const std::string& input, bool on, std::string* why)
+{
+    Node* n = SetAttrNode(g, node);
+    InputSlot* s = n && IsAttrRow(input) ? n->In(input) : nullptr;
+    if (!s) return Refuse(why, "no such row");
+    s->off = !on;
+    return true;
+}
+
+bool SetAttrRowName(Graph& g, uint32_t node, const std::string& input, const std::string& attr, std::string* why)
+{
+    Node* n = SetAttrNode(g, node);
+    InputSlot* s = n && IsAttrRow(input) ? n->In(input) : nullptr;
+    if (!s) return Refuse(why, "no such row");
+    if (!WritableAttr(attr)) return Refuse(why, ("@" + attr + " cannot be written").c_str());
+    const std::string name = "@" + attr;
+    if (name == input) return true;
+    if (n->In(name)) return Refuse(why, ("another row writes @" + attr).c_str());
+    const InputDef* was = InputDefOf(g, *n, input);
+    const InputDef* now = InputDefOf(g, *n, name);
+    Graph trial = g;
+    InputSlot& r = *trial.Find(node)->In(input);
+    r.name = name;
+    const bool sameType = was && now && was->type == now->type;
+    if (!sameType && now) {
+        if (!r.link.from && r.expr.empty()) r.value = now->dflt;  // a constant: the new attribute's default
+        if (!IsXYZ(now->type))
+            for (Link& p : r.part) p = {};
+        if (r.link.from) {
+            const Link keep = r.link;
+            r.link = {};
+            if (CanConnect(trial, keep.from, keep.output, node, name)) r.link = keep;  // still fits
+            else r.value = now->dflt;
+        }
+    }
+    TidyViewParts(trial);
+    g = std::move(trial);
     return true;
 }
 

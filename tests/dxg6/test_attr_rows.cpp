@@ -1,5 +1,6 @@
 // D56 (the user, 12/18): Set Attributes' rows are the node's inputs `@<attribute>`, each on or off (plan
 // docs/superpowers/plans/2026-12-18-attr-rows.md).
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <string>
@@ -98,8 +99,9 @@ TEST(attr_rows_save_load)
 
 TEST(attr_rows_duplicate)
 {
+    // one row per attribute, an off one too (a row is named by its attribute)
     CHECK(!ReadError("grid() |> @{ @x = 1; @x = 2 };").empty());
-    CHECK(ReadError("grid()\n  |> @{\n    @x = 1;\n    // @x = 2\n  };\n").empty());
+    CHECK(!ReadError("grid()\n  |> @{\n    @x = 1;\n    // @x = 2\n  };\n").empty());
 }
 
 TEST(attr_rows_empty_and_all_off)
@@ -111,4 +113,72 @@ TEST(attr_rows_empty_and_all_off)
         if (back != code) std::printf("   got:\n%s\n", back.c_str());
         CHECK(back == code);
     }
+}
+
+// ---- Task 2: editing the rows ----
+
+TEST(attr_row_choices)
+{
+    const Graph g = Read("grid() |> @{ @x = 1 };");
+    const auto c = AttrRowChoices(g, Id(g, "set_attr"));
+    CHECK(c.size() >= 3 && c[0] == "x" && c[1] == "y" && c[2] == "z");
+    for (const std::string& a : c)
+        CHECK(a != "index" && a != "id" && a != "count" && a != "pick" && a != "iteration" && a.rfind("parent.", 0) != 0);
+    CHECK(std::find(c.begin(), c.end(), "scale") != c.end() && std::find(c.begin(), c.end(), "world.position") != c.end());
+}
+
+TEST(attr_row_add)
+{
+    Graph g = Read("grid() |> @{ @x = 1 };");
+    const uint32_t s = Id(g, "set_attr");
+    std::string why;
+    CHECK(AddAttrRow(g, s, &why));
+    // the first built-in no row on uses: y, its default 0
+    CHECK((Rows(*g.Find(s)) == std::vector<std::string>{"@x", "@y"}));
+    CHECK(Code(g).find("@{ @x = 1; @y = 0 }") != std::string::npos);
+    // an empty block takes rows too
+    Graph h = Read("grid() |> @{  };");
+    CHECK(AddAttrRow(h, Id(h, "set_attr"), &why) && h.Find(Id(h, "set_attr"))->In("@x"));
+}
+
+TEST(attr_row_remove)
+{
+    Graph g = Read("grid() |> @{ @x = 1; @y = 2 };");
+    const uint32_t s = Id(g, "set_attr");
+    CHECK(RemoveAttrRow(g, s, "@x"));
+    CHECK((Rows(*g.Find(s)) == std::vector<std::string>{"@y"}));
+    CHECK(!RemoveAttrRow(g, s, "@nothing"));
+    CHECK(!RemoveAttrRow(g, s, "selection"));
+}
+
+TEST(attr_row_toggle)
+{
+    Graph g = Read("grid()\n  |> @{\n    @x = 1;\n    // @y = 2\n  };\n");
+    const uint32_t s = Id(g, "set_attr");
+    std::string why;
+    CHECK(SetAttrRowOn(g, s, "@x", false, &why) && g.Find(s)->In("@x")->off);
+    CHECK(SetAttrRowOn(g, s, "@y", true, &why) && !g.Find(s)->In("@y")->off);
+    CHECK(Code(g).find("// @x = 1") != std::string::npos);
+    CHECK(!SetAttrRowOn(g, s, "@nothing", true, &why) && !why.empty());
+}
+
+TEST(attr_row_rename)
+{
+    Graph g = Read("grid() |> @{ @opacity = 0.5; @y = @index * 3 };");
+    const uint32_t s = Id(g, "set_attr");
+    std::string why;
+    // a constant of another type: the new attribute's default
+    CHECK(SetAttrRowName(g, s, "@opacity", "position", &why));
+    const InputSlot* p = g.Find(s)->In("@position");
+    CHECK(p && !g.Find(s)->In("@opacity") && p->value.type == Type::Vector && p->value.v.x == 0);
+    // a formula stays
+    CHECK(SetAttrRowName(g, s, "@y", "x", &why) && g.Find(s)->In("@x")->expr == "@index * 3");
+    // the order stays
+    CHECK((Rows(*g.Find(s)) == std::vector<std::string>{"@position", "@x"}));
+    // refused: another row has it, it cannot be written, an empty name
+    CHECK(!SetAttrRowName(g, s, "@x", "position", &why));
+    CHECK(!SetAttrRowName(g, s, "@x", "index", &why));
+    CHECK(!SetAttrRowName(g, s, "@x", "", &why));
+    // a named attribute
+    CHECK(SetAttrRowName(g, s, "@x", "wave", &why) && g.Find(s)->In("@wave"));
 }

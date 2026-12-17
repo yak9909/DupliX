@@ -568,10 +568,14 @@ private:
                 if (const InputDef* d = InputDefOf(*s.g, *s.g->Find(id), row.name)) row.value = d->dflt;
                 s.g->Find(id)->inputs.push_back(std::move(row));
             }
+            // 03: one row per attribute, an off one too (a row is named by its attribute: D56)
+            if (!lines.insert(a).second) {
+                ok = Fail(value.pos, "同じ属性を 2 行で書いている: @" + a);
+                continue;
+            }
             if (!Arg(s, id, "@" + a, value, inMap, false)) ok = false;
             if (off) continue;  // an off row is kept as written; it writes nothing
-            // 03: one line per attribute (the rows on); the numbers and pick are not written
-            if (!lines.insert(a).second) ok = Fail(value.pos, "同じ属性を 2 行で書いている: @" + a);
+            // the numbers and pick are not written
             if (IsNumberAttr(a) || a.rfind("parent.", 0) == 0 || (a.rfind("world.", 0) == 0 && a != "world.position"))
                 ok = Fail(value.pos, "@" + a + " には書けない");
             std::vector<const Expr*> reads;
