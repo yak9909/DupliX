@@ -1626,6 +1626,12 @@ void PaintRack(HDC dc)
         paint.y += 30;
     }
     paint.valueX = x0 + 16 + kRackIndent * RackNesting(g, units);
+    if (units.empty() || units[0].kind != RackKind::Layers) {
+        // nothing at the head: the current layer, implicitly (D51); "+" puts Layers or a unit at the top
+        Text(dc, "Steps", {x0 + 4, paint.y, paint.right - 34, paint.y + kSInH}, kDim, DT_LEFT);
+        paint.Hit(paint.Button("+", paint.right - 26, 24), SHit::Add, 0, {0, 0, -1}, true).row = 0;
+        paint.y += kSInH;
+    }
     paint.Units(g, units, 0, 0, x0, true);
     paint.Hit({x0, paint.y, paint.right, paint.y + kSInH}, SHit::DropGap, 0, {0, 0, (int)units.size()}, true).row = 1;
     paint.Hit(paint.Button("+ Add", x0, 90), SHit::AddEnd, 0, {0, 0, (int)units.size()}, true);
@@ -3875,7 +3881,7 @@ MenuItem RackMenuItem(std::string label, int id, bool enabled = true)
 
 void RackCommit(dx5::Graph&& g, const char* label)
 {
-    // nothing changed (the X of the only This Layer row): no undo step (G2b minor)
+    // nothing changed (an edit that writes the same rows): no undo step (G2b minor)
     if (dx5::Serialize(g) == dx5::Serialize(G())) return Redraw();
     G() = std::move(g);
     g_win.status.clear();
@@ -4812,6 +4818,7 @@ void TestShowRack()
 //   point rack REF condition K kind|mode|invert|remove|axis | condition K value C
 //   point rack layers [REF LANE] WHAT ... (a chain's Layers: the drawn body's, or the chain in REF's lane LANE)
 //   point rack addend [REF LANE] (the "+ Add" under the drawn body, or under that chain)
+//   point rack top (the "+" at the top of the drawn body when it has no Layers, D51)
 // K, C and LANE count from 1.
 const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string& line)
 {
@@ -4821,6 +4828,11 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
     bool layers = false, addEnd = false;
     RackAt chain;  // Layers / addend: the chain
     uint32_t node = 0;
+    if (w[i] == "top") {
+        for (const RackHit& h : g_win.rackHits)
+            if (h.what == SHit::Add && !h.node && !h.at.owner && h.at.unit == -1) return &h;
+        return nullptr;
+    }
     auto chainAt = [&]() {
         // an optional "REF LANE" naming a chain inside a container
         if (i + 1 < w.size() && !w[i + 1].empty() && std::isdigit((unsigned char)w[i + 1][0]) && w[i] != "row") {

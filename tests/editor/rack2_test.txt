@@ -5,7 +5,7 @@ wait 300
 point 120 13
 click
 wait 200
-expect-rack layers grid merge(ident | circle) rotate
+expect-rack grid merge(ident | circle) rotate
 expect-summary rotate All
 
 # Selection: unfolded, an Index and an Every condition, Invert, Mode, a value, X
@@ -49,7 +49,16 @@ click
 wait 200
 expect-summary rotate All
 
-# Layers: a second row adds a Pick Layer below the first placement; one Ctrl+Z takes both back (Review Focus 5)
+# Layers: put at the body's top from "+" (D51: none until then), a second row adds a Pick Layer below the first
+# placement; one Ctrl+Z takes both back (Review Focus 5)
+point rack top
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Layers
+wait 200
+expect-rack layers grid merge(ident | circle) rotate
 point rack layers addrow
 click
 wait 150

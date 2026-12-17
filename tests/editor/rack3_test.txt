@@ -9,7 +9,7 @@ wait 300
 point 120 13
 click
 wait 200
-expect-rack layers g merge(ident | h)
+expect-rack g merge(ident | h)
 # h's Seed changes nothing drawn (nothing reads its copies' ids); g's does (a random inside)
 expect-rack-note h This Seed has no effect
 expect-rack-note g -

@@ -52,7 +52,8 @@ TEST(layers_read_rows)
     LayersSpec s;
     CHECK(ReadLayers(Read("merge(layer[0], layer_range(2, count: 3), layer) |> grid();"), 0, 0, &s));
     CHECK(SameRows(s, Rows({Row(1), Row(3, 3), Row(-1)})));
-    CHECK(ReadLayers(Read("grid();"), 0, 0, &s) && SameRows(s, Rows({Row(-1)})));
+    CHECK(!ReadLayers(Read("grid();"), 0, 0, &s));  // nothing at the head: no Layers (D51)
+    CHECK(ReadLayers(Read("layer |> grid();"), 0, 0, &s) && SameRows(s, Rows({Row(-1)})));
     CHECK(ReadLayers(Read("layer[4] |> grid();"), 0, 0, &s) && SameRows(s, Rows({Row(5)})));
     // a group as a row (the reader puts the call before the merge)
     CHECK(ReadLayers(Read("ring = () => circle(count: 3);\nmerge(layer[0], ring()) |> grid();"), 0, 0, &s));
@@ -67,6 +68,8 @@ TEST(layers_write_round_trip)
     LayersSpec s;
     CHECK(ReadLayers(g, 0, 0, &s) && SameRows(s, Rows({Row(1), Row(2)})));
     CHECK(WriteLayers(g, 0, 0, Rows({Row(-1)})));
+    CHECK(GraphToCode(g) == Code("layer |> grid();"));  // a This Layer row stays (D51)
+    CHECK(WriteLayers(g, 0, 0, LayersSpec{}));
     CHECK(GraphToCode(g) == Code("grid();"));
     CHECK(WriteLayers(g, 0, 0, Rows({Row(3)})));
     CHECK(GraphToCode(g) == Code("layer[2] |> grid();"));
@@ -277,6 +280,8 @@ TEST(set_layers_second_row_adds_pick)
 {
     Graph g = Read("grid() |> rotate();");
     std::string why;
+    CHECK(!RackSetLayers(g, 0, 0, Rows({Row(1), Row(2)}), {-1, -1}, &why));  // no Layers yet (D51)
+    g = Read("layer |> grid() |> rotate();");
     CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2)}), {-1, -1}, &why));
     CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();"));
     CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)}), {0, 1, -1}, &why));
@@ -289,7 +294,7 @@ TEST(set_layers_back_to_this_layer_drops_picks)
                    " |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();");
     std::string why;
     CHECK(RackSetLayers(g, 0, 0, Rows({Row(-1)}), {-1}, &why));
-    CHECK(GraphToCode(g) == Code("grid() |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();"));
+    CHECK(GraphToCode(g) == Code("layer |> grid() |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();"));
 }
 
 TEST(set_layers_random_adds_mean_and_keeps_keys)

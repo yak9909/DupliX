@@ -13,13 +13,22 @@ if ($All) {
         "old_format_test.txt" = "old_format_graph.txt"; "container_test.txt" = "container_graph.txt"; "rack_test.txt" = "rack_graph.txt"; "rack2_test.txt" = "rack2_graph.txt"; "rack3_test.txt" = "rack3_graph.txt"; "map_apply_test.txt" = "map_apply_graph.txt"; "read_menu_test.txt" = ""; "rotation_rows_test.txt" = ""; "flatten_test.txt" = "flatten_graph.txt"; "wheel_test.txt" = "rack2_graph.txt"; "layers_x_test.txt" = ""; "time_test.txt" = "time_graph.txt"
     }
     $failed = @()
+    # a failing script's lines and its whole log are kept (12/15 and 12/17: one run of -All failed one script that
+    # passed alone, and which line failed was lost; dev-log 6)
+    $keep = Join-Path $PSScriptRoot "..\..\build\test\editor_failed"
     foreach ($s in $runs.Keys) {
         $a = @{ Script = (Join-Path $PSScriptRoot $s); TimeoutSec = 300 }
         if ($runs[$s]) { $a.Graph = Join-Path $PSScriptRoot $runs[$s] }
-        $null = & $PSCommandPath @a 6>$null
+        $said = & $PSCommandPath @a *>&1 | ForEach-Object { "$_" }
         $ok = $LASTEXITCODE -eq 0
         Write-Host "$s : $(if ($ok) { 'PASS' } else { 'FAIL' })"
-        if (-not $ok) { $failed += $s }
+        if (-not $ok) {
+            $failed += $s
+            $said | Where-Object { $_ -match "FAIL|killed|dialog:" } | ForEach-Object { Write-Host "    $_" }
+            New-Item -ItemType Directory -Force $keep | Out-Null
+            $log = Join-Path $PSScriptRoot "..\..\build\test\editor\editor.log"
+            if (Test-Path $log) { Copy-Item $log (Join-Path $keep ("{0}_{1:yyyyMMdd_HHmmss}.log" -f $s, (Get-Date))) }
+        }
     }
     Write-Host $(if ($failed) { "EDITOR ALL FAIL: $($failed -join ', ')" } else { "EDITOR ALL PASS" })
     exit $(if ($failed) { 1 } else { 0 })

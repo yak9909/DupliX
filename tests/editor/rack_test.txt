@@ -7,7 +7,7 @@ click
 wait 200
 
 # ---- Task 1: one rack, nested chains, the value fields ----
-expect-rack layers grid map(rotate points) merge(ident | circle) scale
+expect-rack grid map(rotate points) merge(ident | circle) scale
 expect-value-boxes-aligned
 expect-row-shade 1 off
 expect-row-shade 2 on
@@ -67,12 +67,12 @@ rack-select circle
 key x
 wait 150
 expect-saves 0
-expect-rack layers grid map(rotate points) merge(ident | circle) scale
+expect-rack grid map(rotate points) merge(ident | circle) scale
 # a unit inside the Map goes with X; then the Map's last one cannot
 rack-select rotate
 key x
 wait 150
-expect-rack layers grid map(points) merge(ident | circle) scale
+expect-rack grid map(points) merge(ident | circle) scale
 mark
 rack-select points
 key x
@@ -83,11 +83,11 @@ hold ctrl
 key z
 release ctrl
 wait 300
-expect-rack layers grid map(rotate points) merge(ident | circle) scale
+expect-rack grid map(rotate points) merge(ident | circle) scale
 # review G2b I1: the selection follows its unit (Points), so X now takes Points, not Rotate; undone
 key x
 wait 150
-expect-rack layers grid map(rotate) merge(ident | circle) scale
+expect-rack grid map(rotate) merge(ident | circle) scale
 hold ctrl
 key z
 release ctrl
@@ -98,7 +98,7 @@ down
 key x
 up
 wait 150
-expect-rack layers grid map(rotate points) merge(ident | circle) scale
+expect-rack grid map(rotate points) merge(ident | circle) scale
 # review G2b I3: "+" on a lane's title adds at the lane's top (here a Layers, which only goes there)
 point rack 5 laneadd 2
 click
@@ -107,7 +107,7 @@ menu-hover Change
 wait 450
 menu-click Layers
 wait 200
-expect-rack layers grid map(rotate points) merge(ident | layers circle) scale
+expect-rack grid map(rotate points) merge(ident | layers circle) scale
 hold ctrl
 key z
 release ctrl
@@ -121,26 +121,27 @@ menu-hover Change
 wait 450
 menu-click Move
 wait 200
-expect-rack layers grid map(rotate points) merge(ident | circle move) scale
+expect-rack grid map(rotate points) merge(ident | circle move) scale
 
-# drags: out of the lane to the body's end; above the Layers (no line, Review Focus 2); a lane's only unit out
+# drags: out of the lane to the body's end; where it is already (no line, Review Focus 2; the body has no Layers to
+# drop above since D51, rack_move_refuses in the core tests keeps that); a lane's only unit out
 rack-scroll 250
 rack-drag move to end body
 wait 150
-expect-rack layers grid map(rotate points) merge(ident | circle) scale move
+expect-rack grid map(rotate points) merge(ident | circle) scale move
 mark
 rack-drag circle to end body
 wait 150
 rack-scroll 0
-rack-drag grid to layers
+rack-drag grid to grid
 wait 150
 expect-saves 0
-expect-rack layers grid map(rotate points) merge(ident | circle) scale move
+expect-rack grid map(rotate points) merge(ident | circle) scale move
 # into the Map's chain, before Points
 rack-scroll 250
 rack-drag move to points
 wait 150
-expect-rack layers grid map(rotate move points) merge(ident | circle) scale
+expect-rack grid map(rotate move points) merge(ident | circle) scale
 
 # the header's right click: Move Down, Move Up
 point rack move title
@@ -148,13 +149,13 @@ rclick
 wait 200
 menu-click Move Down
 wait 200
-expect-rack layers grid map(rotate points move) merge(ident | circle) scale
+expect-rack grid map(rotate points move) merge(ident | circle) scale
 point rack move title
 rclick
 wait 200
 menu-click Move Up
 wait 200
-expect-rack layers grid map(rotate move points) merge(ident | circle) scale
+expect-rack grid map(rotate move points) merge(ident | circle) scale
 
 # Group up to here, undone
 rack-scroll 0
@@ -187,18 +188,18 @@ rack-scroll 300
 point rack merge addlane
 click
 wait 200
-expect-rack layers grid map(rotate move points) merge(ident | circle | ident) scale
+expect-rack grid map(rotate move points) merge(ident | circle | ident) scale
 point rack merge lane 2
 rclick
 wait 200
 menu-click Duplicate Lane
 wait 200
-expect-rack layers grid map(rotate move points) merge(ident | circle | circle | ident) scale
+expect-rack grid map(rotate move points) merge(ident | circle | circle | ident) scale
 rack-scroll 300
 point rack merge removelane 4
 click
 wait 200
-expect-rack layers grid map(rotate move points) merge(ident | circle | circle) scale
+expect-rack grid map(rotate move points) merge(ident | circle | circle) scale
 
 # a built-in group opened with ▸ shows its body, read only; the value column stays one column
 rack-scroll 0

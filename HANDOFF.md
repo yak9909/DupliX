@@ -1,15 +1,15 @@
-# 引き継ぎメモ（最新: 2026-12-17、ドラッグのゴーストを足した。後回しの機能（Emitter・Path など）は利用者と詰めている途中）
+# 引き継ぎメモ（最新: 2026-12-17、Layers を「置かなければ暗黙」にした（D51）。後回しの機能（Emitter・Path など）は利用者と詰めている途中）
 
 ## 再開の手順
 
-### 12/17 午後: Layers を「置かなければ暗黙」に（途中。ここから読む）
+### 12/17 午後: Layers を「置かなければ暗黙」に（済み。ここから読む）
 
-- **利用者の決定（D51）:** 描く本体も、先頭に何も置かなければ Layers を出さない（助言者の原文 71〜74 行）。設計書 08 の「Layers」と decisions の D51 は書き直し済み。
-- **核は直した（WIP commit。`dxg6_test` はまだ失敗する）:** `dx6_rack.cpp` の `Chain` から本体の暗黙の Layers（node 0）を外した。`dx6_rack_edit.cpp`: 本体の一番上にもユニットを置ける、「layers」は本体の一番上にも足せる、本体の Layers も消せる（`RackSetLayers` に空の行で、Pick Layer も一緒に消す）。`dx6_rack_layers.cpp` の `WriteLayers`: 本体の This Layer 1 行も `layer` のノードとして残す（行が空のときだけ消える）。`rack2.h` のコメントも直した。
-- **次の 1 手:** 試験を直す。失敗は 29 件（`dxg6_test` の `rack_*`・`layers_*`・`set_layers_*`）。原因はどれも「本体の units[0] がいつも Layers」の前提で、本体の添字を 1 つ詰める。`test_rack.cpp` は `rack_this_layer_implicit`〜`rack_map_each_copy_counts_the_head` まで直した（未ビルド）。残りは `test_rack_edit.cpp`（add・remove・move・group_up_to・set_layer_keeps_its_merge。`rack_add_refuses` の「本体の一番上に置けない」と `rack_remove_units` の「本体の Layers は消せない」は決まりが変わったので、逆の確かめに書き直す）と `test_rack_layers.cpp`（`layers_read_rows`・`layers_write_round_trip`・`set_layers_*`。This Layer 1 行は `layer` のノードになる）。
-- **その後:** エディター（`src/v2/dx2_editor_win.cpp`）で本体に Layers がないときの描画・選択（1574 行付近の `units[0].kind != RackKind::Layers`、`LayersUnit` の node 0）を確かめ、エディターの台本の `expect-rack layers …` を直す（`run_editor.ps1 -All`）。`build.ps1 -Target all`。AE の試験（`run_dx2_graph.ps1 -Bpc 8`）。
+- **利用者の決定（D51）:** 描く本体も、先頭に何も置かなければ Layers を出さない（助言者の原文 71〜74 行）。設計書 08 の「Layers」と decisions の D51。
+- **済んだこと:** 核（`dx6_rack.cpp` の `Chain` から本体の暗黙の Layers を外した。本体の一番上にもユニット・Layers を置ける、本体の Layers も消せる（Pick Layer も一緒に消える）、This Layer 1 行でも `layer` のノードとして残る）。エディター: 本体に Layers がないときは一番上に「Steps ＋」の行（Map の中と同じ）、試験の命令 `point rack top`。試験: `dxg6_test` 5452 件 ALL PASS（新しい試験 `rack_body_layers_added_and_kept`）、EDITOR ALL PASS 20 本（`layers_x_test.txt` は D51 の確かめに書き直し、`rack2_test.txt` は「＋」から Layers を置いてから行を足す）、`run_dx2_graph.ps1 -Bpc 8` PASS。
+- **トラブル（dev-log 6 節 12/17）:** `-All` の 1 回で `editor_test.txt` だけ FAIL（単独では通る。12/15 と同じ形）。12/15 に決めたとおり `run_editor.ps1` の `-All` が落ちた台本の FAIL の行を出し、log を `build/test/editor_failed/` に残すようにした。
+- **利用者に伝えること・試してもらうこと:** ラックの一番上の「Steps ＋」→ Change ▸ Layers で Layers を置く。行を全部消すか Remove で消える。ゴーストの濃さ（下の 12/17 午前）。
+- **次の 1 手:** 利用者の回答待ち（Emitter・Path の詰め。下の 12/16）。
 - **12/17 のほかの決定:** マクロ 1 つだけの欄は Macro ノードを出さない（05 の筆者の判断、利用者が承諾、D45-25）。回転を軸ごとに書く書き方は作らない（今のまま、足す形で書く）。Rotate の質問は仕様どおりと答えた（Map の外は並び全体を回す）。
-- 利用枠: 12/17 の 5 時間枠 94% で止めた（リセット 10:10）。
 
 ### 12/17 午前
 
