@@ -99,7 +99,7 @@ bool Inspect(const Graph& g, const EvalContext& ctx, const InspectAt& at, Inspec
             return false;
         }
         InspectAt up = at;
-        up.node = s->link.from;
+        up.node = s->link.from, up.output = s->link.output;
         const bool found = Inspect(g, ctx, up, out, drawn);
         out->in = out->out;
         out->lanes.clear();

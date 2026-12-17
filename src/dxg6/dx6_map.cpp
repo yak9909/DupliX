@@ -233,7 +233,9 @@ GeoIn Evaluator::MapNode(const Node& n)
             auto hit = shared.find(same);
             // the probe's copy where it could share: worked out for the probe only, then given the shared result and
             // the execution numbers as they were (what Evaluate makes stays the same: #ord:*, final review M6)
-            const uint64_t execBefore = exec_;
+            Evaluator* root = this;  // NextExec counts on the outermost evaluator (a group's body uses its caller's)
+            while (root->outer_) root = root->outer_;
+            const uint64_t execBefore = root->exec_;
             if (hit != shared.end() && !probeRow) {
                 content = hit->second;
             } else {
@@ -251,7 +253,7 @@ GeoIn Evaluator::MapNode(const Node& n)
                 for (size_t j = i; j < chain.size(); ++j) content = ApplyUnit(*chain[j], content, s);
                 if (hit != shared.end()) {
                     content = hit->second;
-                    exec_ = execBefore;
+                    root->exec_ = execBefore;
                 } else if (!rowRead_) {
                     shared.emplace(same, content);
                 }

@@ -57,7 +57,8 @@ uint32_t g_node = 0;
 bool g_inGroup = false;
 std::vector<int> g_copy;
 bool g_locked = false;
-bool g_stale = true;  // the graph or the focus changed since Evaluate (evaluated when the window is open or shot)
+bool g_stale = true;
+int g_output = 0;     // the output looked at (Evaluate: the first one read)  // the graph or the focus changed since Evaluate (evaluated when the window is open or shot)
 // the newest the editor told while Locked: taken when the lock is let go (final review M9)
 dx5::Graph g_latestGraph;
 dx5::EvalContext g_latestCtx;
@@ -125,6 +126,15 @@ void Evaluate()
     at.node = g_node;
     at.copy = g_copy;
     dx5::Inspect(g_graph, g_ctx, at, &g_insp);
+    // a node with several outputs (an Expression): the first output that is read
+    g_output = 0;
+    const dx5::Node* n = g_graph.Find(g_node);
+    const size_t outputs = n ? dx5::OutputsOf(g_graph, *n).size() : 0;
+    for (int k = 1; !g_insp.found && g_insp.why == "not evaluated" && k < (int)outputs; k++) {
+        dx5::Inspection other;
+        at.output = k;
+        if (dx5::Inspect(g_graph, g_ctx, at, &other)) g_insp = std::move(other), g_output = k;
+    }
     if (g_copy.size() < g_insp.copyCount.size()) g_copy.resize(g_insp.copyCount.size(), 0);
 }
 
@@ -298,7 +308,8 @@ std::vector<Line> InspectLines()
         Add(out, "Not shown: " + g_insp.why, kWarn, false, 2);
     } else if (g_insp.value) {
         const dx5::Node* r = g_graph.Find(g_insp.readBy);
-        Add(out, "Values (" + std::to_string(g_insp.values.size()) + ", " + dx5::TypeWord(g_insp.values.type) + ", read by " +
+        Add(out, "Values" + (g_output ? " of output " + std::to_string(g_output + 1) : std::string()) + " (" +
+                     std::to_string(g_insp.values.size()) + ", " + dx5::TypeWord(g_insp.values.type) + ", read by " +
                      (r ? Title(g_graph, *r) + " #" + std::to_string(r->id) : std::string("?")) + ")",
             kHead, true);
         for (size_t k = 0; k < g_insp.values.size() && k < (size_t)kCap; k++)

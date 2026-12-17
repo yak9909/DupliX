@@ -149,7 +149,9 @@ TEST(inspect_value_node)
         for (size_t k = 0; k < 3; k++) CHECK(AsFloat(r.values.Get(k)) == (double)k);
 }
 
-// final review I1: a value read inside a map's copy is read by the unit map applies there, not by the map
+// final review I1: a value read inside a map's copy is read by the unit map applies there, not by the map. The attr
+// node is in the body (owner 0): it is taken the first time it is read, whatever `copy` says (design: the first unit
+// that reads it)
 TEST(inspect_value_node_inside_map)
 {
     Graph g = Read("points(3) |> map(points(2) |> move());");
@@ -160,7 +162,6 @@ TEST(inspect_value_node_inside_map)
     Inspection r;
     InspectAt at;
     at.node = attr;
-    at.copy = {1};
     Inspect(g, TestCtx(), at, &r);
     CHECK(r.found && r.value && r.readBy == TypeId(g, "move"));
     CHECK(r.values.size() == 2);
