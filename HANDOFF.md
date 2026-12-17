@@ -1,4 +1,4 @@
-# 引き継ぎメモ（最新: 2026-12-17、Layers を「置かなければ暗黙」にした（D51）。後回しの機能（Emitter・Path など）は利用者と詰めている途中）
+# 引き継ぎメモ（最新: 2026-12-17 夜、デバッグ窓のレビューの指摘を直した。Layer ユニットは利用者の回答待ち）
 
 ## 再開の手順
 
@@ -6,13 +6,10 @@
 
 - **利用者の決定（12/17 夕）:** Layers のユニットをなくし、レイヤーは 1 つずつ「Layer」ユニットで鎖の先頭に置く（複数は Merge のレーンに 1 つずつ）。ラックの Pick の行は、すぐ上の Merge のレーンごとに 1 行（**筆者の判断の印を付ける**、30-a）。前提にした助言者の 3 点: merge はつなげるだけ（原文 107〜112 行）、鎖を丸ごと 1 候補にするのは `points(1)`（127〜137 行、まとめ 191 行）、pick は受け取ったコピーの中身から選ぶ。核で確かめた: `merge(A |> points(1), B |> points(1)) |> points(1) |> pick(index_table("1"))` は格子 B だけを描く。
 - **回答待ち（HTML `.superpowers/design-merge/jogensha-decisions-2026-12-09.html` の 31・32、おまかせ 30-b）:** 31 鎖のレーンの `points(1)` を誰が書くか（おすすめ A 利用者が書く＋知らせとボタン）、32 Set Layer を残すか（おすすめ B なくす。pick で同じ絵を作れることは核で確かめた）、30-b Pick を自動で足さない。Layer ユニットの実装は、この回答の後（31・32 に関わらない部分から始めてよい）。設計書 08 はまだ Layers のまま。
-- **デバッグ窓（利用者の依頼）:** 理由は「merge と pick のシグネチャが分からない。隠れている状態を全部出すため」。exe 版だけの別窓（利用者）。設計書 `docs/superpowers/specs/2026-12-17-debug-window-design.md`（利用者の承認は未。利用者が「ここからは反応できない、できることを全部やって最後に報告」と言ったので進めた）。計画 `docs/superpowers/plans/2026-12-17-debug-window.md` の 4 Task は済み（`152f586..4455134`、push 済み）: 核の `Inspect`（評価そのものに probe、map の行・iterate の回で指す）・`DescribeSummary`/`TreeRows`/`DescribeColumns`・`Signatures`（出どころ付き）、窓 `src/editor_app/debug_win.cpp`（F12、Inspect と Reference のタブ、Lock / Refresh、コピーの番号）、試験の口 `--debug-shot FILE --debug-node TYPE[:N] --debug-copy 1/0`。`build.ps1 -Target all` 誤りなし（AE のプラグインにも窓なし）、`dxg6_test` 5657 件 ALL PASS、EDITOR ALL PASS 20 本、撮影で見た（merge・pick・map のコピー 2）。全体レビュー（別の Opus）は済み: Critical なし。**次の 1 手: その指摘を直す**（未着手。利用枠 96% で止めた、リセット 12/17 15:10）。
-  - Important 1: 値のノードの `readBy` が map・iterate の中で map を指す（`ApplyUnit` で掛けたユニットは `stack_` にない）→ `ApplyUnit` で今のユニットを覚え、`ProbeValue` はそれを先に見る。map の中の試験を足す。
-  - Important 2: グループを開いた中で map を開くと `inGroup=false`（`ReportFocus` は一番上の frame だけ見る）→ どれかの frame が container でなければグループの中。あわせて Minor 8: そのとき呼び出しのユニット（最初の container でない frame の `node`、描く本体のグラフの id）を調べる（設計書 56 行）。
-  - Important 3: pick の候補の中身と `candRow` を木に出していない → pick を持つコピーの下に `subs[cand[k]]` と `subs[candRow[k]]` を子の行で足す（`TreeRows`）。
-  - Important 4: Rotation の列は `Get` が四元数に丸める（`#basis`・`#L` の行列が見えない）、Xform は「xform」だけ → `col.r[k].m` と Xform の中身をそのまま出す。
-  - Important 5: 窓を開いていなくても編集のたびに `Inspect` が走る（単体版の編集が約 2 倍重い）→ `g_wnd` がないときは覚えるだけ、`DebugShow`・`DebugShot` で評価。
-  - Minor: 6 共有をやめて計算し直すと `NextExec` が進み `#ord:*` がずれる（`exec_` を戻す）、7 出力の番号を比べていない（`InspectAt` に output）、9 Lock を外しても最新を取り直さない（ロック中も最新を覚えておく）、10 行数の違う列を「(n values)」と出す、11 merge の 2 本目以降のレーンの id にレーンの番号を混ぜる（02 の 248 行）を窓に書く、12 折り返しを UTF-8 の文字の境で切る、13 タッチパッドの小さい回転・`g_scrollX` の上限、14 iterate の回数 0 で「no copy 0 (0..-1)」。
+- **デバッグ窓（利用者の依頼）:** 理由は「merge と pick のシグネチャが分からない。隠れている状態を全部出すため」。exe 版だけの別窓（利用者）。設計書 `docs/superpowers/specs/2026-12-17-debug-window-design.md`（利用者の承認は未。利用者が「ここからは反応できない、できることを全部やって最後に報告」と言ったので進めた）。計画 `docs/superpowers/plans/2026-12-17-debug-window.md` の 4 Task は済み（`152f586..4455134`、push 済み）: 核の `Inspect`（評価そのものに probe、map の行・iterate の回で指す）・`DescribeSummary`/`TreeRows`/`DescribeColumns`・`Signatures`（出どころ付き）、窓 `src/editor_app/debug_win.cpp`（F12、Inspect と Reference のタブ、Lock / Refresh、コピーの番号）、試験の口 `--debug-shot FILE --debug-node TYPE[:N] --debug-copy 1/0`。`build.ps1 -Target all` 誤りなし（AE のプラグインにも窓なし）、撮影で見た（merge・pick・map のコピー 2）。全体レビュー（別の Opus）は Critical なし。
+  - **レビューの指摘（Important 5・Minor 9）は全部直した（12/17、`c24401e`、push 済み）。** `dxg6_test` 5670 件 ALL PASS（新しい試験 `inspect_value_node_inside_map`・`inspect_iterate_no_rounds`、`describe_pick` を候補の行の形に）、EDITOR ALL PASS 20 本、`--debug-shot` で pick（候補の行が ▸ で開ける）と Rotation の列（行列のまま）を見た。主な変更: 値の `readBy` は `ApplyUnit` が掛けているユニット（`applying_`）、グループの中では呼び出しを調べて注記を出す、木の pick のコピーの下に「candidates」「before the pick」の行（`TreeRow::tag`・`nested`）、窓は描くとき・撮るときだけ評価、共有をやめた probe のコピーは共有の結果と実行番号に戻す、`InspectAt::output`、Lock を外すと最新を取る。
+  - 確かめていないこと: `inspect_value_node_inside_map` が直す前に落ちることは走らせていない（コードを読んで map を指すと判断）。Minor 6（実行番号）は外から見える試験がない。
+  - **次の 1 手:** 利用者の回答待ち（上の 31・32・30-b、デバッグ窓の設計書の承認、下の 12/16・12/17 の回答待ち）。回答が来るまでに進められるのは、Layer ユニットのうち 31・32 に関わらない部分。
 
 ### 12/17 午後: Layers を「置かなければ暗黙」に（済み）
 
