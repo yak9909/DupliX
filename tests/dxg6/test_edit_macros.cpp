@@ -272,3 +272,18 @@ TEST(vector_links_whole)
     const InputSlot& position = *g.Find(move)->In("position");
     CHECK(position.link.from == math && !HasAdapter(position));
 }
+
+// the user (12/17): Expose on a unit inside a Map's chain (its Macro node in the body, wired across into the map)
+TEST(expose_inside_map)
+{
+    Graph g = Read("points(3) |> map(circle(count: 5));");
+    uint32_t c = 0;
+    for (const Node& n : g.nodes)
+        if (n.type == "circle") c = n.id;
+    CHECK(c != 0 && g.Find(c)->owner != 0);
+    MacroWrite w;
+    CHECK(Expose(g, c, "count", &w));
+    const Node* from = g.Find(c) ? g.Find(g.Find(c)->In("count")->link.from) : nullptr;
+    CHECK(from && from->type == "int_macro");
+    CHECK(w.kind == MacroKind::Int && w.value == 5);
+}

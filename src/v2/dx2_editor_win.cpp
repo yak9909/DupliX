@@ -259,6 +259,11 @@ dx5::Graph& FrameGraph(int i)
 dx5::Graph& G() { return FrameGraph((int)g_win.frames.size() - 1); }
 // The view the node view shows (viewparts.h): the opened container's id, 0 for a graph's drawn body.
 uint32_t ViewId() { return !g_win.frames.empty() && g_win.frames.back().container ? g_win.frames.back().node : 0; }
+// Is the effect's graph shown (nothing opened, or only Map / Iterate / Merge views of it: the same graph)?
+bool InEffectGraph()
+{
+    return std::all_of(g_win.frames.begin(), g_win.frames.end(), [](const Frame& f) { return f.container; });
+}
 bool InView(const dx5::Node& n) { return n.owner == ViewId(); }
 bool IsContainerNode(const dx5::Node& n) { return n.type == "map" || n.type == "iterate" || n.type == "merge"; }
 
@@ -3777,11 +3782,11 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
         }
     } else {
         const bool isInt = d && (d->type == dx5::Type::Int || d->structural);
-        // Expose writes the macro's value with the graph: at the effect's graph only; without a free macro it says why
+        // Expose writes the macro's value with the graph: at the effect's graph only (an opened Map is still it); without a free macro it says why
         if (!xyz || axis >= 0) {
             const std::string refusal = dx5::ExposeRefusal(s->graph, isInt);
             add(!refusal.empty() ? refusal : isInt ? "Expose to Int Macro" : "Expose to Macro", M_EXPOSE,
-                refusal.empty() && !slot.link.from && g_win.frames.empty());
+                refusal.empty() && !slot.link.from && InEffectGraph());
         }
         if (xyz) {
             const MacroKind kind = MacroKind::Float3;
@@ -3789,7 +3794,7 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
                                                                [](const dx5::Link& link) { return link.from != 0; });
             const std::string refusal = dx5::ExposeRefusal(s->graph, kind);
             add(std::string("Expose to ") + dx5::MacroDefFor(kind).label, M_EXPOSE3,
-                refusal.empty() && !wired && g_win.frames.empty());
+                refusal.empty() && !wired && InEffectGraph());
             if (!refusal.empty()) items.back().hint = "no free macro";
         }
         // the macros to link, each kind opening to the side; one that cannot go in says why (design v5 6.2)

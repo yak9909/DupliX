@@ -1,0 +1,22 @@
+# The user (12/17): Expose to Macro on a value of a unit inside an opened Map (the same graph: it was refused while any
+# view was opened).
+size 1200 800
+code-apply points(3) |> map(circle(count: 5));
+wait 200
+point 40 13
+click
+wait 200
+fit
+wait 300
+point map title
+click
+key tab
+wait 300
+expect-view map
+point circle value count
+rclick
+wait 200
+menu-click Expose to Int Macro
+wait 200
+expect-code-has circle(count: i
+end
