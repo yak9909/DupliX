@@ -3874,7 +3874,11 @@ void ValueMenu(POINT client, uint32_t node, int index, int axis = -1, const RECT
     } else if (id == M_EXPANDFIELD) {
         std::string why;
         const dx5::Graph before = G();
-        if (dx5::ExpandFieldFormula(G(), node, whole.name, &why)) {
+        // inside a user group's body (the innermost opened graph is a group's, maybe with a Map opened in it)
+        bool groupBody = false;
+        for (const Frame& f : g_win.frames)
+            if (!f.container) groupBody = !f.expr;
+        if (dx5::ExpandFieldFormula(G(), node, whole.name, &why, groupBody)) {
             // placed as the rack's and the code's new nodes are (design 09 "自動の並べ方")
             dx5::ArrangeAdded(G(), dx5::NewNodes(before, G()), ArrangeLayoutNow());
             Save("expand into nodes");

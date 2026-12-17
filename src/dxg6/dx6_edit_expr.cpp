@@ -763,7 +763,7 @@ bool CloseExpression(Graph& g, uint32_t exprNode, const Graph& inside, std::stri
     return true;
 }
 
-bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::string* why)
+bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::string* why, bool groupBody)
 {
     auto refuse = [&](const char* reason) {
         if (why) *why = reason;
@@ -790,8 +790,20 @@ bool ExpandFieldFormula(Graph& g, uint32_t node, const std::string& input, std::
     const uint32_t ex = trial.Find(node)->In(input)->link.from;
     const std::string& was = trial.Find(ex)->text;
     if (!SetFormula(trial, ex, was.substr(0, was.find(' ')) + " = " + text, why)) return false;
+    // a group's parameter the formula reads: from its Group Input node, as the field read it (final review C1)
+    if (groupBody)
+        for (const InputSlot& in : std::vector<InputSlot>(trial.Find(ex)->inputs)) {
+            if (in.link.from) continue;
+            for (const Node& p : trial.nodes)
+                if (p.type == "param" && p.text == in.name) {
+                    std::string reason;
+                    if (!Connect(trial, p.id, 0, ex, in.name, &reason)) return refuse("a parameter of the group cannot be wired here");
+                    break;
+                }
+        }
     Graph expanded = trial;
     if (ExpandExpression(expanded, ex)) trial = std::move(expanded);
+    else if (groupBody) return refuse("this formula has a function nodes cannot say, and a group's body holds no Expression");
     g = std::move(trial);
     return true;
 }

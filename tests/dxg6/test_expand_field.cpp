@@ -122,6 +122,39 @@ TEST(expand_field_random_and_time)
     }
 }
 
+// final review C1: inside a user group's body, a formula reading the group's parameter keeps reading it
+TEST(expand_field_in_group_body_reads_param)
+{
+    for (const char* code : {"g = (k: 2.0) => circle(count: 4) |> fade(opacity: @index * k);\ng(k: 3.0);",
+                             "g = (k: 2.0) => circle(count: 4) |> fade(opacity: k + m1);\ng(k: 3.0);"}) {
+        Graph g = Read(code);
+        const dxg::EvalResult before = Evaluate(g, TestCtx());
+        Graph body;
+        bool readOnly = false;
+        CHECK(OpenGroup(g, Id(g, "g"), &body, &readOnly) && !readOnly);
+        std::string why;
+        CHECK(ExpandFieldFormula(body, Id(body, "fade"), "opacity", &why, true));
+        CHECK(SetGroupBody(g, "g", body, &why));
+        if (!why.empty()) std::printf("   %s\n", why.c_str());
+        const bool same = Same(Evaluate(g, TestCtx()), before);
+        if (!same) std::printf("   the picture changed: %s\n%s\n", code, GraphToCode(g).c_str());
+        CHECK(same);
+    }
+}
+
+// final review I1: in a group's body no Expression may stay: a formula nodes cannot say is refused there
+TEST(expand_field_in_group_body_refuses_expression)
+{
+    Graph g = Read("g = () => circle(count: 4) |> fade(opacity: index_table(\"0 1\") * 50);\ng();");
+    Graph body;
+    bool readOnly = false;
+    CHECK(OpenGroup(g, Id(g, "g"), &body, &readOnly));
+    const Graph was = body;
+    std::string why;
+    CHECK(!ExpandFieldFormula(body, Id(body, "fade"), "opacity", &why, true));
+    CHECK(!why.empty() && body.nodes.size() == was.nodes.size());
+}
+
 TEST(expand_field_refuses_without_formula)
 {
     Graph g = Read("circle(count: 4);");

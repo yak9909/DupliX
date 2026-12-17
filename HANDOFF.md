@@ -6,7 +6,8 @@
 
 - **Expose（不具合、`ff886d1`）:** Map・Iterate・Merge を開いた中で Expose to Macro が押せなかった（メニューが「開いた画面が 1 つもない」ときだけ押せた）。入れ物の画面だけなら同じグラフなので押せるようにした（`InEffectGraph`）。台本 `expose_map_test.txt`（直す前に落ちることを確かめた）、核の試験 `expose_inside_map`。
 - **D54（利用者の決定、`6f5007e`・`62da203`）:** 欄の右クリック「Expand into Nodes」。マクロ 1 つ → Macro ノード、式 → 演算のノード（利用者が選んだ）、ノードにできない関数を含む式 → Expression ノード 1 つ。核 `ExpandFieldFormula`（`dx6_edit_expr.cpp`）、試験 `test_expand_field.cpp` 5 件（絵が変わらないこと、Map の中）、台本 `expand_field_test.txt`。筆者の判断: 展開したノードも自動の並べ方で置く。
-- 試験: `dxg6_test` 5783 件 ALL PASS、EDITOR ALL PASS 23 本、`build.ps1 -Target all` 誤りなし。
+- **D54 の全体レビュー（別の Opus）の直しは済み:** Critical 1（ユーザーのグループの中で、グループの引数を読む式を展開すると引数が 0 になり、保存で引数が消える）→ 引数は Group Input のノードからつなぐ。Important 1（グループの中で Expression ノードが残る）→ グループの中ではノードにできない式を断る。試験 `expand_field_in_group_body_*`（直す前に落ちることを確かめた）。後回しの Minor: 展開の前のグラフの写し、断られる式でもメニューが押せる（Map の中の `count: @index + 2` など）。
+- 試験: `dxg6_test` 5813 件 ALL PASS、EDITOR ALL PASS 23 本、`build.ps1 -Target all` 誤りなし。
 - **次の 1 手:** 利用者の回答待ち（下の 12/17 夕の 31・32・30-b、デバッグ窓の設計書の承認、Emitter・Path、ゴーストの濃さ）。
 
 ### 12/17 深夜: 自動の並べ方
