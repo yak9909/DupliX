@@ -63,6 +63,9 @@ bool EachCopyIn(const Graph& g, const std::string& type, int depth = 0);
 // The candidate merge a pick picks from: the nearest upstream, out of a container's chain into its input (null: none).
 const Node* PickCandidates(const Graph& g, const Node& pick);
 
+struct InspectAt;   // inspect.h
+struct Inspection;
+
 class Evaluator {
 public:
     Evaluator(const Graph& g, const EvalContext& ctx, dxg::EvalResult& res);
@@ -132,7 +135,24 @@ public:
     // A formula over ctx (the expression's names: design 05 "名前の解き方").
     Column EvalExpr(const Expr& e, const Node& owner, const Geometry& ctx, const FieldScope& scope);
 
+    // The debug window (inspect.h): a node whose input and output are copied the first time they are made at the
+    // wanted copy (`path`: the rows and rounds of the containers being applied now, outermost first).
+    struct Probe {
+        const InspectAt* at = nullptr;
+        Inspection* out = nullptr;
+        std::vector<int> path;
+    };
+    void SetProbe(Probe* p) { probe_ = p; }
+
 private:
+    bool ProbePath() const;                         // the containers applied now are at the wanted copy, not yet copied
+    bool ProbeOn(const Node& n) const;              // n is the probe's node there
+    bool ProbeInside(const Node& container) const;  // the probe's node is in container's chain (at any depth)
+    void ProbeCount(size_t depth, size_t count);    // copyCount of the container at that depth
+    void ProbeTake(const Node& n, const GeoIn& in, const GeoIn& out, bool whole);
+    void ProbeValue(const Node& n, const Column& c);
+    Probe* probe_ = nullptr;
+    bool eachCopyPhase_ = false;  // MapNode applies the units on each copy (the whole level at once)
     struct ValueStmt {
         const Node* node = nullptr;
         std::shared_ptr<Program> prog;  // one statement `name = formula`
@@ -205,5 +225,8 @@ private:
     bool mixSeed_ = false;        // a group's body called with another Seed: units' seeds are mixed with callSeed_
     uint64_t callSeed_ = 0;
 };
+
+// Evaluate with a probe (null: Evaluate itself). inspect.h's Inspect uses it.
+dxg::EvalResult EvaluateProbed(const Graph& g, const EvalContext& ctx, Evaluator::Probe* probe);
 
 }  // namespace dx5

@@ -111,6 +111,7 @@ GeoIn Evaluator::GeoOf(uint32_t node, int output)
         stack_.push_back(node);
         out = GeoUncached(*n, output);
         stack_.pop_back();
+        if (probe_ && ProbeOn(*n)) ProbeTake(*n, InputGeo(*n), out, false);
     }
     if (rec.geo) (scoped ? scoped_->keep : keep_).push_back(rec.geo);
     cache[key] = out;
@@ -119,13 +120,16 @@ GeoIn Evaluator::GeoOf(uint32_t node, int output)
 
 GeoPtr Evaluator::Geo(uint32_t node, int output) { return AsTree(GeoOf(node, output)); }
 
-dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx)
+dxg::EvalResult Evaluate(const Graph& g, const EvalContext& ctx) { return EvaluateProbed(g, ctx, nullptr); }
+
+dxg::EvalResult EvaluateProbed(const Graph& g, const EvalContext& ctx, Evaluator::Probe* probe)
 {
     dxg::EvalResult res;
     const Node* out = g.OutputNode();
     if (!out) return res;
     res.hasOutput = true;
     Evaluator ev(g, ctx, res);
+    ev.SetProbe(probe);
     const GeoPtr geo = AsTree(ev.InputGeo(*out));
     bool cut = false;
     const Geometry G = FlattenLeaves(*geo, ctx.maxElements, &cut);

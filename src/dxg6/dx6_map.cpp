@@ -119,7 +119,11 @@ GeoIn Evaluator::ApplyUnit(const Node& u, const GeoIn& input, const FieldScope& 
     Scoped* const outer = scoped_;
     scoped_ = &here;
     inputFor_[u.id] = input;
+    const bool whole = eachCopyPhase_;  // what u evaluates inside is not applied to the whole level
+    eachCopyPhase_ = false;
     const GeoIn out = GeoUncached(u, 0);
+    eachCopyPhase_ = whole;
+    if (probe_ && ProbeOn(u)) ProbeTake(u, input, out, whole);
     inputFor_.erase(u.id);
     scoped_ = outer;
     scope_ = saved;
@@ -177,6 +181,9 @@ GeoIn Evaluator::MapNode(const Node& n)
     const std::vector<const Node*> chain = ChainOf(g_, n);
     if (chain.empty() || chosen.empty()) return GeoIn{g};
 
+    // the debug window's probe inside this map: its copies are numbered by their rows here
+    const bool probeHere = probe_ && ProbeInside(n);
+    if (probeHere) ProbeCount(probe_->path.size(), cnt);
     // units on each copy, as long as the chain starts with them
     auto cur = std::make_shared<Geometry>(*rows);
     if (chosen.size() != cnt) cur->Filter(keep);
@@ -187,7 +194,10 @@ GeoIn Evaluator::MapNode(const Node& n)
         s.self = cur.get();
         s.index = &chosenIndex;
         s.origins = &origins;
+        const bool phase = eachCopyPhase_;
+        eachCopyPhase_ = true;
         const GeoPtr t = AsTree(ApplyUnit(*chain[i], GeoIn{cur}, s));
+        eachCopyPhase_ = phase;
         if (t->count != cur->count) {
             Warn("map: " + chain[i]->type + " changed the number of copies");
             break;
@@ -215,7 +225,11 @@ GeoIn Evaluator::MapNode(const Node& n)
             GeoIn content = ContentOf(*cur, r);
             const std::pair<const void*, int> same{content.layerValue ? nullptr : content.geo.get(),
                                                    content.layerValue ? content.layer : -2};
-            if (auto hit = shared.find(same); hit != shared.end()) {
+            // the probe's copy is worked out even where it could share (the same content: the same result)
+            if (probeHere) probe_->path.push_back(static_cast<int>(chosen[r]));
+            const bool probeRow = probeHere && ProbePath();
+            auto hit = shared.find(same);
+            if (hit != shared.end() && !probeRow) {
                 content = hit->second;
             } else {
                 const Geometry row = OneRow(*cur, r);  // the copy as one row: what the structural inputs read
@@ -232,6 +246,7 @@ GeoIn Evaluator::MapNode(const Node& n)
                 for (size_t j = i; j < chain.size(); ++j) content = ApplyUnit(*chain[j], content, s);
                 if (!rowRead_) shared.emplace(same, content);
             }
+            if (probeHere) probe_->path.pop_back();
             total += content.layerValue ? 1 : LeafCount(*AsTree(content), cap + 1);
             PutContent(*out, r, content, made);
         }
@@ -268,6 +283,9 @@ GeoIn Evaluator::IterateNode(const Node& n)
     // rounds times the elements each round works on, past the cap: stop (design 02 "iterate"; final review I2)
     const size_t cap = ctx_->maxElements;
     size_t total = 0;
+    // the debug window's probe inside: its rounds are numbered
+    const bool probeHere = probe_ && ProbeInside(n);
+    if (probeHere) ProbeCount(probe_->path.size(), static_cast<size_t>(count));
     for (int64_t r = 0; r < count; r++) {
         total += std::max<size_t>(1, cur.layerValue ? 1 : LeafCount(*AsTree(cur), cap + 1));
         if (total > cap) {
@@ -277,7 +295,9 @@ GeoIn Evaluator::IterateNode(const Node& n)
         FieldScope s = scope_;
         s.iteration = r;
         s.inIterate = true;
+        if (probeHere) probe_->path.push_back(static_cast<int>(r));
         for (const Node* u : chain) cur = ApplyUnit(*u, cur, s);
+        if (probeHere) probe_->path.pop_back();
     }
     return cur;
 }
