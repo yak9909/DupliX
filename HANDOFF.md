@@ -2,7 +2,13 @@
 
 ## 再開の手順
 
-### 12/17 午後: Layers を「置かなければ暗黙」に（済み。ここから読む）
+### 12/17 夕: Layer ユニットとデバッグ窓（ここから読む）
+
+- **利用者の決定（12/17 夕）:** Layers のユニットをなくし、レイヤーは 1 つずつ「Layer」ユニットで鎖の先頭に置く（複数は Merge のレーンに 1 つずつ）。ラックの Pick の行は、すぐ上の Merge のレーンごとに 1 行（**筆者の判断の印を付ける**、30-a）。前提にした助言者の 3 点: merge はつなげるだけ（原文 107〜112 行）、鎖を丸ごと 1 候補にするのは `points(1)`（127〜137 行、まとめ 191 行）、pick は受け取ったコピーの中身から選ぶ。核で確かめた: `merge(A |> points(1), B |> points(1)) |> points(1) |> pick(index_table("1"))` は格子 B だけを描く。
+- **回答待ち（HTML `.superpowers/design-merge/jogensha-decisions-2026-12-09.html` の 31・32、おまかせ 30-b）:** 31 鎖のレーンの `points(1)` を誰が書くか（おすすめ A 利用者が書く＋知らせとボタン）、32 Set Layer を残すか（おすすめ B なくす。pick で同じ絵を作れることは核で確かめた）、30-b Pick を自動で足さない。Layer ユニットの実装は、この回答の後（31・32 に関わらない部分から始めてよい）。設計書 08 はまだ Layers のまま。
+- **デバッグ窓（利用者の依頼）:** 理由は「merge と pick のシグネチャが分からない。隠れている状態を全部出すため」。exe 版だけの別窓（利用者）。設計書 `docs/superpowers/specs/2026-12-17-debug-window-design.md`（利用者の承認は未。利用者が「ここからは反応できない、できることを全部やって最後に報告」と言ったので進める）。
+
+### 12/17 午後: Layers を「置かなければ暗黙」に（済み）
 
 - **利用者の決定（D51）:** 描く本体も、先頭に何も置かなければ Layers を出さない（助言者の原文 71〜74 行）。設計書 08 の「Layers」と decisions の D51。
 - **済んだこと:** 核（`dx6_rack.cpp` の `Chain` から本体の暗黙の Layers を外した。本体の一番上にもユニット・Layers を置ける、本体の Layers も消せる（Pick Layer も一緒に消える）、This Layer 1 行でも `layer` のノードとして残る）。エディター: 本体に Layers がないときは一番上に「Steps ＋」の行（Map の中と同じ）、試験の命令 `point rack top`。試験: `dxg6_test` 5452 件 ALL PASS（新しい試験 `rack_body_layers_added_and_kept`）、EDITOR ALL PASS 20 本（`layers_x_test.txt` は D51 の確かめに書き直し、`rack2_test.txt` は「＋」から Layers を置いてから行を足す）、`run_dx2_graph.ps1 -Bpc 8` PASS。
