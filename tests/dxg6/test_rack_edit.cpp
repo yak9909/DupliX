@@ -151,6 +151,30 @@ TEST(rack_body_layers_added_and_kept)
     CHECK(!ReadLayers(g, 0, 0, &s));
 }
 
+TEST(rack_body_layers_keep_the_picture)
+{
+    // D51: putting This Layer at the body's top (and taking it away) draws the same: the same copies, ids and random
+    // values (the stored graph as AE renders it, and its code read again)
+    Graph g = Read("grid(count_x: 3, count_y: 2) |> @{ @x = @x + random(seed: 3) * 50; @opacity = random() };");
+    const auto before = Evaluate(g, TestCtx()).elements;
+    auto same = [&](const std::vector<dxg::Element>& a) {
+        if (a.size() != before.size() || before.empty()) return false;
+        for (size_t i = 0; i < a.size(); i++) {
+            if (a[i].id != before[i].id || a[i].source != before[i].source || a[i].opacity != before[i].opacity) return false;
+            for (int k = 0; k < 3; k++)
+                if (a[i].pos[k] != before[i].pos[k] || a[i].scale[k] != before[i].scale[k]) return false;
+        }
+        return true;
+    };
+    std::string why;
+    CHECK(RackAddUnit(g, 0, 0, 0, "layers", &why) != 0);
+    CHECK(same(Evaluate(g, TestCtx()).elements));
+    CHECK(same(Run(GraphToCode(g))));
+    CHECK(RackSetLayers(g, 0, 0, LayersSpec{}, {}, &why));
+    CHECK(same(Evaluate(g, TestCtx()).elements));
+    CHECK(same(Run(GraphToCode(g))));
+}
+
 TEST(rack_remove_drops_lone_values)
 {
     Graph g = Read("grid() |> rotate() |> move();");
