@@ -1,4 +1,5 @@
 // The debug window's core (docs/superpowers/plans/2026-12-17-debug-window.md): Inspect, the tree's text, the signatures.
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -151,6 +152,83 @@ TEST(inspect_unreached)
 {
     const Inspection r = At("points(3) |> map(selection: false, points(2));", "points", {0}, 1);
     CHECK(!r.found && r.why == "not evaluated");
+}
+
+namespace {
+GeoIn OutOf(const std::string& code, const std::string& type, int nth = 0) { return At(code, type, {}, nth).out; }
+std::vector<std::string> Lines(const std::string& s)
+{
+    std::vector<std::string> out;
+    size_t a = 0;
+    while (a < s.size()) {
+        const size_t b = s.find('\n', a);
+        out.push_back(s.substr(a, b == std::string::npos ? std::string::npos : b - a));
+        if (b == std::string::npos) break;
+        a = b + 1;
+    }
+    return out;
+}
+bool Starts(const std::string& s, const std::string& p) { return s.rfind(p, 0) == 0; }
+bool Ends(const std::string& s, const std::string& p) { return s.size() >= p.size() && s.compare(s.size() - p.size(), p.size(), p) == 0; }
+}  // namespace
+
+TEST(describe_summary)
+{
+    CHECK(DescribeSummary(OutOf("grid(count_x: 2, count_y: 2);", "grid")) == "1 level, 4 copies");
+    CHECK(DescribeSummary(OutOf("circle(count: 3) |> grid(count_x: 2, count_y: 1);", "grid")) ==
+          "2 levels, 2 copies; level 1 holds 3 copies each");
+    CHECK(DescribeSummary(OutOf("points(3) |> map(points(@index + 1));", "map")) ==
+          "2 levels, 3 copies; level 1 holds 1-3 copies");
+    CHECK(DescribeSummary(GeoIn{}) == "empty");
+}
+
+TEST(describe_layer_value)
+{
+    CHECK(DescribeSummary(OutOf("layer[2] |> grid();", "layer")) == "layer value: Layer 3");
+    CHECK(DescribeSummary(OutOf("layer |> grid();", "layer")) == "layer value: This Layer");
+    CHECK(DescribeTree(OutOf("layer[2] |> grid();", "layer")) == "layer value: Layer 3");
+}
+
+TEST(describe_tree_lines)
+{
+    const auto l = Lines(DescribeTree(OutOf("layer[0] |> points(2);", "points")));
+    CHECK(l.size() == 2);
+    if (l.size() == 2) {
+        CHECK(Starts(l[0], "[0] id=") && Ends(l[0], " leaf: Layer 1"));
+        CHECK(Starts(l[1], "[1] id=") && Ends(l[1], " leaf: Layer 1"));
+    }
+    const auto n = Lines(DescribeTree(OutOf("circle(count: 2) |> points(1);", "points")));
+    CHECK(n.size() == 3);
+    if (n.size() == 3) CHECK(Ends(n[0], " -> 2 copies") && Starts(n[1], "  [0] id=") && Ends(n[2], " leaf: This Layer"));
+}
+
+TEST(describe_pick)
+{
+    const auto l = Lines(DescribeTree(OutOf("merge(layer[0], layer[1]) |> grid(count_x: 4, count_y: 1) |> pick(index_table(\"0 1\"));", "pick")));
+    CHECK(l.size() == 4);
+    if (l.size() == 4) {
+        CHECK(Ends(l[0], " leaf: Layer 1 pick=0 of 2 candidates"));
+        CHECK(Ends(l[1], " leaf: Layer 2 pick=1 of 2 candidates"));
+    }
+}
+
+TEST(describe_caps_at_200)
+{
+    const auto l = Lines(DescribeTree(OutOf("points(250);", "points")));
+    CHECK(l.size() == 201);
+    if (l.size() == 201) CHECK(l[200] == "\xE2\x80\xA6 and 50 more");
+}
+
+TEST(describe_columns)
+{
+    const GeoIn g = OutOf("grid(count_x: 2, count_y: 1);", "grid");
+    CHECK(g.geo != nullptr);
+    if (!g.geo) return;
+    const auto c = DescribeColumns(*g.geo);
+    auto has = [&](const std::string& s) { return std::find(c.begin(), c.end(), s) != c.end(); };
+    CHECK(has("position : float3") && has("rotation : rotation") && has("ix : int"));
+    for (const std::string& s : c)
+        if (s[0] == '#') CHECK(Ends(s, " (internal)"));
 }
 
 TEST(inspect_copy_out_of_range)

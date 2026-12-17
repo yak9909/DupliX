@@ -35,4 +35,17 @@ struct Inspection {
 // `drawn` (optional) gets Evaluate's result: the same elements as Evaluate gives.
 bool Inspect(const Graph& g, const EvalContext& ctx, const InspectAt& at, Inspection* out, dxg::EvalResult* drawn = nullptr);
 
+// "1 level, 4 copies" / "2 levels, 2 copies; level 1 holds 3 copies each" (or "1-3 copies") / "layer value: Layer 3" /
+// "empty". Level 0 is the outermost; the visible contents (after a pick, the chosen one).
+std::string DescribeSummary(const GeoIn& g);
+// One line per copy, nested by two spaces per level, at most `cap` copies per level ("… and N more"), at most 5000
+// lines in all ("… (cut)"):
+//   "[k] id=<hex> -> <n> copies" | "[k] id=<hex> leaf: This Layer|Layer N", then " pick=<p> of <n> candidates" when
+//   a pick was written there. A Layer value alone: "layer value: Layer N".
+std::string DescribeTree(const GeoIn& g, size_t cap = 200);
+// A level's columns in name order: "<name> : <type word>" (TypeWord), " (internal)" after a name that starts with '#'.
+std::vector<std::string> DescribeColumns(const Geometry& level);
+// "This Layer", "Layer 1".."Layer 8" (-1, 0..7)
+std::string LayerLabel(int layer);
+
 }  // namespace dx5

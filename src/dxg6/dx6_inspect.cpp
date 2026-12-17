@@ -2,6 +2,12 @@
 // (dx6_eval.cpp GeoOf / Field, dx6_map.cpp ApplyUnit, MapNode and IterateNode): nothing is evaluated a second way.
 #include "dxg6/inspect.h"
 
+#include <algorithm>
+#include <climits>
+#include <cstdio>
+#include <set>
+
+#include "dxg6/graph.h"
 #include "dxg6/rack_internal.h"
 
 namespace dx5 {
@@ -101,6 +107,96 @@ bool Inspect(const Graph& g, const EvalContext& ctx, const InspectAt& at, Inspec
     }
     out->why = "not evaluated";
     return false;
+}
+
+std::string LayerLabel(int layer) { return layer < 0 ? "This Layer" : "Layer " + std::to_string(layer + 1); }
+
+namespace {
+
+// entry k's visible content (null: a leaf)
+const Geometry* ChildOf(const Geometry& g, size_t k)
+{
+    if (k >= g.child.size() || g.child[k] < 0 || (size_t)g.child[k] >= g.subs.size()) return nullptr;
+    return g.subs[(size_t)g.child[k]].get();
+}
+
+std::string Copies(size_t n) { return std::to_string(n) + (n == 1 ? " copy" : " copies"); }
+
+// per level below the outermost: the fewest and the most copies an entry of the level above holds
+void Levels(const Geometry& g, size_t depth, std::vector<std::pair<size_t, size_t>>* lv, std::set<const Geometry*>* seen)
+{
+    if (!seen->insert(&g).second) return;
+    for (size_t k = 0; k < g.count; k++) {
+        const Geometry* c = ChildOf(g, k);
+        if (!c) continue;
+        if (lv->size() <= depth + 1) lv->resize(depth + 2, {SIZE_MAX, 0});
+        auto& m = (*lv)[depth + 1];
+        m.first = std::min(m.first, c->count), m.second = std::max(m.second, c->count);
+        Levels(*c, depth + 1, lv, seen);
+    }
+}
+
+void TreeLines(const Geometry& g, size_t indent, size_t cap, std::string* out, size_t* lines)
+{
+    const auto pickCol = g.attrs.find("pick");
+    for (size_t k = 0; k < g.count; k++) {
+        if (*lines >= 5000) return;
+        if (k == cap) {
+            *out += std::string(indent, ' ') + "\xE2\x80\xA6 and " + std::to_string(g.count - cap) + " more\n";
+            ++*lines;
+            return;
+        }
+        char id[32];
+        std::snprintf(id, sizeof id, "%llx", (unsigned long long)(k < g.id.size() ? g.id[k] : 0));
+        std::string line = std::string(indent, ' ') + "[" + std::to_string(k) + "] id=" + id;
+        const Geometry* c = ChildOf(g, k);
+        line += c ? " -> " + Copies(c->count) : " leaf: " + LayerLabel(LayerOf(g, k));
+        if (pickCol != g.attrs.end() && k < pickCol->second.i.size() && pickCol->second.i[k] != kNoPick) {
+            const size_t n = k < g.cand.size() && g.cand[k] >= 0 && (size_t)g.cand[k] < g.subs.size() ? g.subs[(size_t)g.cand[k]]->count : 0;
+            line += " pick=" + std::to_string(pickCol->second.i[k]) + " of " + std::to_string(n) + " candidates";
+        }
+        *out += line + "\n";
+        ++*lines;
+        if (c) TreeLines(*c, indent + 2, cap, out, lines);
+    }
+}
+
+}  // namespace
+
+std::string DescribeSummary(const GeoIn& in)
+{
+    if (in.layerValue) return "layer value: " + LayerLabel(in.layer);
+    if (!in.geo || in.geo->count == 0) return "empty";
+    std::vector<std::pair<size_t, size_t>> lv(1, {in.geo->count, in.geo->count});
+    std::set<const Geometry*> seen;
+    Levels(*in.geo, 0, &lv, &seen);
+    std::string s = std::to_string(lv.size()) + (lv.size() == 1 ? " level, " : " levels, ") + Copies(in.geo->count);
+    for (size_t d = 1; d < lv.size(); d++) {
+        const auto& m = lv[d];
+        s += "; level " + std::to_string(d) + " holds " +
+             (m.first == m.second ? Copies(m.first) + " each" : std::to_string(m.first) + "-" + Copies(m.second));
+    }
+    return s;
+}
+
+std::string DescribeTree(const GeoIn& in, size_t cap)
+{
+    if (in.layerValue) return "layer value: " + LayerLabel(in.layer);
+    if (!in.geo || in.geo->count == 0) return "empty";
+    std::string out;
+    size_t lines = 0;
+    TreeLines(*in.geo, 0, cap, &out, &lines);
+    if (lines >= 5000) out += "\xE2\x80\xA6 (cut)\n";
+    if (!out.empty() && out.back() == '\n') out.pop_back();
+    return out;
+}
+
+std::vector<std::string> DescribeColumns(const Geometry& level)
+{
+    std::vector<std::string> out;
+    for (const auto& [name, col] : level.attrs)
+        out.push_back(name + " : " + TypeWord(col.type) + (!name.empty() && name[0] == '#' ? " (internal)" : ""));
+    return out;
 }
 
 }  // namespace dx5
