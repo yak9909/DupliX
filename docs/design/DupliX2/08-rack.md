@@ -58,7 +58,7 @@
 | **Map** | Level、Order、Selection、中の鎖 | `map(level: 2, …)` |
 | **Iterate** | Count、中の鎖 | `iterate(count: 4, …)` |
 | **Pick Layer** | Order、候補の行（Layers の行を写したもの）、Start at copy / Seed、Selection | `pick(index_table("0 1"))` |
-| **Set Attributes** | Selection、行「属性 ＝ 式」（＋で足す） | `@{ @x = @index * 10 }` |
+| **Set Attributes** | Selection、行 `[✓] [属性 ▼] = [値]  ×`（＋で足す。下の「Set Attributes の行」） | `@{ @x = @index * 10 }` |
 | **Orbit** | Rotation X / Y / Z、Selection | `orbit(rotation: …)` |
 | **Align Outward** | Selection | `align_outward()` |
 | **Flatten** | なし（全部の階層をまとめる）。コードで `levels:` を書いたときは、範囲を数の文字で見せる | `flatten()` |
@@ -70,6 +70,21 @@
 | 利用者のグループ | グループの引数（表示名・既定値・範囲は作った人が付ける） | `ring(count: 6)` |
 
 - 各ユニットの中身（組み込みのグループ）は 04。
+
+### Set Attributes の行（2026-12-18、利用者。D56。助言者の原文 302〜309 行の形）
+
+```
+ ▸ Selection   All
+ [✓] [ Scale      ▼] = [ ƒ copy_scale ]  ×
+ [✓] [ Y          ▼] = [ ƒ @y + sin(time) * 10 ]  ×
+ [ ] [ Opacity    ▼] = [ 50 ]  ×
+                                     [+]
+```
+
+- `[✓]` は行のオン・オフ（03）。外した行は薄く描く。
+- 属性の ▼ は、書ける組み込みの属性（01。X・Y・Z は位置の要素）と「Named…」（名前を打つ）。上流にない名前は新しい名前付きの属性になる。オンの行で使っている属性は選べない。
+- 値の欄は、その属性の型のほかの欄と同じ見せ方と操作（08 の「値の欄」。float3 は X / Y / Z の行）。名前付きの属性は Float の欄（式なら何の型でもよい）。**筆者の判断**
+- × で行を消す。＋で行を足す（属性は未使用の最初の組み込み、値はその属性の既定値）。**筆者の判断**
 - Rotate と Scale は、Map の外ではジオメトリ全体を、Map の中では各コピーをその場で回す・大きくする（02 の「map」）。各コピーを回すときは、Map に入れる。
 
 ## Selection

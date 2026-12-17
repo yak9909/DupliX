@@ -26,7 +26,8 @@
 | `in <node> <入力> const <値>` | 線のない入力の値 |
 | `in <node> <入力> link <元の node> <出口> [via <reroute>]` | 線。`via` は最後に通る Reroute |
 | `in <node> <入力>.x link …` | float3 の入力の要素につないだ線（アダプター。09） |
-| `text <node> "<文字>"` | Expression ノードの名前と式、Set Attributes の行、欄の式など、ノードの文字（複数の行は `\n` で 1 行に書く） |
+| `text <node> "<文字>"` | Expression ノードの名前と式、欄の式など、ノードの文字（複数の行は `\n` で 1 行に書く） |
+| `in <node> @<属性> … [off]` | Set Attributes の行（D56）。入力の名前が `@` と属性、ほかの入力と同じ `const`・`expr`・`link`。外した行は末尾に `off`。行の順は `in` の行の順 |
 | `label <node> "<文字>"` | ノードの Label（コードの注記。05） |
 | `group <名前> 0` … `end` | 利用者のグループの定義（自動のグループ `shared_<n>` も同じ形。05）。中は `gparam`（引数: 名前・型・構造の入力か・Field か・既定値）、`gpui <名前> <下限> <上限> "<選択肢>"`（スライダーの範囲と選択肢。0〜100 で選択肢なしなら書かない）、`gplabel <名前> "<表示名>"`（あるときだけ）、本体の文、`gresult <node>`（本体の結果のノード） |
 | `node … owner=<id> lane=<k>` | map・iterate・merge のレーンなど、中に鎖を持つノード（入れ物）の中のノード。ノードは平らに 1 つの並びで持ち、入れ物の id とレーンの番号を書く（map・iterate は 0） |
