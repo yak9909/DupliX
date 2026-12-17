@@ -1,14 +1,14 @@
-# 引き継ぎメモ（最新: 2026-12-18 未明、テンプレートを代入で書く（D55）。AE の試験の揺れは dev-log）
+# 引き継ぎメモ（最新: 2026-12-18、Set Attributes の行の UI（D56）を作った。全体レビューの結果待ち）
 
 ## 再開の手順
 
 ### 12/18: Set Attributes の行の UI（D56、ここから読む）
 
-- **利用者の決定（D56）:** 助言者の原文 302〜309 行の形 `[✓] [属性 ▼] = [値]`（＋で足す）をラックのユニットとノードの両方に出す。値は入力（線をつなげる）、`[✓]` は行のオン・オフ（外した行はコードで `@{ }` の中の `// @y = …`）。設計は 03・08（「Set Attributes の行」）・09（「Set Attributes のノード」）・06（`in <node> @<属性> … [off]`）・D56 に書いた。
-- **次の 1 手:** 利用者の設計の承認を待つ。承認されたら計画を書く（核: 行を `@属性` の入力で持つ・`InputSlot` に off・読み取り（注記の行）・書き出し・評価・保存・D55 の名前の線、組み込みのグループの中身も同じ形で読めること。ラックの行の UI。ノードの行の UI）。
-- 今の作りで確かめたこと: 行は `n.text` の `@名前 = 式` の並び（`dx6_geo_ops.cpp` の `SetAttr`）。注記は字句に `note` として付く（`dx6_lex.cpp`）ので `@{ }` の中の `// …` も拾える。
+- **利用者の決定（D56、設計は承認済み）:** 助言者の原文 302〜309 行の形をラックのユニットとノードの両方に出す。値は入力（線をつなげる）、`[✓]` は行のオン・オフ（外した行はコードで `@{ }` の中の `// @y = …`）。設計は 03・08（「Set Attributes の行」）・09（「Set Attributes のノード」）・06（`in <node> @<属性> row [off]`）・D56。
+- **済んだこと（計画 `docs/superpowers/plans/2026-12-18-attr-rows.md` の 4 Task、`8d4a7c7..2b74af1`、push 済み）:** 核: 行はノードの入力 `@<属性>`（`InputSlot::off`、`InputDefOf` が型を返す、名前付きは Any）、読み取り（`SetRows`、`@{ }` の中の注記の行を外した行に）、書き出し、評価（`Input`）、保存、編集の操作（`AttrRowChoices`・`AddAttrRow`・`RemoveAttrRow`・`SetAttrRowOn`・`SetAttrRowName`）。ラック: `[値] ☑ 属性 ▾ … ×`、Rows ＋。ノード: 各行の名前に ☑ と ▾、「+ Add Row」、右クリックの Remove Row、外した行と線は暗く。台本 `attr_rows_test.txt`（ラックとノード）。`dxg6_test` 5961 件 ALL PASS、EDITOR ALL PASS 24 本、`build.ps1 -Target all` 誤りなし、AE `run_dx2_graph -Bpc 8` PASS、撮影で見た。台帳 `.superpowers/sdd/2026-12-18-attr-rows/progress.md`（Ruling 8 件。設計から変えたもの: 同じ属性の行は外した行も含めて 1 つだけ、属性を変えると定数は既定値、ラックの行は値の箱が先）。
+- **次の 1 手:** 全体レビュー（別の Opus）を走らせた。結果を見て Critical・Important を直す。
 
-### 12/18 未明: テンプレートを代入で書く（D55、ここから読む）
+### 12/18 未明: テンプレートを代入で書く（D55）
 
 - **利用者の決定（D55）:** 「変数代入＝ノードを繋ぐ」。欄に代入の名前だけを書くと（`count_x: count`）その Expression ノードからの線になる（読み込み `dx6_read.cpp` の `Arg`。前は欄の式のままだった）。テンプレート（Grid・Circle）は `count = i1; spacing = m2; copy_scale = m3;`（Circle は `radius`）の代入で書く。「Expand into Nodes」のマクロ 1 つは代入（`circle_count = i2`）にする（グループの中だけは Macro ノード）。どれもコードを適用し直しても残る（試験 `presets_macros_are_named_nodes`・`expand_field_macro_survives_the_code`）。
 - **一緒に直した不具合:** 代入の並びがコードを読み直すたびに逆になっていた（`named_values_keep_their_order`）、新しい代入が鎖の上に重なって置かれていた・Macro ノードが Expression に重なっていた（1 列＝`kNodeColumnStep` ずつ左へ）。
