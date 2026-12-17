@@ -61,6 +61,8 @@ static bool ReadFile(const char* path, std::string* out)
 int main(int argc, char** argv)
 {
     using namespace dx5;
+    // unbuffered: a test that crashes the run still leaves the lines before it in a log or a pipe
+    std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc >= 3 && !std::strcmp(argv[1], "only")) return RunTests(argv[2]);
     if (argc >= 4 && !std::strcmp(argv[1], "eval")) {
         std::string text, err;

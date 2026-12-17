@@ -1899,7 +1899,8 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
     const dx5::Type type = def && def->HasXYZComponents() ? def->type : dx5::Type::Vector;
     const int nameRow = InputRow(n, i);
     const RECT nr = {r.left + Z(10), RowTop(n, nameRow), r.right - Z(10), RowTop(n, nameRow + 1)};
-    Text(dc, name, nr, kDim, DT_LEFT);
+    const bool off = RowOff(n, i);  // D56: a Set Attributes row turned off (as the one-value rows)
+    Text(dc, name, nr, off ? kOffC : kDim, DT_LEFT);
     const bool adapter = HasPartPorts(n, i) || IsPopout(n, i);
     for (int a = 0; a < dims; a++) {
         const RECT box = ValueRect(n, i, a);
@@ -1915,7 +1916,7 @@ void PaintVecRows(HDC dc, const dx5::Graph& g, const dx5::Node& n, int i, const 
         const int nameL = inner.left + TextW(dc, letter) + Z(8);
         if (!row.link.from) {
             if (!PaintFieldFormula(dc, g, n, i, a, {nameL, inner.top, inner.right, inner.bottom}))
-                Text(dc, ComponentText(in, a), inner, kText, DT_RIGHT);
+                Text(dc, ComponentText(in, a), inner, off ? kOffC : kText, DT_RIGHT);
             continue;
         }
         // a macro: its value at the right in the macro's colour (Rack design 2.3, as the rack colours it), then its

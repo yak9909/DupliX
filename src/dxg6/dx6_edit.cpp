@@ -681,7 +681,7 @@ bool ConnectExpression(Graph& g, uint32_t id, const std::string& input)
         if (d && (d->type == Type::Geometry || !d->choices.empty())) return false;
     }
     // a statement name no one has: <type>_<input>, then _2, _3, ...
-    std::string base = n->type + "_" + input;
+    std::string base = n->type + "_" + AttrOfRow(input);  // a Set Attributes row @x: set_attr_x (D56)
     std::replace(base.begin(), base.end(), '.', '_');
     std::string name = base;
     for (int k = 2; ExprNamed(g, name) || FindUserGroup(g, name) || IsReservedName(name); k++) name = base + "_" + std::to_string(k);
@@ -1721,8 +1721,6 @@ bool SetAttrRowName(Graph& g, uint32_t node, const std::string& input, const std
     InputSlot& r = *trial.Find(node)->In(input);
     r.name = name;
     const bool sameType = was && now && was->type == now->type;
-    // a constant meant the old attribute: the new one's default (a formula and a wire stay)
-    if (now && !r.link.from && r.expr.empty() && !HasAdapter(r)) r.value = now->dflt;
     if (!sameType && now) {
         if (!IsXYZ(now->type))
             for (Link& p : r.part) p = {};
@@ -1730,9 +1728,11 @@ bool SetAttrRowName(Graph& g, uint32_t node, const std::string& input, const std
             const Link keep = r.link;
             r.link = {};
             if (CanConnect(trial, keep.from, keep.output, node, name)) r.link = keep;  // still fits
-            else r.value = now->dflt;
         }
     }
+    // a constant meant the old attribute: the new one's default (a formula and a wire stay). After the
+    // parts above: a vector whose part wires were dropped is a constant now too
+    if (now && !r.link.from && r.expr.empty() && !HasAdapter(r)) r.value = now->dflt;
     TidyViewParts(trial);
     g = std::move(trial);
     return true;

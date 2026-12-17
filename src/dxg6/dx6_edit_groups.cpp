@@ -343,8 +343,12 @@ bool ReadsStatementMember(const Graph& g, const Expr& e)
     return false;
 }
 
-std::string UniqueParam(std::set<std::string>& used, const std::string& want)
+// a parameter's name for an input: a Set Attributes row @world.position gives world_position (D56); not seed
+// nor geometry
+std::string UniqueParam(std::set<std::string>& used, std::string want)
 {
+    want = AttrOfRow(want);
+    std::replace(want.begin(), want.end(), '.', '_');
     std::string s = want;
     for (int k = 2; used.count(s) || s == "seed" || s == "geometry"; k++) s = want + "_" + std::to_string(k);
     used.insert(s);

@@ -182,3 +182,64 @@ TEST(attr_row_rename)
     // a named attribute
     CHECK(SetAttrRowName(g, s, "@x", "wave", &why) && g.Find(s)->In("@wave"));
 }
+
+// ---- the final review's fixes ----
+
+namespace {
+bool CodeReads(const Graph& g)
+{
+    const std::string code = Code(g);
+    const std::string err = ReadError(code);
+    if (!err.empty()) std::printf("   code:\n%s\n   error: %s\n", code.c_str(), err.c_str());
+    return err.empty();
+}
+}  // namespace
+
+// I3: a vector row with a part wire, renamed to a float attribute, is the new attribute's default
+TEST(attr_row_rename_part_wired_vector)
+{
+    Graph g = Read("grid() |> @{ @position = vec(m1, 0, 0) };");
+    const uint32_t s = Id(g, "set_attr");
+    CHECK(g.Find(s)->In("@position") && g.Find(s)->In("@position")->part[0].from);
+    std::string why;
+    CHECK(SetAttrRowName(g, s, "@position", "opacity", &why));
+    const InputSlot* o = g.Find(s)->In("@opacity");
+    CHECK(o && o->value.type != Type::Vector);
+    CHECK(CodeReads(g));
+}
+
+// I1: Ctrl+G on a Set Attributes with wired rows names the parameters after the attributes (no '@')
+TEST(attr_row_group_wired)
+{
+    Graph g = Read("k = m2;\nw = m3;\ngrid() |> @{ @x = k; @scale = w };");
+    uint32_t group = 0;
+    CHECK(GroupSelection(g, {Id(g, "set_attr")}, "group1", &group));
+    const std::string code = Code(g);
+    CHECK(code.find("@x:") == std::string::npos && code.find("@scale:") == std::string::npos);
+    CHECK(CodeReads(g));
+}
+
+// I2: Connect Expression and Expand into Nodes on a row
+TEST(attr_row_connect_and_expand)
+{
+    Graph g = Read("grid() |> @{ @x = 1 };");
+    CHECK(ConnectExpression(g, Id(g, "set_attr"), "@x"));
+    CHECK(Code(g).find("set_attr_x") != std::string::npos);
+    CHECK(CodeReads(g));
+    Graph h = Read("grid() |> @{ @x = @index * 10 };");
+    const auto before = Evaluate(h, TestCtx());
+    std::string why;
+    CHECK(ExpandFieldFormula(h, Id(h, "set_attr"), "@x", &why, false));
+    if (!why.empty()) std::printf("   why: %s\n", why.c_str());
+    CHECK(CodeReads(h));
+    const auto after = Evaluate(h, TestCtx());
+    CHECK(before.elements.size() == after.elements.size());
+    for (size_t k = 0; k < before.elements.size() && k < after.elements.size(); k++)
+        CHECK(before.elements[k].pos[0] == after.elements[k].pos[0]);
+}
+
+// M2: an off row cannot name an attribute that cannot be written (its check box would turn it on)
+TEST(attr_row_off_unwritable)
+{
+    CHECK(!ReadError("grid()\n  |> @{\n    // @index = 3\n  };\n").empty());
+}

@@ -574,10 +574,10 @@ private:
                 continue;
             }
             if (!Arg(s, id, "@" + a, value, inMap, false)) ok = false;
-            if (off) continue;  // an off row is kept as written; it writes nothing
-            // the numbers and pick are not written
+            // the numbers and pick are not written (an off row too: its check box would turn it on)
             if (IsNumberAttr(a) || a.rfind("parent.", 0) == 0 || (a.rfind("world.", 0) == 0 && a != "world.position"))
                 ok = Fail(value.pos, "@" + a + " には書けない");
+            if (off) continue;  // an off row is kept as written; it writes nothing
             std::vector<const Expr*> reads;
             NamedReads(value, &reads);
             for (const Expr* r : reads) {
