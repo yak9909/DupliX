@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -139,6 +140,20 @@ struct OffsetLayout {
 // Auto-Offset: makes room around an inserted node by moving its downstream (or, towardUpstream, its upstream) in its
 // own view.
 void AutoOffset(Graph& g, uint32_t inserted, bool towardUpstream, const OffsetLayout& at);
+
+// ---- the automatic placement (design 09 "自動の並べ方", D53) ----
+struct ArrangeLayout {
+    std::function<Box(const Node&)> nodeBox;                        // world box at the node's x, y
+    std::function<double(const Node&, const std::string&)> inputY;  // an input's socket, from the node's top
+    std::function<double(const Node&, int)> outputY;                // an output's socket, from the node's top
+    double margin = 40;                                             // the room kept between nodes
+};
+// Places `toPlace` (nodes new since the edit, a unit the rack moved): one put between two nodes goes right of the one
+// above and its downstream moves right as one; the others go left of what they feed, where there is room. Then only
+// the nodes they overlap move, the shortest way. Each view (owner) apart; reroutes stay.
+void ArrangeAdded(Graph& g, const std::set<uint32_t>& toPlace, const ArrangeLayout& at);
+// The ids in `after` that `before` has not.
+std::set<uint32_t> NewNodes(const Graph& before, const Graph& after);
 
 // ---- deleting and detaching keeping the links (design 09 "Ctrl+X・Ctrl+Delete", "Alt+ドラッグ") ----
 bool IsGroupInterfaceNode(const Node& node);

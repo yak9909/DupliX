@@ -872,14 +872,14 @@ std::map<std::string, uint32_t> Forms(const Graph& g)
 
 // Gives g's nodes prev's ids and positions where their upstream forms match; new ids (from prev's nextId) and
 // positions left of the node they feed to the rest. Returns the id `result` now has.
-uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t /*prevResult*/)
+uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t prevResult)
 {
     std::map<std::string, uint32_t> places;
     std::vector<uint32_t> order;
     Places(g, Roots(g, result), &places, &order);
     const std::map<std::string, uint32_t> oldForms = Forms(prev), newForms = Forms(g);
     std::map<uint32_t, uint32_t> remap;
-    std::set<uint32_t> matched;
+    std::set<uint32_t> matched, taken;
     for (const auto& p : newForms) {
         auto o = oldForms.find(p.first);
         if (o == oldForms.end()) continue;
@@ -888,7 +888,35 @@ uint32_t Adopt(const Graph& prev, Graph& g, uint32_t result, uint32_t /*prevResu
         if (!n || !old || old->type != n->type) continue;
         remap[n->id] = old->id;
         matched.insert(n->id);
+        taken.insert(old->id);
         n->x = old->x, n->y = old->y;
+    }
+    // the rest by their type in the order from the roots, in the same container: a unit put into a chain changes the
+    // upstream form of everything below it, which keeps its id, position and frame this way (design 09 "自動の並べ方")
+    {
+        std::map<std::string, uint32_t> oldPlaces;
+        std::vector<uint32_t> oldOrder;
+        Places(prev, Roots(prev, prevResult), &oldPlaces, &oldOrder);
+        for (uint32_t id : order) {
+            Node* n = g.Find(id);
+            if (!n || matched.count(id)) continue;
+            uint32_t owner = 0;
+            if (n->owner) {
+                auto o = remap.find(n->owner);
+                if (o == remap.end()) continue;  // a new container: its insides are new
+                owner = o->second;
+            }
+            for (uint32_t oid : oldOrder) {
+                const Node* old = prev.Find(oid);
+                if (!old || taken.count(oid) || old->type != n->type || old->owner != owner || old->lane != n->lane) continue;
+                if (n->type == "expr" && old->text.substr(0, old->text.find(' ')) != n->text.substr(0, n->text.find(' '))) continue;
+                remap[id] = oid;
+                matched.insert(id);
+                taken.insert(oid);
+                n->x = old->x, n->y = old->y;
+                break;
+            }
+        }
     }
     // positions of the new nodes: left of the node they feed (the walk visits a node after the one it feeds)
     std::set<uint32_t> placed = matched;
