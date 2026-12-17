@@ -6,7 +6,7 @@
 
 - **利用者の決定（D56、設計は承認済み）:** 助言者の原文 302〜309 行の形をラックのユニットとノードの両方に出す。値は入力（線をつなげる）、`[✓]` は行のオン・オフ（外した行はコードで `@{ }` の中の `// @y = …`）。設計は 03・08（「Set Attributes の行」）・09（「Set Attributes のノード」）・06（`in <node> @<属性> row [off]`）・D56。
 - **済んだこと（計画 `docs/superpowers/plans/2026-12-18-attr-rows.md` の 4 Task、`8d4a7c7..2b74af1`、push 済み）:** 核: 行はノードの入力 `@<属性>`（`InputSlot::off`、`InputDefOf` が型を返す、名前付きは Any）、読み取り（`SetRows`、`@{ }` の中の注記の行を外した行に）、書き出し、評価（`Input`）、保存、編集の操作（`AttrRowChoices`・`AddAttrRow`・`RemoveAttrRow`・`SetAttrRowOn`・`SetAttrRowName`）。ラック: `[値] ☑ 属性 ▾ … ×`、Rows ＋。ノード: 各行の名前に ☑ と ▾、「+ Add Row」、右クリックの Remove Row、外した行と線は暗く。台本 `attr_rows_test.txt`（ラックとノード）。`dxg6_test` 5961 件 ALL PASS、EDITOR ALL PASS 24 本、`build.ps1 -Target all` 誤りなし、AE `run_dx2_graph -Bpc 8` PASS、撮影で見た。台帳 `.superpowers/sdd/2026-12-18-attr-rows/progress.md`（Ruling 8 件。設計から変えたもの: 同じ属性の行は外した行も含めて 1 つだけ、属性を変えると定数は既定値、ラックの行は値の箱が先）。
-- **次の 1 手:** 全体レビュー（別の Opus）を走らせた。結果を見て Critical・Important を直す。
+- **次の 1 手:** 全体レビュー（別の Opus）を走らせ直した（12/18、前の回の結果はクリアで失われた）。報告は `.superpowers/sdd/2026-12-18-attr-rows/final-review.md` に書かせる。ファイルがあればそれを読み、Critical・Important を直す。なければもう一度走らせる。
 
 ### 12/18 未明: テンプレートを代入で書く（D55）
 
