@@ -3,7 +3,10 @@
 
 #include <algorithm>
 #include <charconv>
+#include <map>
 #include <string_view>
+
+#include "dxg6/geometry.h"  // BuiltinAttrs (D56: the rows' types)
 
 #include "dxg6/lang_ast.h"
 
@@ -121,8 +124,46 @@ const std::vector<InputDef>& InputsOf(const Graph& g, const Node& n)
     return empty;
 }
 
+namespace {
+
+// D56: a Set Attributes row's input: the attribute's type and default (01), a field. X / Y / Z are the position's
+// components; a named attribute takes any type (Any, 0 when nothing is typed)
+const InputDef* AttrRowDef(const std::string& input)
+{
+    static const std::map<std::string, InputDef> table = [] {
+        std::map<std::string, InputDef> t;
+        auto add = [&](const std::string& attr, Type type, const Value& dflt, const std::string& label) {
+            InputDef d;
+            d.name = "@" + attr, d.type = type, d.dflt = dflt, d.field = true, d.label = label;
+            d.softMin = 0, d.softMax = type == Type::Float ? 1 : 100;
+            t.emplace(d.name, d);
+        };
+        add("x", Type::Float, Value::F(0), "X");
+        add("y", Type::Float, Value::F(0), "Y");
+        add("z", Type::Float, Value::F(0), "Z");
+        for (const BuiltinAttr& b : BuiltinAttrs()) {
+            std::string label = SocketLabel(b.name);
+            if (b.name == "t_i") label = "Start Time";
+            add(b.name, b.type, b.dflt, label);
+        }
+        add("world.position", Type::Vector, Value::V({0, 0, 0}), "World Position");
+        Value identity;
+        identity.type = Type::Xform;  // its x is the identity
+        add("conv", Type::Xform, identity, "Conv");
+        InputDef any;
+        any.type = Type::Any, any.dflt = Value::F(0), any.field = true;
+        t.emplace("", any);
+        return t;
+    }();
+    if (auto it = table.find(input); it != table.end()) return &it->second;
+    return &table.at("");  // a named attribute (its label is its name: the editor writes it)
+}
+
+}  // namespace
+
 const InputDef* InputDefOf(const Graph& g, const Node& n, const std::string& name)
 {
+    if (n.type == "set_attr" && IsAttrRow(name)) return AttrRowDef(name);
     for (const InputDef& in : InputsOf(g, n))
         if (in.name == name) return &in;
     return nullptr;

@@ -228,7 +228,26 @@ struct Parser {
     {
         i++;  // {
         auto e = Make(Expr::SetBlock, p);
-        while (!IsOp("}")) {
+        // rows turned off: comment lines `@name = e` standing on their own lines before a row or the `}` (D56)
+        auto offRows = [&]() {
+            const std::string& note = Peek().note;
+            for (size_t a = 0; a < note.size();) {
+                const size_t b = std::min(note.find('\n', a), note.size());
+                const std::string line = note.substr(a, b - a);
+                a = b + 1;
+                if (line.empty() || line[0] != '@') continue;
+                Program prog;
+                Diag d;
+                if (!ParseProgram("@{ " + line + " };", &prog, &d) || prog.stmts.size() != 1 || !prog.stmts[0].value ||
+                    prog.stmts[0].value->kind != Expr::SetBlock || prog.stmts[0].value->sets.size() != 1)
+                    continue;  // a comment, not a row
+                e->sets.push_back(std::move(prog.stmts[0].value->sets[0]));
+                e->setsOff.push_back(1);
+            }
+        };
+        while (true) {
+            offRows();
+            if (IsOp("}")) break;
             if (!IsOp("@")) {
                 Fail("expected '@name = ...' in @{ }, found " + What(Peek()));
                 return nullptr;
@@ -246,6 +265,7 @@ struct Parser {
             auto v = ParseE();
             if (!v) return nullptr;
             e->sets.emplace_back(attr, std::move(v));
+            e->setsOff.push_back(0);
             if (IsOp(";")) i++;
             else if (!IsOp("}")) {
                 Fail("expected ';' or '}', found " + What(Peek()));

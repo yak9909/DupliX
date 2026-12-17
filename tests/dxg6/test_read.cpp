@@ -1,4 +1,5 @@
 // Plan E Task 4: reading the code into a graph (design 05).
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -239,7 +240,15 @@ TEST(read_set_block_and_math_nodes)
 {
     const Graph g = Read("points(3) |> set_attr(selection: @index > 0, @{ @x = @index * 10; @opacity = 0.5 });");
     const Node* s = First(g, "set_attr");
-    CHECK(s && s->text == "@x = @index * 10\n@opacity = 0.5");
+    // the rows are the node's inputs "@<attribute>", in order (D56)
+    CHECK(s && s->In("@x") && s->In("@x")->expr == "@index * 10" && s->In("@opacity") &&
+          std::abs(AsFloat(s->In("@opacity")->value) - 0.5) < 1e-12);
+    if (s) {
+        std::vector<std::string> rows;
+        for (const InputSlot& in : s->inputs)
+            if (IsAttrRow(in.name)) rows.push_back(in.name);
+        CHECK((rows == std::vector<std::string>{"@x", "@opacity"}));
+    }
     CHECK(s && s->In("selection")->expr == "@index > 0");
     const Graph h = Read("points(3) |> @{ @x = 1 } |> grid(spacing_x: math_add(m1, 2));");
     const Node* add = First(h, "math");

@@ -76,7 +76,11 @@ struct InputSlot {
     std::string expr;  // a formula written in the input itself (plan E, decision 9); "" none
     Link link;
     Link part[3];  // a vector input: wires into x / y / z (the adapter); never with `link`
+    bool off = false;  // a Set Attributes row turned off (D56): kept, not applied
 };
+// D56: Set Attributes' rows are its inputs named "@<attribute>" ("@scale", "@x", "@world.position", "@ix"), in order.
+inline bool IsAttrRow(const std::string& input) { return !input.empty() && input[0] == '@'; }
+inline std::string AttrOfRow(const std::string& input) { return IsAttrRow(input) ? input.substr(1) : input; }
 // A vector input with a wire into one of its components (the editor draws the adapter then).
 inline bool HasAdapter(const InputSlot& s) { return s.part[0].from || s.part[1].from || s.part[2].from; }
 

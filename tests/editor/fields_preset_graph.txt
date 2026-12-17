@@ -12,6 +12,7 @@ in 1 spacing_y expr "m2"
 node 2 set_attr -220 0
 in 2 geometry link 1 0
 in 2 selection const true
-text 2 "@scale = @scale * (m3 / 100)"
+in 2 @scale row
+in 2 @scale expr "@scale * (m3 / 100)"
 node 3 output 0 0
 in 3 geometry link 2 0

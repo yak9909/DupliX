@@ -25,7 +25,7 @@ struct RackUnit {
     uint32_t node = 0;  // the call's node; Layers: the candidate merge or the layer / layer_range node
     std::string name;   // the title: NodeDef::label ("Grid", "Set Attributes"), a user's group's name; Layers "Layers"
     int depth = 0;      // +1, 0, -1 (02 "3 つの種類": the sign of the change); 0 for Layers, Merge, Map, Iterate, Text
-    std::string text;   // Text: UnitCode; Set Attributes: its lines (Node::text); Flatten: Node::level
+    std::string text;   // Text: UnitCode; Flatten: Node::level (Set Attributes' rows are its node's "@" inputs: D56)
     std::vector<RackField> fields;  // the value inputs in the table's order, Selection last; Map: #level first
     bool canOpen = false;   // a group's call (a built-in group's body is read only)
     bool eachCopy = false;  // a unit of a Map's chain: true 「各コピーに」, false 「各コピーの中に」

@@ -13,7 +13,8 @@ in 1 spacing_y const 100.0
 node 2 set_attr 0 0
 in 2 geometry link 1 0
 in 2 selection const true
-text 2 "@opacity = random(seed: 3)"
+in 2 @opacity row
+in 2 @opacity expr "random(seed: 3)"
 gresult 2
 end
 group h 0

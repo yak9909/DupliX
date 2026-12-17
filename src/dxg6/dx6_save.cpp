@@ -266,6 +266,8 @@ std::string WriteBody(const Graph& g, bool top)
         s += "\n";
         for (const InputSlot& in : n.inputs) {
             const std::string head = "in " + id + " " + in.name;
+            // a Set Attributes row: its place in the order and on / off first (D56; its value follows as any input's)
+            if (n.type == "set_attr" && IsAttrRow(in.name)) s += head + " row" + (in.off ? " off" : "") + "\n";
             if (in.link.from) {
                 s += head + LinkText(in.link);
                 continue;
@@ -350,6 +352,13 @@ bool ReadIn(const std::string& line, Graph& g, bool* known)
         n->inputs.push_back(made);
         slot = &n->inputs.back();
     }
+    if (!slot && n->type == "set_attr" && IsAttrRow(t[2]) && !part) {  // a Set Attributes row (D56), in the lines' order
+        InputSlot made;
+        made.name = t[2];
+        if (const InputDef* d = InputDefOf(g, *n, made.name)) made.value = d->dflt;
+        n->inputs.push_back(made);
+        slot = &n->inputs.back();
+    }
     if (!slot) {  // an input this build does not know: kept as written
         std::string after;
         Words(line, 2, &after);
@@ -370,6 +379,10 @@ bool ReadIn(const std::string& line, Graph& g, bool* known)
         return true;
     }
     if (part) return false;
+    if (k[0] == "row" && IsAttrRow(slot->name)) {
+        slot->off = kindRest == "off";
+        return kindRest.empty() || kindRest == "off";
+    }
     if (k[0] == "expr") return Unquote(kindRest, &slot->expr);
     if (k[0] == "const") {
         const InputDef* def = InputDefOf(g, *n, slot->name);

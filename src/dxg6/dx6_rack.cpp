@@ -218,7 +218,6 @@ RackUnit UnitOf(const Graph& g, const Node& n)
         return u;
     }
     u.depth = Sign(DepthOfNode(g, n));
-    if (n.type == "set_attr") u.text = n.text;
     if (n.type == "flatten") u.text = n.level;
     if (u.depth > 0) u.kind = RackUnit::Placement;
     else if (FindUserGroup(g, n.type)) u.kind = RackUnit::Group;

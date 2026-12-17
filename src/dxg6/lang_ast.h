@@ -32,6 +32,7 @@ struct Expr {
     std::vector<std::pair<std::string, std::unique_ptr<Expr>>> named;
     // SetBlock: `@{ @x = e; @y = e }` as (attribute, expression), in order
     std::vector<std::pair<std::string, std::unique_ptr<Expr>>> sets;
+    std::vector<char> setsOff;  // SetBlock: per set, a row turned off (written `// @y = e` inside the block: D56)
     std::string note;  // the right of a `|>`: the comment written before that `|>` line
 };
 

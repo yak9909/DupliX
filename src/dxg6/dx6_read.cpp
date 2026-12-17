@@ -511,12 +511,8 @@ private:
             return Written(g, in && in->link.from ? in->link.from : 0, n->owner, body, out, seen, depth + 1);
         };
         if (n->type == "set_attr")
-            for (size_t at = 0; at < n->text.size();) {
-                const size_t end = std::min(n->text.find('\n', at), n->text.size());
-                const size_t eq = n->text.find(" = ", at);
-                if (n->text[at] == '@' && eq < end) out->insert(n->text.substr(at + 1, eq - at - 1));
-                at = end + 1;
-            }
+            for (const InputSlot& row : n->inputs)
+                if (IsAttrRow(row.name) && !row.off) out->insert(AttrOfRow(row.name));
         if (n->type == "merge" || n->type == "map") {
             bool ok = true;
             for (uint32_t r : n->results) ok = (!r || Written(g, r, 0, body, out, seen, depth + 1)) && ok;
@@ -554,20 +550,30 @@ private:
     }
 
     // `up`: the unit before the block (0: the chain's start in container `owner`)
-    bool SetsText(const Scope& s, const Expr& block, bool inMap, uint32_t up, uint32_t owner, std::string* text)
+    // D56: the rows of `@{ }` as the Set Attributes node's inputs "@<attribute>", in order, each through Arg (a value
+    // statement's name alone is a wire: D55); a row written `// @a = e` is off
+    bool SetRows(Scope& s, uint32_t id, const Expr& block, bool inMap, uint32_t up, uint32_t owner)
     {
         bool ok = true;
-        std::string t;
         std::set<std::string> lines, written;
         bool known = false, checked = false;
         for (size_t k = 0; k < block.sets.size(); k++) {
             const std::string& a = block.sets[k].first;
             const Expr& value = *block.sets[k].second;
-            // 03: one line per attribute; the numbers and pick are not written
+            const bool off = k < block.setsOff.size() && block.setsOff[k];
+            {
+                InputSlot row;
+                row.name = "@" + a;
+                row.off = off;
+                if (const InputDef* d = InputDefOf(*s.g, *s.g->Find(id), row.name)) row.value = d->dflt;
+                s.g->Find(id)->inputs.push_back(std::move(row));
+            }
+            if (!Arg(s, id, "@" + a, value, inMap, false)) ok = false;
+            if (off) continue;  // an off row is kept as written; it writes nothing
+            // 03: one line per attribute (the rows on); the numbers and pick are not written
             if (!lines.insert(a).second) ok = Fail(value.pos, "同じ属性を 2 行で書いている: @" + a);
             if (IsNumberAttr(a) || a.rfind("parent.", 0) == 0 || (a.rfind("world.", 0) == 0 && a != "world.position"))
                 ok = Fail(value.pos, "@" + a + " には書けない");
-            ok = Names(s, value) && Seeds(s, value, inMap) && ok;
             std::vector<const Expr*> reads;
             NamedReads(value, &reads);
             for (const Expr* r : reads) {
@@ -586,9 +592,7 @@ private:
                 }
                 if (known && !written.count(n)) ok = Fail(r->pos, "@" + n + " を書く所が上流にない");
             }
-            t += (k ? "\n@" : "@") + a + " = " + PrintExpr(value);
         }
-        *text = t;
         return ok;
     }
 
@@ -647,12 +651,7 @@ private:
             Wire(s, id, def.inputs[k].name, up);
         }
         if (name == "merge") return Merge(s, e, id, up, owner, lane, inMap) ? id : 0;
-        if (e.kind == Expr::SetBlock) {
-            std::string text;
-            if (!SetsText(s, e, inMap, up, owner, &text)) return 0;
-            s.g->Find(id)->text = text;
-            return id;
-        }
+        if (e.kind == Expr::SetBlock) return SetRows(s, id, e, inMap, up, owner) ? id : 0;
         if (e.kind == Expr::Name) return id;
 
         // positional arguments: the inputs in order, without the pipe-only geometry and what `|>` filled
@@ -687,9 +686,7 @@ private:
         if (blockLast) {
             const Expr& block = *e.args.back();
             if (block.kind != Expr::SetBlock || Upstream(block)) return Fail0(block.pos, "set_attr の最後の引数は @{ }");
-            std::string text;
-            if (!SetsText(s, block, inMap, up, owner, &text)) return 0;
-            s.g->Find(id)->text = text;
+            if (!SetRows(s, id, block, inMap, up, owner)) return 0;
         }
         if (chainLast) {
             const uint32_t inner = Chain(s, *e.args.back(), id, 0, inMap || name == "map");

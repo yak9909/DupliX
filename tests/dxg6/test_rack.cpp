@@ -211,10 +211,13 @@ TEST(rack_pick_and_set_layer_are_text)
 
 TEST(rack_set_attributes)
 {
-    const auto u = RackModel(Read("grid() |> @{ @x = @index * 10 };"));
+    const Graph g = Read("grid() |> @{ @x = @index * 10 };");
+    const auto u = RackModel(g);
     CHECK((Kinds(u) == std::vector<K>{K::Placement, K::Call}));
     if (u.size() != 2) return;
-    CHECK(u[1].name == "Set Attributes" && u[1].text == "@x = @index * 10");
+    // the rows are the node's inputs "@<attribute>" (D56)
+    const Node* s = g.Find(u[1].node);
+    CHECK(u[1].name == "Set Attributes" && s && s->In("@x") && s->In("@x")->expr == "@index * 10");
     CHECK(u[1].fields.size() == 1 && u[1].fields[0].selection);
 }
 

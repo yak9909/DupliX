@@ -339,13 +339,26 @@ private:
         if (t == "layer") return n.setting < 0 ? "layer" : "layer[" + std::to_string(n.setting) + "]";
         if (t == "merge") return Merge(n, multiline, col);
         if (t == "set_attr") {
-            std::string block = "@{ ";
-            for (size_t at = 0; at <= n.text.size();) {
-                const size_t end = std::min(n.text.find('\n', at), n.text.size());
-                block += (at ? "; " : "") + n.text.substr(at, end - at);
-                at = end + 1;
+            // D56: the rows (inputs "@<attribute>") in order; a row turned off is a comment line, so a block with one is
+            // written over lines (the rows two columns in from the `}`, which sits under the unit's `|>`)
+            std::vector<std::pair<std::string, bool>> rows;
+            bool anyOff = false;
+            for (const InputSlot& in : n.inputs)
+                if (IsAttrRow(in.name)) {
+                    rows.push_back({in.name + " = " + Arg(n, in, false), in.off});
+                    anyOff = anyOff || in.off;
+                }
+            std::string block;
+            if (!anyOff) {
+                block = "@{ ";
+                for (size_t k = 0; k < rows.size(); k++) block += (k ? "; " : "") + rows[k].first;
+                block += " }";
+            } else {
+                const std::string close(col >= 3 ? col - 3 : 0, ' '), in = close + "  ";
+                block = "@{\n";
+                for (const auto& [row, off] : rows) block += in + (off ? "// " + row : row + ";") + "\n";
+                block += close + "}";
             }
-            block += " }";
             const InputSlot* sel = n.In("selection");
             if (!sel || IsDefault(n, *sel)) return block;
             return "set_attr(selection: " + Arg(n, *sel, false) + ", " + block + ")";

@@ -109,16 +109,9 @@ GeoPtr Evaluator::SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scop
         ParamMemo& saved;
         ~Restore() { memo = std::move(saved); }
     } restore{paramMemo_, savedMemo};
-    for (size_t at = 0; at < n.text.size();) {
-        const size_t end = std::min(n.text.find('\n', at), n.text.size());
-        const std::string line = n.text.substr(at, end - at);
-        at = end + 1;
-        const size_t eq = line.find(" = ");
-        if (line.size() < 2 || line[0] != '@' || eq == std::string::npos) continue;
-        const Expr* e = Parsed(line.substr(eq + 3));
-        if (!e) continue;
-        lines.push_back({line.substr(1, eq - 1), EvalExpr(*e, n, *g, scope)});
-    }
+    // D56: the rows are the inputs "@<attribute>"; one turned off writes nothing
+    for (const InputSlot& row : n.inputs)
+        if (IsAttrRow(row.name) && !row.off) lines.push_back({AttrOfRow(row.name), Input(n, row.name, *g, scope)});
     const Column selCol = Input(n, "selection", *g, scope);
     auto out = std::make_shared<Geometry>(*g);
     out->viewPaths = g->viewPaths;
