@@ -1,0 +1,51 @@
+# D53 (the user, 12/17): nodes added from the rack and the code are placed in the node view (design 09 "自動の並べ方"):
+# put between two units, the units below move right as one and nothing overlaps; one undo step with the edit.
+size 1100 980
+wait 300
+code-apply grid(count_x: 3, count_y: 1) |> move();
+wait 200
+point 120 13
+click
+wait 200
+expect-rack grid move
+
+# the rack's "+" on Grid: a Rotate below it, between Grid and Move
+mark
+point rack grid add
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Rotate
+wait 200
+expect-rack grid rotate move
+expect-not-moved grid
+expect-moved move
+expect-no-overlap
+expect-saves 1
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-rack grid move
+expect-not-moved move
+
+# a unit moved in the rack is placed again; still nothing overlaps
+code-apply grid(count_x: 3, count_y: 1) |> rotate() |> move();
+wait 200
+point 120 13
+click
+wait 200
+rack-drag move to rotate
+wait 200
+expect-rack grid move rotate
+expect-no-overlap
+
+# the code: two units put between; Grid stays, Move moves right
+mark
+code-apply grid(count_x: 3, count_y: 1) |> rotate() |> scale() |> move();
+wait 200
+expect-not-moved grid
+expect-moved move
+expect-no-overlap
+end

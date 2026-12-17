@@ -412,6 +412,20 @@ RECT CanvasRect()
 // a length of the node view on the screen
 int Z(double v) { return (int)std::lround(v * g_win.zoom); }
 int WorldH(const dx5::Node& n) { return dx5::NodeCardHeight(RowsFor(n).count); }
+// the node cards' boxes and sockets in graph units, for the automatic placement (design 09 "自動の並べ方")
+dx5::ArrangeLayout ArrangeLayoutNow()
+{
+    dx5::ArrangeLayout at;
+    at.nodeBox = [](const dx5::Node& n) { return dx5::Box{n.x, n.y, n.x + kNodeW, n.y + (double)WorldH(n)}; };
+    at.inputY = [](const dx5::Node& n, const std::string& input) {
+        int row = 0;
+        for (int i = 0; i < (int)n.inputs.size(); i++)
+            if (n.inputs[(size_t)i].name == input) row = std::max(0, InputRow(n, i));
+        return kTitleH + row * kRowH + kRowH / 2.0;
+    };
+    at.outputY = [](const dx5::Node&, int output) { return kTitleH + output * kRowH + kRowH / 2.0; };
+    return at;
+}
 dx5::Pt ToGraph(POINT client)
 {
     return {(client.x - g_win.panX) / g_win.zoom, (client.y - kTabH - g_win.panY) / g_win.zoom};
@@ -2625,6 +2639,7 @@ void ApplyCodeNow()
     for (char c : U8(w))
         if (c != '\r') code += c;
     std::vector<dx5::Diag> errs, notes;
+    const dx5::Graph before = s->graph;
     if (!dx5::ApplyCode(s->graph, code, &errs, &notes)) {
         const dx5::Diag d = errs.empty() ? dx5::Diag{} : errs[0];
         char b[64];
@@ -2635,6 +2650,8 @@ void ApplyCodeNow()
         SelectLine(d.pos.line);
         return;
     }
+    // the nodes the code added, placed in the node view (design 09 "自動の並べ方"); one undo step with the apply
+    dx5::ArrangeAdded(s->graph, dx5::NewNodes(before, s->graph), ArrangeLayoutNow());
     Commit("apply code");
     std::string m = "Applied.";
     if (!notes.empty()) m = notes[0].msg;
@@ -3902,10 +3919,14 @@ MenuItem RackMenuItem(std::string label, int id, bool enabled = true)
     return item;
 }
 
-void RackCommit(dx5::Graph&& g, const char* label)
+void RackCommit(dx5::Graph&& g, const char* label, uint32_t moved = 0)
 {
     // nothing changed (an edit that writes the same rows): no undo step (G2b minor)
     if (dx5::Serialize(g) == dx5::Serialize(G())) return Redraw();
+    // the nodes the edit added (and the unit it moved) placed in the node view (design 09 "自動の並べ方")
+    std::set<uint32_t> place = dx5::NewNodes(G(), g);
+    if (moved) place.insert(moved);
+    dx5::ArrangeAdded(g, place, ArrangeLayoutNow());
     G() = std::move(g);
     g_win.status.clear();
     Save(label);
@@ -3960,9 +3981,11 @@ void RackMove(RackAt from, RackAt to)
 {
     dx5::Graph g = G();
     std::string why;
+    const std::vector<dx5::RackUnit> units = RackChainOf(from);
+    const uint32_t moved = from.unit >= 0 && from.unit < (int)units.size() ? units[(size_t)from.unit].node : 0;
     if (!dx5::RackMoveUnit(g, from.owner, from.lane, from.unit, to.owner, to.lane, to.unit, &why)) return Refused(why);
     RackSelect({}, 0, false);
-    RackCommit(std::move(g), "move unit");
+    RackCommit(std::move(g), "move unit", moved);
 }
 
 // the drop gap under p while a unit is dragged (its index in rackHits), -1 for none or one RackCanDrop refuses
@@ -5314,6 +5337,12 @@ void TestStep(const std::string& line)
         PostMessageW(g_win.wnd, WM_KEYUP, (WPARAM)vk, 0);
     } else if (c == "type") {
         for (char ch : Rest(line, 1)) PostMessageW(g_win.wnd, WM_CHAR, (WPARAM)(unsigned char)ch, 0);
+    } else if (c == "code-apply") {
+        // the code view with this text, applied (Ctrl+Enter)
+        SetView(View::Code);
+        if (!g_win.code) return Check(false, "no code view: " + line);
+        SetWindowTextW(g_win.code, ToEdit(Rest(line, 1)).c_str());
+        ApplyCodeNow();
     } else if (c == "expect-no-edit-box") {
         Check(!g_win.edit, line);
     } else if (c == "edit") {
@@ -5398,6 +5427,25 @@ void TestStep(const std::string& line)
         Check(in && ((axis < 0 ? in->link : in->part[axis]).via != 0) == (w[3] == "yes"), line);
     } else if (c == "expect-node") {
         Check(NodeByRef(w.size() > 1 ? w[1] : "") != nullptr, line);
+    } else if (c == "expect-no-overlap") {
+        // no two node cards of the shown view touch (design 09 "自動の並べ方")
+        const dx5::ArrangeLayout at = ArrangeLayoutNow();
+        bool ok = true;
+        const uint32_t view = ViewId();
+        for (const dx5::Node& a : G().nodes)
+            for (const dx5::Node& b : G().nodes) {
+                if (a.id >= b.id || a.owner != view || b.owner != view) continue;
+                const dx5::Box p = at.nodeBox(a), q = at.nodeBox(b);
+                if (p.l < q.r && q.l < p.r && p.t < q.b && q.t < p.b) {
+                    Log("editor test: %s #%u and %s #%u overlap", a.type.c_str(), a.id, b.type.c_str(), b.id);
+                    ok = false;
+                }
+            }
+        Check(ok, line);
+    } else if (c == "expect-pos") {
+        const dx5::Node* n = w.size() == 4 ? NodeByRef(w[1]) : nullptr;
+        if (n) Log("editor test: %s at (%g, %g)", w[1].c_str(), n->x, n->y);
+        Check(n && std::abs(n->x - std::atof(w[2].c_str())) <= 0.5 && std::abs(n->y - std::atof(w[3].c_str())) <= 0.5, line);
     } else if (c == "expect-no-node") {
         Check(w.size() == 2 && !NodeByRef(w[1]), line);
     } else if (c == "expect-at") {
