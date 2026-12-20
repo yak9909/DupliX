@@ -167,10 +167,11 @@ TEST(attr_row_rename)
     Graph g = Read("grid() |> @{ @opacity = 0.5; @y = @index * 3 };");
     const uint32_t s = Id(g, "set_attr");
     std::string why;
-    // a constant of another type: the new attribute's default
+    // a constant stays (the user, 12/21); of another type, through the implicit conversion (a number to all three)
     CHECK(SetAttrRowName(g, s, "@opacity", "position", &why));
     const InputSlot* p = g.Find(s)->In("@position");
-    CHECK(p && !g.Find(s)->In("@opacity") && p->value.type == Type::Vector && p->value.v.x == 0);
+    CHECK(p && !g.Find(s)->In("@opacity") && p->value.type == Type::Vector && p->value.v.x == 0.5 &&
+          p->value.v.y == 0.5 && p->value.v.z == 0.5);
     // a formula stays
     CHECK(SetAttrRowName(g, s, "@y", "x", &why) && g.Find(s)->In("@x")->expr == "@index * 3");
     // the order stays
@@ -181,6 +182,24 @@ TEST(attr_row_rename)
     CHECK(!SetAttrRowName(g, s, "@x", "", &why));
     // a named attribute
     CHECK(SetAttrRowName(g, s, "@x", "wave", &why) && g.Find(s)->In("@wave"));
+}
+
+// a constant of the same type stays; one with no implicit conversion (a vector to a number) takes the default
+TEST(attr_row_rename_keeps_the_value)
+{
+    Graph g = Read("grid() |> @{ @y = 7; @position = vec(1, 2, 3) };");
+    const uint32_t s = Id(g, "set_attr");
+    std::string why;
+    CHECK(SetAttrRowName(g, s, "@y", "x", &why));
+    const InputSlot* x = g.Find(s)->In("@x");
+    CHECK(x && AsFloat(x->value) == 7);
+    CHECK(SetAttrRowName(g, s, "@x", "wave", &why));
+    const InputSlot* w = g.Find(s)->In("@wave");
+    CHECK(w && AsFloat(w->value) == 7);
+    CHECK(SetAttrRowName(g, s, "@position", "opacity", &why));
+    const InputSlot* o = g.Find(s)->In("@opacity");
+    CHECK(o && o->value.type == Type::Float && o->value.f == 1);  // opacity's default
+    CHECK(ReadError(Code(g)).empty());
 }
 
 // ---- the final review's fixes ----

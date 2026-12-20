@@ -1743,7 +1743,7 @@ void PaintRack(HDC dc)
     g_win.rackDropLine = -1;
     if (g_win.drag == Drag::RackUnit && g_win.moved) {
         // the dragged unit, from its header down to the next unit of its chain (or its chain's end), tinted;
-        // a half transparent copy of it (its ghost) follows the cursor
+        // a half transparent copy of its header band (its ghost) follows the cursor
         const RackAt& from = g_win.rackDragFrom;
         const RackHit* top = nullptr;
         const RackHit* next = nullptr;
@@ -1759,18 +1759,21 @@ void PaintRack(HDC dc)
         POINT ghostAt{};
         if (top) {
             const RECT tint = {top->r.left, top->r.top, top->r.right, next ? next->r.top - 6 : paint.y};
-            RECT visible;
-            if (IntersectRect(&visible, &tint, &c)) {
-                ghost = visible;
-                ghost.bottom = std::min(ghost.bottom, ghost.top + 240);  // a long Map: its top part
-                // where the unit was when it was pressed (the rack may have scrolled since), moved with the cursor
-                ghostAt = {ghost.left + g_win.now.x - g_win.start.x,
-                           ghost.top + g_win.rackScroll - g_win.rackDragScroll + g_win.now.y - g_win.start.y};
+            // the ghost is its header band only, not its fields (the user, 12/21); where the band was when it was
+            // pressed (the rack may have scrolled since), moved with the cursor
+            ghost = top->r;
+            ghostAt = {ghost.left + g_win.now.x - g_win.start.x,
+                       ghost.top + g_win.rackScroll - g_win.rackDragScroll + g_win.now.y - g_win.start.y};
+            RECT band;
+            if (IntersectRect(&band, &top->r, &c) && EqualRect(&band, &top->r)) {  // the band in view: copy it
                 const int gw = ghost.right - ghost.left, gh = ghost.bottom - ghost.top;
                 ghostDc = CreateCompatibleDC(dc);
                 ghostBmp = CreateCompatibleBitmap(dc, gw, gh);
                 ghostOld = SelectObject(ghostDc, ghostBmp);
                 BitBlt(ghostDc, 0, 0, gw, gh, dc, ghost.left, ghost.top, SRCCOPY);
+            }
+            RECT visible;
+            if (IntersectRect(&visible, &tint, &c)) {
                 HDC swatch = CreateCompatibleDC(dc);
                 HBITMAP pixel = CreateCompatibleBitmap(dc, 1, 1);
                 HGDIOBJ old = SelectObject(swatch, pixel);
@@ -1782,17 +1785,20 @@ void PaintRack(HDC dc)
                 DeleteDC(swatch);
             }
         }
-        if (ghostDc) {
+        if (top) {
             const int gw = ghost.right - ghost.left, gh = ghost.bottom - ghost.top;
-            GdiAlphaBlend(dc, ghostAt.x, ghostAt.y, gw, gh, ghostDc, 0, 0, gw, gh, {AC_SRC_OVER, 0, 185, 0});
+            if (ghostDc) GdiAlphaBlend(dc, ghostAt.x, ghostAt.y, gw, gh, ghostDc, 0, 0, gw, gh, {AC_SRC_OVER, 0, 185, 0});
+            else FillRect(dc, {ghostAt.x, ghostAt.y, ghostAt.x + gw, ghostAt.y + gh}, kNodeC);  // scrolled out: a plain band
             HPEN pen = CreatePen(PS_SOLID, 1, kLinkC);
             HGDIOBJ op = SelectObject(dc, pen), ob = SelectObject(dc, GetStockObject(NULL_BRUSH));
             Rectangle(dc, ghostAt.x, ghostAt.y, ghostAt.x + gw, ghostAt.y + gh);
             SelectObject(dc, op), SelectObject(dc, ob);
             DeleteObject(pen);
-            SelectObject(ghostDc, ghostOld);
-            DeleteObject(ghostBmp);
-            DeleteDC(ghostDc);
+            if (ghostDc) {
+                SelectObject(ghostDc, ghostOld);
+                DeleteObject(ghostBmp);
+                DeleteDC(ghostDc);
+            }
         }
         // the drop line over the ghost
         const int gap = g_win.rackDropLine = RackDropAt(g_win.now);

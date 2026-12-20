@@ -16,13 +16,13 @@ wait 200
 expect-code-has @{ @x = @index * 10; @y = 0 }
 expect-saves 1
 
-# the attribute's menu: y becomes opacity (a constant: the new attribute's default)
+# the attribute's menu: y becomes opacity (a constant stays: the user, 12/21)
 point rack set_attr attr 2 name
 click
 wait 200
 menu-click Opacity
 wait 200
-expect-code-has @opacity = 1
+expect-code-has @opacity = 0
 
 # the value field: 0.5 typed
 point rack set_attr value @opacity

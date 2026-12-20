@@ -1730,9 +1730,13 @@ bool SetAttrRowName(Graph& g, uint32_t node, const std::string& input, const std
             if (CanConnect(trial, keep.from, keep.output, node, name)) r.link = keep;  // still fits
         }
     }
-    // a constant meant the old attribute: the new one's default (a formula and a wire stay). After the
-    // parts above: a vector whose part wires were dropped is a constant now too
-    if (now && !r.link.from && r.expr.empty() && !HasAdapter(r)) r.value = now->dflt;
+    // a constant stays (the user, 12/21), through the implicit conversion when the type changes (a number to
+    // all three of a vector); with none (a vector to a number) the new attribute's default. After the parts
+    // above: a vector whose part wires were dropped is a constant now too
+    if (now && !r.link.from && r.expr.empty() && !HasAdapter(r)) {
+        Value kept;
+        r.value = Convert(r.value, now->type, &kept) ? kept : now->dflt;
+    }
     TidyViewParts(trial);
     g = std::move(trial);
     return true;

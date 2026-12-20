@@ -1,8 +1,16 @@
-# 引き継ぎメモ（最新: 2026-12-18、Set Attributes の行の UI（D56）は全体レビューの直しまで済み）
+# 引き継ぎメモ（最新: 2026-12-21、利用者の回答を反映。次は Layer ユニット（D52））
 
 ## 再開の手順
 
-### 12/18: Set Attributes の行の UI（D56、ここから読む）
+### 12/21: 利用者の回答（ここから読む）
+
+- **利用者の指示:** 今回の承認は中身を理解した上での承認ではないので、**筆者の判断の印は外さない**（承認は decisions に書くだけ）。
+- **回答:** D56 の 3 つのうち「属性を変えると定数は既定値」は取り下げ → 値はそのまま（他の 2 つは承認）。D54・D55 は承認。D52 の 31・32・30-b はおすすめどおり（31 `points(1)` は利用者が書く＋知らせとボタン、32 Set Layer はなくす、30-b Pick は自動で足さない）。デバッグ窓の設計書は承認。ラックのドラッグのゴーストは見出しの帯だけに。
+- **済んだこと:** `SetAttrRowName`（`dx6_edit.cpp`）は定数を残す。型が変わるときは `Convert`（数→ベクトルは 3 要素に配る）、変換がなければ既定値（筆者の判断、08）。試験 `attr_row_rename`・`attr_row_rename_keeps_the_value`（直す前に落ちることを確かめた）。ゴースト（`dx2_editor_win.cpp` の `PaintRack`）は見出しの帯だけ（帯が画面の外なら無地の帯）、撮影で見た。設計書 08・decisions（D52・D54・D55・D56）・デバッグ窓の設計書を更新。`dxg6_test` 6113 件 ALL PASS、`build.ps1 -Target all` 誤りなし、EDITOR ALL PASS 24 本（`attr_rows_test.txt` の確かめを `@opacity = 0` に直した）。
+- **次の 1 手:** Layer ユニット（D52）の計画を書いて実行する。31・32・30-b が決まったので待つものはない。設計書 08 はまだ Layers のまま（先に 08 を D52 に書き直す）。
+- **まだ回答待ち:** Emitter・Path の詰め、macro3 をさらに追うか、Esc の後に AE の台本が止まらないかの試用（12/14 の行）。
+
+### 12/18: Set Attributes の行の UI（D56）
 
 - **利用者の決定（D56、設計は承認済み）:** 助言者の原文 302〜309 行の形をラックのユニットとノードの両方に出す。値は入力（線をつなげる）、`[✓]` は行のオン・オフ（外した行はコードで `@{ }` の中の `// @y = …`）。設計は 03・08（「Set Attributes の行」）・09（「Set Attributes のノード」）・06（`in <node> @<属性> row [off]`）・D56。
 - **済んだこと（計画 `docs/superpowers/plans/2026-12-18-attr-rows.md` の 4 Task、`8d4a7c7..2b74af1`、push 済み）:** 核: 行はノードの入力 `@<属性>`（`InputSlot::off`、`InputDefOf` が型を返す、名前付きは Any）、読み取り（`SetRows`、`@{ }` の中の注記の行を外した行に）、書き出し、評価（`Input`）、保存、編集の操作（`AttrRowChoices`・`AddAttrRow`・`RemoveAttrRow`・`SetAttrRowOn`・`SetAttrRowName`）。ラック: `[値] ☑ 属性 ▾ … ×`、Rows ＋。ノード: 各行の名前に ☑ と ▾、「+ Add Row」、右クリックの Remove Row、外した行と線は暗く。台本 `attr_rows_test.txt`（ラックとノード）。`dxg6_test` 5961 件 ALL PASS、EDITOR ALL PASS 24 本、`build.ps1 -Target all` 誤りなし、AE `run_dx2_graph -Bpc 8` PASS、撮影で見た。台帳 `.superpowers/sdd/2026-12-18-attr-rows/progress.md`（Ruling 8 件。設計から変えたもの: 同じ属性の行は外した行も含めて 1 つだけ、属性を変えると定数は既定値、ラックの行は値の箱が先）。
