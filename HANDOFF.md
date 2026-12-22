@@ -5,8 +5,10 @@
 ### 12/23: Layer ユニット（D52）を実装中（ここから読む）
 
 - 計画 `docs/superpowers/plans/2026-12-23-layer-unit.md`、台帳 `.superpowers/sdd/2026-12-23-layer-unit/progress.md`。
-- **済み:** Task 1・2（核。`dxg6_test` 6075 件、失敗 0）。Task 3 のエディター本体（`dx2_editor_win.cpp`。`build.ps1 -Target all` は誤りなし、画面ではまだ確かめていない）。
-- **次の 1 手:** 台本 `layers_x_test.txt`・`rack2_test.txt`・`rack_test.txt` を新しい形に直し、`run_editor.ps1 -All` と撮影。その後 Task 4（設計書 08・04・decisions の書き直し、AE の試験、別の Opus の全体レビュー）。
+- **済み:** Task 1・2（核。`dxg6_test` 6075 件、失敗 0）。Task 3 のエディター本体と台本の直し（`build.ps1 -Target all` 誤りなし。`rack2_test.txt` 40 件・`layers_x_test.txt` 7 件 PASS）。
+- **まだ:** `rack_test.txt` は直しただけで走らせていない。`run_editor.ps1 -All` も、撮影（`build/test/editor/shots/rack2_layer_pick.png`・`rack2_wrap.png`）を目で見ることもまだ。設計書 08・decisions は古い Layers のまま。AE の試験もまだ。
+- **次の 1 手:** 上の「まだ」の `-All` と撮影 → Task 4（08・04 の残り・decisions を書き直す。筆者の判断は計画の「筆者の判断」の 5 つ。dev-log に下の時間の試験を足す。AE `run_dx2_graph.ps1 -Bpc 8`・`run_dx2_fast_match.ps1`。別の Opus の全体レビュー）→ 利用者に例つきで報告。
+- 5 時間枠の上限で中断（リセット 12/23 05:10）。
 - 気を付けること: `geo_cap_counted_before_expanding`（1 秒以内）は、機械の負荷が 99% のとき落ちた（dev-log に書く）。
 
 ### 12/21: 利用者の回答

@@ -1,4 +1,4 @@
-# Plan G2b Task 3: Selection, Layers, Pick Layer and Set Layer in the rack (design 08). Run with
+# Plan G2b Task 3: Selection, Layer, Merge and Pick in the rack (design 08). Run with
 # -Graph tests/editor/rack2_graph.txt: grid(count_x: 2, count_y: 1) |> merge(ident, circle(count: 1)) |> rotate();
 size 1100 980
 wait 300
@@ -49,68 +49,146 @@ click
 wait 200
 expect-summary rotate All
 
-# Layers: put at the body's top from "+" (D51: none until then), a second row adds a Pick Layer below the first
-# placement; one Ctrl+Z takes both back (Review Focus 5)
+# D52: two layers side by side: a Merge at the body's top from "+", a Layer in each lane (in the Ident's place).
+# The Merge is node 7, the Layers 10 and 11, the Pick 12
 point rack top
+click
+wait 200
+menu-hover Arrangement
+wait 450
+menu-click Merge
+wait 200
+expect-rack merge(ident | ident) grid merge(ident | circle) rotate
+point rack 7 laneadd 1
 click
 wait 200
 menu-hover Change
 wait 450
-menu-click Layers
+menu-click Layer
 wait 200
-expect-rack layers grid merge(ident | circle) rotate
-point rack layers addrow
+expect-rack merge(layer | ident) grid merge(ident | circle) rotate
+point rack 7 laneadd 2
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Layer
+wait 200
+expect-rack merge(layer | layer) grid merge(ident | circle) rotate
+point rack 11 layer
 click
 wait 150
 menu-click Layer 2
 wait 200
-expect-rack layers grid pick_layer merge(ident | circle) rotate
-expect-code-has index_table(
+expect-code-has layer[1]
+# no Pick by itself (30-b): both on every copy
+expect-layer-preview 0 2 0 2 0 2 0 2
+point rack 1 add
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Pick
+wait 200
+expect-rack merge(layer | layer) grid pick merge(ident | circle) rotate
+expect-code-has index_table("0 1")
 expect-layer-preview 0 2 0 2
+expect-wrap pick 1
+expect-wrap pick 2
+shot rack build/test/editor/shots/rack2_layer_pick.png
+
+# a chain in a lane: its copies are told, and a press adds the Points 1 that makes it one candidate (31)
+point rack 11 add
+click
+wait 200
+menu-hover Arrangement
+wait 450
+menu-click Circle
+wait 200
+expect-rack merge(layer | layer circle) grid pick merge(ident | circle) rotate
+expect-wrap pick 1
+expect-wrap pick 2 Lane 2 has 12 copies: add Points 1 to pick it whole
+shot rack build/test/editor/shots/rack2_wrap.png
+mark
+point rack pick wrap 2
+click
+wait 200
+expect-saves 1
+expect-rack merge(layer | layer circle points) grid pick merge(ident | circle) rotate
+expect-wrap pick 2
 hold ctrl
 key z
 release ctrl
 wait 300
-expect-rack layers grid merge(ident | circle) rotate
-point rack layers addrow
+expect-wrap pick 2 Lane 2 has 12 copies: add Points 1 to pick it whole
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-rack merge(layer | layer) grid pick merge(ident | circle) rotate
+
+# a lane's x count, a third lane on the Pick, Order: Random, another layer under a Random Pick
+point rack pick row 1
 click
 wait 150
-menu-click Layer 2
+edit 2
 wait 200
-expect-rack layers grid pick_layer merge(ident | circle) rotate
-# the rows swapped: the Pick Layer follows
-point rack layers row 1 layer
-rclick
-wait 150
-menu-click Move Down
+expect-code-has index_table("0 0 1")
+point rack 7 addlane
+click
 wait 200
-expect-code-has layer[1],
-# Order: Random
+expect-code-has index_table("0 0 1 2")
+point rack 7 removelane 3
+click
+wait 200
+expect-code-has index_table("0 0 1")
 point rack pick order
 click
 wait 150
 menu-click Random
 wait 200
-expect-code-has weighted_random(
+expect-code-has rows: "-1 1"
+point rack 10 layer
+click
+wait 150
+menu-click Layer 3
+wait 200
+expect-code-has rows: "2 1"
+expect-rack merge(layer | layer) grid pick merge(ident | circle) rotate
 
-# a Set Layer after the Merge: the Pick Layer's note; a Selection on the Set Layer takes the note away
+# a Pick below over the same lanes: the note on the upper one; a Selection on the lower takes the note away
+rack-scroll 300
 point rack 2 add
 click
 wait 200
 menu-hover Change
 wait 450
-menu-click Set Layer
+menu-click Pick
 wait 200
-expect-rack layers grid pick_layer merge(ident | circle) set_layer rotate
-expect-override pick Set Layer below sets every copy
+rack-scroll 0
+expect-override 12 Pick below re-picks every copy
 rack-scroll 300
-point rack set_layer selection
+point rack 14 selection
 click
 wait 150
-point rack set_layer addcondition
+point rack 14 addcondition
 click
 wait 150
 menu-click Index
 wait 200
-expect-override pick
+expect-override 12
+
+# the Merge goes, and its Picks with it (one undo step)
+rack-scroll 0
+mark
+rack-select 7
+key x
+wait 300
+expect-saves 1
+expect-rack grid merge(ident | circle) rotate
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-rack merge(layer | layer) grid pick merge(ident | circle) pick rotate
 end

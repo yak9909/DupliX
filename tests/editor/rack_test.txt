@@ -99,15 +99,15 @@ key x
 up
 wait 150
 expect-rack grid map(rotate points) merge(ident | circle) scale
-# review G2b I3: "+" on a lane's title adds at the lane's top (here a Layers, which only goes there)
+# review G2b I3: "+" on a lane's title adds at the lane's top (here a Layer, which only goes there)
 point rack 5 laneadd 2
 click
 wait 200
 menu-hover Change
 wait 450
-menu-click Layers
+menu-click Layer
 wait 200
-expect-rack grid map(rotate points) merge(ident | layers circle) scale
+expect-rack grid map(rotate points) merge(ident | layer circle) scale
 hold ctrl
 key z
 release ctrl

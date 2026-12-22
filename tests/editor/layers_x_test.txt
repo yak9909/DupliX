@@ -1,5 +1,5 @@
-# D51 (the user, 12/17): with nothing at its head the drawn body uses the current layer and shows no Layers. "+" at
-# its top puts a Layers there (This Layer); the X of that only row takes it away again (each one undo step).
+# D51 (the user, 12/17): with nothing at its head the drawn body uses the current layer and shows no Layer. "+" at
+# its top puts a Layer there (This Layer); X takes it away again (each one undo step).
 # The default graph.
 size 1100 980
 wait 300
@@ -13,14 +13,14 @@ click
 wait 200
 menu-hover Change
 wait 450
-menu-click Layers
+menu-click Layer
 wait 200
-expect-rack layers grid set_attr
+expect-rack layer grid set_attr
 expect-code-has layer
 expect-saves 1
 mark
-point rack layers row 1 remove
-click
+rack-select layer
+key x
 wait 300
 expect-saves 1
 expect-rack grid set_attr
