@@ -125,7 +125,7 @@ Stagger・Cascade（下の「時間で動かす値」）。要素ごとのずれ
 
 - 独立したノード（Blender と同じ名前）。Separate XYZ は 1 つの float3 の入力から X / Y / Z の 3 つの出口。
 
-## 何を描くか（`pick`・Layers）
+## 何を描くか（`pick`・Layer）
 
 `pick` の解決の決まり（書く先・いつ選ぶか・ID・選び直し）は 02 の「`pick`」。
 
@@ -134,7 +134,7 @@ Stagger・Cascade（下の「時間で動かす値」）。要素ごとのずれ
 **筆者の判断**
 
 - `pick(値: Int の Field = 0, selection: Bool の Field = true)`。上流でいちばん近い候補の merge（`|>` の左から受け取らない merge）の結果を中身に持つエントリの、属性 `pick` を書く（02）。
-- 表示名は Set Pick（読む側の入力のノード Pick と、追加のメニューで見分けるため）。ラックでは Pick Layer（08）。
+- 表示名は Set Pick（読む側の入力のノード Pick と、追加のメニューで見分けるため）。ラックでは Pick（08）。
 - 番号の作り方: Sequence（Index Table: 回数の表を展開した番号の列、Start at copy）、Random（Weighted Random: Chance と Seed、rendezvous hashing）、Input（任意の Int の Field）。
 - **Index Table:** 欄 Index（書かなければコピーの番号）・Offset。出力は `表[(Index + Offset) mod 表の長さ]`。
 - **Weighted Random:** 重み付きの rendezvous hashing。候補を 1 つ足しても、その取り分だけが入れ替わる（累積分布の方式は採らない）。
@@ -143,7 +143,7 @@ Stagger・Cascade（下の「時間で動かす値」）。要素ごとのずれ
 
 ### 候補
 
-- 候補は merge で束ね、配置に渡す。配置の後ろの `pick` で、コピーごとに番号を決める（Pick Layer は今のまま。15）。
+- 候補は merge で束ね、配置に渡す。配置の後ろの `pick` で、コピーごとに番号を決める（ラックでは Pick。15）。
 
 ```
 merge(layer[0], layer[1])
@@ -153,7 +153,7 @@ merge(layer[0], layer[1])
 
 - **候補の 1 レーンは 1 エントリ。** 候補の数 n はレーンの数。**筆者の判断**
   - レイヤーのレーンは `layer[k]`（Layer の値。G が要る所で葉 1 つになる。02）。
-  - Layers の行の Count c（k から順に c 個のレイヤー）は `layer_range(k, count: c)`。空の欄のレイヤーを飛ばして広がる。
+  - k から順に c 個のレイヤーは `layer_range(k, count: c)`。空の欄のレイヤーを飛ばして広がる。
   - レイヤーでない候補は `… |> ident` で 1 エントリに包む。包まないと、そのいちばん外のエントリの数だけ候補が増える。
   - `pick` で選ぶと包んだエントリは外れ、ID は包む前と同じ。
 - **空のレイヤーの欄:** **筆者の判断**

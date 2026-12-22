@@ -24,7 +24,7 @@
 | Iterate | 字下げで中の鎖を並べる。見出しに回数（「4 回」） | `iterate(count: 4, …)` |
 
 ```
- [Layers]   Layer 1, Layer 2
+ [Layer]    Layer 1
  [Merge]    ├ レーン 1  Ident
             └ レーン 2  Circle  Count 3
  [Circle]   Count 4
@@ -51,13 +51,13 @@
 
 | ユニット | 欄 | コード（例） |
 |---|---|---|
-| **Layers**（鎖の先頭） | 候補の行（レイヤーか、自分のグループ） | `merge(layer[0], layer[1])`・`layer[2]` |
+| **Layer**（鎖の先頭） | レイヤーの選択（This Layer・Layer 1〜8） | `layer`・`layer[2]` |
 | **配置**（Grid・Circle・Line ほか。深さ ＋1 以上の利用者のグループも） | 配置の引数 | `grid(count_x: …, spacing_x: …)` |
 | **Ident** | なし | `ident` |
 | **Merge** | レーン（上の「入れ子のラック」） | `merge(ident, circle(count: 3))` |
 | **Map** | Level、Order、Selection、中の鎖 | `map(level: 2, …)` |
 | **Iterate** | Count、中の鎖 | `iterate(count: 4, …)` |
-| **Pick Layer** | Order、候補の行（Layers の行を写したもの）、Start at copy / Seed、Selection | `pick(index_table("0 1"))` |
+| **Pick** | Order、レーンの行（候補の Merge のレーンごと）、Start at copy / Seed、Selection | `pick(index_table("0 1"))` |
 | **Set Attributes** | Selection、行 `[✓] [属性 ▼] = [値]  ×`（＋で足す。下の「Set Attributes の行」） | `@{ @x = @index * 10 }` |
 | **Orbit** | Rotation X / Y / Z、Selection | `orbit(rotation: …)` |
 | **Align Outward** | Selection | `align_outward()` |
@@ -66,7 +66,6 @@
 | **Scale** | Scale X / Y / Z（%）、Local Space、Selection | `scale(…)` |
 | **Move** | Position X / Y / Z、Selection | `move(x: 30)` |
 | **Fade** | Opacity（%）、Selection | `fade(…)` |
-| **Set Layer**（Merge のユニットの後ろだけ） | 候補の行（レイヤーだけ）、Order、× 回数 / Chance、Start at copy / Seed、Selection | `set_layer(index_table("0 1"))` |
 | 利用者のグループ | グループの引数（表示名・既定値・範囲は作った人が付ける） | `ring(count: 6)` |
 
 - 各ユニットの中身（組み込みのグループ）は 04。
@@ -92,7 +91,7 @@
 
 ### 見せ方
 
-- 書き換えのユニット（Set Attributes・Rotate・Scale・Move・Fade・Orbit・Pick Layer・Set Layer）と Map には、いつも Selection の行を出す。Set Attributes の行ごとには付けない。
+- 書き換えのユニット（Set Attributes・Rotate・Scale・Move・Fade・Orbit・Pick）と Map には、いつも Selection の行を出す。Set Attributes の行ごとには付けない。
 - 閉じた状態は 1 行の要約、▸ で条件のリスト。
 
 ```
@@ -118,7 +117,7 @@
 | Random | 割合 %、Seed | Random（そのコピーの ID）→ Compare (Less Than) |
 | Position | 軸、最小、最大 | Position → Separate XYZ → Compare ×2 → Boolean Math (AND) |
 
-- **番号は画面では 1 から数える**（Index の番号、Every の開始）。Pick Layer の Start at copy と同じ。コードの `@index` は 0 から数えるので、書き出しでは 1 を引く（画面の `1, 3, 5` はコードの `0, 2, 4`）。
+- **番号は画面では 1 から数える**（Index の番号、Every の開始）。Pick の Start at copy と同じ。コードの `@index` は 0 から数えるので、書き出しでは 1 を引く（画面の `1, 3, 5` はコードの `0, 2, 4`）。
 - **行の結び方:** 上から順に評価し、行ごとにモードを持つ。最初の行のモードは使わない。
   - Add: 上までの結果に足す（OR）。
   - Intersect: 上までの結果を絞る（AND）。新しく足した行の既定。
@@ -137,68 +136,54 @@
 
 ## Layer
 
-**12/17 の決定（D52）で、候補を行で持つ「Layers」のユニットをなくす。この節がその後の形。作りはまだ前の Layers のまま（下の「前の形」）。**
-
 ```
- Merge    ├ レーン 1  Layer  [This Layer]
-          └ レーン 2  Layer  [Layer 2]
+ Merge    ├ レーン 1  Layer  [This Layer ▾]
+          └ レーン 2  Layer  [Layer 2 ▾]
  Grid     …
- Pick     Lane 1 × [1]
-          Lane 2 × [1]
+ Pick     × [1]  Lane 1  This Layer
+          × [1]  Lane 2  Layer 2
 ```
 
-- 1 つのレイヤー（`layer`・`layer[k]`、Layer の値）を 1 つの「Layer」ユニットとして、鎖の先頭に置く（原文 71〜78 行）。欄はレイヤーの選択だけ。先頭に何も置かなければ、暗黙に現在のレイヤー（D51）。
-- 複数のレイヤーは、Merge のレーンに Layer ユニットを 1 つずつ置く（`merge(layer, layer[1])`）。merge は各レーンの結果をつなげるだけ（原文 107〜112 行）。
-- 鎖を丸ごと 1 つの候補にするときは、そのレーンの最後に Points（Count 1）を置く（`ident`・`point(1)`。原文 127〜137 行）。**未決（31）:** 置いていないときの知らせとボタン。
-- **Pick の行:** すぐ上の Merge のレーンごとに 1 行。行の名前はレーンの先頭のユニット（「Layer 2」「Grid」）。× 回数 / Chance の決まりは下の「Pick Layer」と同じ。**筆者の判断**（30-a。助言者は pick のラックの見せ方を書いていない）
-- **未決（30-b、おまかせ）:** Merge に Layer のレーンを足したとき、Pick を自動で足さない（おすすめ）。
-- **未決（32）:** Set Layer を残すか。
+- 1 つのレイヤー（`layer`・`layer[k]`、Layer の値）を 1 つの「Layer」ユニットとして、鎖の先頭に置く（原文 71〜78 行、D52）。欄はレイヤーの選択（This Layer・Layer 1〜8）だけ。
+- 先頭に何も置かなければ、暗黙に現在のレイヤー（This Layer）を使い、Layer は出さない（原文 74 行、D51）。レーンの先頭に何も置かなければ、上から来たものを受け取る。
+- Layer は、鎖の一番上の「＋」から置く。描く本体の一番上の「＋」は「Steps」の行に出す。Layer の上には何も置けず、Layer は鎖の一番上から動かせない。Remove・X で消すと、先頭に何もない形に戻る。This Layer の Layer を置いても消しても、絵（コピーの id と乱数）は変わらない。**筆者の判断**（「Steps」の行、動かせないこと）
+- 複数のレイヤーは、Merge のレーンに Layer を 1 つずつ置く（`merge(layer, layer[1])`）。merge は各レーンの結果をつなげるだけ（原文 107〜112 行）。
+- 中身が Ident だけのレーンに Layer を足すと、Ident と置き換える（`layer |> ident()` ではなく `layer`）。**筆者の判断**
+- すべてのレーンが Layer で始まる Merge の上には、何も置けない（どのレーンも受け取らないため）。**筆者の判断**
+- `layer_range(…)`（04）はコードでだけ書ける。ラックでは文字のユニット。**筆者の判断**
 
-### 前の形（作りが新しい形になるまで）
+## Pick
 
-- 候補の一覧。鎖の先頭（描く本体・merge のレーン・グループの本体）に置いた Layer の値（`layer[2]`）か、レイヤー（This Layer・Layer 1〜8）か自分のグループを並べた候補の merge を、Layers のユニットとして見せる。どのコピーにどれを描くかは Pick Layer で決める。候補の持ち方（1 レーンは 1 エントリ、空のレイヤーの欄）は 04 の「何を描くか」。**筆者の判断**（レーンとグループの本体の先頭にも出すこと）
-- 先頭に何も置かなければ、暗黙に現在のレイヤー（This Layer）を使い、Layers は出さない（原文 74 行、D51）。描く本体もレーンとグループの本体と同じ。
-- Layers は、鎖の一番上の「＋」から「Layers」で置く（This Layer の 1 行で始まる。コードは `layer |> …`）。置いた Layers は、行が This Layer の 1 行だけでも残る。描く本体の一番上の「＋」は、Map の中の鎖と同じ「Steps」の行に出す。置いても消しても絵（コピーの id と乱数）は変わらない。**筆者の判断**（1 行でも残すこと、「Steps」の行）
-- 行を全部消すか Layers を消す（右クリックの Remove・X）と、先頭に何もない形に戻る（描く本体は現在のレイヤー、レーンは上から来たものを受け取る）。
-- Layers の候補が 1 つ以下に戻ると、その候補から選ぶ Pick Layer はすべて消え、Layers の編集とまとめて 1 回で取り消せる。**筆者の判断**
-- 同じレイヤーを何行置いてもよい。
-- **2 行目を足したとき:** Pick Layer がなければ、最初の配置のすぐ後ろに Pick Layer（In sequence、各行 × 1）を 1 つ足す。足した行は見えて、動かせて、消せる（消すと、候補が全部重なって描かれる）。取り消しは行を足すのと一緒に 1 回。**筆者の判断**
-
-## Pick Layer
-
-- どのコピーに、Layers のどの候補を描くかを決める（`pick(…)`。04）。どこに置いても、上流でいちばん近い Layers の候補から選ぶ。間の Merge のユニット（扇形）のレーンは選ばない（02 の「`pick`」の書く先）。何個でも置ける。下にあるものが勝つ（選び直し）。
+- どのコピーに、どの候補を描くかを決める（`pick(…)`。04）。候補は、上流でいちばん近い候補の Merge（上から何も受け取らない Merge。02 の「`pick`」の書く先）のレーン。上から受け取る Merge（扇形）のレーンは選ばない。何個でも置ける。下にあるものが勝つ（選び直し）。
+- 自動では足さない（利用者、30-b）。置いていなければ、候補が全部重なって描かれる。
 - 置く場所で結果が変わる例: Grid と Circle の間に置くと「選んだ格子を円に並べる」（どの円の中も同じ並び）。最後に置くと「全部のコピーがばらばら」。
 - 最初の配置より上に置くと効かず、問題の一覧に出す（04）。
 - 選び直しと下流の決まり（選び直すと中への変更が消える）は 02 の「`pick`」。
 
 ```
  Order [In sequence ▾]          Start at copy [ 1 ]
- [Layer 1] × [ 2 ]
- [Layer 2] × [ 1 ]
- [Layer 3] × [ 3 ]
+ × [ 2 ]  Lane 1  Layer 1
+ × [ 1 ]  Lane 2  Layer 2
+ × [ 3 ]  Lane 3  Grid
  1 1 2 3 3 3 │ 1 1 2 …   (row by row →)
 
  Order [Random ▾]               Seed [ 1 ]
- [Layer 1] Chance [ 70 ]  70%
- [Layer 2] Chance [ 30 ]  30%
- [Layer 3] Chance [  0 ]   0%
+ Chance [ 70 ]  Lane 1  Layer 1   70%
+ Chance [ 30 ]  Lane 2  Layer 2   30%
+ Chance [  0 ]  Lane 3  Grid       0%
 ```
 
-- **候補の行:** Layers の行をいつも全部写して並べ、× 回数 / Chance だけを入れる（選ぶ欄は使わない。思想 13）。Layers に行を足すと、Selection が All のうちいちばん上の Pick Layer には × 1（Random では、ほかの行の Chance の平均）の行が、ほかの Pick Layer には × 0（Chance 0）の行が増える。例: Layer 1・2 を交互に描いているところへ Layer 3 を足すと、1・2・3 の順に描く。下の Pick Layer の選び直しは変わらない。**筆者の判断**Layers の行の並べ替え・削除にはついていく。× 0・Chance 0 の行は、その Pick Layer では選ばれない。
-- **In sequence:** 行は「レイヤー × 何個続けるか」。Start at copy は画面では 1 から数える。
-- **見本の 1 行:** 並びの最初の 1 周と次の周の頭を、レイヤーの番号（1 から）で出す。数える順（「row by row →」など、配置の種類ごとに決まった言葉）も添える。
-- **Random:** 行は「レイヤー Chance [数]」、右に割合（%）を自動で出す。言葉は Seed。
+- **行:** 候補の Merge のレーンごとに 1 行。名前は「Lane 2」とレーンの先頭のユニット。× 回数 / Chance だけを入れる（思想 13）。× 0・Chance 0 の行は、その Pick では選ばれない。**筆者の判断**（30-a。助言者は pick のラックの見せ方を書いていない）
+- **鎖のレーンを 1 つの候補にする:** レーンの最後に Points（Count 1）を置く（`ident`・`point(1)`。原文 127〜137 行）。置くのは利用者（31）。ラックは鎖のレーンを候補 1 つとして数える。レーンの今のコピーの数が 1 でないときは、その行の下に「ⓘ Lane 2 has 12 copies: add Points 1 to pick it whole」と出し、押すとレーンの最後に Points 1 を足す。**筆者の判断**（数え方、出す場所、文言）
+- **レーンを足す・消す・複製する、Layer を変える:** Pick の行がついていき、取り消しは 1 回。足したレーン（複製も）は、Selection が All のうちいちばん上の Pick では × 1（Random では、ほかの行の Chance の平均）、ほかの Pick では × 0（Chance 0）。例: レーン 1・2 を交互に描いているところへレーン 3 を足すと、1・2・3 の順に描く。**筆者の判断**
+- **Merge を消す**と、そこから選ぶ Pick も消える（取り消しは 1 回）。Pick の候補が別の Merge に変わる動かし方・消し方（Merge を Pick の下へ動かすなど）は断る。式で書いた Pick（文字のユニット）は消さない。**筆者の判断**
+- **In sequence:** 行は「レーン × 何個続けるか」。Start at copy は画面では 1 から数える。
+- **見本の 1 行:** 並びの最初の 1 周と次の周の頭を、レーンの番号（1 から）で出す。数える順（「row by row →」など、配置の種類ごとに決まった言葉）も添える。**筆者の判断**（レーンの番号にすること）
+- **Random:** 行は「レーン Chance [数]」、右に割合（%）を自動で出す。言葉は Seed。
 - **Order を切り替えたとき:** 前の値を持ち越さない。Random にしたときは同じ割合から始め、戻したときは × 1 から始める。
 - 画面に出さないもの: 0 から数える番号、表の生の列、Index Table・Weighted Random というノードの名前、Index の入力。
-- **上書きの見せ方:** 下の Pick Layer が Selection なしでコピー全部を選び直すとき、上の Pick Layer の Order の欄に「ⓘ Pick Layer below re-picks every copy」と出し、Order の欄だけを薄くする。注記を押すとその行へ飛ぶ。**筆者の判断**
+- **上書きの見せ方:** 下の Pick が Selection なしでコピー全部を選び直すとき、上の Pick の Order の欄に「ⓘ Pick below re-picks every copy」と出し、Order の欄だけを薄くする。注記を押すとその行へ飛ぶ。**筆者の判断**
 - リングの単位で選ぶ（入れ子の配置の外の段で数える）のは、Map に入れるか、Index に式を書く。
-
-## Set Layer
-
-- 合流したコピーに、候補のレイヤーを順に・乱数で割り当てる（04 の「Set Layer」）。決まった形のノードの並びを、ラックが 1 つのユニットに畳んで見せる。
-- 置けるのは Merge のユニットの後ろだけ（Layers の下では Pick Layer が同じ役をするため）。**筆者の判断**
-- 書くのは、ほかのユニットと同じくいちばん外の階層。コピー 1 枚ずつに割り当てるときは、上に Flatten を置くか、Map に入れる。
-- Selection なしで全部のコピーに書くとき、上流の Pick Layer の Order の欄に「ⓘ Set Layer below sets every copy」と出す（上の「上書きの見せ方」と同じ見せ方）。
 
 ## 値の欄
 
@@ -221,7 +206,7 @@
 ## 操作
 
 - ユニットはクリックで選べる。X で消す（取り消しで戻せる）。
-- **ドラッグで並べ替え:** ユニットの見出しをつかんで上下に動かす（レーンの中・入れ子のラックの中へも）。置ける所に線を出す。置けない所（置いた Layers より上など）には出さない。動かしても、どのユニットの引数も変えない（**筆者の判断**）。
+- **ドラッグで並べ替え:** ユニットの見出しをつかんで上下に動かす（レーンの中・入れ子のラックの中へも）。置ける所に線を出す。置けない所（置いた Layer より上など）には出さない。動かしても、どのユニットの引数も変えない（**筆者の判断**）。
 - **ドラッグ中の印:** ドラッグ中のユニット（見出しから次のユニットまで）を薄い水色で塗る。カーソルには、そのユニットの見出しの帯だけを半透明で付ける（パラメータの行は写さない。利用者、12/21）。
 - **偶数行の色:** パラメータの行を 1 行おきにわずかに明るくする（ユニットの区切りでは数え直さない）。
 - **値のドラッグ:** 左右のドラッグで値を変える。ドラッグの間は AE にすぐ反映する。マクロにつながった欄はドラッグしない（マクロの値は変えない。07）。式の欄はクリックで式を開く。
@@ -247,8 +232,7 @@
 - コード → ラック → コードで同じ文字。表せない呼び出しは文字のユニットになり、残りはユニットのまま。
 - 1 つのユニット ＝ 1 つの呼び出し: どのユニットも、置き場所によらず同じコードを書き出す。ユニットを動かしても、ほかのユニットの引数が変わらない。
 - Selection: 4 つの条件 × 3 つのモード × Invert が、決まった形の欄の式とラックの行の間で往復する。形を崩すと欄だけが式になる。共有と Make Separate。
-- Layers と Pick Layer: 2 行目を足すと Pick Layer が 1 つ足される。行 ↔ 表の往復（同じレイヤーの行を含む）、見本の 1 行、Order の切り替え。Pick Layer を Grid と Circle の間と最後に置いたときの絵。最初の配置より上に置くと問題の一覧に出る。
+- Layer と Pick: Merge の 2 つのレーンに Layer を置いて Pick を足すと、`merge(layer, layer[1]) |> … |> pick(index_table("0 1"))` になる。レーンの行 ↔ 表の往復（同じレイヤーのレーンを含む）、見本の 1 行、Order の切り替え、レーンの編集への付いていき、Points 1 の知らせ。Pick を Grid と Circle の間と最後に置いたときの絵。最初の配置より上に置くと問題の一覧に出る。
 - Merge: 「中央に 1 つ ＋ 円に 3 つ」をラックで作り、コードが `merge(ident, circle(count: 3))` になる。レーンを足す・消す・複製する。
 - Map: 「各コピーに」「各コピーの中に」の見出しが中のユニットの種類で決まる。level の横の名前。
 - グループ: 「ここまでをグループにする」で絵が変わらない。▸ で開いた中身の「ほかに N か所で使用中」。
-- Set Layer: In sequence・Random・Selection、上書きの注記。Flatten の有無で効き方が変わる。
