@@ -86,8 +86,7 @@ const char* kFixed[] = {
     "  |> flatten(levels: 1..2)\n"
     "  |> map(level: leaves, order: -@index, points(count: @index) |> fade(opacity: 50))\n"
     "  |> iterate(count: 3, ident())\n"
-    "  |> grid(spacing_x: math_add(m1, 2.0))\n"
-    "  |> set_layer(value: 3);\n",
+    "  |> grid(spacing_x: math_add(m1, 2.0));\n",
 };
 
 // the test programs of Tasks 7 and 8 (written in any form)
@@ -106,7 +105,7 @@ const char* kPrograms[] = {
     "points(3) |> set_attr(selection: @index == 1, @{ @x = 5 });",
     "h = () => points(2) |> @{ @x = random() * 100 };\nmerge(h(), h());",
     "circle(count: 3) |> grid(count_x: 2, count_y: 2) |> @{ @z = 5 } |> flatten();",
-    "merge(layer[0] |> points(2), points(2)) |> set_layer(3);",
+    "merge(layer[0] |> points(2), points(2));",
     "layer_range(0, count: 4) |> points(1);",
     "ring = (n: 6) => circle(count: n, radius: 20);\nring(n: 3) |> grid(count_x: 2, count_y: 1);",
     "layer[0] |> points(3) |> map(points(@index));",

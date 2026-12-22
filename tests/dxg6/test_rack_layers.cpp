@@ -1,4 +1,4 @@
-// Plan F4b: the rack's Layers and Pick Layer (design 08 "Layers", "Pick Layer"; 04 "何を描くか").
+// D52: the rack's Layer and Pick (design 08 "Layer", "Pick"; 04 "何を描くか").
 #include <string>
 #include <vector>
 
@@ -19,27 +19,31 @@ uint32_t TypeId(const Graph& g, const std::string& type, int nth = 0)
     return 0;
 }
 
-LayersRow Row(int layer, int count = 1, const std::string& group = "")
+// "name/layer/count" per lane
+std::vector<std::string> RowsOf(const Graph& g, uint32_t pick)
 {
-    LayersRow r;
-    r.layer = layer, r.count = count, r.group = group;
-    return r;
+    std::vector<PickRow> rows;
+    std::vector<std::string> out;
+    if (!ReadPickRows(g, pick, &rows)) return out;
+    for (const PickRow& r : rows) out.push_back(r.name + "/" + std::to_string(r.layer) + "/" + std::to_string(r.count));
+    return out;
+}
+using Texts = std::vector<std::string>;
+
+bool Rereads(const Graph& g)
+{
+    Graph out;
+    std::vector<Diag> errors, notes;
+    return CodeToGraph(GraphToCode(g), Graph(), &out, &errors, &notes);
 }
 
-LayersSpec Rows(std::vector<LayersRow> rows)
+// the source and place of every drawn copy
+Texts Picture(const Graph& g)
 {
-    LayersSpec s;
-    s.rows = std::move(rows);
-    return s;
-}
-
-bool SameRows(const LayersSpec& a, const LayersSpec& b)
-{
-    if (a.rows.size() != b.rows.size()) return false;
-    for (size_t i = 0; i < a.rows.size(); i++)
-        if (a.rows[i].layer != b.rows[i].layer || a.rows[i].count != b.rows[i].count || a.rows[i].group != b.rows[i].group)
-            return false;
-    return true;
+    Texts out;
+    for (const auto& e : Evaluate(g, TestCtx()).elements)
+        out.push_back(std::to_string(e.source) + "@" + std::to_string(e.pos[0]) + "," + std::to_string(e.pos[1]));
+    return out;
 }
 
 // the code of `src` as the printer writes it
@@ -47,80 +51,43 @@ std::string Code(const std::string& src) { return GraphToCode(Read(src)); }
 
 }  // namespace
 
-TEST(layers_read_rows)
+TEST(rack_layer_choice)
 {
-    LayersSpec s;
-    CHECK(ReadLayers(Read("merge(layer[0], layer_range(2, count: 3), layer) |> grid();"), 0, 0, &s));
-    CHECK(SameRows(s, Rows({Row(1), Row(3, 3), Row(-1)})));
-    CHECK(!ReadLayers(Read("grid();"), 0, 0, &s));  // nothing at the head: no Layers (D51)
-    CHECK(ReadLayers(Read("layer |> grid();"), 0, 0, &s) && SameRows(s, Rows({Row(-1)})));
-    CHECK(ReadLayers(Read("layer[4] |> grid();"), 0, 0, &s) && SameRows(s, Rows({Row(5)})));
-    // a group as a row (the reader puts the call before the merge)
-    CHECK(ReadLayers(Read("ring = () => circle(count: 3);\nmerge(layer[0], ring()) |> grid();"), 0, 0, &s));
-    CHECK(SameRows(s, Rows({Row(1), Row(-1, 1, "ring")})));
-}
-
-TEST(layers_write_round_trip)
-{
-    Graph g = Read("grid();");
-    CHECK(WriteLayers(g, 0, 0, Rows({Row(1), Row(2)})));
-    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> grid();"));
-    LayersSpec s;
-    CHECK(ReadLayers(g, 0, 0, &s) && SameRows(s, Rows({Row(1), Row(2)})));
-    CHECK(WriteLayers(g, 0, 0, Rows({Row(-1)})));
-    CHECK(GraphToCode(g) == Code("layer |> grid();"));  // a This Layer row stays (D51)
-    CHECK(WriteLayers(g, 0, 0, LayersSpec{}));
-    CHECK(GraphToCode(g) == Code("grid();"));
-    CHECK(WriteLayers(g, 0, 0, Rows({Row(3)})));
+    Graph g = Read("layer |> grid();");
+    const uint32_t l = TypeId(g, "layer");
+    std::string why;
+    CHECK(RackLayerOf(g, l) == -1 && RackLayerOf(g, TypeId(g, "grid")) == 0);
+    CHECK(RackSetLayer(g, l, 3, &why));
+    CHECK(RackLayerOf(g, l) == 3 && GraphToCode(g) == Code("layer[2] |> grid();"));
+    CHECK(!RackSetLayer(g, l, 9, &why) && !RackSetLayer(g, l, 0, &why) && !RackSetLayer(g, TypeId(g, "grid"), 1, &why));
     CHECK(GraphToCode(g) == Code("layer[2] |> grid();"));
-    CHECK(WriteLayers(g, 0, 0, Rows({Row(2, 3), Row(-1)})));
-    CHECK(GraphToCode(g) == Code("merge(layer_range(1, count: 3), layer) |> grid();"));
-    // a group row reads back the same
-    Graph h = Read("ring = () => circle(count: 3);\ngrid();");
-    CHECK(WriteLayers(h, 0, 0, Rows({Row(1), Row(-1, 1, "ring")})));
-    CHECK(ReadLayers(h, 0, 0, &s) && SameRows(s, Rows({Row(1), Row(-1, 1, "ring")})));
-    Graph again;
-    std::vector<Diag> errors, notes;
-    CHECK(CodeToGraph(GraphToCode(h), Graph(), &again, &errors, &notes));
-    CHECK(ReadLayers(again, 0, 0, &s) && SameRows(s, Rows({Row(1), Row(-1, 1, "ring")})));
+    CHECK(RackSetLayer(g, l, -1, &why) && GraphToCode(g) == Code("layer |> grid();"));
+    CHECK(RackLayerName(-1) == "This Layer" && RackLayerName(2) == "Layer 2");
 }
 
-TEST(layers_write_keeps_merge_id)
+TEST(pick_rows_are_the_lanes)
 {
-    Graph g = Read("merge(layer[0], layer[1]) |> grid();");
-    const uint32_t m = TypeId(g, "merge");
-    CHECK(WriteLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)})));
-    CHECK(TypeId(g, "merge") == m);
-    CHECK(g.Find(m) && g.Find(m)->results.size() == 3);
+    const Graph g = Read("ring = () => circle(count: 3);\n"
+                         "merge(layer, layer[1], layer_range(2, count: 3), layer[0] |> grid() |> points(1), circle() |> points(1)) |> grid()"
+                         " |> pick(index_table(\"0\"));");
+    CHECK((RowsOf(g, TypeId(g, "pick")) == Texts{"This Layer/-1/1", "Layer 2/2/1", "Layer 3\xE2\x80\x93" "5/3/3", "Layer 1/0/1", "Circle/0/1"}));
+    const Graph n = Read("grid() |> pick(index_table(\"0\"));");
+    CHECK(RowsOf(n, TypeId(n, "pick")).empty());
 }
 
-TEST(layers_in_lane)
+TEST(pick_from_chains)
 {
-    Graph g = Read("grid() |> merge(layer[0] |> points(2), ident);");
-    const uint32_t m = TypeId(g, "merge");
-    CHECK(WriteLayers(g, m, 0, Rows({Row(-1)})));
-    CHECK(GraphToCode(g) == Code("grid() |> merge(layer |> points(2), ident);"));
-    LayersSpec s;
-    CHECK(ReadLayers(g, m, 0, &s) && SameRows(s, Rows({Row(-1)})));
-    CHECK(!ReadLayers(g, m, 1, &s));
-    CHECK(WriteLayers(g, m, 1, Rows({Row(1)})));
-    CHECK(GraphToCode(g) == Code("grid() |> merge(layer |> points(2), layer[0] |> ident());"));
-    CHECK(WriteLayers(g, m, 0, Rows({})));
-    CHECK(!ReadLayers(g, m, 0, &s));
-    CHECK(GraphToCode(g) == Code("grid() |> merge(points(2), layer[0] |> ident());"));
+    // chains of different depth, each one candidate by its Points 1
+    const Graph g = Read("merge(layer |> grid(count_x: 2, count_y: 1) |> points(1), layer[0] |> circle(count: 3) |> points(1))"
+                         " |> points(1) |> pick(index_table(\"1\"));");
+    PickLayerSpec s;
+    CHECK(ReadPickLayer(g, TypeId(g, "pick"), &s) && s.n == std::vector<double>({0, 1}));
+    const auto e = Evaluate(g, TestCtx()).elements;
+    CHECK(e.size() == 3);
+    for (const auto& x : e) CHECK(x.source == 0);
 }
 
-TEST(layers_write_refuses)
-{
-    Graph g = Read("merge(layer[0], layer[1]) |> grid();");
-    const std::string before = GraphToCode(g);
-    CHECK(!WriteLayers(g, 0, 0, Rows({Row(9)})));
-    CHECK(!WriteLayers(g, 0, 0, Rows({Row(1, 0)})));
-    CHECK(!WriteLayers(g, 0, 0, Rows({Row(-1, 1, "nope")})));
-    CHECK(GraphToCode(g) == before);
-}
-
-// ---- Pick Layer (Task 2) ----
+// ---- Pick ----
 
 namespace {
 
@@ -148,7 +115,7 @@ TEST(pick_layer_in_sequence)
     const auto u = RackModel(g);
     CHECK(u.size() == 3);
     if (u.size() == 3) {
-        CHECK(u[2].kind == RackUnit::Call && u[2].name == "Pick Layer");
+        CHECK(u[2].kind == RackUnit::Call && u[2].name == "Pick");
         CHECK(u[2].fields.size() == 1 && u[2].fields[0].selection);
     }
 }
@@ -201,8 +168,7 @@ TEST(pick_layer_not_the_shape_is_text)
 TEST(pick_layer_in_map_reads_outer_layers)
 {
     const Graph g = Read("merge(layer[0], layer[1]) |> grid() |> map(pick(index_table(\"1 0\")));");
-    LayersSpec s;
-    CHECK(ReadPickLayerCandidates(g, TypeId(g, "pick"), &s) && s.rows.size() == 2);
+    CHECK((RowsOf(g, TypeId(g, "pick")) == Texts{"Layer 1/1/1", "Layer 2/2/1"}));
 }
 
 TEST(pick_layer_same_layer_twice)
@@ -230,27 +196,15 @@ TEST(pick_layer_from_nodes)
     CHECK(g.Find(p)->In("value")->link.from == 0 && !g.Find(p)->In("value")->expr.empty());
 }
 
-TEST(add_pick_layer_below)
-{
-    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> rotate();");
-    CHECK(AddPickLayer(g, TypeId(g, "grid")) != 0);
-    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();"));
-    Graph h = Read("grid() |> rotate();");
-    CHECK(AddPickLayer(h, TypeId(h, "grid")) == 0);
-    CHECK(GraphToCode(h) == Code("grid() |> rotate();"));
-}
-
 TEST(pick_layer_override_note)
 {
     Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> circle(count: 3) |> pick(index_table(\"0 1 1\"));");
     const uint32_t top = TypeId(g, "pick"), below = TypeId(g, "pick", 1);
     uint32_t target = 0;
-    CHECK(PickLayerOverride(g, top, &target) == "Pick Layer below re-picks every copy" && target == below);
+    CHECK(PickLayerOverride(g, top, &target) == "Pick below re-picks every copy" && target == below);
     CHECK(PickLayerOverride(g, below, &target) == "");
     Graph h = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> pick(index_table(\"1 0\"), selection: @index > 0);");
     CHECK(PickLayerOverride(h, TypeId(h, "pick"), &target) == "");
-    Graph s = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> merge(ident, circle(count: 2)) |> set_layer(1);");
-    CHECK(PickLayerOverride(s, TypeId(s, "pick"), &target) == "Set Layer below sets every copy" && target == TypeId(s, "set_layer"));
 }
 
 TEST(rack_layer_sequence)
@@ -258,184 +212,168 @@ TEST(rack_layer_sequence)
     const Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 0 1\"));");
     CHECK(RackLayerSequence(g, TypeId(g, "pick")) == "1 1 2 \xE2\x94\x82 1 1 \xE2\x80\xA6   (row by row \xE2\x86\x92)");
     const Graph c = Read("merge(layer[0], layer) |> circle() |> pick(index_table(\"0 1\"));");
-    CHECK(RackLayerSequence(c, TypeId(c, "pick")) == "1 This Layer \xE2\x94\x82 1 \xE2\x80\xA6   (copy by copy \xE2\x86\x92)");
+    CHECK(RackLayerSequence(c, TypeId(c, "pick")) == "1 2 \xE2\x94\x82 1 \xE2\x80\xA6   (copy by copy \xE2\x86\x92)");
 }
 
-// ---- Layers edits carry the Pick Layers (Task 3) ----
+// ---- the edits carry the Picks ----
 
-TEST(set_layers_follows_picks)
+TEST(rack_lanes_carry_picks)
 {
-    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> circle(count: 2) |> pick(index_table(\"1\"));");
-    const uint32_t top = TypeId(g, "pick"), below = TypeId(g, "pick", 1);
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 0 1\")) |> circle(count: 2) |> pick(index_table(\"1\"));");
+    const uint32_t m = TypeId(g, "merge"), top = TypeId(g, "pick"), below = TypeId(g, "pick", 1);
     std::string why;
-    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)}), {0, 1, -1}, &why));
     PickLayerSpec a, b;
+    CHECK(RackAddLane(g, m, &why));
+    CHECK(ReadPickLayer(g, top, &a) && a.n == std::vector<double>({2, 1, 1}));  // the topmost takes the new lane once
+    CHECK(ReadPickLayer(g, below, &b) && b.n == std::vector<double>({0, 1, 0}));
+    CHECK(RackDuplicateLane(g, m, 0, &why));
+    CHECK(ReadPickLayer(g, top, &a) && a.n == std::vector<double>({2, 1, 1, 1}));
+    CHECK(ReadPickLayer(g, below, &b) && b.n == std::vector<double>({0, 0, 1, 0}));
+    CHECK(RackRemoveLane(g, m, 0, &why));
     CHECK(ReadPickLayer(g, top, &a) && a.n == std::vector<double>({1, 1, 1}));
     CHECK(ReadPickLayer(g, below, &b) && b.n == std::vector<double>({0, 1, 0}));
-    CHECK(RackSetLayers(g, 0, 0, Rows({Row(2), Row(1), Row(3)}), {1, 0, 2}, &why));
-    CHECK(ReadPickLayer(g, below, &b) && b.n == std::vector<double>({1, 0, 0}));
+    CHECK(Rereads(g));
 }
 
-TEST(set_layers_second_row_adds_pick)
+TEST(rack_lanes_random_mean_and_keys)
 {
-    Graph g = Read("grid() |> rotate();");
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(weighted_random(\"70 30\", seed: 1, rows: \"0 1\"));");
+    const uint32_t m = TypeId(g, "merge"), p = TypeId(g, "pick");
     std::string why;
-    CHECK(!RackSetLayers(g, 0, 0, Rows({Row(1), Row(2)}), {-1, -1}, &why));  // no Layers yet (D51)
-    g = Read("layer |> grid() |> rotate();");
-    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2)}), {-1, -1}, &why));
-    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();"));
-    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)}), {0, 1, -1}, &why));
-    CHECK(TypeId(g, "pick", 1) == 0);
+    PickLayerSpec s;
+    CHECK(RackAddLane(g, m, &why));
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({70, 30, 50}) && s.keys.empty());
+    CHECK(RackRemoveLane(g, m, 0, &why));
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({30, 50}) && s.keys == std::vector<int>({16, 32}));
 }
 
-TEST(set_layers_back_to_this_layer_drops_picks)
+TEST(rack_set_layer_choice_keeps_random_pick)
+{
+    // Random writes the layers in `rows`: another layer in a lane is written there too
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(weighted_random(\"70 30\", seed: 1, rows: \"0 1\"));");
+    const uint32_t p = TypeId(g, "pick");
+    std::string why;
+    CHECK(RackSetLayer(g, TypeId(g, "layer", 1), 4, &why));
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[3]) |> grid() |> pick(weighted_random(\"70 30\", seed: 1, rows: \"0 3\"));"));
+    CHECK(RackSetLayer(g, TypeId(g, "layer"), -1, &why));
+    PickLayerSpec s;
+    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({70, 30}));
+    CHECK(RackModel(g).back().kind == RackUnit::Call);
+    // a unit after the layer makes the lane a chain
+    CHECK(RackAddUnit(g, TypeId(g, "merge"), 1, 1, "points", &why) != 0);
+    CHECK(ReadPickLayer(g, p, &s) && s.random && s.n == std::vector<double>({70, 30}));
+}
+
+TEST(rack_remove_merge_drops_its_picks)
 {
     Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\"))"
                    " |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();");
     std::string why;
-    CHECK(RackSetLayers(g, 0, 0, Rows({Row(-1)}), {-1}, &why));
-    CHECK(GraphToCode(g) == Code("layer |> grid() |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();"));
-}
-
-TEST(set_layers_random_adds_mean_and_keeps_keys)
-{
-    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(weighted_random(\"70 30\", seed: 1, rows: \"0 1\"));");
-    const uint32_t p = TypeId(g, "pick");
-    std::string why;
-    CHECK(RackSetLayers(g, 0, 0, Rows({Row(1), Row(2), Row(3)}), {0, 1, -1}, &why));
-    PickLayerSpec s;
-    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({70, 30, 50}) && s.keys.empty());
-    CHECK(RackSetLayers(g, 0, 0, Rows({Row(2), Row(3)}), {1, 2}, &why));
-    CHECK(ReadPickLayer(g, p, &s) && s.n == std::vector<double>({30, 50}) && s.keys == std::vector<int>({16, 32}));
-}
-
-TEST(set_layers_refused_leaves_graph)
-{
-    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\"));");
-    const std::string before = GraphToCode(g);
-    std::string why;
-    CHECK(!RackSetLayers(g, 0, 0, Rows({Row(1), Row(2)}), {0}, &why) && !why.empty());
-    CHECK(GraphToCode(g) == before);
-    Graph h = Read("grid() |> merge(points(2), ident);");
-    CHECK(!RackSetLayers(h, TypeId(h, "merge"), 0, Rows({Row(1)}), {-1}, &why));
-}
-
-// ---- final review of plan F4b ----
-
-TEST(set_layers_drop_pick_alone_in_a_lane)
-{
-    // C1: a lane whose only unit was the dropped Pick Layer keeps a unit that changes nothing, and the code reads back
+    CHECK(RackRemoveUnit(g, 0, 0, 0, &why));
+    CHECK(GraphToCode(g) == Code("grid() |> merge(merge(layer[2], layer[3]) |> points(1) |> pick(index_table(\"0 1\")), ident) |> rotate();"));
+    // a lane whose only unit was the Pick keeps a unit that changes nothing, and the code reads back
     for (const char* src : {"merge(layer[0], layer[1]) |> grid() |> map(pick(index_table(\"0 1\")));",
                             "merge(layer[0], layer[1]) |> grid() |> merge(pick(index_table(\"0 1\")), ident) |> rotate();"}) {
-        Graph g = Read(src);
-        std::string why;
-        CHECK(RackSetLayers(g, 0, 0, Rows({Row(-1)}), {-1}, &why));
-        Graph again;
-        std::vector<Diag> errors, notes;
-        CHECK(CodeToGraph(GraphToCode(g), Graph(), &again, &errors, &notes));
-        CHECK(TypeId(g, "pick") == 0);
+        Graph h = Read(src);
+        CHECK(RackRemoveUnit(h, 0, 0, 0, &why));
+        CHECK(Rereads(h) && TypeId(h, "pick") == 0);
     }
 }
 
-TEST(layers_one_group_row)
+TEST(rack_merge_stays_above_its_pick)
 {
-    // I2: a lone group row reads back as a group row
-    Graph g = Read("ring = () => circle(count: 3);\ngrid();");
-    CHECK(WriteLayers(g, 0, 0, Rows({Row(-1, 1, "ring")})));
-    LayersSpec s;
-    CHECK(ReadLayers(g, 0, 0, &s) && SameRows(s, Rows({Row(-1, 1, "ring")})));
-    Graph again;
-    std::vector<Diag> errors, notes;
-    CHECK(CodeToGraph(GraphToCode(g), Graph(), &again, &errors, &notes));
-    CHECK(ReadLayers(again, 0, 0, &s) && SameRows(s, Rows({Row(-1, 1, "ring")})));
+    Graph g = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();");
+    const std::string before = GraphToCode(g);
+    std::string why;
+    CHECK(!RackMoveUnit(g, 0, 0, 0, 0, 0, 3, &why) && !why.empty());
+    CHECK(!RackMoveUnit(g, 0, 0, 2, 0, 0, 0, &why));  // the Pick above the Merge
+    CHECK(GraphToCode(g) == before);
+    CHECK(RackMoveUnit(g, 0, 0, 2, 0, 0, 1, &why));
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> pick(index_table(\"0 1\")) |> grid() |> rotate();"));
 }
 
-// ---- Set Layer (plan F4d Task 1) ----
-
-namespace {
-
-SetLayerSpec SetRows(std::vector<SetLayerRow> rows, bool random = false, int start = 1, int seed = 0)
+TEST(rack_merge_fan_follows_place)
 {
-    SetLayerSpec s;
-    s.rows = std::move(rows), s.random = random, s.start = start, s.seed = seed;
-    return s;
-}
-bool SameSet(const SetLayerSpec& a, const SetLayerSpec& b)
-{
-    if (a.random != b.random || a.rows.size() != b.rows.size() || (!a.random && a.start != b.start) || (a.random && a.seed != b.seed))
-        return false;
-    for (size_t i = 0; i < a.rows.size(); i++)
-        if (a.rows[i].layer != b.rows[i].layer || a.rows[i].n != b.rows[i].n) return false;
-    return true;
+    // the only unit above a Merge goes: the Merge is at the head, and a Pick finds its lanes
+    Graph g = Read("grid() |> merge(layer[0], layer[1]) |> circle();");
+    std::string why;
+    CHECK(RackRemoveUnit(g, 0, 0, 0, &why));
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> circle();"));
+    CHECK(RackAddUnit(g, 0, 0, 2, "pick", &why) != 0);
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1]) |> circle() |> pick(index_table(\"0 1\"));"));
+    // a Merge of chains with a unit put above it takes that unit
+    Graph h = Read("merge(ident, circle()) |> rotate();");
+    CHECK(RackAddUnit(h, 0, 0, 0, "grid", &why) != 0);
+    CHECK(GraphToCode(h) == Code("grid() |> merge(ident, circle()) |> rotate();"));
+    CHECK(RackMoveUnit(h, 0, 0, 1, 0, 0, 0, &why));
+    CHECK(GraphToCode(h) == Code("merge(ident, circle()) |> grid() |> rotate();"));
 }
 
-}  // namespace
+// ---- a lane that starts with a user's group whose call the reader puts before the merge ----
 
-TEST(set_layer_in_sequence)
+TEST(rack_lane_shows_shared_group_call)
 {
-    const Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0 0 2\", offset: 1));");
-    SetLayerSpec s;
-    CHECK(ReadSetLayer(g, TypeId(g, "set_layer"), &s));
-    CHECK(SameSet(s, SetRows({{1, 2}, {3, 1}}, false, 2)));
+    const Graph g = Read("ring = () => circle(count: 3);\nmerge(layer[0], ring()) |> grid();");
     const auto u = RackModel(g);
-    CHECK(!u.empty() && u.back().kind == RackUnit::Call && u.back().name == "Set Layer");
-    if (!u.empty()) CHECK(u.back().fields.size() == 1 && u.back().fields[0].selection);
+    CHECK(u.size() == 2 && u[0].kind == RackUnit::Merge && u[0].lanes.size() == 2);
+    if (u.empty() || u[0].lanes.size() != 2) return;
+    CHECK(u[0].lanes[0].size() == 1 && u[0].lanes[0][0].kind == RackUnit::Layer);
+    CHECK(u[0].lanes[1].size() == 1 && u[0].lanes[1][0].name == "ring");
+    // a built-in call too: the Circle is in its lane, not above the Merge
+    const auto c = RackModel(Read("merge(layer[0], circle(count: 3) |> points(1)) |> points(1);"));
+    CHECK(c.size() == 2 && c[0].kind == RackUnit::Merge && c[0].lanes.size() == 2);
+    if (c.empty() || c[0].lanes.size() != 2) return;
+    CHECK(c[0].lanes[1].size() == 2 && c[0].lanes[1][0].name == "Circle" && c[0].lanes[1][1].name == "Points");
 }
 
-TEST(set_layer_random)
+TEST(rack_split_shared_call_keeps_random)
 {
-    const Graph g = Read("grid() |> merge(ident, circle(count: 2))"
-                         " |> set_layer(index_table(\"0 -1\", index: weighted_random(\"70 30\", seed: 4, rows: \"0 -1\")));");
-    SetLayerSpec s;
-    CHECK(ReadSetLayer(g, TypeId(g, "set_layer"), &s));
-    CHECK(SameSet(s, SetRows({{1, 70}, {-1, 30}}, true, 1, 4)));
+    // the call put before the merge has a random inside: editing one lane and taking it back draws the same
+    const char* src = "h = () => layer[0] |> points(3) |> @{ @x = random() * 100 };\n"
+                      "merge(h() |> rotate(), h() |> move(position: vec(0, 50, 0))) |> points(1);";
+    Graph g = Read(src);
+    const Texts before = Picture(g);
+    const uint32_t m = TypeId(g, "merge");
+    std::string why;
+    CHECK(RackAddUnit(g, m, 1, 2, "ident", &why) != 0 || RackAddUnit(g, m, 1, 2, "fade", &why) != 0);
+    CHECK(RackRemoveUnit(g, m, 1, 2, &why));
+    CHECK(Picture(g) == before);
+    CHECK(Picture(Read(GraphToCode(g))) == Picture(Read(src)));
 }
 
-TEST(set_layer_write_round_trip)
+TEST(rack_edit_in_shared_group_lane)
 {
-    for (const char* src : {"grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0 0 2\", offset: 1));",
-                            "grid() |> merge(ident, circle(count: 2))"
-                            " |> set_layer(index_table(\"0 -1\", index: weighted_random(\"70 30\", seed: 4, rows: \"0 -1\")));"}) {
-        Graph g = Read(src);
-        const std::string before = GraphToCode(g);
-        SetLayerSpec s;
-        CHECK(ReadSetLayer(g, TypeId(g, "set_layer"), &s));
-        CHECK(WriteSetLayer(g, TypeId(g, "set_layer"), s));
-        CHECK(GraphToCode(g) == before);
-    }
-    const Graph f = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(@index);");
-    SetLayerSpec s;
-    CHECK(!ReadSetLayer(f, TypeId(f, "set_layer"), &s));
-    CHECK(!RackModel(f).empty() && RackModel(f).back().kind == RackUnit::Text);
+    const char* src = "h = () => layer[0] |> points(2);\nmerge(h() |> grid(), h() |> circle(count: 3)) |> points(1);";
+    Graph g = Read(src);
+    const Texts before = Picture(g);
+    CHECK(!before.empty());
+    const uint32_t m = TypeId(g, "merge");
+    std::string why;
+    const uint32_t id = RackAddUnit(g, m, 1, 2, "rotate", &why);
+    CHECK(id != 0);
+    CHECK(Rereads(g) && GraphToCode(g) == Code("h = () => layer[0] |> points(2);\nmerge(h() |> grid(), h() |> circle(count: 3) |> rotate()) |> points(1);"));
+    CHECK(RackRemoveUnit(g, m, 1, 2, &why));
+    CHECK(GraphToCode(g) == Code(src) && Picture(g) == before);
+    // the shared call removed from one lane stays in the other
+    CHECK(RackRemoveUnit(g, m, 0, 0, &why));
+    CHECK(Rereads(g) && GraphToCode(g) == Code("h = () => layer[0] |> points(2);\nmerge(grid(), h() |> circle(count: 3)) |> points(1);"));
 }
 
-TEST(set_layer_write_refuses)
-{
-    Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0\"));");
-    const uint32_t s = TypeId(g, "set_layer");
-    const std::string before = GraphToCode(g);
-    CHECK(!WriteSetLayer(g, s, SetRows({})));
-    CHECK(!WriteSetLayer(g, s, SetRows({{9, 1}})));
-    CHECK(!WriteSetLayer(g, s, SetRows({{1, 1.5}})));
-    CHECK(!WriteSetLayer(g, s, SetRows({{1, -1}}, true)));
-    CHECK(!WriteSetLayer(g, TypeId(g, "grid"), SetRows({{1, 1}})));
-    CHECK(GraphToCode(g) == before);
-}
+// ---- how many copies a lane gives (31) ----
 
-TEST(set_layer_sequence)
+TEST(rack_wrap_lane_makes_one_candidate)
 {
-    Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0\"));");
-    const uint32_t s = TypeId(g, "set_layer");
-    CHECK(WriteSetLayer(g, s, SetRows({{1, 2}, {3, 1}})));
-    CHECK(RackLayerSequence(g, s) == "1 1 3 \xE2\x94\x82 1 1 \xE2\x80\xA6   (copy by copy \xE2\x86\x92)");
-}
-
-TEST(set_layer_refuses_equal_neighbours)
-{
-    // I3: two In sequence rows of one layer side by side would read back as one row
-    Graph g = Read("grid() |> merge(ident, circle(count: 2)) |> set_layer(index_table(\"0\"));");
-    const std::string before = GraphToCode(g);
-    CHECK(!WriteSetLayer(g, TypeId(g, "set_layer"), SetRows({{1, 1}, {1, 1}})));
-    CHECK(GraphToCode(g) == before);
-    CHECK(WriteSetLayer(g, TypeId(g, "set_layer"), SetRows({{1, 1}, {1, 1}}, true)));  // Random keeps both rows
+    Graph g = Read("merge(layer[0], layer[1] |> grid(count_x: 2, count_y: 2)) |> points(1) |> pick(index_table(\"1\"));");
+    const uint32_t m = TypeId(g, "merge");
+    std::string why;
+    CHECK((RackLaneCounts(g, m, TestCtx()) == std::vector<int>{1, 4}));
+    CHECK(Evaluate(g, TestCtx()).elements.size() == 1);  // one of the four copies
+    CHECK(RackWrapLane(g, m, 1, &why));
+    CHECK(GraphToCode(g) == Code("merge(layer[0], layer[1] |> grid(count_x: 2, count_y: 2) |> points(1)) |> points(1) |> pick(index_table(\"1\"));"));
+    CHECK((RackLaneCounts(g, m, TestCtx()) == std::vector<int>{1, 1}));
+    const auto e = Evaluate(g, TestCtx()).elements;
+    CHECK(e.size() == 4);
+    for (const auto& x : e) CHECK(x.source == 1);
+    CHECK(!RackWrapLane(g, m, 2, &why) && !RackWrapLane(g, TypeId(g, "grid"), 0, &why));
+    CHECK(RackLaneCounts(g, TypeId(g, "grid"), TestCtx()).empty());
 }

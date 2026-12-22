@@ -69,21 +69,13 @@ bool IsSourceGroupCall(const Graph& g, const Node& n, int guard)
     return FindUserGroup(g, n.type) && !Up(g, n);
 }
 
-// a candidate merge whose every lane is one source (08 "Layers"; D46). The reader puts a group call that only one lane
-// starts with before the merge (plan E, decision 3): that lane's result is 0 and the call is the merge's input.
-bool IsLayersMerge(const Graph& g, const Node& m, int guard)
+uint32_t SharedCall(const Graph& g, const Node& m)
 {
-    if (!IsCandidateMerge(m) || m.results.empty()) return false;
-    const Node* shared = Up(g, m) ? g.Find(Up(g, m)) : nullptr;
-    if (shared && (Up(g, *shared) || GeoReaders(g, shared->id) != 1 || !IsSourceGroupCall(g, *shared, guard))) return false;
-    for (uint32_t r : m.results) {
-        if (!r && shared) continue;
-        const Node* x = g.Find(r);
-        if (!x || x->owner != m.id || Up(g, *x) || !(IsLayerSource(*x) || IsSourceGroupCall(g, *x, guard))) return false;
-    }
-    return true;
+    if (!IsCandidateMerge(m)) return 0;
+    const Node* x = Up(g, m) ? g.Find(Up(g, m)) : nullptr;
+    const NodeDef* d = x ? DefFor(g, x->type) : nullptr;
+    return d && d->group && !Up(g, *x) && GeoReaders(g, x->id) == 1 ? x->id : 0;
 }
-
 
 // the change of depth along the chain that ends at `end` (stopping at a candidate merge, whose lanes count)
 int ChainDepth(const Graph& g, uint32_t end, int guard)
@@ -182,21 +174,17 @@ std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int la
 RackUnit UnitOf(const Graph& g, const Node& n)
 {
     const NodeDef* d = DefFor(g, n.type);
+    if (n.type == "layer") {
+        RackUnit u;
+        u.kind = RackUnit::Layer, u.node = n.id, u.name = "Layer";
+        return u;
+    }
     if (n.type == "pick") {
-        // a Pick Layer: its value in the fixed shape over a Layers upstream (plan F4b)
+        // a Pick: its value in the fixed shape over a candidate merge's lanes (D52)
         PickLayerSpec s;
         if (!ReadPickLayer(g, n.id, &s)) return TextUnit(g, n);
         RackUnit u;
-        u.kind = RackUnit::Call, u.node = n.id, u.name = "Pick Layer";
-        u.fields = {{"selection", -1, "Selection", true}};
-        return u;
-    }
-    if (n.type == "set_layer") {
-        // a Set Layer: its value in the fixed shape (plan F4d)
-        SetLayerSpec s;
-        if (!ReadSetLayer(g, n.id, &s)) return TextUnit(g, n);
-        RackUnit u;
-        u.kind = RackUnit::Call, u.node = n.id, u.name = "Set Layer";
+        u.kind = RackUnit::Call, u.node = n.id, u.name = "Pick";
         u.fields = {{"selection", -1, "Selection", true}};
         return u;
     }
@@ -226,7 +214,7 @@ RackUnit UnitOf(const Graph& g, const Node& n)
 }
 
 // the units of the chain that ends at `end` in container owner's lane (top first)
-// No Layers unit when nothing is at the head: the current layer is used implicitly, in the drawn body too (D51)
+// No Layer unit when nothing is at the head: the current layer is used implicitly, in the drawn body too (D51)
 std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int lane, bool inMap)
 {
     std::vector<const Node*> nodes;  // bottom first
@@ -242,6 +230,10 @@ std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int la
         const uint32_t up = Up(g, *x);
         x = up ? g.Find(up) : nullptr;
     }
+    // the group call the reader put before this lane's merge: the lane starts with it, unless with a layer
+    if (const Node* box = owner && !stopped ? g.Find(owner) : nullptr)
+        if (const uint32_t call = SharedCall(g, *box); call && (nodes.empty() || (!IsLayerSource(*nodes.back()) && !Up(g, *nodes.back()))))
+            nodes.push_back(g.Find(call));
     // inside a map, which units write each copy: along the whole chain, as dx6_map.cpp evaluates it (its head and what
     // lies past a text unit count too: final review of plan F4a, I1)
     std::map<uint32_t, bool> eachOf;
@@ -259,11 +251,6 @@ std::vector<RackUnit> Chain(const Graph& g, uint32_t end, uint32_t owner, int la
     size_t first = nodes.size();
     if (stopped) {
         units.push_back(TextUnit(g, *nodes.back()));
-        first--;
-    } else if (!nodes.empty() && (IsLayerSource(*nodes.back()) || IsLayersMerge(g, *nodes.back()))) {
-        RackUnit l;
-        l.kind = RackUnit::Layers, l.node = nodes.back()->id, l.name = "Layers";
-        units.push_back(l);
         first--;
     }
     for (size_t i = first; i-- > 0;) units.push_back(UnitOf(g, *nodes[i]));

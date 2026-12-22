@@ -287,8 +287,6 @@ const std::vector<UnitSignature>& Signatures()
          "on each copy that holds the nearest upstream candidate merge's result, writes which of its candidates "
          "(the copy's content, entry floormod(value, n)) is drawn; the candidates are kept for a later pick",
          "design 02"},
-        {"set_layer", "set_layer(value: Field<int>) : (G -> G)", "0",
-         "writes the Layer value of the leaves under each outermost copy (Layer k+1, -1 This Layer)", "author"},
         {"grid", "grid(count_x: int, count_y: int, spacing_x: float, spacing_y: float) -> (G -> G)", "+1",
          "points(count_x * count_y) |> @{ ix, iy, u, v, position }", "original 55 (the names as they are now)"},
         {"circle", "circle(count: int, radius: float, sweep: float) -> (G -> G)", "+1",

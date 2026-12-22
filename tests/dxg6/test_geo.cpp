@@ -192,20 +192,6 @@ TEST(geo_flatten_keeps_ids_and_world)
     }
 }
 
-TEST(geo_set_layer)
-{
-    const auto e = Run("merge(layer[0] |> points(2), points(2)) |> set_layer(3);");
-    CHECK(e.size() == 4);
-    for (const auto& x : e) CHECK(x.source == 3);
-    const auto s = Run("points(3) |> set_layer(@index, selection: @index > 0);");
-    CHECK(s.size() == 3);
-    if (s.size() == 3) CHECK(s[0].source == -1 && s[1].source == 1 && s[2].source == 2);
-    // a placed tree: every leaf under the entry
-    const auto t = Run("points(2) |> grid(count_x: 2, count_y: 1) |> set_layer(@index + 4);");
-    CHECK(t.size() == 4);
-    if (t.size() == 4) CHECK(t[0].source == 4 && t[1].source == 4 && t[2].source == 5 && t[3].source == 5);
-}
-
 TEST(geo_layer_range_skips_empty)
 {
     EvalContext ctx = TestCtx();

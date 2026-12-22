@@ -353,3 +353,10 @@ TEST(read_vec_parts_roundtrip)
         if (!pa.part[0].from) std::printf("  no component wire after reading: %s\n", once.c_str());
     }
 }
+
+// D52 (32): Set Layer is gone; which layer is drawn is told by the candidates' merge and pick alone
+TEST(set_layer_is_gone)
+{
+    CHECK(!ReadError("points(1) |> set_layer(0);").empty());
+    CHECK(FindDef("set_layer") == nullptr);
+}

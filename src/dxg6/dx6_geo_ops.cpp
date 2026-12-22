@@ -54,7 +54,7 @@ uint64_t Evaluator::UnitKey(const std::string& fn) const
 
 namespace {
 
-// every leaf of g given Layer value v (the entries inside are copied: design 04 "set_layer")
+// every leaf of g given Layer value v (the entries inside are copied): place gives a Layer value to its template
 GeoPtr SetLeaves(const GeoPtr& g, int v, std::map<std::pair<const Geometry*, int>, GeoPtr>& memo)
 {
     if (!g) return g;
@@ -263,32 +263,6 @@ GeoPtr Evaluator::Pick(const Node& n, const GeoPtr& g, const FieldScope& scope)
     return WritePick(g, view, picks, sel, NextExec());
 }
 
-GeoPtr Evaluator::SetLayerNode(const Node& n, const GeoPtr& g, const FieldScope& scope)
-{
-    const Column value = Input(n, "value", *g, scope);
-    const Column selCol = Input(n, "selection", *g, scope);
-    auto out = std::make_shared<Geometry>(*g);
-    std::map<std::pair<const Geometry*, int>, GeoPtr> memo;
-    std::map<const Geometry*, int32_t> made;
-    for (size_t k = 0; k < out->count; k++) {
-        if (AsFloat(selCol.Get(k)) == 0) continue;
-        const int v = static_cast<int>(std::clamp<int64_t>(AsInt(value.Get(k)), -1, kNumLayers - 1));
-        if (const GeoPtr& c = ChildAt(*g, k)) {
-            const GeoPtr nc = SetLeaves(c, v, memo);
-            auto it = made.find(nc.get());
-            if (it == made.end()) {
-                it = made.emplace(nc.get(), static_cast<int32_t>(out->subs.size())).first;
-                out->subs.push_back(nc);
-            }
-            out->child[k] = it->second;
-        } else {
-            if (out->layer.size() < out->count) out->layer.resize(out->count, -1);
-            out->layer[k] = static_cast<int8_t>(v);
-        }
-    }
-    return out;
-}
-
 GeoIn Evaluator::GeoUncached(const Node& n, int output)
 {
     (void)output;
@@ -375,7 +349,6 @@ GeoIn Evaluator::GeoUncached(const Node& n, int output)
     if (t == "iterate") return IterateNode(n);
     if (t == "set_attr") return GeoIn{SetAttr(n, AsTree(InputGeo(n)), scope)};
     if (t == "pick") return GeoIn{Pick(n, AsTree(InputGeo(n)), scope)};
-    if (t == "set_layer") return GeoIn{SetLayerNode(n, AsTree(InputGeo(n)), scope)};
     const NodeDef* d = Def(t);
     if (d && d->group) return GroupCall(n);
     Warn("not evaluated: " + t);

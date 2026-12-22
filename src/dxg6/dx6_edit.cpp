@@ -1115,8 +1115,7 @@ uint32_t UsedLayers(const Graph& g)
         }
     };
     for (const Node& n : g.nodes) {
-        // a Set Layer's value is a layer number (or a table of them), not a Layer node: every layer may be drawn
-        if (n.type == "layer_set" || n.type == "set_layer") return all;
+        if (n.type == "layer_set") return all;
         if (n.type == "layer" && n.setting >= 0 && n.setting < kNumLayers) m |= 1u << n.setting;
         if (n.type == "layer_range") {
             const InputSlot* k = n.In("k");

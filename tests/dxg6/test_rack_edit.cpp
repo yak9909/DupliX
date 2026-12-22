@@ -41,7 +41,7 @@ TEST(rack_add_units)
     std::string why;
     CHECK(RackAddUnit(g, 0, 0, 1, "rotate", &why) != 0);
     CHECK(GraphToCode(g) == Code("grid() |> rotate();"));
-    CHECK(RackAddUnit(g, 0, 0, 0, "circle", &why) != 0);  // the top of a body with no Layers (D51)
+    CHECK(RackAddUnit(g, 0, 0, 0, "circle", &why) != 0);  // the top of a body with no Layer (D51)
     CHECK(GraphToCode(g) == Code("circle() |> grid() |> rotate();"));
     CHECK(RackAddUnit(g, 0, 0, 3, "merge", &why) != 0);
     CHECK(GraphToCode(g) == Code("circle() |> grid() |> rotate() |> merge(ident, ident);"));
@@ -52,13 +52,11 @@ TEST(rack_add_units)
     CHECK(GraphToCode(m) == Code("grid() |> map(rotate()) |> iterate(count: 2, move());"));
     CHECK(RackAddUnit(m, 0, 0, 3, "set_attr", &why) != 0);
     CHECK(GraphToCode(m) == Code("grid() |> map(rotate()) |> iterate(count: 2, move()) |> @{ };"));
-    // a Pick Layer, a Set Layer, Layers on a lane
+    // a Pick, a Layer on a lane
     Graph p = Read("merge(layer[0], layer[1]) |> grid() |> merge(ident, circle());");
-    CHECK(RackAddUnit(p, 0, 0, 2, "pick_layer", &why) != 0);
-    CHECK(RackAddUnit(p, 0, 0, 4, "set_layer", &why) != 0);
-    CHECK(GraphToCode(p) == Code("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\"))"
-                                 " |> merge(ident, circle()) |> set_layer(index_table(\"0\"));"));
-    CHECK(RackAddUnit(p, TypeId(p, "merge", 1), 1, 0, "layers", &why) != 0);
+    CHECK(RackAddUnit(p, 0, 0, 2, "pick", &why) != 0);
+    CHECK(GraphToCode(p) == Code("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> merge(ident, circle());"));
+    CHECK(RackAddUnit(p, TypeId(p, "merge", 1), 1, 0, "layer", &why) != 0);
     CHECK(Rereads(p));
     CHECK(GraphToCode(p).find("layer |> circle()") != std::string::npos);
 }
@@ -66,19 +64,37 @@ TEST(rack_add_units)
 TEST(rack_add_kinds)
 {
     const Graph g = Read("grid() |> merge(ident, circle()) |> rotate();");
-    // the top of a body with no Layers: Layers and the other units (D51); above a Layers: nothing
+    // the top of a body with no Layer: a Layer and the other units (D51); above a Layer: nothing
     const auto top = RackAddKinds(g, 0, 0, 0);
-    CHECK(Has(top, "layers") && Has(top, "grid") && Has(top, "rotate"));
+    CHECK(Has(top, "layer") && Has(top, "grid") && Has(top, "rotate"));
     const auto mid = RackAddKinds(g, 0, 0, 1);
-    CHECK(Has(mid, "rotate") && Has(mid, "grid") && Has(mid, "merge") && Has(mid, "map") && !Has(mid, "set_layer"));
-    CHECK(!Has(mid, "pick_layer") && !Has(mid, "layers"));
-    CHECK(Has(RackAddKinds(g, 0, 0, 3), "set_layer"));
-    CHECK(Has(RackAddKinds(g, TypeId(g, "merge"), 0, 0), "layers"));
+    CHECK(Has(mid, "rotate") && Has(mid, "grid") && Has(mid, "merge") && Has(mid, "map"));
+    CHECK(!Has(mid, "pick") && !Has(mid, "layer"));
+    CHECK(!Has(RackAddKinds(g, 0, 0, 3), "pick"));  // that Merge takes the Grid: its lanes are no candidates
+    CHECK(Has(RackAddKinds(g, TypeId(g, "merge"), 0, 0), "layer"));
     const Graph p = Read("merge(layer[0], layer[1]) |> grid();");
     CHECK(RackAddKinds(p, 0, 0, 0).empty());
-    CHECK(Has(RackAddKinds(p, 0, 0, 2), "pick_layer"));
+    CHECK(RackAddKinds(p, TypeId(p, "merge"), 0, 0).empty());
+    CHECK(Has(RackAddKinds(p, TypeId(p, "merge"), 0, 1), "grid"));
+    CHECK(Has(RackAddKinds(p, 0, 0, 2), "pick") && Has(RackAddKinds(p, 0, 0, 1), "pick"));
     const Graph u = Read("ring = (count: 6) => circle(count: count);\ngrid();");
     CHECK(Has(RackAddKinds(u, 0, 0, 1), "ring"));
+}
+
+TEST(rack_two_layers_from_the_rack)
+{
+    // two layers side by side, from nothing: a Merge, a Layer in each lane (in the Ident's place), a Pick (30-b: by hand)
+    Graph g = Read("grid();");
+    std::string why;
+    const uint32_t m = RackAddUnit(g, 0, 0, 0, "merge", &why);
+    CHECK(m != 0);
+    const uint32_t a = RackAddUnit(g, m, 0, 0, "layer", &why), b = RackAddUnit(g, m, 1, 0, "layer", &why);
+    CHECK(a != 0 && b != 0);
+    CHECK(GraphToCode(g) == Code("merge(layer, layer) |> grid();"));
+    CHECK(RackSetLayer(g, b, 2, &why));
+    CHECK(GraphToCode(g) == Code("merge(layer, layer[1]) |> grid();"));
+    CHECK(RackAddUnit(g, 0, 0, 2, "pick", &why) != 0);
+    CHECK(Rereads(g) && GraphToCode(g) == Code("merge(layer, layer[1]) |> grid() |> pick(index_table(\"0 1\"));"));
 }
 
 TEST(rack_add_refuses)
@@ -87,15 +103,14 @@ TEST(rack_add_refuses)
     const std::string before = GraphToCode(g);
     std::string why;
     CHECK(RackAddUnit(g, 0, 0, 1, "nope", &why) == 0);
-    CHECK(RackAddUnit(g, 0, 0, 2, "set_layer", &why) == 0);
-    CHECK(RackAddUnit(g, 0, 0, 2, "pick_layer", &why) == 0);
-    CHECK(RackAddUnit(g, 0, 0, 1, "layers", &why) == 0);
+    CHECK(RackAddUnit(g, 0, 0, 2, "pick", &why) == 0);
+    CHECK(RackAddUnit(g, 0, 0, 1, "layer", &why) == 0);
     CHECK(GraphToCode(g) == before);
-    // nothing above a Layers the body has
+    // nothing above a Layer the body has
     Graph l = Read("layer[1] |> grid();");
     const std::string lb = GraphToCode(l);
     CHECK(RackAddUnit(l, 0, 0, 0, "rotate", &why) == 0 && !why.empty());
-    CHECK(RackAddUnit(l, 0, 0, 0, "layers", &why) == 0);
+    CHECK(RackAddUnit(l, 0, 0, 0, "layer", &why) == 0);
     CHECK(GraphToCode(l) == lb);
 }
 
@@ -115,43 +130,31 @@ TEST(rack_remove_units)
     CHECK(!RackRemoveUnit(r, 0, 0, 1, &why));
     CHECK(!RackRemoveUnit(r, TypeId(r, "map"), 0, 0, &why));
     CHECK(GraphToCode(r) == before);
-    // a lane's Layers goes: the lane takes what comes from above
+    // a lane's Layer goes: the lane takes what comes from above
     Graph l = Read("grid() |> merge(layer[0] |> points(2), ident);");
     CHECK(RackRemoveUnit(l, TypeId(l, "merge"), 0, 0, &why));
     CHECK(GraphToCode(l) == Code("grid() |> merge(points(2), ident);"));
-    // the body's Layers goes too: the current layer again, and the Pick Layers over it with it (D51)
-    Graph b = Read("merge(layer[0], layer[1]) |> grid() |> pick(index_table(\"0 1\")) |> rotate();");
+    // a lane's only unit stays, a Layer too
+    Graph o = Read("merge(layer[0], layer[1]) |> grid();");
+    CHECK(!RackRemoveUnit(o, TypeId(o, "merge"), 0, 0, &why) && !why.empty());
+    // the body's Layer goes too: the current layer again (D51)
+    Graph b = Read("layer[1] |> grid() |> rotate();");
     CHECK(RackRemoveUnit(b, 0, 0, 0, &why));
     CHECK(GraphToCode(b) == Code("grid() |> rotate();"));
-    CHECK((RackModel(b).empty() ? RackUnit::Layers : RackModel(b)[0].kind) == RackUnit::Placement);
 }
 
-TEST(rack_body_layers_added_and_kept)
+TEST(rack_body_layer_added)
 {
-    // D51: Layers go at the top of the body from "+", start with This Layer, and stay with that one row
+    // D51: a Layer goes at the top of the body from "+", and is This Layer
     Graph g = Read("grid() |> rotate();");
     std::string why;
-    CHECK(RackAddUnit(g, 0, 0, 0, "layers", &why) != 0);
+    CHECK(RackAddUnit(g, 0, 0, 0, "layer", &why) != 0);
     CHECK(Rereads(g) && GraphToCode(g) == Code("layer |> grid() |> rotate();"));
     const auto u = RackModel(g);
-    CHECK(!u.empty() && u[0].kind == RackUnit::Layers && u[0].node == TypeId(g, "layer"));
-    LayersSpec s;
-    CHECK(ReadLayers(g, 0, 0, &s) && s.rows.size() == 1 && s.rows[0].layer == -1);
-    // two rows and back to This Layer alone: the Layers stays (its node is `layer`)
-    LayersSpec two;
-    two.rows = {LayersRow{}, LayersRow{2, 1, ""}};
-    CHECK(RackSetLayers(g, 0, 0, two, {0, -1}, &why));
-    LayersSpec one;
-    one.rows = {LayersRow{}};
-    CHECK(RackSetLayers(g, 0, 0, one, {0}, &why));
-    CHECK(GraphToCode(g) == Code("layer |> grid() |> rotate();"));
-    // no rows: it goes
-    CHECK(RackSetLayers(g, 0, 0, LayersSpec{}, {}, &why));
-    CHECK(GraphToCode(g) == Code("grid() |> rotate();"));
-    CHECK(!ReadLayers(g, 0, 0, &s));
+    CHECK(!u.empty() && u[0].kind == RackUnit::Layer && u[0].node == TypeId(g, "layer") && u[0].name == "Layer");
 }
 
-TEST(rack_body_layers_keep_the_picture)
+TEST(rack_body_layer_keeps_the_picture)
 {
     // D51: putting This Layer at the body's top (and taking it away) draws the same: the same copies, ids and random
     // values (the stored graph as AE renders it, and its code read again)
@@ -167,10 +170,10 @@ TEST(rack_body_layers_keep_the_picture)
         return true;
     };
     std::string why;
-    CHECK(RackAddUnit(g, 0, 0, 0, "layers", &why) != 0);
+    CHECK(RackAddUnit(g, 0, 0, 0, "layer", &why) != 0);
     CHECK(same(Evaluate(g, TestCtx()).elements));
     CHECK(same(Run(GraphToCode(g))));
-    CHECK(RackSetLayers(g, 0, 0, LayersSpec{}, {}, &why));
+    CHECK(RackRemoveUnit(g, 0, 0, 0, &why));
     CHECK(same(Evaluate(g, TestCtx()).elements));
     CHECK(same(Run(GraphToCode(g))));
 }
@@ -273,10 +276,10 @@ TEST(rack_move_refuses)
     const std::string before = GraphToCode(g);
     std::string why;
     const uint32_t map = TypeId(g, "map");
-    CHECK(!RackMoveUnit(g, 0, 0, 0, 0, 0, 3, &why));     // the Layers
+    CHECK(!RackMoveUnit(g, 0, 0, 0, 0, 0, 3, &why));     // the Layer
     CHECK(!RackMoveUnit(g, 0, 0, 2, 0, 0, 4, &why));     // a text unit
     CHECK(!RackMoveUnit(g, 0, 0, 4, map, 0, 1, &why));   // a Map into itself
-    CHECK(!RackMoveUnit(g, 0, 0, 3, 0, 0, 0, &why));     // above the Layers
+    CHECK(!RackMoveUnit(g, 0, 0, 3, 0, 0, 0, &why));     // above the Layer
     CHECK(GraphToCode(g) == before);
 }
 
@@ -292,10 +295,12 @@ TEST(rack_lanes_add_remove)
     CHECK(RackRemoveLane(g, m, 1, &why));
     CHECK(GraphToCode(g) == Code("grid() |> merge(ident, ident);"));
     CHECK(!RackRemoveLane(g, m, 0, &why) && !why.empty());
+    // the candidates' lanes too (D52)
     Graph l = Read("merge(layer[0], layer[1]) |> grid();");
-    const std::string before = GraphToCode(l);
-    CHECK(!RackAddLane(l, TypeId(l, "merge"), &why) && !RackDuplicateLane(l, TypeId(l, "merge"), 0, &why));
-    CHECK(GraphToCode(l) == before);
+    CHECK(RackAddLane(l, TypeId(l, "merge"), &why));
+    CHECK(GraphToCode(l) == Code("merge(layer[0], layer[1], ident) |> grid();"));
+    CHECK(RackDuplicateLane(l, TypeId(l, "merge"), 0, &why));
+    CHECK(GraphToCode(l) == Code("merge(layer[0], layer[0], layer[1], ident) |> grid();"));
 }
 
 TEST(rack_duplicate_lane)
@@ -353,14 +358,14 @@ TEST(rack_group_up_to)
     std::string why;
     CHECK(RackGroupUpTo(g, 0, 0, 2, "", &node, &why));
     const auto u = RackModel(g);
-    CHECK(u.size() == 2);  // the Layers went into the group: the body has none (D51)
+    CHECK(u.size() == 2);  // the Merge went into the group: the body has none (D51)
     if (u.size() == 2) {
         CHECK(u[0].node == node && u[0].canOpen && u[0].kind == RackUnit::Placement);
         CHECK(u[1].name == "Rotate");
     }
     std::vector<std::string> names;
     for (const RackUnit& x : RackGroupBody(g, node)) names.push_back(x.name);
-    CHECK((names == std::vector<std::string>{"Layers", "Grid", "Pick Layer"}));
+    CHECK((names == std::vector<std::string>{"Merge", "Grid", "Pick"}));
 }
 
 TEST(rack_group_up_to_same_picture)
@@ -371,7 +376,7 @@ TEST(rack_group_up_to_same_picture)
         const auto before = Run(GraphToCode(g));
         uint32_t node = 0;
         std::string why;
-        const int scaleOrPick = RackModel(g)[0].kind == RackUnit::Layers ? 2 : 1;  // the unit before Rotate
+        const int scaleOrPick = RackModel(g)[0].kind == RackUnit::Merge ? 2 : 1;  // the unit before Rotate
         CHECK(RackGroupUpTo(g, 0, 0, scaleOrPick, "", &node, &why));
         CHECK(SamePicture(Run(GraphToCode(g)), before));
     }
@@ -398,27 +403,15 @@ TEST(rack_group_uses)
 
 // ---- final review of plan F4d ----
 
-TEST(rack_group_up_to_keeps_picks_their_layers)
+TEST(rack_group_up_to_keeps_picks_their_merge)
 {
-    // C1: a Pick Layer below the cut whose Layers would go inside the group: refused (the picture would change)
+    // C1: a Pick below the cut whose Merge would go inside the group: refused (the picture would change)
     Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 3, count_y: 2) |> pick(index_table(\"0 1\")) |> rotate();");
     const std::string before = GraphToCode(g);
     uint32_t node = 0;
     std::string why;
     CHECK(!RackGroupUpTo(g, 0, 0, 1, "", &node, &why) && !why.empty());
     CHECK(GraphToCode(g) == before);
-}
-
-TEST(rack_set_layer_keeps_its_merge)
-{
-    // I2: moving or removing the Merge a Set Layer needs above it is refused
-    Graph g = Read("grid() |> merge(ident, circle()) |> set_layer(index_table(\"1\")) |> rotate();");
-    const std::string before = GraphToCode(g);
-    std::string why;
-    CHECK(!RackMoveUnit(g, 0, 0, 1, 0, 0, 4, &why));
-    CHECK(!RackRemoveUnit(g, 0, 0, 1, &why));
-    CHECK(GraphToCode(g) == before);
-    CHECK(RackRemoveUnit(g, 0, 0, 2, &why));  // the Set Layer itself goes
 }
 
 // plan G3b1 Task 3: the last unit of a Map's or an Iterate's chain is refused with the container's name (they have no

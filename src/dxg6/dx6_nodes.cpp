@@ -92,7 +92,6 @@ std::vector<NodeDef> Base()
     }
     d.push_back(GeoDef("delete", "Delete", "Geometry", {Geo(), Selection(false)}));
     d.push_back(GeoDef("pick", "Set Pick", "Set", {Geo(), Field("value", Type::Int, Value::I(0)), Selection()}));
-    d.push_back(GeoDef("set_layer", "Set Layer", "Set", {Geo(), Field("value", Type::Int, Value::I(0)), Selection()}));
     d.push_back(Def("output", "Output", "Output", {Geo()}, {}));
 
     // ---- sources: a Layer value (design 01, 02) ----

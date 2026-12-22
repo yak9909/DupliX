@@ -85,7 +85,7 @@ Stagger・Cascade（下の「時間で動かす値」）。要素ごとのずれ
 | 分類 | ノード |
 |---|---|
 | ジオメトリを作る | Points（数だけ作る。位置は原点）・Ident、Path（AE のマスクを読む）、Mask Vertices、Layer Alpha、Polyhedron（表を引く）、Scatter（偏りの少ない乱数の列） |
-| 要素を書き換える | Set Attributes（`@{ }`）・`pick`（Set Pick）・Set Layer |
+| 要素を書き換える | Set Attributes（`@{ }`）・`pick`（Set Pick） |
 | 並びを変える | Merge、Place、Flatten、Delete、Sort・Shuffle、Morph・Pair・Move To Target |
 | 中に鎖を持つ | Map、Iterate（02） |
 | 配置 | Repeat（`repeat(count, step: Xform, offset:)`）、Along（パスに沿って配る） |
@@ -160,12 +160,6 @@ merge(layer[0], layer[1])
   - `layer[k]` のレーンは、欄が空でも候補として残り、DupliX を掛けたレイヤーを描く（Sequence の番号はレーンに付いたまま）。
   - Random は空の欄のレーンの重みを 0 にする（`weighted_random` の引数 `rows`）。
   - 候補が 0 個なら何も描かない（02 の「n が 0 なら空」）。
-
-### Set Layer
-
-- `set_layer(値: Int の Field)` は、扱う階層の各エントリの下の葉の Layer の値を書き換える（−1 ＝ `layer`、0〜7 ＝ `layer[0]`〜`layer[7]`）。書き換えるエントリより内側は、その階層まで展開する。
-- ラックの Set Layer は、これに `index_table`（In sequence）か `index_table(…, index: weighted_random(…, rows: …))`（Random）をつないだ決まった形。空の欄のレイヤーの重みは上の「候補」と同じ。
-- ラックで使う所は 08（merge のレーンの中）。
 
 ## 番号の付け方（`order:`）
 

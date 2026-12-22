@@ -29,8 +29,51 @@ void SetGeo(Graph& g, uint32_t node, uint32_t from)
     if (k >= 0) n->In(d->inputs[(size_t)k].name)->link = from ? Link{from, 0, 0} : Link{};
 }
 
-// the node whose geometry goes on down from a unit (a Layers of This Layer: none)
-uint32_t OutOf(const RackUnit& u) { return u.node; }
+// The group call the reader put before candidate merge `merge` put into the lanes that start with it, a copy per lane
+// (the rack shows it there): the lanes can then be edited one by one. The code and the picture stay the same.
+void SplitShared(Graph& g, uint32_t merge)
+{
+    const Node* m = g.Find(merge);
+    const uint32_t shared = m && m->type == "merge" ? SharedCall(g, *m) : 0;
+    if (!shared) return;
+    SetGeo(g, merge, 0);
+    const size_t lanes = g.Find(merge)->results.size();
+    bool used = false;
+    for (size_t k = 0; k < lanes; k++) {
+        const uint32_t end = g.Find(merge)->results[k];
+        const Node* head = g.Find(end);
+        for (size_t steps = 0; head && Up(g, *head) && steps <= g.nodes.size(); ++steps) head = g.Find(Up(g, *head));
+        if (head && IsLayerSource(*head)) continue;
+        const uint32_t headId = head ? head->id : 0;
+        uint32_t id = shared;
+        if (used) {
+            Node c = *g.Find(shared);
+            c.id = id = g.nextId++;
+            c.y += 70.0 * (double)k;
+            for (InputSlot& s : c.inputs) {
+                s.link.via = 0;
+                for (Link& l : s.part) l.via = 0;
+            }
+            g.nodes.push_back(std::move(c));
+        }
+        used = true;
+        g.Find(id)->owner = merge, g.Find(id)->lane = (int)k;
+        if (headId) SetGeo(g, headId, id);
+        else g.Find(merge)->results[k] = id;
+    }
+    if (!used) RemoveNode(g, shared);
+}
+
+// does every lane of the merge start with a layer (it takes nothing from above)?
+bool TakesNothing(const Graph& g, const Node& m)
+{
+    for (size_t k = 0; k < m.results.size(); k++) {
+        const std::vector<RackUnit> units = RackChainUnits(g, m.id, (int)k);
+        const Node* head = units.empty() ? nullptr : g.Find(units[0].node);
+        if (!head || !IsLayerSource(*head)) return false;
+    }
+    return true;
+}
 
 // the gap before unit `at`: the node above it and what takes that node's geometry there
 struct Gap {
@@ -40,13 +83,15 @@ struct Gap {
 bool GapAt(const Graph& g, uint32_t owner, int lane, const std::vector<RackUnit>& units, int at, Gap* gap, std::string* why)
 {
     if (at < 0 || at > (int)units.size()) return Refuse(why, "no such place");
-    if (at == 0 && !units.empty() && units[0].kind == RackUnit::Layers) return Refuse(why, "nothing goes above the Layers");
-    gap->above = at > 0 ? OutOf(units[(size_t)at - 1]) : 0;
+    if (at == 0 && !units.empty() && units[0].kind == RackUnit::Layer) return Refuse(why, "nothing goes above a Layer");
+    gap->above = at > 0 ? units[(size_t)at - 1].node : 0;
     if (at < (int)units.size()) {
         const Node* below = g.Find(units[(size_t)at].node);
         const NodeDef* d = below ? DefFor(g, below->type) : nullptr;
         const int k = d ? d->FirstGeometryInput() : -1;
-        if (!below || k < 0 || IsCandidateMerge(*below)) return Refuse(why, "nothing goes above that unit");
+        if (!below || k < 0) return Refuse(why, "nothing goes above that unit");
+        if (IsCandidateMerge(*below) && (Up(g, *below) || TakesNothing(g, *below)))
+            return Refuse(why, "nothing goes above that Merge: its lanes start with their own");
         gap->takers.inputs.push_back({below->id, d->inputs[(size_t)k].name});
         return true;
     }
@@ -63,13 +108,6 @@ bool GapAt(const Graph& g, uint32_t owner, int lane, const std::vector<RackUnit>
     if (!c || lane < 0 || lane >= (int)c->results.size()) return Refuse(why, "no such chain");
     gap->takers.lanes.push_back({owner, (size_t)lane});
     return true;
-}
-
-bool HasMergeAbove(const std::vector<RackUnit>& units, int at)
-{
-    for (int i = 0; i < at && i < (int)units.size(); i++)
-        if (units[(size_t)i].kind == RackUnit::Merge) return true;
-    return false;
 }
 
 // the value nodes wired into a node (whole and component wires), up through other value nodes; not a named value
@@ -101,24 +139,20 @@ bool Read(const Graph& g, uint32_t id)
     return false;
 }
 
-// the Set Layer units with no Merge unit above them in their chain (D46)
-std::set<uint32_t> MisplacedSetLayers(const Graph& g)
+// An edit with what follows it: the lanes split where they are edited, a merge a fan (it takes what comes from above) or a
+// candidate merge by where it is now, the Picks carried. False: refused, the graph as before.
+template <class F>
+bool Edit(Graph& g, const std::vector<uint32_t>& split, uint32_t merge, const std::vector<int>& origin, std::string* why, F change)
 {
-    std::set<uint32_t> out;
-    for (const Node& n : g.nodes) {
-        SetLayerSpec s;
-        if (n.type != "set_layer" || !ReadSetLayer(g, n.id, &s)) continue;
-        const std::vector<RackUnit> units = RackChainUnits(g, n.owner, n.lane);
-        for (size_t i = 0; i < units.size(); i++)
-            if (units[i].node == n.id && !HasMergeAbove(units, (int)i)) out.insert(n.id);
+    const Graph before = g;
+    const std::vector<HeldPick> held = HoldPicks(g);
+    for (uint32_t m : split) SplitShared(g, m);
+    if (change()) {
+        for (Node& n : g.nodes)
+            if (n.type == "merge" && n.fan && !Up(g, n)) n.fan = false;
+        if (FollowPicks(g, held, merge, origin, why)) return true;
     }
-    return out;
-}
-// does an edit leave a Set Layer without its Merge (one that had it before)? (final review of plan F4d, I2)
-bool LosesMerge(const std::set<uint32_t>& before, const Graph& g)
-{
-    for (uint32_t id : MisplacedSetLayers(g))
-        if (!before.count(id)) return true;
+    g = before;
     return false;
 }
 
@@ -140,7 +174,6 @@ uint32_t MakeUnit(Graph& g, const std::string& kind, double x, double y, uint32_
         if (kind == "iterate") g.Find(c)->In("count")->value = Value::I(2);
         return c;
     }
-    if (kind == "set_layer") return AddNode(g, "set_layer", x, y, owner, lane);
     const NodeDef* d = DefFor(g, kind);
     if (!d || d->FirstGeometryInput() < 0 || d->outputs.empty() || d->outputs[0].type != Type::Geometry || d->category == "Hidden" ||
         d->container || kind == "pick")
@@ -156,7 +189,7 @@ std::vector<std::string> RackAddKinds(const Graph& g, uint32_t owner, int lane, 
     for (const NodeDef& d : AllDefs())
         if (d.category == "Generate" && d.FirstGeometryInput() >= 0) kinds.push_back(d.name);
     for (const char* k : {"set_attr", "orbit", "align_outward", "rotate", "scale", "move", "fade", "flatten", "merge", "map",
-                          "iterate", "pick_layer", "set_layer", "layers"})
+                          "iterate", "pick", "layer"})
         kinds.push_back(k);
     for (const UserGroup& u : g.groups) kinds.push_back(u.name);
     for (const std::string& k : kinds) {
@@ -167,94 +200,97 @@ std::vector<std::string> RackAddKinds(const Graph& g, uint32_t owner, int lane, 
     return out;
 }
 
-uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& kind, std::string* why)
+namespace {
+
+uint32_t AddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& kind, std::string* why)
 {
     const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
     if (owner && units.empty()) return Refuse(why, "no such chain"), 0;
-    if (kind == "layers") {
-        if (at != 0 || (!units.empty() && units[0].kind == RackUnit::Layers)) return Refuse(why, "Layers go at the top of a chain"), 0;
-        LayersSpec s;
-        s.rows = {LayersRow{}};
-        if (!WriteLayers(g, owner, lane, s)) return Refuse(why, "Layers cannot go there"), 0;
-        const std::vector<RackUnit> now = RackChainUnits(g, owner, lane);
-        return now.empty() ? 0 : now[0].node;
-    }
+    if (kind == "layer" && at != 0) return Refuse(why, "a Layer goes at the top of a chain"), 0;
     Gap gap;
     if (!GapAt(g, owner, lane, units, at, &gap, why)) return 0;
-    if (kind == "set_layer" && !HasMergeAbove(units, at)) return Refuse(why, "a Set Layer goes below a Merge"), 0;
     const Node* ref = g.Find(gap.above ? gap.above : (at < (int)units.size() ? units[(size_t)at].node : 0));
     const double x = ref ? ref->x + (gap.above ? kNodeColumnStep : -kNodeColumnStep) : 0, y = ref ? ref->y : 0;
-    const Graph before = g;
-    if (kind == "pick_layer") {
-        if (!gap.above) return Refuse(why, "no Layers to pick from"), 0;
+    if (kind == "layer") {
+        const Node* box = g.Find(owner);
+        if (box && box->type == "merge" && units.size() == 1 && ref && ref->type == "ident") {
+            // a new lane's Ident only holds the place: the Layer goes there (08 "Layer")
+            const uint32_t ident = ref->id;
+            const double ix = ref->x;
+            const uint32_t id = AddNode(g, "layer", ix, y, owner, lane);
+            Give(g, TakersOf(g, ident), id);
+            RemoveNode(g, ident);
+            return id;
+        }
+        const uint32_t id = AddNode(g, "layer", x, y, owner, lane);
+        Give(g, gap.takers, id);
+        return id;
+    }
+    if (kind == "pick") {
+        if (!gap.above) return Refuse(why, "no Merge above to pick from"), 0;
         const uint32_t id = AddNode(g, "pick", x, y, owner, lane);
         SetGeo(g, id, gap.above);
         Give(g, gap.takers, id);
-        LayersSpec layers;
+        std::vector<PickRow> lanes;
         PickLayerSpec s;
-        if (ReadPickLayerCandidates(g, id, &layers)) {
-            s.n.assign(layers.rows.size(), 1);
-            if (WritePickLayer(g, id, s)) return id;
-        }
-        g = before;
-        return Refuse(why, "no Layers to pick from"), 0;
+        if (!ReadPickRows(g, id, &lanes)) return Refuse(why, "no Merge above to pick from"), 0;
+        s.n.assign(lanes.size(), 1);
+        return WritePickLayer(g, id, s) ? id : (Refuse(why, "the Pick cannot be written"), 0);
     }
     const uint32_t id = MakeUnit(g, kind, x, y, owner, lane, gap.above);
-    if (!id) {
-        g = before;
-        return Refuse(why, "unknown kind"), 0;
-    }
+    if (!id) return Refuse(why, "unknown kind"), 0;
     SetGeo(g, id, gap.above);
     Give(g, gap.takers, id);
-    if (kind == "set_layer") {
-        SetLayerSpec s;
-        s.rows = {SetLayerRow{}};
-        if (!WriteSetLayer(g, id, s)) {
-            g = before;
-            return Refuse(why, "the Set Layer cannot be written"), 0;
-        }
-    }
+    // a Merge below that had nothing above now takes this unit
+    if (at < (int)units.size())
+        if (Node* below = g.Find(units[(size_t)at].node); below->type == "merge") below->fan = true;
     return id;
+}
+
+// the candidate merge right below the gap, whose shared call the edit would replace
+uint32_t MergeAt(const Graph& g, uint32_t owner, int lane, int at)
+{
+    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+    return at >= 0 && at < (int)units.size() && units[(size_t)at].kind == RackUnit::Merge ? units[(size_t)at].node : 0;
+}
+
+}  // namespace
+
+uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& kind, std::string* why)
+{
+    uint32_t id = 0;
+    const bool ok = Edit(g, {owner, MergeAt(g, owner, lane, at)}, 0, {}, why,
+                         [&] { return (id = AddUnit(g, owner, lane, at, kind, why)) != 0; });
+    return ok ? id : 0;
 }
 
 bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* why)
 {
-    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
-    if (unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
-    const RackUnit& u = units[(size_t)unit];
-    if (u.kind == RackUnit::Layers) {
-        // as its rows all removed: the Pick Layers over it go too
-        if (!RackSetLayers(g, owner, lane, LayersSpec{}, {}, why)) return Refuse(why, "the Layers cannot go");
+    return Edit(g, {owner, MergeAt(g, owner, lane, unit), MergeAt(g, owner, lane, unit + 1)}, 0, {}, why, [&] {
+        const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+        if (unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
+        const RackUnit& u = units[(size_t)unit];
+        if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
+        if (owner && units.size() == 1) {
+            // a Map or an Iterate has one chain and no lane to remove (plan G3b1)
+            const Node* o = g.Find(owner);
+            const std::string what = o && o->type == "map" ? "the Map" : o && o->type == "iterate" ? "the Iterate" : "the lane";
+            return Refuse(why, ("the last unit stays (remove " + what + " instead)").c_str());
+        }
+        const Node* n = g.Find(u.node);
+        if (!n) return Refuse(why, "no such unit");
+        const uint32_t above = Up(g, *n);
+        std::set<uint32_t> values;
+        ValuesInto(g, u.node, &values);
+        Give(g, TakersOf(g, u.node), above);
+        RemoveNode(g, u.node);
+        for (bool again = true; again;) {
+            again = false;
+            for (uint32_t v : values)
+                if (g.Find(v) && !Read(g, v)) RemoveNode(g, v), again = true;
+        }
         return true;
-    }
-    if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
-    int calls = 0;
-    for (const RackUnit& x : units) calls += x.kind != RackUnit::Layers;
-    if (owner && calls == 1) {
-        // a Map or an Iterate has one chain and no lane to remove (plan G3b1)
-        const Node* o = g.Find(owner);
-        const std::string what = o && o->type == "map" ? "the Map" : o && o->type == "iterate" ? "the Iterate" : "the lane";
-        return Refuse(why, ("the last unit stays (remove " + what + " instead)").c_str());
-    }
-    const Node* n = g.Find(u.node);
-    if (!n) return Refuse(why, "no such unit");
-    const Graph before = g;
-    const std::set<uint32_t> misplaced = MisplacedSetLayers(g);
-    const uint32_t above = Up(g, *n);
-    std::set<uint32_t> values;
-    ValuesInto(g, u.node, &values);
-    Give(g, TakersOf(g, u.node), above);
-    RemoveNode(g, u.node);
-    for (bool again = true; again;) {
-        again = false;
-        for (uint32_t v : values)
-            if (g.Find(v) && !Read(g, v)) RemoveNode(g, v), again = true;
-    }
-    if (LosesMerge(misplaced, g)) {
-        g = before;
-        return Refuse(why, "a Set Layer below needs this Merge");
-    }
-    return true;
+    });
 }
 
 namespace {
@@ -291,48 +327,37 @@ bool RackCanDrop(const Graph& g, uint32_t owner, int lane, int from, uint32_t to
 
 bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to, std::string* why)
 {
-    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
-    if (from < 0 || from >= (int)units.size()) return Refuse(why, "no such unit");
-    const RackUnit& u = units[(size_t)from];
-    if (u.kind == RackUnit::Layers) return Refuse(why, "the Layers stay at the top");
-    if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
-    const bool same = owner == toOwner && lane == toLane;
-    if (same && (to == from || to == from + 1)) return Refuse(why, "it is there already");
-    if (Within(g, toOwner, u.node)) return Refuse(why, "a unit cannot go into itself");
-    int calls = 0;
-    for (const RackUnit& x : units) calls += x.kind != RackUnit::Layers;
-    if (owner && !same && calls == 1) return Refuse(why, "the last unit of a chain stays");
-    const uint32_t node = u.node;
-    const Graph before = g;
-    const std::set<uint32_t> misplaced = MisplacedSetLayers(g);
-    // out of its chain
-    Give(g, TakersOf(g, node), Up(g, *g.Find(node)));
-    SetGeo(g, node, 0);
-    g.Find(node)->owner = toOwner, g.Find(node)->lane = toLane;
-    // into the other chain (its units without this one)
-    const std::vector<RackUnit> target = RackChainUnits(g, toOwner, toLane);
-    const int at = same && from < to ? to - 1 : to;
-    Gap gap;
-    std::string reason;
-    if (!GapAt(g, toOwner, toLane, target, at, &gap, &reason)) {
-        g = before;
-        return Refuse(why, "it cannot go there");
-    }
-    if (g.Find(node)->type == "set_layer" && !HasMergeAbove(target, at)) {
-        g = before;
-        return Refuse(why, "a Set Layer goes below a Merge");
-    }
-    SetGeo(g, node, gap.above);
-    Give(g, gap.takers, node);
-    if (!WiresAllowed(g)) {
-        g = before;
-        return Refuse(why, "a value wired into it would cross a Map, Iterate or Merge lane");
-    }
-    if (LosesMerge(misplaced, g)) {
-        g = before;
-        return Refuse(why, "a Set Layer goes below a Merge");
-    }
-    return true;
+    const std::vector<uint32_t> split = {owner, toOwner, MergeAt(g, owner, lane, from), MergeAt(g, toOwner, toLane, to)};
+    return Edit(g, split, 0, {}, why, [&] {
+        const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+        if (from < 0 || from >= (int)units.size()) return Refuse(why, "no such unit");
+        const RackUnit& u = units[(size_t)from];
+        if (u.kind == RackUnit::Layer) return Refuse(why, "a Layer stays at the top of its chain");
+        if (u.kind == RackUnit::Text) return Refuse(why, "a text unit is edited in the code");
+        const bool same = owner == toOwner && lane == toLane;
+        if (same && (to == from || to == from + 1)) return Refuse(why, "it is there already");
+        if (Within(g, toOwner, u.node)) return Refuse(why, "a unit cannot go into itself");
+        if (owner && !same && units.size() == 1) return Refuse(why, "the last unit of a chain stays");
+        const uint32_t node = u.node;
+        // out of its chain
+        Give(g, TakersOf(g, node), Up(g, *g.Find(node)));
+        SetGeo(g, node, 0);
+        g.Find(node)->owner = toOwner, g.Find(node)->lane = toLane;
+        for (Node& n : g.nodes)
+            if (n.type == "merge" && n.fan && !Up(g, n)) n.fan = false;
+        // into the other chain (its units without this one)
+        const std::vector<RackUnit> target = RackChainUnits(g, toOwner, toLane);
+        const int at = same && from < to ? to - 1 : to;
+        Gap gap;
+        if (!GapAt(g, toOwner, toLane, target, at, &gap, why)) return false;
+        SetGeo(g, node, gap.above);
+        Give(g, gap.takers, node);
+        if (Node* n = g.Find(node); n->type == "merge") n->fan = gap.above != 0;
+        if (at < (int)target.size())
+            if (Node* below = g.Find(target[(size_t)at].node); below->type == "merge") below->fan = true;
+        if (!WiresAllowed(g)) return Refuse(why, "a value wired into it would cross a Map, Iterate or Merge lane");
+        return true;
+    });
 }
 
 namespace {
@@ -340,7 +365,15 @@ namespace {
 bool IsMergeUnit(const Graph& g, uint32_t id)
 {
     const Node* m = g.Find(id);
-    return m && m->type == "merge" && !IsLayersMerge(g, *m);
+    return m && m->type == "merge";
+}
+
+// the lanes 0..n-1 as they are
+std::vector<int> Lanes(const Graph& g, uint32_t merge)
+{
+    std::vector<int> v;
+    for (size_t k = 0; k < g.Find(merge)->results.size(); k++) v.push_back((int)k);
+    return v;
 }
 
 }  // namespace
@@ -348,12 +381,16 @@ bool IsMergeUnit(const Graph& g, uint32_t id)
 bool RackAddLane(Graph& g, uint32_t mergeNode, std::string* why)
 {
     if (!IsMergeUnit(g, mergeNode)) return Refuse(why, "not a Merge unit");
-    Node* m = g.Find(mergeNode);
-    const int lane = (int)m->results.size();
-    const double x = m->x - kNodeColumnStep, y = m->y + 70.0 * lane;
-    const uint32_t id = AddNode(g, "ident", x, y, mergeNode, lane);
-    g.Find(mergeNode)->results.push_back(id);
-    return true;
+    std::vector<int> origin = Lanes(g, mergeNode);
+    origin.push_back(-1);
+    return Edit(g, {mergeNode}, mergeNode, origin, why, [&] {
+        const Node* m = g.Find(mergeNode);
+        const int lane = (int)m->results.size();
+        const double x = m->x - kNodeColumnStep, y = m->y + 70.0 * lane;
+        const uint32_t id = AddNode(g, "ident", x, y, mergeNode, lane);
+        g.Find(mergeNode)->results.push_back(id);
+        return true;
+    });
 }
 
 bool RackRemoveLane(Graph& g, uint32_t mergeNode, int lane, std::string* why)
@@ -361,104 +398,118 @@ bool RackRemoveLane(Graph& g, uint32_t mergeNode, int lane, std::string* why)
     if (!IsMergeUnit(g, mergeNode)) return Refuse(why, "not a Merge unit");
     if (lane < 0 || lane >= (int)g.Find(mergeNode)->results.size()) return Refuse(why, "no such lane");
     if (g.Find(mergeNode)->results.size() <= 2) return Refuse(why, "a Merge keeps two lanes");
-    std::vector<uint32_t> gone;
-    for (const Node& n : g.nodes)
-        if (n.owner == mergeNode && n.lane == lane) gone.push_back(n.id);
-    for (uint32_t id : gone) RemoveNode(g, id);
-    for (Node& n : g.nodes)
-        if (n.owner == mergeNode && n.lane > lane) n.lane--;
-    Node* m = g.Find(mergeNode);
-    m->results.erase(m->results.begin() + lane);
-    return true;
+    std::vector<int> origin = Lanes(g, mergeNode);
+    origin.erase(origin.begin() + lane);
+    return Edit(g, {mergeNode}, mergeNode, origin, why, [&] {
+        std::vector<uint32_t> gone;
+        for (const Node& n : g.nodes)
+            if (n.owner == mergeNode && n.lane == lane) gone.push_back(n.id);
+        for (uint32_t id : gone) RemoveNode(g, id);
+        for (Node& n : g.nodes)
+            if (n.owner == mergeNode && n.lane > lane) n.lane--;
+        Node* m = g.Find(mergeNode);
+        m->results.erase(m->results.begin() + lane);
+        return true;
+    });
 }
 
 bool RackDuplicateLane(Graph& g, uint32_t mergeNode, int lane, std::string* why)
 {
     if (!IsMergeUnit(g, mergeNode)) return Refuse(why, "not a Merge unit");
     if (lane < 0 || lane >= (int)g.Find(mergeNode)->results.size()) return Refuse(why, "no such lane");
-    // the lane's nodes and everything inside them
-    std::set<uint32_t> copied;
-    for (const Node& n : g.nodes)
-        if (n.owner == mergeNode && n.lane == lane) copied.insert(n.id);
-    for (bool again = true; again;) {
-        again = false;
+    std::vector<int> origin = Lanes(g, mergeNode);
+    origin.insert(origin.begin() + lane + 1, -1);
+    return Edit(g, {mergeNode}, mergeNode, origin, why, [&] {
+        // the lane's nodes and everything inside them
+        std::set<uint32_t> copied;
         for (const Node& n : g.nodes)
-            if (n.owner && copied.count(n.owner) && copied.insert(n.id).second) again = true;
-    }
-    for (Node& n : g.nodes)
-        if (n.owner == mergeNode && n.lane > lane) n.lane++;
-    std::map<uint32_t, uint32_t> fresh;
-    for (uint32_t id : copied) fresh[id] = g.nextId++;
-    auto map = [&](uint32_t id) {
-        auto it = fresh.find(id);
-        return it == fresh.end() ? id : it->second;
-    };
-    std::vector<Node> made;
-    for (uint32_t id : copied) {
-        Node c = *g.Find(id);
-        c.id = map(id);
-        if (c.owner == mergeNode) c.lane = lane + 1;
-        else c.owner = map(c.owner);
-        c.y += 70;
-        for (InputSlot& s : c.inputs) {
-            s.link.from = map(s.link.from), s.link.via = 0;
-            for (Link& l : s.part) l.from = map(l.from), l.via = 0;
+            if (n.owner == mergeNode && n.lane == lane) copied.insert(n.id);
+        for (bool again = true; again;) {
+            again = false;
+            for (const Node& n : g.nodes)
+                if (n.owner && copied.count(n.owner) && copied.insert(n.id).second) again = true;
         }
-        for (uint32_t& r : c.results) r = map(r);
-        made.push_back(c);
-    }
-    for (Node& c : made) g.nodes.push_back(std::move(c));
-    Node* m = g.Find(mergeNode);
-    const uint32_t r = m->results[(size_t)lane];
-    m->results.insert(m->results.begin() + lane + 1, r ? map(r) : 0u);
+        for (Node& n : g.nodes)
+            if (n.owner == mergeNode && n.lane > lane) n.lane++;
+        std::map<uint32_t, uint32_t> fresh;
+        for (uint32_t id : copied) fresh[id] = g.nextId++;
+        auto map = [&](uint32_t id) {
+            auto it = fresh.find(id);
+            return it == fresh.end() ? id : it->second;
+        };
+        std::vector<Node> made;
+        for (uint32_t id : copied) {
+            Node c = *g.Find(id);
+            c.id = map(id);
+            if (c.owner == mergeNode) c.lane = lane + 1;
+            else c.owner = map(c.owner);
+            c.y += 70;
+            for (InputSlot& s : c.inputs) {
+                s.link.from = map(s.link.from), s.link.via = 0;
+                for (Link& l : s.part) l.from = map(l.from), l.via = 0;
+            }
+            for (uint32_t& r : c.results) r = map(r);
+            made.push_back(c);
+        }
+        for (Node& c : made) g.nodes.push_back(std::move(c));
+        Node* m = g.Find(mergeNode);
+        const uint32_t r = m->results[(size_t)lane];
+        m->results.insert(m->results.begin() + lane + 1, r ? map(r) : 0u);
+        return true;
+    });
+}
+
+bool RackWrapLane(Graph& g, uint32_t mergeNode, int lane, std::string* why)
+{
+    if (!IsMergeUnit(g, mergeNode)) return Refuse(why, "not a Merge unit");
+    if (lane < 0 || lane >= (int)g.Find(mergeNode)->results.size()) return Refuse(why, "no such lane");
+    const uint32_t id = RackAddUnit(g, mergeNode, lane, (int)RackChainUnits(g, mergeNode, lane).size(), "points", why);
+    if (!id) return false;
+    g.Find(id)->In("count")->value = Value::I(1);
     return true;
 }
 
 bool RackGroupUpTo(Graph& g, uint32_t owner, int lane, int unit, const std::string& name, uint32_t* groupNode, std::string* why)
 {
-    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
-    if (unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
-    std::vector<uint32_t> nodes;
-    for (int i = 0; i <= unit; i++) {
-        const uint32_t id = units[(size_t)i].node;
-        if (!id) continue;  // This Layer: nothing at the head
-        nodes.push_back(id);  // a container brings its inside
-        // a Layers merge's group row the reader put before it
-        if (units[(size_t)i].kind == RackUnit::Layers)
-            if (const Node* m = g.Find(id); m && m->type == "merge")
-                if (const uint32_t up = Up(g, *m)) nodes.push_back(up);
-    }
-    if (nodes.empty()) return Refuse(why, "nothing to group");
-    // a Pick Layer left below whose Layers would go inside the group would pick nothing (final review of plan F4d, C1)
-    std::set<uint32_t> inside(nodes.begin(), nodes.end());
-    for (bool again = true; again;) {
-        again = false;
+    return Edit(g, {owner}, 0, {}, why, [&] {
+        const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+        if (unit < 0 || unit >= (int)units.size()) return Refuse(why, "no such unit");
+        std::vector<uint32_t> nodes;
+        for (int i = 0; i <= unit; i++) {
+            const uint32_t id = units[(size_t)i].node;
+            nodes.push_back(id);  // a container brings its inside
+            // a group call the reader put before a candidate merge
+            if (const Node* m = g.Find(id); m && IsCandidateMerge(*m))
+                if (const uint32_t up = SharedCall(g, *m)) nodes.push_back(up);
+        }
+        if (nodes.empty()) return Refuse(why, "nothing to group");
+        // a Pick left below whose Merge would go inside the group would pick nothing (final review of plan F4d, C1)
+        std::set<uint32_t> inside(nodes.begin(), nodes.end());
+        for (bool again = true; again;) {
+            again = false;
+            for (const Node& n : g.nodes)
+                if (n.owner && inside.count(n.owner) && inside.insert(n.id).second) again = true;
+        }
+        // the Macro nodes that feed only these units come in too: 08 makes a group without parameters, as a macro in a
+        // formula does (vec(m2, 0, 0) reads as a component wire: G3b1 final review I2)
+        for (const Node& m : g.nodes) {
+            if (!MacroKindOfNode(m.type) || inside.count(m.id)) continue;
+            bool used = false, onlyInside = true;
+            for (const Node& n : g.nodes)
+                for (const InputSlot& in : n.inputs)
+                    for (const Link* l : {&in.link, &in.part[0], &in.part[1], &in.part[2]})
+                        if (l->from == m.id) used = true, onlyInside = onlyInside && inside.count(n.id);
+            if (used && onlyInside) nodes.push_back(m.id), inside.insert(m.id);
+        }
         for (const Node& n : g.nodes)
-            if (n.owner && inside.count(n.owner) && inside.insert(n.id).second) again = true;
-    }
-    // the Macro nodes that feed only these units come in too: 08 makes a group without parameters, as a macro in a
-    // formula does (vec(m2, 0, 0) reads as a component wire: G3b1 final review I2)
-    for (const Node& m : g.nodes) {
-        if (!MacroKindOfNode(m.type) || inside.count(m.id)) continue;
-        bool used = false, onlyInside = true;
-        for (const Node& n : g.nodes)
-            for (const InputSlot& in : n.inputs)
-                for (const Link* l : {&in.link, &in.part[0], &in.part[1], &in.part[2]})
-                    if (l->from == m.id) used = true, onlyInside = onlyInside && inside.count(n.id);
-        if (used && onlyInside) nodes.push_back(m.id), inside.insert(m.id);
-    }
-    for (const Node& n : g.nodes)
-        if (n.type == "pick" && !inside.count(n.id))
-            if (const Node* c = PickCandidates(g, n); c && inside.count(c->id))
-                return Refuse(why, "a Pick Layer below picks from these Layers: include it");
-    const Graph before = g;
-    uint32_t made = 0;
-    if (!GroupSelection(g, nodes, name, &made)) {
-        g = before;
-        return Refuse(why, "these units cannot become a group");
-    }
-    if (groupNode) *groupNode = made;
-    return true;
+            if (n.type == "pick" && !inside.count(n.id))
+                if (const Node* c = PickCandidates(g, n); c && inside.count(c->id))
+                    return Refuse(why, "a Pick below picks from this Merge: include it");
+        uint32_t made = 0;
+        if (!GroupSelection(g, nodes, name, &made)) return Refuse(why, "these units cannot become a group");
+        if (groupNode) *groupNode = made;
+        return true;
+    });
 }
 
 bool MakeLocalCopy(Graph& g, uint32_t groupNode, std::string* newName)

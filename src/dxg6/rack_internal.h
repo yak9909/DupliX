@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "dxg6/graph.h"
+#include "dxg6/rack2.h"
 
 namespace dx5 {
 namespace rackx {
@@ -19,9 +20,8 @@ int GeoReaders(const Graph& g, uint32_t id);
 bool IsLayerSource(const Node& n);
 // a user's group called as a source (given no geometry)
 bool IsSourceGroupCall(const Graph& g, const Node& n, int guard = 0);
-// a candidate merge whose every lane is one source (a group call the reader put before it counts as its lanes with
-// result 0)
-bool IsLayersMerge(const Graph& g, const Node& m, int guard = 0);
+// the group call the reader put before candidate merge m because its lanes start with it (plan E, decision 3); 0: none
+uint32_t SharedCall(const Graph& g, const Node& m);
 // the head of the chain that ends at `end` (stops at a candidate merge)
 const Node* HeadOf(const Graph& g, uint32_t end);
 // the change of depth of a unit (02 "3 つの種類")
@@ -37,6 +37,18 @@ struct Takers {
 Takers TakersOf(const Graph& g, uint32_t id);
 // each taker given node id's geometry (0: none)
 void Give(Graph& g, const Takers& t, uint32_t id);
+
+
+// ---- the Picks an edit carries with it (rack2.h "edits") ----
+struct HeldPick {
+    uint32_t id = 0, merge = 0;
+    bool known = false;  // its value is in the fixed shape
+    bool all = false;    // no Selection
+    PickLayerSpec spec;
+};
+std::vector<HeldPick> HoldPicks(const Graph& g);  // the rack's order
+// After the edit; origin[i]: the lane of `merge` that lane i was (-1: new). False (why): a Pick would have other candidates.
+bool FollowPicks(Graph& g, const std::vector<HeldPick>& held, uint32_t merge, const std::vector<int>& origin, std::string* why);
 
 }  // namespace rackx
 }  // namespace dx5

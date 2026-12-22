@@ -21,10 +21,10 @@ struct RackField {
 };
 
 struct RackUnit {
-    enum Kind { Layers, Placement, Call, Group, Merge, Map, Iterate, Text } kind = Call;
-    uint32_t node = 0;  // the call's node; Layers: the candidate merge or the layer / layer_range node
-    std::string name;   // the title: NodeDef::label ("Grid", "Set Attributes"), a user's group's name; Layers "Layers"
-    int depth = 0;      // +1, 0, -1 (02 "3 つの種類": the sign of the change); 0 for Layers, Merge, Map, Iterate, Text
+    enum Kind { Layer, Placement, Call, Group, Merge, Map, Iterate, Text } kind = Call;
+    uint32_t node = 0;  // the call's node; Layer: the layer node
+    std::string name;   // the title: NodeDef::label ("Grid", "Set Attributes"), a user's group's name; "Layer"
+    int depth = 0;      // +1, 0, -1 (02 "3 つの種類": the sign of the change); 0 for Layer, Merge, Map, Iterate, Text
     std::string text;   // Text: UnitCode; Flatten: Node::level (Set Attributes' rows are its node's "@" inputs: D56)
     std::vector<RackField> fields;  // the value inputs in the table's order, Selection last; Map: #level first
     bool canOpen = false;   // a group's call (a built-in group's body is read only)
@@ -32,12 +32,13 @@ struct RackUnit {
     std::vector<std::vector<RackUnit>> lanes;  // Merge: per lane; Map, Iterate: the one chain inside
 };
 
-// The drawn body: its Layers first (only when one is at its head: else the current layer, implicitly, D51), down to the
-// unit feeding the Output. A step read in two places (drawn in the node view) is a text unit, and the walk up stops there.
+// The drawn body: down to the unit feeding the Output. A Layer unit only where one is at the head (else the current layer,
+// implicitly, D51). A step read in two places (drawn in the node view) is a text unit, and the walk up stops there. A
+// group call the reader put before a candidate merge (its lanes start with it) is the first unit of each of those lanes.
 std::vector<RackUnit> RackModel(const Graph& g);
 // The chain in container `owner`'s `lane` (owner 0: the drawn body, as RackModel).
 std::vector<RackUnit> RackChainUnits(const Graph& g, uint32_t owner, int lane);
-// A group call's body (OpenGroup), from its head to its result, with no Layers added. Empty when it has none.
+// A group call's body (OpenGroup), from its head to its result. Empty when it has none.
 std::vector<RackUnit> RackGroupBody(const Graph& g, uint32_t groupNode, Graph* body = nullptr, bool* readOnly = nullptr);
 // The call a text unit shows, as the code writes it (UnitCode).
 std::string RackStepCode(const Graph& g, uint32_t node);
@@ -64,104 +65,81 @@ struct MapApplyChange {
 };
 std::vector<MapApplyChange> MapApplyChanged(const Graph& before, const Graph& after);
 
-// ---- Layers (08 "Layers"; plan F4b): the candidates at a chain's head ----
-struct LayersRow {
-    int layer = -1;     // -1 This Layer, 1..8 (layer[0]..layer[7])
-    int count = 1;      // 2 or more: layer_range(layer - 1, count: c)
-    std::string group;  // a user's group whose body starts from a source, called as a row ("" none)
-};
-struct LayersSpec {
-    std::vector<LayersRow> rows;
-};
-// The Layers at the head of the chain in owner's lane. False: the chain shows no Layers unit (nothing at its head).
-bool ReadLayers(const Graph& g, uint32_t owner, int lane, LayersSpec* out);
-// The rows written at the chain's head: none leaves nothing there (the Layers goes); one row is its node (This Layer is
-// `layer`); more rows are a candidate merge, one node per lane (the merge keeps its id). A chain with no Layers takes
-// the rows on top of its head. False (graph untouched) for a row out of range, a group that is not a source, or a chain
-// whose head is a text unit.
-bool WriteLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec);
+// ---- Layer (08 "Layer"; D52): one layer at the head of a chain ----
+// -1 This Layer, 1..8 (layer[0]..layer[7]); 0: not a layer node.
+int RackLayerOf(const Graph& g, uint32_t node);
+// False (graph untouched, why): not a layer node, or a layer out of range. The Picks over it follow.
+bool RackSetLayer(Graph& g, uint32_t node, int layer, std::string* why);
+// "This Layer", "Layer 2"
+std::string RackLayerName(int layer);
 
-// ---- Pick Layer (08 "Pick Layer"; D46): pick(<value>) over the nearest Layers upstream ----
+// ---- Pick (08 "Pick"; D52): pick(<value>) over the lanes of the nearest candidate merge upstream ----
+struct PickRow {
+    std::string name;  // the lane's first unit: "This Layer", "Layer 2", "Grid"
+    int layer = 0;     // a lane that is one Layer: -1 This Layer, 1..8; 0 a chain
+    int count = 1;     // a lane that is one layer_range (written in the code): its layers; else 1 (a chain counts as one
+                       // candidate: 31, the user ends it with Points 1)
+};
+// The lanes it picks from (PickCandidates), a row per lane. False: not a pick, or no candidate merge upstream.
+bool ReadPickRows(const Graph& g, uint32_t pickNode, std::vector<PickRow>* out);
 struct PickLayerSpec {
     bool random = false;
     int start = 1;          // In sequence: Start at copy (from 1: offset + 1)
     int seed = 0;           // Random
-    std::vector<double> n;  // per Layers row: x count (In sequence) or Chance (Random); 0 allowed
-    std::vector<int> keys;  // Random, per row: its key; empty: the rows' places * 16
+    std::vector<double> n;  // per lane: x count (In sequence) or Chance (Random); 0 allowed
+    std::vector<int> keys;  // Random, per lane: its key; empty: the lanes' places * 16
 };
-// Its value's fixed shape over the candidates (a row of c layers is c of them): In sequence
-// index_table("<candidate numbers, x count each>", offset: start - 1); Random weighted_random("<Chance per candidate>",
-// seed: s, rows: "<per row: k, k-(k+c-1), -1 for This Layer or a group>", keys: "<per row, when not the default>").
-// Read from the formula the code writes for it (a wire of nodes too). False: no Layers upstream, or not that shape.
+// Its value's fixed shape over the candidates: In sequence index_table("<candidate numbers, x count each>", offset:
+// start - 1); Random weighted_random("<Chance per candidate>", seed: s, rows: "<per lane: k, k-(k+c-1), -1 for This Layer
+// or a chain>", keys: "<per lane, when not the default>"). Read from the formula the code writes for it (a wire of nodes
+// too). False: no candidates upstream, or not that shape.
 bool ReadPickLayer(const Graph& g, uint32_t pickNode, PickLayerSpec* out);
-// The rows of the Layers it picks from (the nearest candidate merge upstream, PickCandidates).
-bool ReadPickLayerCandidates(const Graph& g, uint32_t pickNode, LayersSpec* out);
-// Its value written as that formula. False (graph untouched): no Layers upstream, n (keys) not one per row, a count
+// Its value written as that formula. False (graph untouched): no candidates upstream, n (keys) not one per lane, a count
 // that is not a whole number >= 0, or a Chance < 0.
 bool WritePickLayer(Graph& g, uint32_t pickNode, const PickLayerSpec& spec);
-// A Pick Layer (In sequence, x 1 per row) right below `after` in its chain. 0 (graph untouched): no Layers upstream.
-uint32_t AddPickLayer(Graph& g, uint32_t after);
-// The note on a Pick Layer's Order (08 "上書きの見せ方"): "Pick Layer below re-picks every copy" (a Pick Layer
-// downstream over the same Layers with no Selection), "Set Layer below sets every copy" (a Set Layer downstream with no
-// Selection), else "". target: the unit it points to.
+// The note on a Pick's Order (08 "上書きの見せ方"): "Pick below re-picks every copy" (a Pick downstream over the same
+// lanes with no Selection), else "". target: the unit it points to.
 std::string PickLayerOverride(const Graph& g, uint32_t pickNode, uint32_t* target = nullptr);
-// The sample line of an In sequence Pick Layer or Set Layer (08 "見本の 1 行"): the first round and the start of the next, by layer
-// number from 1, then "(row by row →)" after a Grid or "(copy by copy →)". "" for anything else.
+// The sample line of an In sequence Pick (08 "見本の 1 行"): the first round and the start of the next, by lane number
+// from 1, then "(row by row →)" after a Grid or "(copy by copy →)". "" for anything else.
 std::string RackLayerSequence(const Graph& g, uint32_t node);
-// The Layers of the chain in owner's lane written; origin[i] is the old row new row i was (-1: new). The Pick Layers
-// over it follow (08): a new row is x 1 (Random: the others' mean Chance) on the topmost one with no Selection, x 0
-// (Chance 0) on the others, with the next free key; when it no longer has two rows they go (the chain joined where they
-// were). A second row with no Pick Layer adds one right below the chain's first placement. False (graph untouched,
-// why) for a chain with no Layers, origins not one per row, or rows WriteLayers refuses.
-bool RackSetLayers(Graph& g, uint32_t owner, int lane, const LayersSpec& spec, const std::vector<int>& origin, std::string* why);
+// How many copies each lane of a merge gives now (31: a chain of more than one is not one candidate). Empty: not a merge,
+// or not evaluated.
+std::vector<int> RackLaneCounts(const Graph& g, uint32_t mergeNode, const EvalContext& ctx);
+// Points (Count 1) added at the lane's end: the whole lane is one copy, one candidate (31).
+bool RackWrapLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
 
-// ---- Set Layer (08 "Set Layer"; plan F4d): set_layer(<value>), the leaves' Layer values (-1 This Layer, 0..7) ----
-struct SetLayerRow {
-    int layer = 1;  // 1..8, -1 This Layer
-    double n = 1;   // x count (In sequence) or Chance (Random)
-};
-struct SetLayerSpec {
-    bool random = false;
-    int start = 1;  // In sequence
-    int seed = 0;   // Random
-    std::vector<SetLayerRow> rows;
-};
-// The value's fixed shape: In sequence index_table("<layer - 1 per row, x count each>", offset: start - 1); Random
-// index_table("<layer - 1 per row>", index: weighted_random("<Chance per row>", seed: s, rows: "<layer - 1 per row>")).
-// Read from the formula the code writes for it. False: not a set_layer, or not that shape.
-bool ReadSetLayer(const Graph& g, uint32_t node, SetLayerSpec* out);
-// False (graph untouched): not a set_layer, no rows, a layer out of range, x count not a whole number >= 1, Chance < 0,
-// or (In sequence) two rows of one layer side by side.
-bool WriteSetLayer(Graph& g, uint32_t node, const SetLayerSpec& spec);
-
+// Every edit below: the Picks over a candidate merge follow it (08 "Pick"): a new lane is x 1 (Random: the others' mean
+// Chance) on the topmost Pick with no Selection and x 0 (Chance 0) on the others, with the next free key; a merge that is
+// gone takes the Picks over it with it; an edit that would leave a Pick with other candidates is refused.
 // ---- edits (08 "操作"; plan F4d): a chain is (owner, lane), a unit its place in RackChainUnits ----
 // The kinds "+" offers before unit `at` of the chain: placements (Generate), "set_attr", "orbit", "align_outward",
-// "rotate", "scale", "move", "fade", "flatten", "merge", "map", "iterate", "pick_layer" (a Layers upstream),
-// "set_layer" (a Merge unit above in the chain), "layers" (the top of a chain with no Layers), and the user's groups.
-// Empty where nothing can go (above a Layers).
+// "rotate", "scale", "move", "fade", "flatten", "merge", "map", "iterate", "pick" (a candidate merge upstream),
+// "layer" (the top of a chain with no Layer), and the user's groups. Empty where nothing can go (above a Layer, or above
+// a Merge whose every lane starts with one).
 std::vector<std::string> RackAddKinds(const Graph& g, uint32_t owner, int lane, int at);
 // A new unit before unit `at` (units.size(): the bottom) in its starting shape: arguments at their defaults; Merge
-// merge(ident, ident); Map map(rotate()); Iterate iterate(count: 2, move()); Pick Layer In sequence x 1; Set Layer
-// Layer 1 x 1; Layers This Layer. 0: refused (graph untouched, why).
+// merge(ident, ident); Map map(rotate()); Iterate iterate(count: 2, move()); Pick In sequence x 1; Layer
+// This Layer (in a Merge lane that is only an Ident, in its place). 0: refused (graph untouched, why).
 uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& kind, std::string* why);
 // The unit goes, and the value nodes only it was wired from (not a named value); what read it reads what it read. A
-// Layers goes (the drawn body takes the current layer, a lane what comes from above). Refused (graph untouched, why): a
+// Layer goes: the drawn body takes the current layer, a lane what comes from above. Refused (graph untouched, why): a
 // text unit, the last unit of a Map, an Iterate or a Merge lane.
 bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* why);
 // Can unit `from` of chain (owner, lane) go to the gap before unit `to` of chain (toOwner, toLane) (units.size(): the
-// bottom)? Not the Layers or a text unit, not where it is, not above a Layers, not into its own inside, not
-// the last unit of a container's chain, not where a wire would cross containers (LinkAllowed), not a Set Layer where no
-// Merge unit is above.
+// bottom)? Not a Layer or a text unit, not where it is, not above a Layer, not into its own inside, not
+// the last unit of a container's chain, not where a wire would cross containers (LinkAllowed), not where a
+// Pick would have other candidates.
 bool RackCanDrop(const Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to);
 // No unit's arguments change. False (graph untouched, why) when RackCanDrop is false.
 bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner, int toLane, int to, std::string* why);
-// A Merge unit's lanes (not a Layers merge: its rows are RackSetLayers'). Add: a new lane `ident` at the bottom.
+// A Merge unit's lanes. Add: a new lane `ident` at the bottom.
 // Remove: two lanes stay at least. Duplicate: the lane's nodes (their insides too) copied with their arguments and seeds
 // right after it, so the copy draws the same (D45-23). False (graph untouched, why) otherwise.
 bool RackAddLane(Graph& g, uint32_t mergeNode, std::string* why);
 bool RackRemoveLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
 bool RackDuplicateLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
-// 「ここまでをグループにする」: the chain's units from the top down to `unit` (their Layers and insides too) become a
+// 「ここまでをグループにする」: the chain's units from the top down to `unit` (their insides too) become a
 // call of a new group (GroupSelection; an empty name gives group1, group2, ...). False (graph untouched, why) where
 // GroupSelection refuses.
 bool RackGroupUpTo(Graph& g, uint32_t owner, int lane, int unit, const std::string& name, uint32_t* groupNode, std::string* why);

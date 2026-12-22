@@ -12,7 +12,7 @@ TEST(defs_cover_the_table)
     const char* names[] = {
         // geometry
         "points", "ident", "repeat", "place", "merge", "flatten", "map", "iterate", "set_attr", "delete", "pick",
-        "set_layer", "output",
+        "output",
         // sources
         "layer", "layer_range",
         // values

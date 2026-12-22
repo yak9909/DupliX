@@ -176,7 +176,6 @@ private:
     bool EachCopy(const std::string& type, int depth = 0) const;
     GeoPtr SetAttr(const Node& n, const GeoPtr& g, const FieldScope& scope);
     GeoPtr Pick(const Node& n, const GeoPtr& g, const FieldScope& scope);
-    GeoPtr SetLayerNode(const Node& n, const GeoPtr& g, const FieldScope& scope);
     GeoIn GroupCall(const Node& n);
     bool NativeGroup(const Node& n, GeoIn* out);  // a built-in placement computed in C++ (dx6_groups.cpp)
 

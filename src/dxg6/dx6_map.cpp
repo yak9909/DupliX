@@ -30,7 +30,7 @@ std::vector<const Node*> ChainOf(const Graph& g, const Node& c)
 
 bool EachCopyIn(const Graph& g, const std::string& t, int depth)
 {
-    if (t == "set_attr" || t == "pick" || t == "set_layer") return true;
+    if (t == "set_attr" || t == "pick") return true;
     const NodeDef* d = DefFor(g, t);
     if (!d || !d->group) return false;
     if (const UserGroup* u = FindUserGroup(g, t)) {

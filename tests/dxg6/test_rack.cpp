@@ -48,9 +48,11 @@ TEST(rack_body_units)
 {
     const Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 3, count_y: 1) |> rotate(rotation: vec(0, 0, 30));");
     const auto u = RackModel(g);
-    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Call}));
+    CHECK((Kinds(u) == std::vector<K>{K::Merge, K::Placement, K::Call}));
     if (u.size() != 3) return;
-    CHECK(u[0].node == TypeId(g, "merge") && u[0].name == "Layers");
+    // the candidates are a Merge's lanes, a Layer each (D52)
+    CHECK(u[0].node == TypeId(g, "merge") && u[0].name == "Merge" && u[0].lanes.size() == 2);
+    for (const auto& lane : u[0].lanes) CHECK((Names(lane) == std::vector<std::string>{"Layer"}) && lane[0].kind == K::Layer);
     CHECK(u[1].name == "Grid" && u[1].depth == 1);
     CHECK(u[2].name == "Rotate" && u[2].depth == 0);
     const auto& gf = u[1].fields;
@@ -70,16 +72,16 @@ TEST(rack_body_units)
 
 TEST(rack_this_layer_implicit)
 {
-    // nothing at the head: the current layer, implicitly, and no Layers unit (D51)
+    // nothing at the head: the current layer, implicitly, and no Layer unit (D51)
     const auto a = RackModel(Read("grid();"));
     CHECK((Kinds(a) == std::vector<K>{K::Placement}));
     const Graph t = Read("layer |> grid();");
     const auto c = RackModel(t);
-    CHECK((Kinds(c) == std::vector<K>{K::Layers, K::Placement}));
+    CHECK((Kinds(c) == std::vector<K>{K::Layer, K::Placement}));
     if (!c.empty()) CHECK(c[0].node == TypeId(t, "layer"));
     const Graph g = Read("layer[2] |> grid();");
     const auto b = RackModel(g);
-    CHECK((Kinds(b) == std::vector<K>{K::Layers, K::Placement}));
+    CHECK((Kinds(b) == std::vector<K>{K::Layer, K::Placement}));
     if (!b.empty()) CHECK(b[0].node == TypeId(g, "layer"));
 }
 
@@ -104,7 +106,7 @@ TEST(rack_lane_layers)
     const auto u = RackModel(g);
     CHECK((Kinds(u) == std::vector<K>{K::Placement, K::Merge}));
     if (u.size() != 2 || u[1].lanes.size() != 2) { CHECK(false); return; }
-    CHECK((Kinds(u[1].lanes[0]) == std::vector<K>{K::Layers, K::Placement}));
+    CHECK((Kinds(u[1].lanes[0]) == std::vector<K>{K::Layer, K::Placement}));
     if (!u[1].lanes[0].empty()) CHECK(u[1].lanes[0][0].node == TypeId(g, "layer"));
     CHECK((Kinds(u[1].lanes[1]) == std::vector<K>{K::Placement}));
 }
@@ -117,7 +119,7 @@ TEST(rack_candidate_merge_with_chains)
     if (u.size() != 1) return;
     CHECK(u[0].lanes.size() == 2);
     if (u[0].lanes.size() != 2) return;
-    CHECK((Kinds(u[0].lanes[0]) == std::vector<K>{K::Layers, K::Placement}));
+    CHECK((Kinds(u[0].lanes[0]) == std::vector<K>{K::Layer, K::Placement}));
     CHECK((Kinds(u[0].lanes[1]) == std::vector<K>{K::Placement}));
 }
 
@@ -201,12 +203,13 @@ TEST(rack_shared_step_is_text)
     if (!u.empty()) CHECK(u[0].node == grid);
 }
 
-TEST(rack_pick_and_set_layer_are_text)
+TEST(rack_pick_formula_and_layer_range_are_text)
 {
     const auto u = RackModel(Read("merge(layer[0], layer[1]) |> grid() |> pick(@index % 2);"));
-    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement, K::Text}));
-    const auto s = RackModel(Read("grid() |> set_layer(1);"));
-    CHECK((Kinds(s) == std::vector<K>{K::Placement, K::Text}));
+    CHECK((Kinds(u) == std::vector<K>{K::Merge, K::Placement, K::Text}));
+    // layer_range is written in the code only (D52)
+    const auto s = RackModel(Read("layer_range(0, count: 2) |> grid();"));
+    CHECK((Kinds(s) == std::vector<K>{K::Text, K::Placement}));
 }
 
 TEST(rack_set_attributes)
@@ -288,13 +291,15 @@ TEST(rack_level_label_past_containers)
     CHECK(RackLevelLabel(b, TypeId(b, "map", 1)) != "Grid");
 }
 
-TEST(rack_layers_row_from_source_group)
+TEST(rack_lane_from_source_group)
 {
-    // I4: a user's group whose body starts from a source is a Layers row (the reader puts the call before the merge)
+    // a user's group whose body starts from a source, as a lane (the reader puts the call before the merge)
     const Graph g = Read("two = () => merge(layer[0], layer[1]);\nmerge(two(), layer[2]) |> grid();");
     const auto u = RackModel(g);
-    CHECK((Kinds(u) == std::vector<K>{K::Layers, K::Placement}));
-    if (!u.empty()) CHECK(u[0].node == TypeId(g, "merge"));
+    CHECK((Kinds(u) == std::vector<K>{K::Merge, K::Placement}));
+    if (u.empty() || u[0].lanes.size() != 2) { CHECK(false); return; }
+    CHECK((Names(u[0].lanes[0]) == std::vector<std::string>{"two"}));
+    CHECK((Names(u[0].lanes[1]) == std::vector<std::string>{"Layer"}));
 }
 
 // ---- plan G3b1 Task 4: where a group call's Seed reaches (08 "Seed") ----
