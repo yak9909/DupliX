@@ -127,22 +127,21 @@ struct RackAt {
 enum class SHit {
     Value, Title, Add, AddEnd, DropGap, OpenBody, EditGroup, Code, Level,
     Selection, SelectionNodes, ConditionAdd, ConditionKind, ConditionMode, ConditionInvert, ConditionRemove,
-    ConditionAxis, ConditionValue, LayerAddRow, LayerRowLayer, LayerRemoveRow, LayerRowN, LayerStart, Order, Override,
+    ConditionAxis, ConditionValue, LayerChoice, PickRowN, PickStart, WrapLane, Order, Override,
     AddLane, RemoveLane, LaneTitle,
     AttrCheck, AttrName, AttrRemove, AttrAdd  // Set Attributes' rows (D56)
 };
 struct RackHit {
     RECT r{};
     SHit what = SHit::Value;
-    uint32_t node = 0;  // the unit's node (Layers: its candidate node, or 0)
+    uint32_t node = 0;  // the unit's node
     RackAt at;
     int input = -1, axis = -1, row = -1;  // a value's input (Node::inputs) and row; a list's row
     bool editable = true;  // false inside an opened group's body (read only in the rack: plan G2b)
-    bool layers = false;   // the unit is a Layers
-    uint32_t target = 0;   // Override: the unit the note points to
+    uint32_t target = 0;   // Override: the unit the note points to; WrapLane: the Merge
     std::string text;
 };
-enum class RackEdit { None, Level, LayerStart, LayerRowN, Condition, AttrName };
+enum class RackEdit { None, Level, PickStart, PickRowN, Condition, AttrName };
 
 struct Win {
     Session* s = nullptr;
@@ -234,7 +233,6 @@ struct Win {
     std::set<uint32_t> rackOpened, rackSelections;  // groups opened with ▸; Selections unfolded
     RackAt rackSelected;
     uint32_t rackSelectedNode = 0;  // the selected unit's node: rackSelected follows it (review G2b I1)
-    bool rackSelectedLayers = false;
     RackAt rackDragFrom;
     int rackDragScroll = 0;  // rackScroll when the unit was pressed: its ghost keeps the grab point under the cursor
     int rackDropLine = -1;  // the drop gap's index in rackHits while a unit is dragged
@@ -1088,36 +1086,16 @@ dx5::EvalContext ValueCtx();
 std::string NumText(double v);
 int RackDropAt(POINT p);
 
-std::string LayerName(int layer) { return layer < 1 ? "This Layer" : "Layer " + std::to_string(layer); }
-
-std::string LayerRowName(const dx5::LayersRow& row)
-{
-    if (!row.group.empty()) return row.group;
-    if (row.layer >= 1 && row.count > 1) return LayerName(row.layer) + "\xE2\x80\x93" + std::to_string(row.layer + row.count - 1);
-    return LayerName(row.layer);
-}
-
-// Pick Layer or Set Layer: their rows and settings (08 "Pick Layer", "Set Layer")
+// a Pick: its settings, and the lanes it picks from (08 "Pick")
 struct RackAllocation {
-    dx5::LayersSpec layers;
+    std::vector<dx5::PickRow> lanes;
     dx5::PickLayerSpec pick;
-    dx5::SetLayerSpec set;
-    bool isPick = false;
+    uint32_t merge = 0;
     bool Read(const dx5::Graph& g, uint32_t id)
     {
-        const dx5::Node* n = g.Find(id);
-        if (!n) return false;
-        isPick = n->type == "pick";
-        if (!isPick) return dx5::ReadSetLayer(g, id, &set);
-        return dx5::ReadPickLayer(g, id, &pick) && dx5::ReadPickLayerCandidates(g, id, &layers);
+        return dx5::ReadPickLayer(g, id, &pick) && dx5::ReadPickRows(g, id, &lanes, &merge) && lanes.size() == pick.n.size();
     }
-    bool Write(dx5::Graph& g, uint32_t id) const { return isPick ? dx5::WritePickLayer(g, id, pick) : dx5::WriteSetLayer(g, id, set); }
-    bool& Random() { return isPick ? pick.random : set.random; }
-    int& Start() { return isPick ? pick.start : set.start; }
-    int& Seed() { return isPick ? pick.seed : set.seed; }
-    int Size() const { return (int)(isPick ? pick.n.size() : set.rows.size()); }
-    double& Amount(int i) { return isPick ? pick.n[(size_t)i] : set.rows[(size_t)i].n; }
-    std::string Name(int i) const { return isPick ? LayerRowName(layers.rows[(size_t)i]) : LayerName(set.rows[(size_t)i].layer); }
+    int Size() const { return (int)pick.n.size(); }
 };
 
 const char* kSelectionKinds[] = {"Index", "Every", "Random", "Position"};
@@ -1138,16 +1116,14 @@ int RackNesting(const dx5::Graph& graph, const std::vector<dx5::RackUnit>& units
     return deepest;
 }
 
-// The test scripts' name for a unit: layers, pick_layer, set_layer, text, or its node's type.
+// The test scripts' name for a unit: text, or its node's type.
 std::string TestRackKind(const dx5::Graph& g, const dx5::RackUnit& unit)
 {
-    if (unit.kind == RackKind::Layers) return "layers";
     if (unit.kind == RackKind::Text) return "text";
     const dx5::Node* n = g.Find(unit.node);
-    if (n && n->type == "pick") return "pick_layer";
     return n ? n->type : "";
 }
-// the rack as one line: "layers grid merge(ident | circle) map(rotate points)"
+// the rack as one line: "layer grid merge(ident | circle) map(rotate points)"
 std::string RackTreeText(const dx5::Graph& g, const std::vector<dx5::RackUnit>& units)
 {
     std::string s;
@@ -1232,7 +1208,7 @@ struct RackPainter {
     void Header(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void TextUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void MergeUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
-    void LayersUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
+    void LayerUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void AllocationRows(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void FieldRows(const dx5::Graph& g, const dx5::Node& n, const dx5::RackUnit& u, RackAt at, int left, bool editable);
     void AttrRows(const dx5::Graph& g, const dx5::Node& n, RackAt at, int left, bool editable);
@@ -1259,7 +1235,7 @@ void RackPainter::Units(const dx5::Graph& g, const std::vector<dx5::RackUnit>& u
         Header(g, u, at, left, editable);
         if (u.kind == RackKind::Text) TextUnit(g, u, at, left, editable);
         else if (u.kind == RackKind::Merge) MergeUnit(g, u, at, left, editable);
-        else if (u.kind == RackKind::Layers) LayersUnit(g, u, at, left, editable);
+        else if (u.kind == RackKind::Layer) LayerUnit(g, u, at, left, editable);
         else if (const dx5::Node* n = g.Find(u.node)) {
             AllocationRows(g, u, at, left, editable);
             FieldRows(g, *n, u, at, left, editable);
@@ -1295,12 +1271,11 @@ void RackPainter::Header(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at,
 {
     const dx5::Node* n = g.Find(u.node);
     const RECT h = {left, y, right, y + kSRowH};
-    const bool layers = u.kind == RackKind::Layers;
-    const bool selected = editable && g_win.rackSelected == at && g_win.rackSelectedLayers == layers;
+    const bool selected = editable && g_win.rackSelected == at;
     FillRect(dc, h, selected ? kNodeSel : kNodeC);
     FillRect(dc, {h.left, h.top, h.left + 4, h.bottom}, n ? TitleColor(*n) : kTitleVal);
     if (editable) Hit(h, SHit::DropGap, u.node, at, true);
-    Hit({h.left, h.top, h.right - 28, h.bottom}, SHit::Title, u.node, at, editable).layers = layers;
+    Hit({h.left, h.top, h.right - 28, h.bottom}, SHit::Title, u.node, at, editable);
     int titleLeft = left + 12;
     if (u.canOpen) {
         // ▸ opens the group's body; inside a body (another graph's ids) it does not open further (review G2b I4)
@@ -1316,7 +1291,7 @@ void RackPainter::Header(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at,
     SelectObject(dc, g_win.font);
     // the Seed note goes beside the Seed field; a unit without one shows it here
     const bool seedField = std::any_of(u.fields.begin(), u.fields.end(), [](const dx5::RackField& f) { return f.input == "seed"; });
-    if (!seedField && u.kind != RackKind::Layers && u.kind != RackKind::Text)
+    if (!seedField && u.kind != RackKind::Layer && u.kind != RackKind::Text)
         if (const std::string note = SeedNote(g, u, editable); !note.empty())
             Text(dc, note, {right - 260, y, right - 34, h.bottom}, kDim, DT_RIGHT);
     if (editable) Hit(Button("+", right - 26, 24), SHit::Add, u.node, at, true);
@@ -1356,6 +1331,17 @@ bool SeedHasEffect(const dx5::Graph& g, uint32_t call, const dx5::EvalContext& c
     return effect;
 }
 
+// how many copies each lane of a candidate merge of the drawn graph gives now (08 "Pick"), kept like SeedHasEffect
+const std::vector<int>& LaneCounts(const dx5::Graph& g, uint32_t merge, const dx5::EvalContext& ctx, const std::string& key)
+{
+    static std::map<uint32_t, std::pair<std::string, std::vector<int>>> known;  // by the merge's node id
+    auto it = known.find(merge);
+    if (it != known.end() && (it->second.first == key || g_win.drag != Drag::None)) return it->second.second;
+    auto& e = known[merge];
+    e = {key, dx5::RackLaneCounts(g, merge, ctx)};
+    return e.second;
+}
+
 // the unit's Seed note (08 "Seed"): "+ call's Seed N" on a unit the opened call's Seed reaches, "This Seed has no
 // effect" on a call (in the drawn graph) whose Seed changes nothing drawn; recorded for the tests
 std::string RackPainter::SeedNote(const dx5::Graph& g, const dx5::RackUnit& u, bool editable)
@@ -1393,7 +1379,7 @@ void RackPainter::MergeUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt 
         Text(dc, "Lane " + std::to_string(k + 1), title, kDim, DT_LEFT);
         Hit(title, SHit::LaneTitle, u.node, at, editable).row = k;
         if (editable && u.lanes.size() > 2) Hit(Button("X", right - 34, 24), SHit::RemoveLane, u.node, at, true).row = k;
-        // "+": a unit at the lane's top (a lane's Layers goes only there: review G2b I3)
+        // "+": a unit at the lane's top (a lane's Layer goes only there: review G2b I3)
         if (editable) Hit(Button("+", right - 60, 24), SHit::Add, u.node, {u.node, k, -1}, true).row = k;
         y += kSInH;
         const int top = y;
@@ -1410,36 +1396,23 @@ void RackPainter::MergeUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt 
     }
 }
 
-// the candidates: one value per row (08 "Layers")
-void RackPainter::LayersUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable)
+// which layer it is (08 "Layer")
+void RackPainter::LayerUnit(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable)
 {
-    dx5::LayersSpec layers;
-    if (!dx5::ReadLayers(g, at.owner, at.lane, &layers)) return;
-    for (int k = 0; k < (int)layers.rows.size(); ++k) {
-        RackHit& h = Hit(Plain(left, "", LayerRowName(layers.rows[(size_t)k])), SHit::LayerRowLayer, u.node, at, editable);
-        h.row = k, h.layers = true;
-        if (editable) {
-            RackHit& x = Hit(Button("X", NameX(), 25), SHit::LayerRemoveRow, u.node, at, true);
-            x.row = k, x.layers = true;
-        }
-        y += kSInH;
-    }
-    if (editable) {
-        Hit(Button("+ Add a layer", valueX, 125), SHit::LayerAddRow, u.node, at, true).layers = true;
-        y += kSInH;
-    }
+    Hit(Plain(left, "", dx5::RackLayerName(dx5::RackLayerOf(g, u.node)) + " \xE2\x96\xBE"), SHit::LayerChoice, u.node, at, editable);  // ▾
+    y += kSInH;
 }
 
-// Pick Layer and Set Layer: Order, Start at copy / Seed, a row per candidate, the sample (08 "Pick Layer", "Set Layer")
+// a Pick: Order, Start at copy / Seed, a row per lane of the Merge above, the sample (08 "Pick")
 void RackPainter::AllocationRows(const dx5::Graph& g, const dx5::RackUnit& u, RackAt at, int left, bool editable)
 {
     const uint32_t id = u.node;
     const dx5::Node* n = g.Find(id);
     RackAllocation allocation;
-    if (!n || (n->type != "pick" && n->type != "set_layer") || !allocation.Read(g, id)) return;
-    const bool random = allocation.Random();
+    if (!n || n->type != "pick" || !allocation.Read(g, id)) return;
+    const bool random = allocation.pick.random;
     uint32_t overrideNode = 0;
-    const std::string note = allocation.isPick ? dx5::PickLayerOverride(g, id, &overrideNode) : "";
+    const std::string note = dx5::PickLayerOverride(g, id, &overrideNode);
     const std::string orderText = random ? "Random \xE2\x96\xBE" : "In sequence \xE2\x96\xBE";
     const RECT order = Plain(left, "Order", orderText);
     Hit(order, SHit::Order, id, at, editable);
@@ -1452,30 +1425,37 @@ void RackPainter::AllocationRows(const dx5::Graph& g, const dx5::RackUnit& u, Ra
         h.text = note, h.target = overrideNode;
     }
     y += kSInH;
-    Hit(Plain(left, random ? "Seed" : "Start at copy", std::to_string(random ? allocation.Seed() : allocation.Start())),
-        SHit::LayerStart, id, at, editable);
+    Hit(Plain(left, random ? "Seed" : "Start at copy", std::to_string(random ? allocation.pick.seed : allocation.pick.start)),
+        SHit::PickStart, id, at, editable);
     y += kSInH;
     double total = 0;
-    auto count = [&](int k) { return allocation.isPick && allocation.layers.rows[(size_t)k].layer >= 1 ? allocation.layers.rows[(size_t)k].count : 1; };
-    for (int k = 0; k < allocation.Size(); ++k) total += allocation.Amount(k) * count(k);
+    auto count = [&](int k) { return allocation.lanes[(size_t)k].layer >= 1 ? allocation.lanes[(size_t)k].count : 1; };
+    for (int k = 0; k < allocation.Size(); ++k) total += allocation.pick.n[(size_t)k] * count(k);
+    std::vector<int> copies;  // per lane, now
+    if (editable && std::any_of(allocation.lanes.begin(), allocation.lanes.end(), [](const dx5::PickRow& r) { return r.layer == 0; })) {
+        if (seedKey.empty()) seedKey = SeedKey(g, ctx);
+        copies = LaneCounts(g, allocation.merge, ctx, seedKey);
+    }
     for (int k = 0; k < allocation.Size(); ++k) {
-        const double amount = allocation.Amount(k);
-        const RECT r = Plain(left, allocation.Name(k), (random ? "Chance " : "\xC3\x97 ") + NumText(amount));
+        const double amount = allocation.pick.n[(size_t)k];
+        const dx5::PickRow& lane = allocation.lanes[(size_t)k];
+        const RECT r = Plain(left, "Lane " + std::to_string(k + 1) + "  " + lane.name, (random ? "Chance " : "\xC3\x97 ") + NumText(amount));
         if (random && total > 0)
             Text(dc, NumText(std::round(100 * amount * count(k) / total)) + "%", {MoreX(), y, MoreX() + 44, y + kSInH}, kDim, DT_RIGHT);
-        Hit(r, SHit::LayerRowN, id, at, editable).row = k;
-        if (editable && !allocation.isPick) {
-            Hit({NameX(), r.top, MoreX() - 6, r.bottom}, SHit::LayerRowLayer, id, at, true).row = k;
-            if (allocation.Size() > 1) Hit(Button("X", MoreX() + (random ? 56 : 0), 25), SHit::LayerRemoveRow, id, at, true).row = k;
-        }
+        Hit(r, SHit::PickRowN, id, at, editable).row = k;
         y += kSInH;
+        // a chain of other than one copy is not one candidate (31): say so, and offer the Points 1 that makes it one
+        if (lane.layer == 0 && k < (int)copies.size() && copies[(size_t)k] != 1) {
+            const std::string note = "Lane " + std::to_string(k + 1) + " has " + std::to_string(copies[(size_t)k]) +
+                                     " copies: add Points 1 to pick it whole";
+            const int nx = valueX + 6;
+            RackHit& h = Hit(Button("\xE2\x93\x98 " + note, nx, right - nx), SHit::WrapLane, id, at, true);  // ⓘ
+            h.row = k, h.text = note, h.target = allocation.merge;
+            y += kSInH;
+        }
     }
     if (!random) {
         Text(dc, dx5::RackLayerSequence(g, id), {valueX + 6, y, right, y + kSInH}, kDim, DT_LEFT);
-        y += kSInH;
-    }
-    if (editable && !allocation.isPick) {
-        Hit(Button("+ Add a layer", valueX, 125), SHit::LayerAddRow, id, at, true);
         y += kSInH;
     }
 }
@@ -1654,36 +1634,30 @@ bool FindRackUnit(const std::vector<dx5::RackUnit>& units, uint32_t owner, int l
 {
     for (int i = 0; i < (int)units.size(); ++i) {
         const auto& u = units[(size_t)i];
-        if (u.kind != RackKind::Layers && u.node == node) return *at = {owner, lane, i}, true;
+        if (u.node == node) return *at = {owner, lane, i}, true;
         for (int k = 0; k < (int)u.lanes.size(); ++k)
             if (FindRackUnit(u.lanes[(size_t)k], u.node, k, node, at)) return true;
     }
     return false;
 }
 
-void RackSelect(RackAt at, uint32_t node, bool layers)
+void RackSelect(RackAt at, uint32_t node)
 {
-    g_win.rackSelected = at, g_win.rackSelectedNode = node, g_win.rackSelectedLayers = layers;
+    g_win.rackSelected = at, g_win.rackSelectedNode = node;
 }
 
 // The selection after the graph changed (an edit, undo, the node view): the unit with the selected node, wherever it
-// is now; a chain's Layers while that chain still starts with one; else nothing (review G2b I1).
+// is now; else nothing (review G2b I1).
 void RackResolveSelection()
 {
     const dx5::Graph& g = G();
     RackAt& at = g_win.rackSelected;
     if (at.unit < 0) return;
-    if (g_win.rackSelectedLayers) {
-        const auto units = (at.owner && !g.Find(at.owner)) ? std::vector<dx5::RackUnit>{} : dx5::RackChainUnits(g, at.owner, at.lane);
-        if (units.empty() || units[0].kind != RackKind::Layers) RackSelect({}, 0, false);
-        else at.unit = 0;
-        return;
-    }
     RackAt found;
     if (g_win.rackSelectedNode && g.Find(g_win.rackSelectedNode) && FindRackUnit(dx5::RackModel(g), 0, 0, g_win.rackSelectedNode, &found))
         at = found;
     else
-        RackSelect({}, 0, false);
+        RackSelect({}, 0);
 }
 
 // the macro being dragged (to a value, in either view), a half transparent chip under the cursor
@@ -1730,8 +1704,12 @@ void PaintRack(HDC dc)
         paint.y += 30;
     }
     paint.valueX = x0 + 16 + kRackIndent * RackNesting(g, units);
-    if (units.empty() || units[0].kind != RackKind::Layers) {
-        // nothing at the head: the current layer, implicitly (D51); "+" puts Layers or a unit at the top
+    // a Merge whose every lane starts with a Layer takes nothing from above: no "+" there
+    const bool closed = !units.empty() && units[0].kind == RackKind::Merge &&
+                        std::all_of(units[0].lanes.begin(), units[0].lanes.end(),
+                                    [](const auto& lane) { return !lane.empty() && lane[0].kind == RackKind::Layer; });
+    if (!closed && (units.empty() || units[0].kind != RackKind::Layer)) {
+        // nothing at the head: the current layer, implicitly (D51); "+" puts a Layer or another unit at the top
         Text(dc, "Steps", {x0 + 4, paint.y, paint.right - 34, paint.y + kSInH}, kDim, DT_LEFT);
         paint.Hit(paint.Button("+", paint.right - 26, 24), SHit::Add, 0, {0, 0, -1}, true).row = 0;
         paint.y += kSInH;
@@ -1819,7 +1797,7 @@ void PaintRack(HDC dc)
 void ReportFocus()
 {
     uint32_t node = 0;
-    if (g_win.view == View::Rack) node = g_win.rackSelectedLayers ? 0 : g_win.rackSelectedNode;
+    if (g_win.view == View::Rack) node = g_win.rackSelectedNode;
     else if (g_win.view == View::Nodes) node = g_win.selected;
     bool inGroup = false;
     if (g_win.view == View::Nodes)
@@ -4066,8 +4044,7 @@ void RackAddMenu(POINT client, RackAt at)
         const auto& kind = kinds[(size_t)i];
         const auto* def = dx5::DefFor(G(), kind);
         const bool user = dx5::FindUserGroup(G(), kind) != nullptr;
-        const std::string name = kind == "pick_layer" ? "Pick Layer" : kind == "set_layer" ? "Set Layer" : kind == "layers" ? "Layers"
-                                 : user || !def ? kind : def->label;
+        const std::string name = kind == "pick" ? "Pick" : user || !def ? kind : def->label;
         MenuItem item = RackMenuItem(name, i + 1);
         item.alias = kind;
         const bool place = kind == "merge" || kind == "map" || kind == "iterate" || (def && def->category == "Generate");
@@ -4082,8 +4059,7 @@ void RackAddMenu(POINT client, RackAt at)
     std::string why;
     const uint32_t added = dx5::RackAddUnit(g, at.owner, at.lane, at.unit, kinds[(size_t)id - 1], &why);
     if (!added) return Refused(why);
-    const bool layers = kinds[(size_t)id - 1] == "layers";
-    RackSelect(at, layers ? 0 : added, layers);
+    RackSelect(at, added);
     RackCommit(std::move(g), "add unit");
 }
 
@@ -4093,7 +4069,7 @@ void RackRemove(RackAt at)
     dx5::Graph g = G();
     std::string why;
     if (!dx5::RackRemoveUnit(g, at.owner, at.lane, at.unit, &why)) return Refused(why);
-    RackSelect({}, 0, false);
+    RackSelect({}, 0);
     RackCommit(std::move(g), "remove unit");
 }
 
@@ -4104,7 +4080,7 @@ void RackMove(RackAt from, RackAt to)
     const std::vector<dx5::RackUnit> units = RackChainOf(from);
     const uint32_t moved = from.unit >= 0 && from.unit < (int)units.size() ? units[(size_t)from.unit].node : 0;
     if (!dx5::RackMoveUnit(g, from.owner, from.lane, from.unit, to.owner, to.lane, to.unit, &why)) return Refused(why);
-    RackSelect({}, 0, false);
+    RackSelect({}, 0);
     RackCommit(std::move(g), "move unit", moved);
 }
 
@@ -4152,7 +4128,7 @@ void RackUnitMenu(POINT client, const RackHit& hit)
         dx5::Graph g = G();
         uint32_t groupNode = 0;
         if (!dx5::RackGroupUpTo(g, at.owner, at.lane, at.unit, "", &groupNode, &why)) return Refused(why);
-        RackSelect({}, 0, false);
+        RackSelect({}, 0);
         return RackCommit(std::move(g), "group up to here");
     }
     case NODES: return ShowInNodes(hit.node);
@@ -4188,7 +4164,7 @@ void RackForgetGone()
     RackResolveSelection();  // the selection follows its node
 }
 
-// ---- Selection, Layers, Pick Layer, Set Layer (08; plan G2b Task 3) ----
+// ---- Selection, Layer, Pick (08; plan G2b Task 3) ----
 template <class F>
 void RackChangeSelection(uint32_t node, F change)
 {
@@ -4205,94 +4181,21 @@ void RackChangeAllocation(uint32_t node, F change)
     RackAllocation a;
     if (!a.Read(G(), node) || !change(a)) return Redraw();
     dx5::Graph g = G();
-    if (!a.Write(g, node)) return Refused("cannot write the layer allocation");
-    RackCommit(std::move(g), "layer allocation");
+    if (!dx5::WritePickLayer(g, node, a.pick)) return Refused("cannot write the Pick");
+    RackCommit(std::move(g), "pick");
 }
 
-// a chain's Layers rows changed; origin[i]: the old row new row i was (-1 new), so the Pick Layers follow (08)
-template <class F>
-void RackChangeLayers(RackAt at, F change)
+// a Layer's box: This Layer, Layer 1..8
+void RackLayerChoice(POINT p, const RackHit& hit)
 {
-    dx5::LayersSpec layers;
-    if (!dx5::ReadLayers(G(), at.owner, at.lane, &layers)) return Redraw();
-    std::vector<int> origin;
-    for (int i = 0; i < (int)layers.rows.size(); ++i) origin.push_back(i);
-    if (!change(layers.rows, origin)) return Redraw();
+    std::vector<MenuItem> items{RackMenuItem(dx5::RackLayerName(-1), 9)};
+    for (int k = 1; k <= 8; ++k) items.push_back(RackMenuItem(dx5::RackLayerName(k), k));
+    const int id = PickMenu(p, items, false);
+    if (id < 1 || id > 9) return Redraw();
     dx5::Graph g = G();
     std::string why;
-    if (!dx5::RackSetLayers(g, at.owner, at.lane, layers, origin, &why)) return Refused(why);
-    RackCommit(std::move(g), "layers");
-}
-
-void RackRemoveLayerRow(const RackHit& hit)
-{
-    if (hit.row < 0) return;
-    if (!hit.layers) {  // a Set Layer's row
-        return RackChangeAllocation(hit.node, [&](RackAllocation& a) {
-            if (a.isPick || hit.row >= a.Size() || a.Size() <= 1) return false;
-            a.set.rows.erase(a.set.rows.begin() + hit.row);
-            return true;
-        });
-    }
-    RackChangeLayers(hit.at, [&](auto& rows, auto& origin) {
-        if (hit.row >= (int)rows.size()) return false;
-        rows.erase(rows.begin() + hit.row);
-        origin.erase(origin.begin() + hit.row);
-        return true;
-    });
-}
-
-void RackLayerRowMenu(POINT client, const RackHit& hit)
-{
-    dx5::LayersSpec spec;
-    const bool layers = hit.layers && dx5::ReadLayers(G(), hit.at.owner, hit.at.lane, &spec);
-    const int id = PickMenu(client, {RackMenuItem("Move Up", 1, layers && hit.row > 0),
-                                     RackMenuItem("Move Down", 2, layers && hit.row + 1 < (int)spec.rows.size()),
-                                     RackMenuItem("Remove Row", 3)}, false);
-    if (id == 3) return RackRemoveLayerRow(hit);
-    if (!layers || (id != 1 && id != 2)) return Redraw();
-    RackChangeLayers(hit.at, [&](auto& rows, auto& origin) {
-        const int to = hit.row + (id == 1 ? -1 : 1);
-        if (hit.row < 0 || hit.row >= (int)rows.size() || to < 0 || to >= (int)rows.size()) return false;
-        std::swap(rows[(size_t)hit.row], rows[(size_t)to]);
-        std::swap(origin[(size_t)hit.row], origin[(size_t)to]);
-        return true;
-    });
-}
-
-// a layer chosen for a row (a Layers row: also the user's groups; WriteLayers refuses one that is no source)
-void RackLayerChoice(POINT p, const RackHit& hit, bool add)
-{
-    std::vector<MenuItem> items;
-    std::vector<dx5::LayersRow> choices;
-    auto option = [&](std::string name, dx5::LayersRow row) {
-        choices.push_back(std::move(row));
-        items.push_back(RackMenuItem(std::move(name), (int)choices.size()));
-    };
-    option(LayerName(-1), {});
-    for (int k = 1; k <= 8; ++k) option(LayerName(k), {k, 1, {}});
-    if (hit.layers)
-        for (const dx5::UserGroup& u : G().groups) option(u.name, {-1, 1, u.name});
-    const int id = PickMenu(p, items, false);
-    if (id < 1 || id > (int)choices.size()) return Redraw();
-    const auto& choice = choices[(size_t)id - 1];
-    if (!hit.layers) return RackChangeAllocation(hit.node, [&](RackAllocation& a) {
-        if (a.isPick) return false;
-        if (add) a.set.rows.push_back({choice.layer, 1});
-        else if (hit.row >= 0 && hit.row < a.Size()) a.set.rows[(size_t)hit.row].layer = choice.layer;
-        else return false;
-        return true;
-    });
-    RackChangeLayers(hit.at, [&](auto& rows, auto& origin) {
-        if (add) {
-            rows.push_back(choice);
-            origin.push_back(-1);
-        } else {
-            if (hit.row < 0 || hit.row >= (int)rows.size()) return false;
-            rows[(size_t)hit.row] = choice;
-        }
-        return true;
-    });
+    if (!dx5::RackSetLayer(g, hit.node, id == 9 ? -1 : id, &why)) return Refused(why);
+    RackCommit(std::move(g), "layer");
 }
 
 void RackConditionClick(POINT p, RackHit hit)
@@ -4345,8 +4248,8 @@ void RackConditionClick(POINT p, RackHit hit)
 void RackJumpTo(uint32_t node)
 {
     for (const RackHit& h : g_win.rackHits) {
-        if (h.what != SHit::Title || h.node != node || h.layers || !h.editable) continue;
-        RackSelect(h.at, h.node, false);
+        if (h.what != SHit::Title || h.node != node || !h.editable) continue;
+        RackSelect(h.at, h.node);
         const RECT c = CanvasRect();
         if (h.r.top < c.top || h.r.bottom > c.bottom) g_win.rackScroll = std::max(0, g_win.rackScroll + (int)(h.r.top - c.top) - 10);
         return Redraw();
@@ -4409,7 +4312,7 @@ void RackClick(POINT p)
 {
     const RackHit* h = RackHitAt(p);
     if (!h) {
-        RackSelect({}, 0, false);
+        RackSelect({}, 0);
         return Redraw();
     }
     const RackHit hit = *h;  // a popup menu can repaint the rack
@@ -4419,7 +4322,7 @@ void RackClick(POINT p)
     switch (hit.what) {
     case SHit::Title:
         if (!hit.editable) return;
-        RackSelect(hit.at, hit.layers ? 0 : hit.node, hit.layers);
+        RackSelect(hit.at, hit.node);
         return Redraw();
     case SHit::Add: return RackAddMenu(below, {hit.at.owner, hit.at.lane, hit.at.unit + 1});
     case SHit::AddEnd: return RackAddMenu(below, hit.at);
@@ -4450,13 +4353,13 @@ void RackClick(POINT p)
     case SHit::ConditionRemove:
     case SHit::ConditionAxis:
     case SHit::ConditionValue: return RackConditionClick(below, hit);
-    case SHit::LayerAddRow:
-        if (!hit.editable) return;
-        return RackLayerChoice(below, hit, true);
-    case SHit::LayerRowLayer:
-        if (!hit.editable) return;
-        return RackLayerChoice(below, hit, false);
-    case SHit::LayerRemoveRow: return RackRemoveLayerRow(hit);
+    case SHit::LayerChoice: return RackLayerChoice(below, hit);
+    case SHit::WrapLane: {
+        dx5::Graph g = G();
+        std::string why;
+        if (!dx5::RackWrapLane(g, hit.target, hit.row, &why)) return Refused(why);
+        return RackCommit(std::move(g), "points 1");
+    }
     case SHit::Override: return RackJumpTo(hit.target);
     case SHit::Order: {
         if (!hit.editable) return;
@@ -4465,22 +4368,22 @@ void RackClick(POINT p)
         // 08 "Order を切り替えたとき": nothing carried over; × 1 (Chance 1, the same shares) for every row
         return RackChangeAllocation(hit.node, [&](RackAllocation& a) {
             const bool random = choice == 2;
-            if (random == a.Random()) return false;
-            a.Random() = random;
-            a.Start() = 1, a.Seed() = 0;
-            for (int i = 0; i < a.Size(); ++i) a.Amount(i) = 1;
+            if (random == a.pick.random) return false;
+            a.pick.random = random;
+            a.pick.start = 1, a.pick.seed = 0;
+            for (double& n : a.pick.n) n = 1;
             a.pick.keys.clear();
             return true;
         });
     }
-    case SHit::LayerStart:
-    case SHit::LayerRowN: {
+    case SHit::PickStart:
+    case SHit::PickRowN: {
         if (!hit.editable) return;
         RackAllocation a;
         if (!a.Read(G(), hit.node)) return;
-        if (hit.what == SHit::LayerStart)
-            return RackBeginEdit(hit, RackEdit::LayerStart, std::to_string(a.Random() ? a.Seed() : a.Start()));
-        if (hit.row >= 0 && hit.row < a.Size()) return RackBeginEdit(hit, RackEdit::LayerRowN, NumText(a.Amount(hit.row)));
+        if (hit.what == SHit::PickStart)
+            return RackBeginEdit(hit, RackEdit::PickStart, std::to_string(a.pick.random ? a.pick.seed : a.pick.start));
+        if (hit.row >= 0 && hit.row < a.Size()) return RackBeginEdit(hit, RackEdit::PickRowN, NumText(a.pick.n[(size_t)hit.row]));
         return;
     }
     case SHit::Level: {
@@ -4505,9 +4408,8 @@ void RackRightClick(POINT p)
     const RackHit hit = *h;
     if (!hit.editable) return;
     if (hit.what == SHit::Value) return ValueMenu(p, hit.node, hit.input, hit.axis, &hit.r);
-    if (hit.what == SHit::Title && !hit.layers) return RackUnitMenu(p, hit);
+    if (hit.what == SHit::Title) return RackUnitMenu(p, hit);
     if (hit.what == SHit::LaneTitle) return RackLaneMenu(p, hit);
-    if (hit.what == SHit::LayerRowLayer || hit.what == SHit::LayerRowN) return RackLayerRowMenu(p, hit);
     if (hit.what == SHit::Selection || hit.what == SHit::SelectionNodes) {
         // 08 "共有": Make Separate copies a shared value's formula into this unit's own Selection
         const bool shared = dx5::SelectionShared(G(), hit.node) != 0;
@@ -4576,12 +4478,12 @@ void RackEditDone(RackEdit edit, const std::string& text)
         });
     }
     RackChangeAllocation(hit.node, [&](RackAllocation& a) {
-        if (edit == RackEdit::LayerStart) {
-            if (a.Random()) a.Seed() = std::max(0, i);
-            else a.Start() = std::max(1, i);
+        if (edit == RackEdit::PickStart) {
+            if (a.pick.random) a.pick.seed = std::max(0, i);
+            else a.pick.start = std::max(1, i);
         } else {
             if (hit.row < 0 || hit.row >= a.Size()) return false;
-            a.Amount(hit.row) = a.Random() ? std::max(0.0, v) : std::clamp(i, a.isPick ? 0 : 1, 100000);
+            a.pick.n[(size_t)hit.row] = a.pick.random ? std::max(0.0, v) : std::clamp(i, 0, 1000);
         }
         return true;
     });
@@ -5048,21 +4950,20 @@ void TestShowRack()
 }
 
 // "point rack ...": a rack hit (the last painted that matches)
-//   point rack REF title|add|open|edit|selection|addcondition|order|start|addrow|level|addlane|code|override
-//   point rack REF value INPUT[.x|.y|.z] | row K layer|n|remove | removelane K | lane K
+//   point rack REF title|add|open|edit|selection|addcondition|order|start|layer|level|addlane|code|override
+//   point rack REF value INPUT[.x|.y|.z] | row K (a Pick's x count) | wrap K | removelane K | lane K
 //   point rack REF laneadd K (the "+" at the top of a Merge's lane K; a Map's or an Iterate's chain: K = 1)
 //   point rack REF condition K kind|mode|invert|remove|axis | condition K value C
-//   point rack layers [REF LANE] WHAT ... (a chain's Layers: the drawn body's, or the chain in REF's lane LANE)
 //   point rack addend [REF LANE] (the "+ Add" under the drawn body, or under that chain)
-//   point rack top (the "+" at the top of the drawn body when it has no Layers, D51)
+//   point rack top (the "+" at the top of the drawn body when it has no Layer, D51)
 // K, C and LANE count from 1.
 const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string& line)
 {
     TestShowRack();
     auto number = [&](size_t i) { return i < w.size() ? std::atoi(w[i].c_str()) : 0; };
     size_t i = 2;
-    bool layers = false, addEnd = false;
-    RackAt chain;  // Layers / addend: the chain
+    bool addEnd = false;
+    RackAt chain;  // addend: the chain
     uint32_t node = 0;
     if (w[i] == "top") {
         for (const RackHit& h : g_win.rackHits)
@@ -5071,7 +4972,7 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
     }
     auto chainAt = [&]() {
         // an optional "REF LANE" naming a chain inside a container
-        if (i + 1 < w.size() && !w[i + 1].empty() && std::isdigit((unsigned char)w[i + 1][0]) && w[i] != "row") {
+        if (i + 1 < w.size() && !w[i + 1].empty() && std::isdigit((unsigned char)w[i + 1][0])) {
             const dx5::Node* box = NodeByRef(w[i]);
             if (!box) return false;
             chain.owner = box->id, chain.lane = number(i + 1) - 1;
@@ -5082,9 +4983,6 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
     if (w[i] == "addend") {
         addEnd = true, ++i;
         if (!chainAt()) return nullptr;
-    } else if (w[i] == "layers") {
-        layers = true, ++i;
-        if (!chainAt()) return nullptr;
     } else {
         const dx5::Node* n = NodeByRef(w[i]);
         if (!n) return nullptr;
@@ -5092,8 +4990,8 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
     }
     static const std::map<std::string, SHit> simple = {
         {"title", SHit::Title}, {"add", SHit::Add}, {"open", SHit::OpenBody}, {"edit", SHit::EditGroup},
-        {"addcondition", SHit::ConditionAdd}, {"order", SHit::Order}, {"start", SHit::LayerStart},
-        {"addrow", SHit::LayerAddRow}, {"level", SHit::Level}, {"addlane", SHit::AddLane}, {"code", SHit::Code},
+        {"addcondition", SHit::ConditionAdd}, {"order", SHit::Order}, {"start", SHit::PickStart},
+        {"layer", SHit::LayerChoice}, {"level", SHit::Level}, {"addlane", SHit::AddLane}, {"code", SHit::Code},
         {"override", SHit::Override}, {"addattr", SHit::AttrAdd}};
     std::vector<SHit> kinds;
     int row = -1, input = -1, axis = -1;
@@ -5106,9 +5004,9 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
         kinds = {SHit::Value};
         inputName = w[i + 1];
         if (dx5::PartName(inputName, nullptr, &axis)) inputName.resize(inputName.size() - 2);
-    } else if (what == "row" && i + 2 < w.size()) {
+    } else if ((what == "row" || what == "wrap") && i + 1 < w.size()) {
         row = number(i + 1) - 1;
-        kinds = {w[i + 2] == "layer" ? SHit::LayerRowLayer : w[i + 2] == "remove" ? SHit::LayerRemoveRow : SHit::LayerRowN};
+        kinds = {what == "row" ? SHit::PickRowN : SHit::WrapLane};
     } else if (what == "attr" && i + 2 < w.size()) {
         // a Set Attributes row (D56): "attr 2 check|name|remove"
         row = number(i + 1) - 1;
@@ -5133,9 +5031,7 @@ const RackHit* TestRackHit(const std::vector<std::string>& w, const std::string&
         if (std::find(kinds.begin(), kinds.end(), h.what) == kinds.end()) continue;
         if (addEnd) {
             if (h.at.owner != chain.owner || h.at.lane != chain.lane) continue;
-        } else if (layers) {
-            if (!h.layers || h.at.owner != chain.owner || h.at.lane != chain.lane) continue;
-        } else if (h.node != node || h.layers) {
+        } else if (h.node != node) {
             continue;
         }
         if (row >= 0 && h.row != row) continue;
@@ -5326,7 +5222,7 @@ void TestStep(const std::string& line)
         TestShowRack();
         const dx5::Node* n = w.size() > 1 ? NodeByRef(w[1]) : nullptr;
         const auto title = std::find_if(g_win.rackHits.begin(), g_win.rackHits.end(), [&](const RackHit& h) {
-            return n && h.what == SHit::Title && h.node == n->id && !h.layers && h.editable;
+            return n && h.what == SHit::Title && h.node == n->id && h.editable;
         });
         if (title == g_win.rackHits.end()) return Check(false, "no unit: " + line);
         const POINT start = {(title->r.left + title->r.right) / 2, (title->r.top + title->r.bottom) / 2};
@@ -5341,8 +5237,8 @@ void TestStep(const std::string& line)
         const RackAt from = title->at;
         RackAt to{};
         bool known = false;
-        if (w[3] == "layers") {
-            to = {0, 0, 0}, known = true;  // above the drawn body's Layers
+        if (w[3] == "top") {
+            to = {0, 0, 0}, known = true;  // above the drawn body's first unit
         } else if (w[3] == "end") {
             if (w.size() == 5 && w[4] == "body") to = {0, 0, (int)dx5::RackModel(G()).size()}, known = true;
             else if (w.size() == 6) {
@@ -5397,6 +5293,14 @@ void TestStep(const std::string& line)
     } else if (c == "expect-rack-message") {
         TestShowRack();
         Check(g_win.rackMessage == Rest(line, 1), line + " (it is " + g_win.rackMessage + ")");
+    } else if (c == "expect-wrap") {
+        // expect-wrap REF K [TEXT]: the note under a Pick's row K (none: no TEXT)
+        TestShowRack();
+        const dx5::Node* n = w.size() > 2 ? NodeByRef(w[1]) : nullptr;
+        std::string actual;
+        for (const RackHit& hit : g_win.rackHits)
+            if (n && hit.node == n->id && hit.what == SHit::WrapLane && hit.row == (int)num(2) - 1) actual = hit.text;
+        Check(n && actual == Rest(line, 3), line + " (it is " + actual + ")");
     } else if (c == "expect-summary" || c == "expect-override") {
         // expect-summary REF TEXT | expect-override REF [TEXT]: the unit's Selection summary / its Order's note
         TestShowRack();
@@ -5881,7 +5785,7 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
                 RackPress(*hit);
             } else if (hit && hit->what == SHit::Title && hit->editable) {
                 // a unit's header: selected, and dragged to move it (08 "ドラッグで並べ替え")
-                RackSelect(hit->at, hit->layers ? 0 : hit->node, hit->layers);
+                RackSelect(hit->at, hit->node);
                 g_win.rackDragFrom = hit->at;
                 g_win.rackDragScroll = g_win.rackScroll;
                 g_win.drag = Drag::RackUnit;

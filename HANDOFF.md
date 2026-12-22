@@ -1,8 +1,15 @@
-# 引き継ぎメモ（最新: 2026-12-21、利用者の回答を反映。次は Layer ユニット（D52））
+# 引き継ぎメモ（最新: 2026-12-23、Layer ユニット（D52）を実装中）
 
 ## 再開の手順
 
-### 12/21: 利用者の回答（ここから読む）
+### 12/23: Layer ユニット（D52）を実装中（ここから読む）
+
+- 計画 `docs/superpowers/plans/2026-12-23-layer-unit.md`、台帳 `.superpowers/sdd/2026-12-23-layer-unit/progress.md`。
+- **済み:** Task 1・2（核。`dxg6_test` 6075 件、失敗 0）。Task 3 のエディター本体（`dx2_editor_win.cpp`。`build.ps1 -Target all` は誤りなし、画面ではまだ確かめていない）。
+- **次の 1 手:** 台本 `layers_x_test.txt`・`rack2_test.txt`・`rack_test.txt` を新しい形に直し、`run_editor.ps1 -All` と撮影。その後 Task 4（設計書 08・04・decisions の書き直し、AE の試験、別の Opus の全体レビュー）。
+- 気を付けること: `geo_cap_counted_before_expanding`（1 秒以内）は、機械の負荷が 99% のとき落ちた（dev-log に書く）。
+
+### 12/21: 利用者の回答
 
 - **利用者の指示:** 今回の承認は中身を理解した上での承認ではないので、**筆者の判断の印は外さない**（承認は decisions に書くだけ）。
 - **回答:** D56 の 3 つのうち「属性を変えると定数は既定値」は取り下げ → 値はそのまま（他の 2 つは承認）。D54・D55 は承認。D52 の 31・32・30-b はおすすめどおり（31 `points(1)` は利用者が書く＋知らせとボタン、32 Set Layer はなくす、30-b Pick は自動で足さない）。デバッグ窓の設計書は承認。ラックのドラッグのゴーストは見出しの帯だけに。
@@ -132,7 +139,7 @@
 - **F の調べ（12/11 深夜）:** エディター（`src/v2/dx2_editor*.cpp`）と AE 側（`dx2_arb`・`dx2_render`）は、`edit.h`・`rack2.h`・`viewparts.h` のほぼ全部の関数を使う（使わないのは `AddPickLayer`・`CarryViewParts`・`CirclePreset`・`FrameAt`・`FreeMacro`・`InputLink`・`LinkMacro`・`MacroNodeBits`・`MainInput`・`MainOutput`・`MergeAddInput`・`MergeRemoveInput`・`NewViewId`・`PlaceMacroNode`・`RackFormulaShown`・`RackFormulaTyped`・`RenameMacro`・`SegmentHitsBox`・`SegmentsCross`・`SetMacroRange(K)`・`SetRotationParts`・`WireAllExprMacros`・`WireCurve`・`WireExprMacros`・`WriteLayers`。ただし中で使われているものもある）。古い核は `key`・`salt`・Set Block の `body`・`from`・`space` に頼る。新しい核は id と `owner`/`lane`、入力の `expr`。写すだけでは済まない。
   - 分け方（Ruling）: **F1** 編集の操作（`edit.h` の基本・プリセット・`RunScript`）、**F2** Frame・Reroute・線の操作（`viewparts.h`・`dx5_nodeops.cpp`）、**F3** グループと中を開く編集（`dx5_edit_groups.cpp`、Map・Iterate・Merge を開く。**必ず扱う:** F1 の I4 の直しで Expression はいつも本体に置かれるので、map の中の入力につないだ Expression の線は画面をまたぐ線になり、F2 の決まりではどの画面にも描かれず、切れない。中を開いた画面での外からの線の見せ方と切り方を決める）、**F4** ラックのモデル（`rack2.h`、設計書 08）。どれも計画を別に書く。
   - **F1 で核も変わる:** 新しい核の Expression ノードは入口を持たず、式の名前を直接読む（`dx6_field.cpp` の `EvalExpr` の Name）。設計書 05 の「知らない名前とマクロは入口のソケット、確定で Macro ノードをつなぐ」と、書き出しで入口のノードを式の名前に畳む決まりは、まだない。
-- 利用枠の見張り: 5 時間枠は **80%** で止める（利用者 12/11 夜。アカウント全体）。週間枠は 95%。
+- 利用枠の見張り: 5 時間枠では止めない（利用者 12/23。アカウント全体の設定を外した）。
 - **この後の計画（計画 E の冒頭の分け方）:**
   - **F:** 核の中の編集のモデル（`edit.h`・`rack2.h`・`viewparts.h`・プリセット）を新しい核 `src/dxg6` の上に作り直す。画面（UI）なしの試験で確かめる。設計書 07〜09 を読む範囲。
   - **G:** AE（render・arb）とエディターの描画を新しい核に一度に切り替え（`#include "dxg5/…"` を `dxg6/…` に）、AE の試験を回して、古い核 `src/dxg5` を消す。

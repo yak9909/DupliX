@@ -81,7 +81,8 @@ struct PickRow {
                        // candidate: 31, the user ends it with Points 1)
 };
 // The lanes it picks from (PickCandidates), a row per lane. False: not a pick, or no candidate merge upstream.
-bool ReadPickRows(const Graph& g, uint32_t pickNode, std::vector<PickRow>* out);
+// merge: that candidate merge.
+bool ReadPickRows(const Graph& g, uint32_t pickNode, std::vector<PickRow>* out, uint32_t* merge = nullptr);
 struct PickLayerSpec {
     bool random = false;
     int start = 1;          // In sequence: Start at copy (from 1: offset + 1)

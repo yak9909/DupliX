@@ -204,11 +204,12 @@ bool RackSetLayer(Graph& g, uint32_t node, int layer, std::string* why)
     return false;
 }
 
-bool ReadPickRows(const Graph& g, uint32_t pickNode, std::vector<PickRow>* out)
+bool ReadPickRows(const Graph& g, uint32_t pickNode, std::vector<PickRow>* out, uint32_t* merge)
 {
     const Node* p = g.Find(pickNode);
     const Node* m = p && p->type == "pick" ? PickCandidates(g, *p) : nullptr;
     if (!m || m->results.empty()) return false;
+    if (merge) *merge = m->id;
     out->clear();
     for (size_t k = 0; k < m->results.size(); k++) out->push_back(RowOf(g, *m, (int)k));
     return true;
