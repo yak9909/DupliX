@@ -1445,7 +1445,7 @@ void RackPainter::AllocationRows(const dx5::Graph& g, const dx5::RackUnit& u, Ra
         Hit(r, SHit::PickRowN, id, at, editable).row = k;
         y += kSInH;
         // a chain of other than one copy is not one candidate (31): say so, and offer the Points 1 that makes it one
-        if (lane.layer == 0 && k < (int)copies.size() && copies[(size_t)k] != 1) {
+        if (lane.layer == 0 && k < (int)copies.size() && copies[(size_t)k] > 1) {
             const std::string note = "Lane " + std::to_string(k + 1) + " has " + std::to_string(copies[(size_t)k]) +
                                      " copies: add Points 1 to pick it whole";
             const int nx = valueX + 6;
@@ -1653,6 +1653,11 @@ void RackResolveSelection()
     const dx5::Graph& g = G();
     RackAt& at = g_win.rackSelected;
     if (at.unit < 0) return;
+    // two lanes can show one node (rack2.h RackOwnNode): the place it was selected at first
+    if (!at.owner || g.Find(at.owner)) {
+        const auto units = dx5::RackChainUnits(g, at.owner, at.lane);
+        if (at.unit < (int)units.size() && g_win.rackSelectedNode && units[(size_t)at.unit].node == g_win.rackSelectedNode) return;
+    }
     RackAt found;
     if (g_win.rackSelectedNode && g.Find(g_win.rackSelectedNode) && FindRackUnit(dx5::RackModel(g), 0, 0, g_win.rackSelectedNode, &found))
         at = found;
@@ -1707,7 +1712,10 @@ void PaintRack(HDC dc)
     // a Merge whose every lane starts with a Layer takes nothing from above: no "+" there
     const bool closed = !units.empty() && units[0].kind == RackKind::Merge &&
                         std::all_of(units[0].lanes.begin(), units[0].lanes.end(),
-                                    [](const auto& lane) { return !lane.empty() && lane[0].kind == RackKind::Layer; });
+                                    [&](const auto& lane) {
+                                        const dx5::Node* head = lane.empty() ? nullptr : g.Find(lane[0].node);
+                                        return head && (head->type == "layer" || head->type == "layer_range");
+                                    });
     if (!closed && (units.empty() || units[0].kind != RackKind::Layer)) {
         // nothing at the head: the current layer, implicitly (D51); "+" puts a Layer or another unit at the top
         Text(dc, "Steps", {x0 + 4, paint.y, paint.right - 34, paint.y + kSInH}, kDim, DT_LEFT);
@@ -3984,6 +3992,19 @@ const RackHit* RackHitAt(POINT p)
     return nullptr;
 }
 
+// before a unit's values are edited: its own node, where two lanes show one (the code and the picture stay)
+void RackOwn(RackHit& hit)
+{
+    if (!hit.editable || !hit.node) return;
+    const uint32_t own = dx5::RackOwnNode(G(), hit.at.owner, hit.at.lane, hit.node);
+    if (own == hit.node) return;
+    for (auto* set : {&g_win.rackOpened, &g_win.rackSelections})
+        if (set->count(hit.node)) set->insert(own);
+    if (g_win.rackSelected == hit.at && g_win.rackSelectedNode == hit.node) g_win.rackSelectedNode = own;
+    hit.node = own;
+    Redraw();
+}
+
 void RackBeginEdit(const RackHit& hit, RackEdit edit, const std::string& text)
 {
     BeginEdit(hit.r, text, g_win.font);
@@ -4134,7 +4155,7 @@ void RackUnitMenu(POINT client, const RackHit& hit)
     case NODES: return ShowInNodes(hit.node);
     case LOCAL: {
         dx5::Graph g = G();
-        if (!dx5::MakeLocalCopy(g, hit.node, nullptr)) return Refused("cannot copy this group");
+        if (!dx5::MakeLocalCopy(g, dx5::RackOwnNode(g, at.owner, at.lane, hit.node), nullptr)) return Refused("cannot copy this group");
         return RackCommit(std::move(g), "make local copy");
     }
     }
@@ -4315,9 +4336,10 @@ void RackClick(POINT p)
         RackSelect({}, 0);
         return Redraw();
     }
-    const RackHit hit = *h;  // a popup menu can repaint the rack
+    RackHit hit = *h;  // a popup menu can repaint the rack
     // a hit inside an opened group's body names the body's nodes, not G()'s: only its code opens (review G2b I4)
     if (!hit.editable && hit.what != SHit::Code) return;
+    if (hit.what != SHit::Title && hit.what != SHit::Code && hit.what != SHit::Add) RackOwn(hit);
     const POINT below{hit.r.left, hit.r.bottom + 1};
     switch (hit.what) {
     case SHit::Title:
@@ -4405,8 +4427,9 @@ void RackRightClick(POINT p)
 {
     const RackHit* h = RackHitAt(p);
     if (!h) return;
-    const RackHit hit = *h;
+    RackHit hit = *h;
     if (!hit.editable) return;
+    if (hit.what != SHit::Title) RackOwn(hit);
     if (hit.what == SHit::Value) return ValueMenu(p, hit.node, hit.input, hit.axis, &hit.r);
     if (hit.what == SHit::Title) return RackUnitMenu(p, hit);
     if (hit.what == SHit::LaneTitle) return RackLaneMenu(p, hit);
@@ -5782,7 +5805,9 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             }
             const RackHit* hit = RackHitAt(p);
             if (hit && hit->what == SHit::Value && hit->editable) {
-                RackPress(*hit);
+                RackHit own = *hit;
+                RackOwn(own);
+                RackPress(own);
             } else if (hit && hit->what == SHit::Title && hit->editable) {
                 // a unit's header: selected, and dragged to move it (08 "ドラッグで並べ替え")
                 RackSelect(hit->at, hit->node);
@@ -6159,8 +6184,10 @@ LRESULT CALLBACK Proc(HWND h, UINT m, WPARAM w, LPARAM l)
             HitInfo hi = g_win.view == View::Nodes ? HitTest(p) : HitInfo{};
             if (g_win.view == View::Rack)  // a rack's value field (08 "Macros からドラッグ")
                 if (const RackHit* rh = RackHitAt(p); rh && rh->what == SHit::Value && rh->editable) {
-                    hi = {Hit::Value, rh->node, rh->input};
-                    hi.axis = rh->axis;
+                    RackHit own = *rh;
+                    RackOwn(own);
+                    hi = {Hit::Value, own.node, own.input};
+                    hi.axis = own.axis;
                 }
             const dx5::Node* n = hi.what == Hit::Value ? G().Find(hi.node) : nullptr;
             if (g_win.moved && n && hi.index < (int)n->inputs.size()) {

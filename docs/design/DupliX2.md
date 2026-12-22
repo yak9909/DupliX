@@ -46,11 +46,11 @@ AE の Effect Controls（マクロ・Layer 1〜8・Random Seed）
 | `DupliX2/01-types.md` | 型と値（float・int・bool・float3・int3・回転・xform）、型の変換、要素と属性、名前付きの属性 |
 | `DupliX2/02-tree.md` | G → G の木（G の形と Layer の値、`\|>`、深さの 3 種類、merge、map、iterate、共有、同じ式は同じ結果、変換の持ち方、属性の重ね方、階層の数、採番、`pick`、key と ID） |
 | `DupliX2/03-evaluation.md` | 評価（Field の文脈、Set Attributes、評価の流れと速さ、別の時刻での評価、画素を読む Field） |
-| `DupliX2/04-nodes.md` | ノードの種類と組み込みのグループ（配置、Rotate・Scale・Move・Fade、Orbit、入力のノード、基本のノード、演算のノード、`pick` と候補、Set Layer、`order:`、Morph、時間で動かす値、Emitter） |
+| `DupliX2/04-nodes.md` | ノードの種類と組み込みのグループ（配置、Rotate・Scale・Move・Fade、Orbit、入力のノード、基本のノード、演算のノード、`pick` と候補、`order:`、Morph、時間で動かす値、Emitter） |
 | `DupliX2/05-code.md` | コード（書き方、名前の解き方、書き出し、Expression ノード、グループ、往復の決まり） |
 | `DupliX2/06-save.md` | 保存の形（版、文） |
 | `DupliX2/07-ae.md` | AE との境目（Effect Controls と Disk ID、マクロ、書き込みと取り消し、描き方、Canvas、Layer 1〜8） |
-| `DupliX2/08-rack.md` | ラック表示（作り、入れ子のラック、グループ、ユニット、Selection、Layers、Pick Layer、Set Layer） |
+| `DupliX2/08-rack.md` | ラック表示（作り、入れ子のラック、グループ、ユニット、Selection、Layer、Pick） |
 | `DupliX2/09-node-editor.md` | ノードエディターの見た目と操作（ノードの見え方、アダプター、キーとマウス、枝分かれ、Frame と Reroute、線の操作）、プレビューの exe |
 | `DupliX2/decisions.md` | 覆した決定の記録 |
 
@@ -82,8 +82,8 @@ AE の Effect Controls（マクロ・Layer 1〜8・Random Seed）
 | 自動のグループ | ノード表示の枝分かれで作るグループ `shared_<n>` | 05・09 |
 | 組み込みのグループ | DupliX が持つグループ（Grid・Circle・Rotate・Orbit など） | 04 |
 | `pick` | エントリの中の候補のどれを使うかを決める属性。`pick` のユニット（Set Pick）が書く | 02・04 |
-| Layers | 式の一番上に置いた、候補の merge のラックでの見せ方 | 08 |
-| Pick Layer | ラックで、どのコピーに Layers のどの候補を描くかを決めるユニット（`pick(…)`） | 08 |
+| Layer | ラックで、鎖の先頭に置く 1 つのレイヤーのユニット（`layer`・`layer[k]`） | 08 |
+| Pick | ラックで、どのコピーに、候補の Merge のどのレーンを描くかを決めるユニット（`pick(…)`） | 08 |
 | レーン | merge の中に並べる小さな鎖。ラックでは入れ子のラック | 02・08 |
 | Orbit | 配置が作ったコピーの位置を、配置の原点を中心に回す Set のグループ | 04・08 |
 | key | 関数名 ＋ seed。乱数と ID の元 | 02 |

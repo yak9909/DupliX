@@ -110,6 +110,10 @@ std::vector<int> RackLaneCounts(const Graph& g, uint32_t mergeNode, const EvalCo
 // Points (Count 1) added at the lane's end: the whole lane is one copy, one candidate (31).
 bool RackWrapLane(Graph& g, uint32_t mergeNode, int lane, std::string* why);
 
+// The node to write for unit `node` shown in this chain: lanes that start with the same call can read as one node (plan E,
+// decision 3); it is then made a node per lane (the code and the picture stay) and this lane's returned. Else `node`.
+uint32_t RackOwnNode(Graph& g, uint32_t owner, int lane, uint32_t node);
+
 // Every edit below: the Picks over a candidate merge follow it (08 "Pick"): a new lane is x 1 (Random: the others' mean
 // Chance) on the topmost Pick with no Selection and x 0 (Chance 0) on the others, with the next free key; a merge that is
 // gone takes the Picks over it with it; an edit that would leave a Pick with other candidates is refused.

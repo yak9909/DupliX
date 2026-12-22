@@ -10,7 +10,7 @@ if ($All) {
         "editor_test.txt" = "fields_preset_graph.txt"; "keys_test.txt" = "fields_preset_graph.txt"; "nodeops_test.txt" = "nodeops_graph.txt";
         "nodeops_reroute_test.txt" = "nodeops_reroute_graph.txt"; "link_search_test.txt" = "";
         "nodeops_each_test.txt" = "nodeops_each_graph.txt"; "vec_test.txt" = "vec_graph.txt"; "shot_test.txt" = "";
-        "old_format_test.txt" = "old_format_graph.txt"; "container_test.txt" = "container_graph.txt"; "rack_test.txt" = "rack_graph.txt"; "rack2_test.txt" = "rack2_graph.txt"; "rack3_test.txt" = "rack3_graph.txt"; "map_apply_test.txt" = "map_apply_graph.txt"; "read_menu_test.txt" = ""; "rotation_rows_test.txt" = ""; "flatten_test.txt" = "flatten_graph.txt"; "wheel_test.txt" = "rack2_graph.txt"; "layers_x_test.txt" = ""; "time_test.txt" = "time_graph.txt"; "arrange_test.txt" = ""; "expose_map_test.txt" = ""; "expand_field_test.txt" = ""; "attr_rows_test.txt" = ""
+        "old_format_test.txt" = "old_format_graph.txt"; "container_test.txt" = "container_graph.txt"; "rack_test.txt" = "rack_graph.txt"; "rack2_test.txt" = "rack2_graph.txt"; "rack3_test.txt" = "rack3_graph.txt"; "rack_lanes_test.txt" = "rack_lanes_graph.txt"; "map_apply_test.txt" = "map_apply_graph.txt"; "read_menu_test.txt" = ""; "rotation_rows_test.txt" = ""; "flatten_test.txt" = "flatten_graph.txt"; "wheel_test.txt" = "rack2_graph.txt"; "layers_x_test.txt" = ""; "time_test.txt" = "time_graph.txt"; "arrange_test.txt" = ""; "expose_map_test.txt" = ""; "expand_field_test.txt" = ""; "attr_rows_test.txt" = ""
     }
     $failed = @()
     # a failing script's lines and its whole log are kept (12/15 and 12/17: one run of -All failed one script that

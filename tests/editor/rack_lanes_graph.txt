@@ -1,0 +1,18 @@
+DupliX graph 12
+revision 0
+nextid 5
+node 1 merge -440 0
+in 1 geometry link 2 0
+node 2 circle -660 0
+in 2 count const 3
+in 2 radius const 300.0
+in 2 sweep const 360.0
+node 3 rotate -220 0
+in 3 geometry link 1 0
+in 3 rotation const vec(0, 0, 0)
+in 3 local const false
+in 3 selection const true
+node 4 output 0 0
+in 4 geometry link 3 0
+result 1 0 0
+result 1 1 0

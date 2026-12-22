@@ -58,7 +58,10 @@ void SplitShared(Graph& g, uint32_t merge)
         }
         used = true;
         g.Find(id)->owner = merge, g.Find(id)->lane = (int)k;
-        if (headId) SetGeo(g, headId, id);
+        if (headId) {
+            SetGeo(g, headId, id);
+            if (Node* h = g.Find(headId); h->type == "merge") h->fan = true;  // `h() |> merge(...)` stays so
+        }
         else g.Find(merge)->results[k] = id;
     }
     if (!used) RemoveNode(g, shared);
@@ -139,6 +142,18 @@ bool Read(const Graph& g, uint32_t id)
     return false;
 }
 
+// a merge nothing comes into any more is a candidate merge; not one a lane starts with that takes its merge's shared call
+void ClearFans(Graph& g)
+{
+    std::vector<uint32_t> clear;
+    for (const Node& n : g.nodes) {
+        if (n.type != "merge" || !n.fan || Up(g, n)) continue;
+        const Node* box = n.owner ? g.Find(n.owner) : nullptr;
+        if (!(box && box->type == "merge" && SharedCall(g, *box))) clear.push_back(n.id);
+    }
+    for (uint32_t id : clear) g.Find(id)->fan = false;
+}
+
 // An edit with what follows it: the lanes split where they are edited, a merge a fan (it takes what comes from above) or a
 // candidate merge by where it is now, the Picks carried. False: refused, the graph as before.
 template <class F>
@@ -148,9 +163,11 @@ bool Edit(Graph& g, const std::vector<uint32_t>& split, uint32_t merge, const st
     const std::vector<HeldPick> held = HoldPicks(g);
     for (uint32_t m : split) SplitShared(g, m);
     if (change()) {
-        for (Node& n : g.nodes)
-            if (n.type == "merge" && n.fan && !Up(g, n)) n.fan = false;
-        if (FollowPicks(g, held, merge, origin, why)) return true;
+        ClearFans(g);
+        if (FollowPicks(g, held, merge, origin, why)) {
+            ClearFans(g);  // a Pick that went may have been above a merge
+            return true;
+        }
     }
     g = before;
     return false;
@@ -224,6 +241,8 @@ uint32_t AddUnit(Graph& g, uint32_t owner, int lane, int at, const std::string& 
         }
         const uint32_t id = AddNode(g, "layer", x, y, owner, lane);
         Give(g, gap.takers, id);
+        if (at < (int)units.size())
+            if (Node* below = g.Find(units[(size_t)at].node); below->type == "merge") below->fan = true;
         return id;
     }
     if (kind == "pick") {
@@ -262,6 +281,15 @@ uint32_t RackAddUnit(Graph& g, uint32_t owner, int lane, int at, const std::stri
     const bool ok = Edit(g, {owner, MergeAt(g, owner, lane, at)}, 0, {}, why,
                          [&] { return (id = AddUnit(g, owner, lane, at, kind, why)) != 0; });
     return ok ? id : 0;
+}
+
+uint32_t RackOwnNode(Graph& g, uint32_t owner, int lane, uint32_t node)
+{
+    const Node* m = g.Find(owner);
+    if (!m || m->type != "merge" || SharedCall(g, *m) != node) return node;
+    SplitShared(g, owner);
+    const std::vector<RackUnit> units = RackChainUnits(g, owner, lane);
+    return units.empty() ? node : units[0].node;
 }
 
 bool RackRemoveUnit(Graph& g, uint32_t owner, int lane, int unit, std::string* why)
@@ -343,8 +371,7 @@ bool RackMoveUnit(Graph& g, uint32_t owner, int lane, int from, uint32_t toOwner
         Give(g, TakersOf(g, node), Up(g, *g.Find(node)));
         SetGeo(g, node, 0);
         g.Find(node)->owner = toOwner, g.Find(node)->lane = toLane;
-        for (Node& n : g.nodes)
-            if (n.type == "merge" && n.fan && !Up(g, n)) n.fan = false;
+        ClearFans(g);
         // into the other chain (its units without this one)
         const std::vector<RackUnit> target = RackChainUnits(g, toOwner, toLane);
         const int at = same && from < to ? to - 1 : to;
@@ -502,9 +529,10 @@ bool RackGroupUpTo(Graph& g, uint32_t owner, int lane, int unit, const std::stri
             if (used && onlyInside) nodes.push_back(m.id), inside.insert(m.id);
         }
         for (const Node& n : g.nodes)
-            if (n.type == "pick" && !inside.count(n.id))
-                if (const Node* c = PickCandidates(g, n); c && inside.count(c->id))
-                    return Refuse(why, "a Pick below picks from this Merge: include it");
+            if (n.type == "pick")
+                if (const Node* c = PickCandidates(g, n); c && inside.count(c->id) != inside.count(n.id))
+                    return Refuse(why, inside.count(c->id) ? "a Pick below picks from this Merge: include it"
+                                                           : "a Pick in the group picks from a Merge outside it");
         uint32_t made = 0;
         if (!GroupSelection(g, nodes, name, &made)) return Refuse(why, "these units cannot become a group");
         if (groupNode) *groupNode = made;

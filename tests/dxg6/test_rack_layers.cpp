@@ -377,3 +377,110 @@ TEST(rack_wrap_lane_makes_one_candidate)
     CHECK(!RackWrapLane(g, m, 2, &why) && !RackWrapLane(g, TypeId(g, "grid"), 0, &why));
     CHECK(RackLaneCounts(g, TypeId(g, "grid"), TestCtx()).empty());
 }
+
+// ---- final review of D52 ----
+
+namespace {
+
+std::string Tree(const std::vector<RackUnit>& units)
+{
+    std::string s;
+    for (const RackUnit& u : units) {
+        s += (s.empty() ? "" : " ") + u.name;
+        if (u.lanes.empty()) continue;
+        s += "(";
+        for (size_t k = 0; k < u.lanes.size(); k++) s += (k ? " | " : "") + Tree(u.lanes[k]);
+        s += ")";
+    }
+    return s;
+}
+
+}  // namespace
+
+TEST(rack_edit_merge_in_map_keeps_the_picture)
+{
+    // C1: at a map's head a Move writes each copy, in a lane the content: a lane's Move is not put before the merge
+    for (const char* src : {"circle(count: 3) |> map(merge(layer, move(position: vec(50, 0, 0))));",
+                            "h = () => @{ @x = random() * 100 };\ncircle(count: 3) |> map(merge(h(), h() |> move(position: vec(0, 7, 0))));",
+                            "circle(count: 3) |> map(rotate(rotation: vec(0, 0, 90))) |> map(merge(move(position: vec(9, 0, 0)), move(position: vec(9, 0, 0)) |> move(position: vec(0, 5, 0))));"}) {
+        Graph g = Read(src);
+        const Texts before = Picture(g);
+        uint32_t map = 0;
+        for (const Node& n : g.nodes)
+            if (n.type == "merge") map = n.id;
+        std::string why;
+        const int end = (int)RackChainUnits(g, map, 1).size();
+        CHECK(RackAddUnit(g, map, 1, end, "rotate", &why) != 0);
+        CHECK(Picture(g) == before && Picture(Read(GraphToCode(g))) == before);
+        CHECK(RackRemoveUnit(g, map, 1, end, &why));
+        CHECK(Picture(g) == before);
+    }
+}
+
+TEST(rack_own_node_of_a_lane)
+{
+    // C2: two lanes that start with the same call read as one node; the rack edits one lane's
+    Graph g = Read("merge(circle(count: 3), circle(count: 3));");
+    const uint32_t m = TypeId(g, "merge");
+    const Texts before = Picture(g);
+    const std::string code = GraphToCode(g);
+    const uint32_t shown = RackChainUnits(g, m, 1)[0].node;
+    const uint32_t b = RackOwnNode(g, m, 1, shown), a = RackChainUnits(g, m, 0)[0].node;
+    CHECK(b != 0 && a != b && RackChainUnits(g, m, 1)[0].node == b);
+    CHECK(GraphToCode(g) == code && Picture(g) == before);
+    CHECK(RackOwnNode(g, m, 1, b) == b && RackOwnNode(g, 0, 0, m) == m);
+    g.Find(b)->In("count")->value = Value::I(5);
+    CHECK(GraphToCode(g) == Code("merge(circle(count: 3), circle(count: 5));"));
+}
+
+TEST(rack_layer_above_a_merge_is_shown)
+{
+    // I1
+    Graph g = Read("merge(ident, circle(count: 3)) |> rotate();");
+    std::string why;
+    CHECK(RackAddUnit(g, 0, 0, 0, "layer", &why) != 0);
+    CHECK(Tree(RackModel(g)) == "Layer Merge(Ident | Circle) Rotate");
+    CHECK(GraphToCode(g) == Code("layer |> merge(ident, circle(count: 3)) |> rotate();"));
+    CHECK(RackRemoveUnit(g, 0, 0, 0, &why) && Tree(RackModel(g)) == "Merge(Ident | Circle) Rotate");
+}
+
+TEST(rack_merge_under_a_dropped_pick_is_a_candidate)
+{
+    // I2
+    Graph g = Read("merge(layer[0], layer[1]) |> pick(index_table(\"0 1\")) |> merge(ident, circle(count: 3)) |> grid(count_x: 2, count_y: 1);");
+    std::string why;
+    CHECK(RackRemoveUnit(g, 0, 0, 0, &why));
+    CHECK(Tree(RackModel(g)) == "Merge(Ident | Circle) Grid");
+    CHECK(RackAddUnit(g, 0, 0, 2, "pick", &why) != 0);
+}
+
+TEST(rack_edit_leaves_the_other_lanes_code)
+{
+    // I3: a lane `h() |> merge(...)` stays so when another lane is edited
+    const std::string head = "h = () => layer[0] |> points(2);\nmerge(h() |> merge(ident, circle(count: 3)), h() |> grid(count_x: 2, count_y: 1)";
+    Graph g = Read(head + ") |> points(1);");
+    const uint32_t m = RackModel(g)[0].node;
+    CHECK(Tree(RackModel(g)) == "Merge(h Merge(Ident | Circle) | h Grid) Points");
+    const Texts before = Picture(g);
+    std::string why;
+    CHECK(RackAddUnit(g, m, 1, 2, "rotate", &why) != 0);
+    CHECK(GraphToCode(g) == Code(head + " |> rotate()) |> points(1);"));
+    CHECK(Tree(RackModel(g)) == "Merge(h Merge(Ident | Circle) | h Grid Rotate) Points" && Picture(g) == before);
+    // an edit elsewhere (no split) leaves it too
+    Graph e = Read(head + ") |> points(1);");
+    CHECK(RackAddUnit(e, 0, 0, 2, "rotate", &why) != 0);
+    CHECK(Tree(RackModel(e)) == "Merge(h Merge(Ident | Circle) | h Grid) Points Rotate");
+    CHECK(GraphToCode(e) == Code(head + ") |> points(1) |> rotate();"));
+}
+
+TEST(rack_group_up_to_keeps_the_picks_merge_outside)
+{
+    // I4: a Pick going into a group without the Merge it picks from
+    Graph g = Read("merge(layer[0], layer[1]) |> grid(count_x: 2, count_y: 1) |> map(rotate() |> pick(index_table(\"1\")));");
+    const std::string before = GraphToCode(g);
+    uint32_t node = 0;
+    std::string why;
+    CHECK(!RackGroupUpTo(g, TypeId(g, "map"), 0, 1, "", &node, &why) && !why.empty());
+    CHECK(GraphToCode(g) == before);
+    CHECK(RackGroupUpTo(g, TypeId(g, "map"), 0, 0, "", &node, &why));
+}

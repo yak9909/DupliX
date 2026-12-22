@@ -1,0 +1,41 @@
+# D52 final review C2: two lanes that start with the same call read as one node; the rack edits, selects and removes
+# the lane pressed ("circle" names both here: the last painted, lane 2's)
+size 1100 980
+wait 300
+point 120 13
+click
+wait 200
+expect-rack merge(circle | circle) rotate
+expect-code-has circle(count: 3)
+# lane 2's Circle selected, a Fade put after it, then X on the Circle: lane 1's stays
+rack-select circle
+wait 150
+point rack circle add
+click
+wait 200
+menu-hover Change
+wait 450
+menu-click Fade
+wait 200
+expect-rack merge(circle | circle fade) rotate
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-rack merge(circle | circle) rotate
+# lane 2's Count
+mark
+point rack circle value count
+click
+wait 150
+edit 5
+wait 200
+expect-saves 1
+expect-code-has circle(count: 3)
+expect-code-has circle(count: 5)
+hold ctrl
+key z
+release ctrl
+wait 300
+expect-code-lacks circle(count: 5)
+end

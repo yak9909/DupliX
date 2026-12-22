@@ -412,7 +412,7 @@ bool FollowPicks(Graph& g, const std::vector<HeldPick>& held, uint32_t merge, co
             continue;
         }
         const Node* m = PickCandidates(g, *p);
-        if (!m || m->id != h.merge) return Refuse(why, "a Pick stays below the Merge it picks from");
+        if (!m || m->id != h.merge) return Refuse(why, "a Pick would pick from another Merge");
         if (!h.known) continue;
         PickLayerSpec want = h.spec, now;
         if (h.merge == merge) {

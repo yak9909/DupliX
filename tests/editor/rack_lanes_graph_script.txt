@@ -1,0 +1,5 @@
+# tests/editor/rack_lanes_graph.txt (dxg6_test.exe script): two lanes that start with the same call (D52 final review C2)
+clear
+code
+merge(circle(count: 3), circle(count: 3)) |> rotate();
+end

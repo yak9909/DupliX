@@ -2,6 +2,7 @@
 // body; the body and the groups' bodies are chains of units joined by `|>`; arguments are written into the inputs as
 // constants or as formulas (plan E, decision 9). A unit inside map, iterate or a merge's lane is in that container
 // (plan E, decision 1).
+#include "dxg6/eval_internal.h"
 #include "dxg6/lang.h"
 
 #include "dxg6/edit.h"  // kNodeColumnStep
@@ -654,7 +655,7 @@ private:
             if (k < 0) return Fail0(e.pos, name + " は受け取らない（|> の右に置けない）");
             Wire(s, id, def.inputs[k].name, up);
         }
-        if (name == "merge") return Merge(s, e, id, up, owner, lane, inMap) ? id : 0;
+        if (name == "merge") return Merge(s, e, id, upE != nullptr, owner, lane, inMap) ? id : 0;
         if (e.kind == Expr::SetBlock) return SetRows(s, id, e, inMap, up, owner) ? id : 0;
         if (e.kind == Expr::Name) return id;
 
@@ -702,15 +703,18 @@ private:
     }
 
     // merge(a, b, ...): the lanes inside it. Without `|>`, lanes that all start with the same group call (or a source)
-    // share that call outside the merge (plan E, decision 3).
-    bool Merge(Scope& s, const Expr& e, uint32_t id, uint32_t up, uint32_t owner, int lane, bool inMap)
+    // share that call outside the merge (plan E, decision 3), when two or more start with it. Not in a map a call that
+    // writes each copy: at the chain's head it writes the copy, in a lane the copy's content (02 "map").
+    // fan: written `x |> merge(...)` (x may be what the container's merge gives this lane).
+    bool Merge(Scope& s, const Expr& e, uint32_t id, bool fan, uint32_t owner, int lane, bool inMap)
     {
         for (const auto& a : e.named)
             if (a.first != "|>") return Fail(a.second->pos, "知らない引数: " + a.first);
-        s.g->Find(id)->fan = up != 0;
+        s.g->Find(id)->fan = fan;
         const Expr* shared = nullptr;
-        if (!up) {
+        if (!fan) {
             bool ok = true;
+            int starts = 0;
             std::string key;
             for (const auto& l : e.args) {
                 const Expr* st = Innermost(*l);
@@ -720,10 +724,11 @@ private:
                     ok = false;
                     break;
                 }
+                starts++;
                 if (!shared) shared = st, key = CallKey(*st);
                 else if (CallKey(*st) != key) ok = false;
             }
-            if (!ok) shared = nullptr;
+            if (!ok || starts < 2 || (shared && inMap && EachCopyIn(*s.g, shared->text))) shared = nullptr;
         }
         if (shared) {
             const uint32_t x = Unit(s, *shared, owner, lane, inMap, nullptr);
