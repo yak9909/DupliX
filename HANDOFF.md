@@ -1,15 +1,14 @@
-# 引き継ぎメモ（最新: 2026-12-23、Layer ユニット（D52）を実装中）
+# 引き継ぎメモ（最新: 2026-12-23、Layer ユニット（D52）は完了）
 
 ## 再開の手順
 
-### 12/23: Layer ユニット（D52）を実装中（ここから読む）
+### 12/23: Layer ユニット（D52）は完了（ここから読む）
 
-- 計画 `docs/superpowers/plans/2026-12-23-layer-unit.md`、台帳 `.superpowers/sdd/2026-12-23-layer-unit/progress.md`。
-- **済み:** Task 1・2（核。`dxg6_test` 6075 件、失敗 0）。Task 3 のエディター本体と台本の直し（`build.ps1 -Target all` 誤りなし。`rack2_test.txt` 40 件・`layers_x_test.txt` 7 件 PASS）。
-- **まだ:** `rack_test.txt` は直しただけで走らせていない。`run_editor.ps1 -All` も、撮影（`build/test/editor/shots/rack2_layer_pick.png`・`rack2_wrap.png`）を目で見ることもまだ。設計書 08・decisions は古い Layers のまま。AE の試験もまだ。
-- **次の 1 手:** 上の「まだ」の `-All` と撮影 → Task 4（08・04 の残り・decisions を書き直す。筆者の判断は計画の「筆者の判断」の 5 つ。dev-log に下の時間の試験を足す。AE `run_dx2_graph.ps1 -Bpc 8`・`run_dx2_fast_match.ps1`。別の Opus の全体レビュー）→ 利用者に例つきで報告。
-- 5 時間枠の上限で中断（リセット 12/23 05:10）。
-- 気を付けること: `geo_cap_counted_before_expanding`（1 秒以内）は、機械の負荷が 99% のとき落ちた（dev-log に書く）。
+- 計画 `docs/superpowers/plans/2026-12-23-layer-unit.md`、台帳 `.superpowers/sdd/2026-12-23-layer-unit/progress.md`。全体レビュー（別の Opus）の Critical 2・Important 4 も直した（`35a9f85`）。
+- **試験:** `dxg6_test` 6124 件、3 回続けて失敗 0。`build.ps1 -Target all` 誤りなし。EDITOR ALL PASS 25 本（新しい `rack_lanes_test.txt`）。AE `run_dx2_graph -Bpc 8`・`run_dx2_fast_match` PASS。
+- **次の 1 手:** 利用者の回答待ち。筆者の判断（計画の「筆者の判断」、08・D52。印は外さない）、Emitter・Path の詰め、macro3 をさらに追うか、Esc の後に AE の台本が止まらないかの試用。
+- 後回しの Minor 3 件（M1・M5・M7）は台帳。
+- **気を付けること:** CPU が 100% のときは時間の試験が落ち、AE の起動が 240 秒を超えることがある。AE の起動直後の「警告」の窓と「Execution halted」は原因が未確定（dev-log 6 節 12/23）。`spike/Macro3Probe/` は未追跡のまま。
 
 ### 12/21: 利用者の回答
 

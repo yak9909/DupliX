@@ -203,7 +203,12 @@ function Send-AeScript([System.Diagnostics.Process]$Ae, [string]$Exe, [string]$J
         }
         if (Test-Path $Done) { return $k }
         if ($Ae.HasExited) { throw "AE exited while sending $(Split-Path $Jsx -Leaf)" }
-        if (-not $refused) { throw "$(Split-Path $Jsx -Leaf) did not finish in $TimeoutSec s (no window blocks AE)" }
+        if (-not $refused) {
+            # the titled ones too: AE's own "警告" alert has a title (12/23); it draws its text, so
+            # its picture is kept beside the log (window_<n>.png)
+            $open = @(Get-AeModalWindows -ProcessId $Ae.Id -Dir (Split-Path $Done) | ForEach-Object { "[$($_.Title)] $($_.Text)" }) -join "; "
+            throw "$(Split-Path $Jsx -Leaf) did not finish in $TimeoutSec s (open windows: $(if ($open) { $open } else { 'none' }))"
+        }
         Write-Host ("  {0}: AE was still running the previous script (try {1}): sent again" -f (Split-Path $Jsx -Leaf), $k)
         Start-Sleep -Seconds 2
     }
